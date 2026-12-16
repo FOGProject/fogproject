@@ -5,8 +5,10 @@
  *
  * - /api/v1/oauth/token over plain HTTP: always 400 invalid_request, even
  *   with FOG_API_ALLOW_HTTP=1.
- * - Any other /api/v1 route over plain HTTP with an Authorization: Bearer
- *   header: 403 auth.tls_required, unless FOG_API_ALLOW_HTTP is '1'.
+ * - Any other /api/v1 route over plain HTTP that carries an API credential
+ *   (a Bearer token, Basic auth, or the fog-api-token or fog-user-token
+ *   header): 403 auth.tls_required, unless FOG_API_ALLOW_HTTP is '1'. A
+ *   session cookie on its own is not refused.
  * - Unversioned routes over plain HTTP: the same answer as before, plus a
  *   Deprecation header and a Link to the docs.
  *
@@ -46,6 +48,9 @@ function apiTlsRunChild($encoded)
 {
     $case = json_decode((string)base64_decode($encoded), true);
     FogTestHarness::boot('api-tls-required');
+    // php-cgi answers NULL to filter_input(INPUT_SERVER), which reads the
+    // legacy token headers; the shim reads $_SERVER instead.
+    require_once __DIR__ . '/lib/problem-server-shim.php';
     $db = FogTestHarness::fakeDb();
     $settings = $case['settings'] + [
         'FOG_API_ENABLED' => '1',
@@ -205,30 +210,90 @@ $t->check(
     401 === $code && $other > 0 && false === strpos($body, 'tls_required')
 );
 
-// FOG_API_ALLOW_HTTP=1 lifts the refusal for Bearer, and only that.
+// FOG_API_ALLOW_HTTP=1 lifts the refusal for Bearer.
 list($code, $other, $body) = apiTlsChild($allow, $plain + $bogus, '/fog/api/v1/host');
 $t->check(
     "ALLOW_HTTP=1: v1 + HTTP + Bearer is past the gate (got $code, $other statements)",
     401 === $code && $other > 0 && false === strpos($body, 'tls_required')
 );
 
-// v1, plain HTTP, no Bearer: unchanged.
+// v1, plain HTTP, no credential: unchanged.
 list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/host');
 $t->check("v1 + HTTP + nothing is the usual 401 (got $code)", 401 === $code && false === strpos($body, 'tls_required'));
-list($code, , $body) = apiTlsChild(
-    [],
-    $plain + ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('nobody:nothing')],
-    '/fog/api/v1/host'
-);
-$t->check("v1 + HTTP + Basic is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
-list($code, , $body) = apiTlsChild(
-    [],
-    $plain + ['HTTP_FOG_API_TOKEN' => base64_encode('test')],
-    '/fog/api/v1/host'
-);
-$t->check("v1 + HTTP + fog-api-token is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
 list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/host', 'GET', true);
 $t->check("v1 + HTTP + a session is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
+
+// Every other credential type is refused the same way as Bearer: before any
+// lookup, the opt-out lifts it, HTTPS and a listed proxy reach the
+// credential test, and an unlisted proxy does not.
+$credentials = [
+    'Basic' => ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('nobody:nothing')],
+    'Basic decoded by PHP' => ['PHP_AUTH_USER' => 'nobody', 'PHP_AUTH_PW' => 'nothing'],
+    'Basic with only a password' => ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode(':nothing')],
+    'fog-api-token alone' => ['HTTP_FOG_API_TOKEN' => base64_encode('test')],
+    'fog-user-token alone' => ['HTTP_FOG_USER_TOKEN' => base64_encode('nouser')],
+    'the legacy header pair' => [
+        'HTTP_FOG_API_TOKEN' => base64_encode('test'),
+        'HTTP_FOG_USER_TOKEN' => base64_encode('nouser'),
+    ],
+];
+$proxy = ['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_PROTO' => 'https'];
+$listed = ['FOG_API_TRUSTED_PROXIES' => '10.0.0.5'];
+foreach ($credentials as $label => $credential) {
+    list($code, $other, $body) = apiTlsChild([], $plain + $credential, '/fog/api/v1/host');
+    $t->check(
+        "v1 + HTTP + $label is 403 auth.tls_required (got $code $body)",
+        403 === $code && false !== strpos($body, $tls)
+    );
+    $t->check("v1 + HTTP + $label: the refusal touches no table ($other)", 0 === $other);
+    list($code, $other, $body) = apiTlsChild([], $plain + ['HTTPS' => 'on'] + $credential, '/fog/api/v1/host');
+    $t->check(
+        "v1 + HTTPS + $label is judged, not refused for TLS (got $code, $other statements)",
+        $other > 0 && false === strpos($body, 'tls_required')
+    );
+    list($code, $other, $body) = apiTlsChild($allow, $plain + $credential, '/fog/api/v1/host');
+    $t->check(
+        "ALLOW_HTTP=1: v1 + HTTP + $label is past the gate (got $code, $other statements)",
+        $other > 0 && false === strpos($body, 'tls_required')
+    );
+    list($code, , $body) = apiTlsChild($listed, $proxy + $credential, '/fog/api/v1/host');
+    $t->check(
+        "v1 + $label via a listed proxy with XFP https is past the gate (got $code)",
+        false === strpos($body, 'tls_required')
+    );
+    list($code, , $body) = apiTlsChild([], $proxy + $credential, '/fog/api/v1/host');
+    $t->check(
+        "v1 + $label via an unlisted proxy with XFP https is refused (got $code)",
+        403 === $code && false !== strpos($body, $tls)
+    );
+    list($code, , $body, $headers) = apiTlsChild([], $plain + $credential, '/fog/host');
+    $t->check(
+        "unversioned + HTTP + $label keeps its answer and gets the Deprecation header (got $code)",
+        false === strpos($body, 'tls_required') && false !== strpos($headers, $dep)
+    );
+}
+// A session that also carries a credential is refused: the credential
+// crossed the network either way.
+list($code, , $body) = apiTlsChild([], $plain + $credentials['Basic'], '/fog/api/v1/host', 'GET', true);
+$t->check("v1 + HTTP + a session plus Basic is refused (got $code)", 403 === $code && false !== strpos($body, $tls));
+// A value that does not decode still crossed the network: refused.
+foreach (
+    [
+        'a malformed Basic' => ['HTTP_AUTHORIZATION' => 'Basic !!not-base64!!'],
+        'a fog-api-token that is not base64' => ['HTTP_FOG_API_TOKEN' => '!!'],
+    ] as $label => $credential
+) {
+    list($code, , $body) = apiTlsChild([], $plain + $credential, '/fog/api/v1/host');
+    $t->check("v1 + HTTP + $label is refused (got $code)", 403 === $code && false !== strpos($body, $tls));
+}
+// A blank header is no credential, as _presentedIdentities() counts it.
+list($code, , $body) = apiTlsChild([], $plain + ['HTTP_FOG_API_TOKEN' => ''], '/fog/api/v1/host');
+$t->check("v1 + HTTP + a blank fog-api-token is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
+
+// The scheme is a whole word, as bearerCredential() reads Bearer: an
+// Authorization header whose scheme only starts with "Basic" is not Basic.
+list($code, , $body) = apiTlsChild([], $plain + ['HTTP_AUTHORIZATION' => 'BasicAuth x'], '/fog/api/v1/host');
+$t->check("v1 + HTTP + an Authorization scheme BasicAuth is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
 
 // v1 oauth/token over plain HTTP: always 400, whatever the setting says.
 foreach ([[], $allow] as $i => $settings) {
@@ -273,10 +338,8 @@ list($code, , $body, $headers) = apiTlsChild([], $plain, '/fog/api/v1/host');
 $t->check('v1 + HTTP + nothing has no plain-HTTP Deprecation header', false === strpos($headers, $dep));
 
 // X-Forwarded-Proto counts only from a listed proxy.
-$proxy = ['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_PROTO' => 'https'];
 list($code, , $body) = apiTlsChild([], $proxy + $bogus, '/fog/api/v1/host');
 $t->check("XFP https from an unlisted address is plain: 403 (got $code)", 403 === $code && false !== strpos($body, $tls));
-$listed = ['FOG_API_TRUSTED_PROXIES' => '10.0.0.5'];
 list($code, , $body) = apiTlsChild($listed, $proxy + $bogus, '/fog/api/v1/host');
 $t->check("XFP https from a listed proxy is HTTPS: past the gate (got $code)", 401 === $code && false === strpos($body, 'tls_required'));
 list($code, , , $headers) = apiTlsChild($listed, $proxy, '/fog/host');
