@@ -29,6 +29,9 @@ msgstr "Snapin with that name already exists"
 msgid " * Image verification is globally disabled"
 msgstr "Snapin with that name already exists"
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr ""
 
@@ -15589,9 +15592,6 @@ msgstr ""
 msgid "Skipping, not a PluginTask"
 msgstr ""
 
-msgid "Skipping, will need manual removal"
-msgstr ""
-
 msgid "Slack Accounts"
 msgstr "Slack Accounts"
 
@@ -21431,6 +21431,9 @@ msgid "Will add"
 msgstr ""
 
 msgid "Will link on save"
+msgstr ""
+
+msgid "Will retry on the next cycle"
 msgstr ""
 
 msgid "Will stop managing"

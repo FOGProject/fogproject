@@ -28,6 +28,9 @@ msgstr " * Le calcul de la taille des images est désactivé globalement."
 msgid " * Image verification is globally disabled"
 msgstr " * La réplication d'images est globalement désactivée."
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr " * Le service multicast est désactivé globalement."
 
@@ -14346,9 +14349,6 @@ msgstr "Ignoré, ce type de tâche n'existe pas."
 msgid "Skipping, not a PluginTask"
 msgstr "Ignoré : il ne s'agit pas d'une tâche de plugin"
 
-msgid "Skipping, will need manual removal"
-msgstr "Ignoré : suppression manuelle nécessaire"
-
 msgid "Slack Accounts"
 msgstr "Comptes Slack"
 
@@ -19893,6 +19893,9 @@ msgstr ""
 msgid "Will link on save"
 msgstr ""
 
+msgid "Will retry on the next cycle"
+msgstr ""
+
 msgid "Will stop managing"
 msgstr ""
 
@@ -22390,6 +22393,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "Association Image"
+
+#~ msgid "Skipping, will need manual removal"
+#~ msgstr "Ignoré : suppression manuelle nécessaire"
 
 #~ msgid "Snapin Client"
 #~ msgstr "Client du snapin"

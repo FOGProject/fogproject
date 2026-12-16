@@ -21,6 +21,9 @@ msgstr " * Sprawdzanie rozmiaru obrazów jest globalnie wyłączone"
 msgid " * Image verification is globally disabled"
 msgstr " * Replikacja obrazów jest globalnie wyłączona"
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr " * Usługa multicast jest globalnie wyłączona"
 
@@ -14272,9 +14275,6 @@ msgstr "Pomijanie: brak takiego typu zadania"
 msgid "Skipping, not a PluginTask"
 msgstr "Pomijanie: to nie jest PluginTask"
 
-msgid "Skipping, will need manual removal"
-msgstr "Pomijanie: konieczne będzie usunięcie ręczne"
-
 msgid "Slack Accounts"
 msgstr "Konta Slack"
 
@@ -19799,6 +19799,9 @@ msgstr ""
 msgid "Will link on save"
 msgstr "Zostanie powiązane przy zapisie"
 
+msgid "Will retry on the next cycle"
+msgstr ""
+
 msgid "Will stop managing"
 msgstr "Zarządzanie zostanie zakończone"
 
@@ -21707,6 +21710,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Jeśli coś pójdzie nie tak"
+
+#~ msgid "Skipping, will need manual removal"
+#~ msgstr "Pomijanie: konieczne będzie usunięcie ręczne"
 
 #~ msgid "Snapin Client"
 #~ msgstr "Klient pakietów"

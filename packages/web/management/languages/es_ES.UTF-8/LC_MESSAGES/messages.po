@@ -28,6 +28,9 @@ msgstr ""
 msgid " * Image verification is globally disabled"
 msgstr "Nombre de la impresora"
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr ""
 
@@ -15661,9 +15664,6 @@ msgstr ""
 msgid "Skipping, not a PluginTask"
 msgstr ""
 
-msgid "Skipping, will need manual removal"
-msgstr ""
-
 #, fuzzy
 msgid "Slack Accounts"
 msgstr "Añadir nueva cuenta de usuario"
@@ -21515,6 +21515,9 @@ msgid "Will add"
 msgstr ""
 
 msgid "Will link on save"
+msgstr ""
+
+msgid "Will retry on the next cycle"
 msgstr ""
 
 msgid "Will stop managing"
