@@ -157,7 +157,9 @@ $q->execute(['imageGroupAssoc', 'igaNewestSince']);
 $since = $q->fetch(\PDO::FETCH_ASSOC);
 $t->check(
     'igaNewestSince is datetime, nullable, default NULL',
-    is_array($since) && 'datetime' === $since['COLUMN_TYPE'] && 'YES' === $since['IS_NULLABLE'] && null === $since['COLUMN_DEFAULT']
+    is_array($since) && 'datetime' === $since['COLUMN_TYPE'] && 'YES' === $since['IS_NULLABLE']
+    // MariaDB reports a NULL default as the string 'NULL'; MySQL as null.
+    && in_array($since['COLUMN_DEFAULT'], [null, 'NULL'], true)
 );
 $t->check(
     'the manifest has igaNewestSince as datetime DEFAULT NULL, in columns and in create',
