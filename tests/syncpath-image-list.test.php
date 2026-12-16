@@ -72,10 +72,11 @@ function runChild($case)
     // and the lowest id differ. Image 2 has groups 7 and 8 and no flag.
     // Image 3 has two flagged groups, 9 and 10. Group names hold markup.
     // In the `newest` scenario a capture landed in group 5 of image 1, so
-    // group 5 holds the newest copy and group 6 is only the primary (#2961).
+    // group 5 holds the newest copy (flag 2, landing) and group 6 is the
+    // primary (#2961).
     $newest = 'newest' === $scenario ? 5 : 0;
     $assoc = [
-        ['image' => 1, 'group' => 5, 'primary' => 0, 'newest' => (int)(5 === $newest)],
+        ['image' => 1, 'group' => 5, 'primary' => 0, 'newest' => 5 === $newest ? 2 : 0],
         ['image' => 1, 'group' => 6, 'primary' => 1, 'newest' => 0],
         ['image' => 2, 'group' => 7, 'primary' => 0, 'newest' => 0],
         ['image' => 2, 'group' => 8, 'primary' => 0, 'newest' => 0],
@@ -248,22 +249,32 @@ $t->check(
     $g(9) . ', ' . $g(10) === ($third->primarygroup ?? null)
     && '' === ($third->othergroups ?? null)
 );
-// A capture landed in group 5 of image 1 (#2961): the Primary column shows
-// the group the service copies from, group 5, and group 6 is under Other.
+$t->check(
+    'no capture landed outside the primary group: the Newest copy field is empty on every row',
+    '' === ($first->newestgroup ?? null)
+    && '' === ($second->newestgroup ?? null)
+    && '' === ($third->newestgroup ?? null)
+);
+// A capture is landing in group 5 of image 1 (flag 2, #2961): the Primary
+// column still shows the real primary group, 6, and the Newest copy field
+// names group 5. Group 5 stays under Other.
 list($out) = runImageCase('newest:list');
 $doc = json_decode($out);
 $rows2 = is_object($doc) ? (array)$doc->data : [];
 $first2 = $rows2 ? $rows2[0] : new \stdClass();
 $t->check(
-    'the group with the newest copy shows as the source; the primary group shows under Other',
-    $g(5) === ($first2->primarygroup ?? null)
-    && $g(6) === ($first2->othergroups ?? null)
+    'the Primary column keeps the real primary group, and the Newest copy field names the other group',
+    $g(6) === ($first2->primarygroup ?? null)
+    && $g(5) === ($first2->othergroups ?? null)
+    && $g(5) === ($first2->newestgroup ?? null)
 );
 $t->check(
-    'an image with no newest flag keeps the stored primary flag',
+    'an image with no newest flag keeps the stored primary flag and an empty Newest copy field',
     isset($rows2[1], $rows2[2])
     && 'None' === ($rows2[1]->primarygroup ?? null)
     && $g(9) . ', ' . $g(10) === ($rows2[2]->primarygroup ?? null)
+    && '' === ($rows2[1]->newestgroup ?? null)
+    && '' === ($rows2[2]->newestgroup ?? null)
 );
 $t->check(
     'the group names, the path and the name link are escaped',
