@@ -113,4 +113,61 @@ $t->check('Snapin::uploadAndCreate() sets plainInsert() before save()', 1 === pr
 $base = ratchetFunctions($src . '/Base/FOGPage.php');
 $t->check('savePlainInsert() sets the mode and saves', false !== strpos($base['savePlainInsert'], '->plainInsert()') && false !== strpos($base['savePlainInsert'], '->save()'));
 
+// Machine and page creates (#2928). Each of these saved a NEW row with the
+// upsert, so a taken unique value merged into the row that held it. Each is a
+// plain INSERT now and answers the clash with a catch of its own.
+/**
+ * The text of one top-level function of a script (the node installer's).
+ *
+ * @param string $file The file.
+ * @param string $name The function.
+ *
+ * @return string '' when it is not there
+ */
+function ratchetTopFunction($file, $name)
+{
+    $text = (string)file_get_contents($file);
+    $start = strpos($text, "\nfunction $name(");
+    if (false === $start) {
+        return '';
+    }
+    $next = preg_match('/\n\/\*\*\n(?:[^\n]*\n)*?function \w+\(/', $text, $m, PREG_OFFSET_CAPTURE, $start + 1)
+        ? $m[0][1]
+        : strlen($text);
+
+    return substr($text, $start, $next - $start);
+}
+$creates = [
+    ['Boot/Registration', '_fullReg'],
+    ['Boot/Registration', '_quickRegAuto'],
+    ['Boot/Registration', '_quickReg'],
+    ['Client/RegisterClient', 'json'],
+    ['Agent/Enrollment', '_createPendingHost'],
+    ['Pages/StorageNodeManagement', 'storagenodeAddressesPost'],
+    ['Pages/FosSecretManagement', '_write'],
+];
+foreach ($creates as list($file, $fn)) {
+    $fns = ratchetFunctions($src . '/' . $file . '.php');
+    $body = $fns[$fn] ?? '';
+    $t->check("$file::$fn() sets plainInsert()", false !== strpos($body, '->plainInsert('));
+    $t->check("$file::$fn() answers DuplicateKey", false !== strpos($body, 'catch (DuplicateKey'));
+}
+// No exemption: RegisterClient::json() creates a host only for a name no host
+// holds, so its plainInsert() is unconditional. A host found by name takes
+// pending MACs only.
+$clientJson = ratchetFunctions($src . '/Client/RegisterClient.php')['json'] ?? '';
+$t->check(
+    'RegisterClient::json() calls plainInsert() unconditionally',
+    1 === preg_match('/->plainInsert\(\)/', $clientJson)
+    && false === strpos($clientJson, 'plainInsert(!')
+    && false === strpos($clientJson, '$reRegister')
+);
+$saveGroup = ratchetFunctions($src . '/Pages/HostManagement.php')['saveGroup'] ?? '';
+$t->check('HostManagement::saveGroup() creates a group through savePlainInsert()', false !== strpos($saveGroup, 'self::savePlainInsert('));
+$t->check('HostManagement::saveGroup() never saves a new group directly', false === strpos($saveGroup, '$New->save()'));
+$node = ratchetTopFunction($src . '/../maintenance/create_update_node.php', 'registerNewNode');
+$t->check('registerNewNode() is found', '' !== $node);
+$t->check('registerNewNode() sets plainInsert()', false !== strpos($node, '->plainInsert()'));
+$t->check('registerNewNode() answers DuplicateKey', false !== strpos($node, 'catch (DuplicateKey'));
+
 $t->finish();

@@ -99,6 +99,10 @@ class StorageNode
         $this->set[$key] = $val;
         return $this;
     }
+    public function plainInsert()
+    {
+        return $this;
+    }
     public function save()
     {
         $GLOBALS['saves'][] = $this->set;

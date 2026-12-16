@@ -14,6 +14,8 @@
 namespace FOG\Client;
 
 use FOG\Agent\Snapins;
+use FOG\Boot\FosTlsPin;
+use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -37,6 +39,71 @@ class SnapinClient extends FOGClient
      * @var string
      */
     public $shortName = 'snapinclient';
+
+    /**
+     * The site node that serves a snapin to a legacy client, or null.
+     *
+     * The lowest-id node of the client's scope that is in one of the snapin's
+     * groups, has an address and, on an https request, serves https with a
+     * proved pin. The pin rule means an https client is never sent to a node
+     * it would reach over http; with no such node the caller uses the master.
+     *
+     * @param Snapin $Snapin the snapin
+     * @param string $ip     the client's address
+     * @param bool   $https  whether the request came in over https
+     * @param array  $io     seams for Snapins::siteNodes()
+     *
+     * @return StorageNode|null
+     */
+    public static function siteNode(
+        Snapin $Snapin,
+        string $ip,
+        bool $https,
+        array $io = []
+    ) {
+        if ('' === $ip) {
+            return null;
+        }
+        foreach (Snapins::siteNodes($Snapin, $ip, $io) as $node) {
+            if ('' === trim((string)$node->get('ip'))) {
+                continue;
+            }
+            if ($https
+                && (1 !== (int)$node->get('serveHttps')
+                || !FosTlsPin::isPin((string)$node->get('tlsPin')))
+            ) {
+                continue;
+            }
+            // The URL the client downloads from. json() never builds it:
+            // StorageNode declares $location_url, so its property_exists()
+            // guard is always true and a master pick sends '' (the client
+            // then uses its own server). A site pick must name the node.
+            $node->location_url = sprintf(
+                '%s://%s/%s',
+                $https ? 'https' : 'http',
+                self::urlHost(trim((string)$node->get('ip'))),
+                trim((string)$node->get('webroot'), '/')
+            );
+            return $node;
+        }
+        return null;
+    }
+
+    /**
+     * Whether a SNAPIN_GROUP or SNAPIN_NODE listener chose a valid answer.
+     *
+     * @param mixed $StorageGroup the SNAPIN_GROUP slot
+     * @param mixed $StorageNode  the SNAPIN_NODE slot
+     *
+     * @return bool
+     */
+    private static function _hookAnswered($StorageGroup, $StorageNode): bool
+    {
+        return ($StorageGroup instanceof StorageGroup
+            && $StorageGroup->isValid())
+            || ($StorageNode instanceof StorageNode
+            && $StorageNode->isValid());
+    }
 
     /**
      * Function returns data that will be translated to json
@@ -158,6 +225,7 @@ class SnapinClient extends FOGClient
                             'StorageNode' => &$StorageNode,
                         ]
                     );
+                    $hooked = self::_hookAnswered($StorageGroup, $StorageNode);
                     if (!($StorageGroup instanceof StorageGroup
                         && $StorageGroup->isValid())
                     ) {
@@ -165,6 +233,15 @@ class SnapinClient extends FOGClient
                         if (!$StorageGroup->isValid()) {
                             continue;
                         }
+                    }
+                    // No hook chose a group or a node: a site node of the
+                    // host's address comes before the master (#2892).
+                    if (!$hooked) {
+                        $StorageNode = self::siteNode(
+                            $Snapin,
+                            (string)self::$remoteaddr,
+                            'https' === self::$httpproto
+                        );
                     }
                     if (!($StorageNode instanceof StorageNode
                         && $StorageNode->isValid())
