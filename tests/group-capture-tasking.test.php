@@ -163,7 +163,12 @@ $db->responder = function ($sql, $params) use ($fixture, &$inserts) {
         return [['total' => $n, 'cnt' => $n, 0 => $n]];
     }
     if ('tasks' === $table) {
-        return [];        // nothing queued or in progress
+        // ImageSource::activeCapture() (#2961): another host's capture of the
+        // image, when a case sets one. The rest: nothing queued or running.
+        if (false !== strpos($sql, 'AS `hname`')) {
+            return $GLOBALS['otherCapture'] ?? [];
+        }
+        return [];
     }
     $rows = $fixture[$table] ?? [];
     // A single-entity load (FOGController::load) reads fetch()->get() as ONE
@@ -260,6 +265,24 @@ $deploy = taskTypeObject(1);
 list($rows, $error) = taskSelection([1, 2], $deploy);
 check('two-host deploy throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
 check('two-host deploy inserts two rows (got ' . count($rows) . ')', 2 === count($rows), $fails, $checks);
+
+// 4. Another host's capture of the same image is queued or running (#2961):
+//    two captures of one image write one folder. Refused with nothing
+//    written; a deploy of the image is not refused.
+$GLOBALS['otherCapture'] = [['hid' => 2, 'hname' => 'host2']];
+list($rows, $error) = taskSelection([1], $capture);
+check(
+    'a capture of an image another host is capturing is refused and names the host (got: ' . $error . ')',
+    false !== strpos($error, 'Image win already has a capture task (host host2). Cancel it first.'),
+    $fails,
+    $checks
+);
+check('the refused group capture writes no task row', 0 === count($rows), $fails, $checks);
+list($rows, $error) = taskSelection([1, 2], $deploy);
+check('a deploy while a capture runs is not refused (got: ' . $error . ')', '' === $error && 2 === count($rows), $fails, $checks);
+$GLOBALS['otherCapture'] = [];
+list($rows, $error) = taskSelection([1], $capture);
+check('control: the same capture with no other capture is created', '' === $error && 1 === count($rows), $fails, $checks);
 
 if (count($fails)) {
     foreach ($fails as $f) {

@@ -241,6 +241,10 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
             $listedHosts[] = (int)$val;
         }
     }
+    if ('tasks' === $table && false !== strpos($sql, 'AS `hname`')) {
+        // ImageSource::activeCapture() (#2961): no other capture of the image.
+        return [];
+    }
     if ('tasks' === $table) {
         // Active tasks come from two pools. A query for the snapin task
         // types (12, 13) gets the snapin pool; everything else -- the init
