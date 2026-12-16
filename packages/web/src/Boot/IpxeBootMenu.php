@@ -1533,6 +1533,21 @@ class IpxeBootMenu extends BootMenuBase
                 ''
             ),
         ];
+        $version = self::hasRequestParam('ipxever') ? trim(self::requestParam('ipxever')) : '';
+        // A storage node writes nothing (#2988, ADR 0061). The main server
+        // takes the MAC from the host.
+        if (!NodeWrites::route(
+            [
+                'op' => 'ipxeLog',
+                'host' => self::$Host->isValid() ? (int)self::$Host->get('id') : 0,
+                'product' => $findWhere['product'],
+                'manufacturer' => $findWhere['manufacturer'],
+                'file' => $findWhere['file'],
+                'version' => $version,
+            ]
+        )) {
+            return;
+        }
         $id = Route::getIds(
             'ipxe',
             $findWhere
@@ -1545,7 +1560,7 @@ class IpxeBootMenu extends BootMenuBase
             ->set('success', 1)
             ->set('failure', 0)
             ->set('file', $findWhere['file'])
-            ->set('version', self::hasRequestParam('ipxever') ? trim(self::requestParam('ipxever')) : '')
+            ->set('version', $version)
             ->save();
     }
     /**
@@ -3222,6 +3237,19 @@ class IpxeBootMenu extends BootMenuBase
             $this->_say('keychangefail', ['echo Failed to change key']);
             return;
         }
+        // A storage node writes nothing (#2988, ADR 0061), and this write
+        // needs the account and the menu password of this request. Only the
+        // main server can check an account, and no operation sends one, so a
+        // node does not make the change. The line tells an admin where to do
+        // it.
+        if (NodeWrites::active()) {
+            error_log(
+                'FOG storage node: the product key of host ' . (int)self::$Host->get('id')
+                . ' was not changed; set it from the main server'
+            );
+            $this->_say('keychangefail', ['echo Failed to change key']);
+            return;
+        }
         $update = self::$Host->getManager()->update(
             ['id' => self::$Host->get('id')],
             '',
@@ -4253,6 +4281,13 @@ class IpxeBootMenu extends BootMenuBase
         if (SecureBootState::FRESH === $fresh
             && 'mok-pending' !== (string)self::$Host->get('sbenrollvia')
         ) {
+            return;
+        }
+        // A storage node writes nothing (#2988, ADR 0061): it sends the
+        // fingerprint it served, and the main server stamps the time.
+        if (!NodeWrites::route(
+            ['op' => 'hostMok', 'host' => (int)self::$Host->get('id'), 'cert' => $served]
+        )) {
             return;
         }
         (new HostManager())->update(
@@ -5878,10 +5913,18 @@ class IpxeBootMenu extends BootMenuBase
                 return;
             }
             $New = (new Inventory())->set('hostID', $hostID);
+            $values = [];
             foreach ($usable as $field => $value) {
                 if ($field === 'sysuuid' ? $uuidOk : $textOk($value)) {
                     $New->set($field, $value);
+                    $values[$field] = $value;
                 }
+            }
+            // A storage node writes nothing (#2988, ADR 0061).
+            if (!NodeWrites::route(
+                ['op' => 'hostIdentity', 'host' => $hostID, 'create' => true, 'values' => $values]
+            )) {
+                return;
             }
             $New->save();
             return;
@@ -5965,7 +6008,10 @@ class IpxeBootMenu extends BootMenuBase
                 );
             }
         }
-        if (!empty($write)) {
+        // A storage node writes nothing (#2988, ADR 0061).
+        if (!empty($write) && NodeWrites::route(
+            ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write]
+        )) {
             $Inventory->getManager()->update(
                 ['hostID' => $hostID],
                 '',

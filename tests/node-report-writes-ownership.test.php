@@ -392,6 +392,101 @@ $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
 
+// ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (100, 'aa:bb:cc:dd:ee:01', 1)");
+$ipxe = static function () use ($pdo) {
+    return $pdo->query('SELECT `ipxeProduct`, `ipxeMAC`, `ipxeVersion` FROM `ipxeTable` ORDER BY `ipxeID`')->fetchAll(\PDO::FETCH_NUM);
+};
+$log = ['op' => 'ipxeLog', 'host' => 100, 'product' => 'p1', 'manufacturer' => 'm1', 'file' => 'snp.efi', 'version' => '1.0'];
+$r = wrOne('A', $log);
+$t->check('ipxeLog records the product, and the MAC comes from the host', true === $r['ok'] && [['p1', 'aa:bb:cc:dd:ee:01', '1.0']] === $ipxe());
+$r = wrOne('A', ['version' => '2.0'] + $log);
+$t->check('ipxeLog of the same boot updates its row', true === $r['ok'] && [['p1', 'aa:bb:cc:dd:ee:01', '2.0']] === $ipxe());
+$t->check('ipxeLog of a host that does not exist is refused', false === wrOne('A', ['host' => 999] + $log)['ok'] && 1 === count($ipxe()));
+$t->check('ipxeLog with a MAC from the node is refused', false === wrOne('A', $log + ['mac' => 'aa:bb:cc:dd:ee:ff'])['ok']);
+$t->check('ipxeLog with a control byte is refused', false === wrOne('A', ['product' => "p\nq"] + $log)['ok']);
+$t->check('ipxeLog with a value over 255 bytes is refused', false === wrOne('A', ['file' => str_repeat('a', 256)] + $log)['ok'] && 1 === count($ipxe()));
+$r = wrOne('A', ['host' => 0, 'product' => 'p2'] + $log);
+$t->check('ipxeLog of host 0 records no MAC', true === $r['ok'] && '' === $ipxe()[1][1]);
+
+$mok = static function (int $host) use ($pdo) {
+    return $pdo->query("SELECT CONCAT(`hostSbEnrollVia`, '/', `hostSbEnrollCert`) FROM `hosts` WHERE `hostID` = $host")->fetchColumn();
+};
+$certA = strtoupper(implode(':', str_split(str_repeat('ab', 32), 2)));
+$certB = strtoupper(implode(':', str_split(str_repeat('cd', 32), 2)));
+$r = wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => $certA]);
+$t->check('hostMok writes mok-pending and the certificate, and the time is the main server\'s', true === $r['ok'] && "mok-pending/$certA" === $mok(100)
+    && null !== wrVal($pdo, 'SELECT `hostSbEnrolled` FROM `hosts` WHERE `hostID` = 100'));
+$pdo->exec("UPDATE `hosts` SET `hostSbEnrollVia` = 'db' WHERE `hostID` = 100");
+$r = wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => $certA]);
+$t->check('hostMok never replaces a record that confirms the same certificate', true === $r['ok'] && false === $r['changed'] && "db/$certA" === $mok(100));
+$r = wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => $certB]);
+$t->check('hostMok replaces a record of another certificate', true === $r['ok'] && "mok-pending/$certB" === $mok(100));
+$t->check('hostMok with a certificate that is not a canonical SHA-256 is refused', false === wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => 'abc'])['ok']
+    && false === wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => strtolower($certA)])['ok'] && "mok-pending/$certB" === $mok(100));
+$t->check('hostMok of a host that does not exist is refused', false === wrOne('A', ['op' => 'hostMok', 'host' => 999, 'cert' => $certA])['ok']);
+$t->check('hostMok with a time or a via from the node is refused', false === wrOne('A', ['op' => 'hostMok', 'host' => 100, 'cert' => $certA, 'via' => 'db'])['ok']);
+
+$inv = static function (int $host, string $col) use ($pdo) {
+    return $pdo->query("SELECT `$col` FROM `inventory` WHERE `iHostID` = $host")->fetchColumn();
+};
+$uuid = '12345678-1234-1234-1234-123456789ABC';
+$mk = static function (array $values, bool $create) {
+    return ['op' => 'hostIdentity', 'host' => 100, 'create' => $create, 'values' => $values];
+};
+$t->check('hostIdentity update of a host with no inventory row is refused', false === wrOne('A', $mk(['sysserial' => 'SN1'], false))['ok']);
+$r = wrOne('A', $mk(['sysuuid' => $uuid, 'sysserial' => 'SN1'], true));
+$t->check('hostIdentity create makes the row with the values', true === $r['ok'] && $uuid === $inv(100, 'iSystemUUID') && 'SN1' === $inv(100, 'iSysserial'));
+$t->check('hostIdentity create of a host that has a row is refused', false === wrOne('A', $mk(['sysserial' => 'SN2'], true))['ok'] && 'SN1' === $inv(100, 'iSysserial'));
+$t->check('hostIdentity create of a host that does not exist is refused', false === wrOne('A', ['host' => 999] + $mk(['sysserial' => 'SN2'], true))['ok']);
+$t->check('hostIdentity refuses a serial over a stored one', false === wrOne('A', $mk(['sysserial' => 'SN2'], false))['ok'] && 'SN1' === $inv(100, 'iSysserial'));
+$r = wrOne('A', $mk(['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbserial' => 'MB1'], false));
+$t->check('hostIdentity replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
+$fp = str_repeat('a1', 20);
+$t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with a UUID that is no UUID is refused', false === wrOne('A', $mk(['sysuuid' => '<b>x</b>'], false))['ok']);
+$t->check('hostIdentity with a fingerprint that is no SHA-1 is refused', false === wrOne('A', $mk(['memserials' => 'zz'], false))['ok']);
+$t->check('hostIdentity with a field that is not an identity field is refused', false === wrOne('A', $mk(['sysman' => 'Dell'], false))['ok']);
+$t->check('hostIdentity with a placeholder serial is refused', false === wrOne('A', $mk(['caseasset' => 'Default string'], false))['ok']);
+$t->check('hostIdentity with no values is refused', false === wrOne('A', $mk([], false))['ok']);
+$t->check('hostIdentity with create that is no bool is refused', false === wrOne('A', ['create' => 'yes'] + $mk(['caseasset' => 'AT1'], false))['ok']);
+
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$pdo->exec('UPDATE `images` SET `imageOSID` = 5');
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single Disk', 'n')");
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`) VALUES (1, 'Deploy', 'x'), (8, 'Multicast', 'x')");
+$pdo->exec(
+    'INSERT INTO `multicastSessions` (`msID`, `msName`, `msImage`, `msNFSGroupID`, `msState`) VALUES (700, \'s\', 10, 1, 0), (701, \'s\', 11, 2, 0), (702, \'s\', 11, 1, 0)'
+);
+$tok = ['op' => 'bootToken', 'type' => 1, 'image' => 10, 'node' => 1, 'mc' => 0, 'mac' => 'AA:BB:CC:DD:EE:02', 'who' => 'menu', 'ip' => '10.1.1.9'];
+$tasks = static function () use ($pdo) {
+    return (int)wrVal($pdo, 'SELECT COUNT(*) FROM `tasks` WHERE `taskHostID` IS NULL');
+};
+$r = wrOne('A', $tok);
+$t->check('bootToken of an image of the group of the own node issues a task and answers a raw token', true === $r['ok'] && 1 === preg_match('/^[0-9a-f]{64}$/', (string)($r['token'] ?? ''))
+    && 1 === $tasks());
+$t->check('and the main server stores only the hash, and arms the task for the address', hash('sha256', (string)$r['token']) === wrVal($pdo, 'SELECT `taskTokenHash` FROM `tasks` WHERE `taskHostID` IS NULL')
+    && '10.1.1.9' === wrVal($pdo, 'SELECT `taskBootIP` FROM `tasks` WHERE `taskHostID` IS NULL')
+    && 'aa:bb:cc:dd:ee:02' === wrVal($pdo, 'SELECT `taskMAC` FROM `tasks` WHERE `taskHostID` IS NULL'));
+$t->check('bootToken for a node of a group of another key is refused', false === wrOne('A', ['node' => 2, 'image' => 11] + $tok)['ok'] && 1 === $tasks());
+$t->check('bootToken for a member of the own group works', true === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
+$t->check('bootToken of an image that is not in the group of the node is refused', false === wrOne('A', ['image' => 11] + $tok)['ok'] && 2 === $tasks());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 3");
+$t->check('bootToken for a disabled node is refused', false === wrOne('A', ['node' => 3] + $tok)['ok'] && 2 === $tasks());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 3");
+$t->check('bootToken with a type outside 1 and 8 is refused', false === wrOne('A', ['type' => 2] + $tok)['ok']);
+$t->check('bootToken of a join without a session is refused', false === wrOne('A', ['type' => 8] + $tok)['ok']);
+$t->check('bootToken of a deploy that names a session is refused', false === wrOne('A', ['mc' => 700] + $tok)['ok']);
+$join = ['type' => 8, 'mc' => 700] + $tok;
+$r = wrOne('A', $join);
+$t->check('bootToken of a join of a session of the group and image issues a token and its association', true === $r['ok'] && 3 === $tasks()
+    && 1 === (int)wrVal($pdo, 'SELECT COUNT(*) FROM `multicastSessionsAssoc` WHERE `msID` = 700'));
+$t->check('bootToken of a join of a session of another group is refused', false === wrOne('A', ['mc' => 701, 'image' => 11, 'node' => 2] + $join)['ok'] && false === wrOne('A', ['mc' => 702] + $join)['ok'] && 3 === $tasks());
+$t->check('bootToken with a MAC that is no MAC is refused', false === wrOne('A', ['mac' => 'x'] + $tok)['ok']);
+$t->check('bootToken with an address that is no IP is refused', false === wrOne('A', ['ip' => 'x; DROP'] + $tok)['ok']);
+$t->check('bootToken with a user name over 200 bytes is refused', false === wrOne('A', ['who' => str_repeat('a', 201)] + $tok)['ok']);
+$t->check('bootToken with a state or a token from the node is refused', false === wrOne('A', $tok + ['tokenHash' => str_repeat('a', 64)])['ok'] && 3 === $tasks());
+
 // ---- unknown operation -----------------------------------------------------
 $t->check('an operation that does not exist is refused', false === wrOne('A', ['op' => 'dropEverything'])['ok']);
 

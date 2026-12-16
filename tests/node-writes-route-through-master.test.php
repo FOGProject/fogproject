@@ -360,6 +360,70 @@ $ops = $sentOps();
 $t->check('a node sends the architecture of a booting host as hostBoot', 1 === count($ops) && 'hostBoot' === $ops[0]['op'] && 100 === $ops[0]['host'] && 'x86_64' === $ops[0]['arch']);
 $t->check('and writes no host row', 0 === (int)$pdo->query('SELECT `hostArchID` FROM `hosts` WHERE `hostID` = 100')->fetchColumn());
 
+// A node: the iPXE record, the mok-pending stamp and the firmware identity of
+// a host are operations, and the node writes no row.
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (100, 'aa:bb:cc:dd:ee:01', 1)");
+$_POST['product'] = 'prod';
+$call = static function (string $name) {
+    $m = new \ReflectionMethod(\FOG\Boot\IpxeBootMenu::class, $name);
+    $m->setAccessible(true);
+    $m->invoke($m->isStatic() ? null : (new \ReflectionClass(\FOG\Boot\IpxeBootMenu::class))->newInstanceWithoutConstructor());
+};
+$print = new \ReflectionProperty(\FOG\Boot\SecureBootState::class, '_serverPrint');
+$print->setAccessible(true);
+$print->setValue(null, strtoupper(implode(':', str_split(str_repeat('ab', 32), 2))));
+NodeWrites::useForTest(rtClient($keyFile), true);
+\FOG\Base\FOGBase::$Host = new \FOG\Items\Host(100);
+$GLOBALS['sent'] = [];
+$GLOBALS['answer'] = rtOk();
+$call('_ipxeLog');
+$call('_recordMokPending');
+$ops = $sentOps();
+$names = array_map(static function ($op) {
+    return $op['op'];
+}, $ops);
+// The identity operation reads filter_input(), which a CLI run cannot seed; the
+// source-shape test pins its two routes.
+$t->check('a node sends the iPXE record and the mok stamp as two operations', ['ipxeLog', 'hostMok'] === $names);
+$t->check('ipxeLog carries the host and the values, and no MAC', 100 === $ops[0]['host'] && 'prod' === $ops[0]['product'] && !isset($ops[0]['mac']));
+$t->check('hostMok carries the host and the fingerprint', 100 === $ops[1]['host'] && 1 === preg_match('/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/', $ops[1]['cert']));
+$t->check('and the node wrote no ipxe, host or inventory row', 0 === rtRows($pdo, 'ipxeTable') && 0 === rtRows($pdo, 'inventory')
+    && '' === (string)$pdo->query('SELECT `hostSbEnrollVia` FROM `hosts` WHERE `hostID` = 100')->fetchColumn());
+$GLOBALS['answer'] = [500, ''];
+$GLOBALS['sent'] = [];
+$call('_ipxeLog');
+$call('_recordMokPending');
+$t->check('operations the main server did not take write nothing on the node', 0 === rtRows($pdo, 'ipxeTable')
+    && '' === (string)$pdo->query('SELECT `hostSbEnrollVia` FROM `hosts` WHERE `hostID` = 100')->fetchColumn());
+
+// A node: a hostless boot token is one bootToken, and the token is the main server's.
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`) VALUES (1, 'Deploy', 'x')");
+$pdo->exec('UPDATE `images` SET `imageOSID` = 5');
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single Disk', 'n')");
+$bt = static function () {
+    return \FOG\TaskHandling\BootToken::issue(
+        new \FOG\Items\TaskType(1),
+        new \FOG\Items\Image(10),
+        new \FOG\Items\StorageNode(1),
+        'AA:BB:CC:DD:EE:02',
+        'menu',
+        null,
+        '10.1.1.9'
+    );
+};
+$GLOBALS['sent'] = [];
+$minted = str_repeat('ef', 32);
+$GLOBALS['answer'] = rtOk(['token' => $minted]);
+$got = $bt();
+$ops = $sentOps();
+$t->check('a node asks for its boot token with one bootToken, and puts the main server\'s token on the line', $minted === $got && 1 === count($ops) && 'bootToken' === $ops[0]['op']
+    && [1, 10, 1, 0, 'aa:bb:cc:dd:ee:02', 'menu', '10.1.1.9'] === [$ops[0]['type'], $ops[0]['image'], $ops[0]['node'], $ops[0]['mc'], $ops[0]['mac'], $ops[0]['who'], $ops[0]['ip']]);
+$t->check('and the node saved no task', 0 === rtRows($pdo, 'tasks') - 1);
+$GLOBALS['answer'] = rtOk(['token' => 'not a token']);
+$t->check('a token that is not 64 hex characters is dropped', null === $bt());
+$GLOBALS['answer'] = [200, json_encode(['results' => [['ok' => false, 'changed' => false, 'error' => 'refused']]])];
+$t->check('a refused boot token is null: the machine boots without one, and no task is saved', null === $bt() && 0 === rtRows($pdo, 'tasks') - 1);
+
 // The main server: the same calls write directly and send nothing.
 NodeWrites::useForTest(rtClient($keyFile), false);
 $GLOBALS['sent'] = [];

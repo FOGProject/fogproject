@@ -59,14 +59,15 @@ const MASTER_ONLY = [
  * `route` true: the file asks NodeWrites::route() before a write that a node
  * can reach. The reason names each write that is not routed. "GAP" marks a
  * write that a node's boot.php can reach and that is not routed yet: it fails
- * on a node's SELECT-only account.
+ * on a node's SELECT-only account. No entry is a GAP now.
  */
 const WIDENED = [
     // Routed in this round (ADR 0061).
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
-    'web/src/Boot/IpxeBootMenu.php' => [7, true, 'routed: hostBoot (arch, Secure Boot state). GAP, not routed: the iPXE product record (Ipxe), the product key change, the mok-pending stamp, and the two inventory identity writes'],
+    'web/src/Boot/IpxeBootMenu.php' => [7, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The product key change is not routed: it needs an account that only the main server can check, so keyset() refuses on a node'],
+    'web/src/TaskHandling/BootToken.php' => [3, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
@@ -84,7 +85,7 @@ const WIDENED = [
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
     'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
-    'web/src/Net/NodeReportOps.php' => [4, false, 'nodereport.php, main server: the writes a node asks for'],
+    'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
     // The fog-client agent API: its server address is the main server.
@@ -108,9 +109,9 @@ const WIDENED = [
     'web/src/Agent/Token.php' => [2, false, 'the agent API, main server'],
     'web/src/Agent/UserSessions.php' => [7, false, 'the agent API, main server'],
     'web/src/Agent/WakeRelay.php' => [3, false, 'the agent API, main server'],
-    // GAP: the iPXE boot menu of a node reaches these, and they are not routed.
-    'web/src/Boot/Registration.php' => [8, false, 'GAP: host registration from the iPXE menu of a node writes hosts, inventory and tasks'],
-    'web/src/TaskHandling/BootToken.php' => [3, false, 'GAP: the boot token of a task is written by the iPXE menu of a node (its arm() call is routed)'],
+    // Registration runs only in service/auto.register.php and service/man.hostexists.php:
+    // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
+    'web/src/Boot/Registration.php' => [8, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
 ];
 
 $files = [];
@@ -239,7 +240,12 @@ foreach ([
     'web/src/Net/ContentEndpoint.php' => ["'op' => 'snapinStart'"],
     'web/src/Boot/BootMenuBase.php' => ["'op' => 'taskBind'"],
     'web/src/Net/TaskBootArm.php' => ["'op' => 'bootArm'"],
-    'web/src/Boot/IpxeBootMenu.php' => ["'arch' => \$raw", "'sbstate' => \$state"],
+    'web/src/Boot/IpxeBootMenu.php' => [
+        "'arch' => \$raw", "'sbstate' => \$state", "'op' => 'ipxeLog'", "'op' => 'hostMok'",
+        "'op' => 'hostIdentity', 'host' => \$hostID, 'create' => true",
+        "'op' => 'hostIdentity', 'host' => \$hostID, 'create' => false",
+    ],
+    'web/src/TaskHandling/BootToken.php' => ["'op' => 'bootToken'"],
 ] as $short => $needles) {
     $src = (string)file_get_contents($root . '/' . $short);
     foreach ($needles as $needle) {
@@ -247,6 +253,14 @@ foreach ([
             $fail[] = "$short does not route $needle through NodeWrites";
         }
     }
+}
+// The product key change needs an account only the main server can check: on a
+// node, keyset() refuses before the write.
+$menu = (string)file_get_contents($root . '/web/src/Boot/IpxeBootMenu.php');
+$posActive = strpos($menu, 'if (NodeWrites::active()) {');
+$posKey = strpos($menu, "['productKey' => self::productKeyFormat(\$key)]");
+if (false === $posActive || false === $posKey || $posActive > $posKey) {
+    $fail[] = 'IpxeBootMenu::keyset() writes the product key without refusing on a storage node first';
 }
 // The multicast daemon reaches the session only through MulticastSessionWrites.
 foreach (['web/src/Service/MulticastTask.php', 'web/src/Service/MulticastManager.php'] as $short) {

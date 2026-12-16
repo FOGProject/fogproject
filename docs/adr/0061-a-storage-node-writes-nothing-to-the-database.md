@@ -92,6 +92,38 @@ and fail on a node: see "Known gaps".
     time. It is not tied to a task: a host that boots with no task still
     reports its architecture. Both values are advisory (ADR 0029), and any
     unauthenticated request to `boot.php` writes them today.
+  - `ipxeLog`: the iPXE product record of a boot. The values are strings of 255
+    bytes at most with no control byte. The main server takes the MAC from the
+    host the node names (host 0 records none), so a node cannot invent one.
+  - `hostMok`: the mok-pending record of a host. The certificate must be a
+    SHA-256 fingerprint in its canonical form, the host must exist, and the
+    main server stamps the time. A record that already confirms the same
+    certificate stays, as in the menu. Advisory, as `hostBoot` is (ADR 0029).
+  - `hostIdentity`: the firmware identity of a booting host. Every value must
+    pass `SmbiosIdentity::storable()` unchanged. `create` makes the inventory
+    row of a host that has none and is refused when a row exists. An update
+    needs the row, and a serial or the asset tag fills an empty field only.
+    The UUID and the memory fingerprint replace, as on the main server.
+  - `bootToken`: `BootToken::issue()` for a hostless deploy (type 1) or
+    multicast join (type 8, with its session). No task exists yet, so the rule
+    is on what the task would use: the node is enabled and its group holds a
+    node of N, the image is in that group, and a join names a session of that
+    group and image. The main server saves the task, mints the token and
+    answers the raw token once. It stores only the hash. The request carries
+    the type, the image, the node, the session, the MAC, the menu user and the
+    booting address. The answer carries the token and nothing else. The token
+    goes on the kernel line to FOS, as it does when the main server renders
+    the menu.
+  - The product key change (`keyset()`) is not an operation. The main server
+    applies it only for an account that signed in on that request, with
+    `host.edit`, the menu password and the site scope, and only the main
+    server can check the account. A node would have to forward the password,
+    and no operation does. On a node `keyset()` logs one line and answers
+    "Failed to change key". An admin sets the key from the main server.
+  - Registration (`Registration.php`) is not an operation. It runs in
+    `service/auto.register.php` and `service/man.hostexists.php`, which are
+    FOS endpoints. FOS takes `web=` from the kernel line, and the line names
+    the main server (`FosTlsPin`). No path of `boot.php` builds it.
   - Each operation checks its fields. An unknown field is refused.
 - **D4. A 404 falls back for one release (#2988).** A 404 from the main server
   means it is older than the node and has no `nodereport.php`. The write then
@@ -123,12 +155,16 @@ A stolen node can still:
 - write hash and sync rows for its targets (the target rule above);
 - cancel and complete its own multicast sessions;
 - bind an active task to itself, arm the boot of a task it serves, and record
-  an architecture or a Secure Boot word for any host;
-- reach boot-menu writes that are not routed yet and fail on its `SELECT`-only
-  account: host registration from the iPXE menu, the boot token of a task, the
-  iPXE product record, the product key change, the mok-pending stamp and the
-  inventory identity write. Each is listed in
-  `tests/node-side-code-writes-nothing.test.php`;
+  an architecture, a Secure Boot word, an iPXE product record, a mok-pending
+  stamp or a firmware identity for any host (all advisory, and any request to
+  `boot.php` can write them today);
+- issue hostless deploy and join tasks for images of its own groups. The
+  main server's own `boot.php` does the same for any client that passes the
+  menu login or the boot PIN. A node never receives a token it did not ask
+  for, and the main server keeps only the hash;
+- not change a product key: that menu action fails closed on a node. A site
+  node of another group than the image (a network scope node) also fails
+  closed on `bootToken`, and the machine boots without a token;
 - register a new record at its own address, change its own credentials and its
   own pin (ADR 0060).
 

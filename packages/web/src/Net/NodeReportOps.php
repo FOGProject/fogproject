@@ -16,17 +16,25 @@ namespace FOG\Net;
 use FOG\Agent\Snapins;
 use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
+use FOG\Base\SmbiosIdentity;
 use FOG\Boot\SecureBootState;
 use FOG\Items\Architecture;
 use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\Inventory;
+use FOG\Items\Ipxe;
 use FOG\Items\MulticastSession;
 use FOG\Items\SnapinTask;
+use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
+use FOG\Router\Route;
 use FOG\Service\MulticastSessionWrites;
+use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -68,6 +76,25 @@ use FOG\Util\ImageIntegrity;
  *  - hostBoot(host, arch, sbstate): the architecture name and the Secure Boot
  *    word of an iPXE boot, each checked against its enum. The main server
  *    stamps the time. The host must exist.
+ *  - ipxeLog(host, product, manufacturer, file, version): the iPXE product
+ *    record that boot.php keeps. Strings of at most 255 printable bytes. The
+ *    main server takes the MAC from the host (host 0 records none).
+ *  - hostMok(host, cert): the mok-pending record of a host. cert is a SHA-256
+ *    fingerprint in its canonical form. The main server stamps the time, and
+ *    never replaces a record that confirms the same certificate.
+ *  - hostIdentity(host, create, values): the firmware identity of a host
+ *    (sysuuid, sysserial, mbserial, caseasset, memserials). The values must
+ *    pass SmbiosIdentity::storable() unchanged. create makes the inventory
+ *    row of a host that has none; otherwise the row must exist, and a serial
+ *    or the asset tag only fills a gap.
+ *  - bootToken(type, image, node, mac, who, mc, ip): BootToken::issue() for
+ *    a hostless deploy (type 1) or multicast join (type 8, with the session
+ *    mc). The node is enabled and in a group that holds a node of N, and the
+ *    image is in that group (the session is of that group and image). The
+ *    main server mints the token. The answer carries only `token`, the raw
+ *    value the menu puts on the kernel line; the main server keeps sha256.
+ *    The product key change of the menu is not an operation: it needs an
+ *    account that only the main server can check.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -139,6 +166,14 @@ class NodeReportOps extends FOGBase
                 return self::_bootArm($op, $nodes);
             case 'hostBoot':
                 return self::_hostBoot($op);
+            case 'ipxeLog':
+                return self::_ipxeLog($op);
+            case 'hostMok':
+                return self::_hostMok($op);
+            case 'hostIdentity':
+                return self::_hostIdentity($op);
+            case 'bootToken':
+                return self::_bootToken($op, $nodes);
         }
         return null;
     }
@@ -387,6 +422,219 @@ class NodeReportOps extends FOGBase
         return (new HostManager())->update(['id' => $id], '', $set)
             ? self::yes(true)
             : self::no('the write failed');
+    }
+
+    /**
+     * Operation ipxeLog: the iPXE product record of a boot. The values are
+     * checked for length and control bytes only, as they are free text from
+     * the firmware. The MAC is the one of the host; the node sends no MAC.
+     *
+     * @param array $op The operation.
+     *
+     * @return array
+     */
+    private static function _ipxeLog(array $op): array
+    {
+        $host = self::int($op['host'] ?? null, 0);
+        if (!self::_only($op, ['op', 'host', 'product', 'manufacturer', 'file', 'version']) || null === $host) {
+            return self::no();
+        }
+        $f = [];
+        foreach (['product', 'manufacturer', 'file', 'version'] as $key) {
+            $v = $op[$key] ?? null;
+            if (!is_string($v) || 1 !== preg_match('/^[^\x00-\x1f\x7f]{0,255}$/', $v)) {
+                return self::no();
+            }
+            $f[$key] = $v;
+        }
+        $mac = '';
+        if ($host > 0) {
+            $Host = new Host($host);
+            if (!$Host->isValid()) {
+                return self::no();
+            }
+            $mac = $Host->get('mac')->__toString();
+        }
+        $ids = Route::getIds('ipxe', ['file' => $f['file'], 'product' => $f['product'], 'manufacturer' => $f['manufacturer'], 'mac' => $mac]);
+        $id = count($ids ?: []) ? max($ids) : 0;
+        $saved = (new Ipxe($id))
+            ->set('product', $f['product'])
+            ->set('manufacturer', $f['manufacturer'])
+            ->set('mac', $mac)
+            ->set('success', 1)
+            ->set('failure', 0)
+            ->set('file', $f['file'])
+            ->set('version', $f['version'])
+            ->save();
+        return $saved ? self::yes(true) : self::no('the write failed');
+    }
+
+    /**
+     * Operation hostMok: the mok-pending record of a host that opened
+     * MokManager. The certificate is a canonical SHA-256 fingerprint, and the
+     * time is the main server's. A record that already confirms this
+     * certificate is left alone, as the menu leaves it alone.
+     *
+     * @param array $op The operation.
+     *
+     * @return array
+     */
+    private static function _hostMok(array $op): array
+    {
+        $id = self::int($op['host'] ?? null, 1);
+        $cert = $op['cert'] ?? null;
+        if (!self::_only($op, ['op', 'host', 'cert']) || null === $id
+            || !is_string($cert) || '' === SecureBootState::normalizeFingerprint($cert)
+            || SecureBootState::normalizeFingerprint($cert) !== $cert
+        ) {
+            return self::no();
+        }
+        $Host = new Host($id);
+        if (!$Host->isValid()) {
+            return self::no();
+        }
+        if (SecureBootState::FRESH === SecureBootState::enrollmentFreshness($Host->get('sbenrollcert'), $cert)
+            && 'mok-pending' !== (string)$Host->get('sbenrollvia')
+        ) {
+            return self::yes(false);
+        }
+        return (new HostManager())->update(
+            ['id' => $id],
+            '',
+            [
+                'sbenrolled' => self::niceDate()->format('Y-m-d H:i:s'),
+                'sbenrollvia' => 'mok-pending',
+                'sbenrollcert' => $cert,
+            ]
+        ) ? self::yes(true) : self::no('the write failed');
+    }
+
+    /**
+     * Operation hostIdentity: the firmware identity of a booting host, into
+     * its inventory row. Every value must pass SmbiosIdentity::storable()
+     * unchanged. With `create` the row is made, and the host must have none.
+     * Without it the row must exist, and a serial or the asset tag is written
+     * only where the stored one is empty. The UUID and the memory fingerprint
+     * replace, as they do on the main server.
+     *
+     * @param array $op The operation.
+     *
+     * @return array
+     */
+    private static function _hostIdentity(array $op): array
+    {
+        $id = self::int($op['host'] ?? null, 1);
+        $create = $op['create'] ?? null;
+        $values = $op['values'] ?? null;
+        if (!self::_only($op, ['op', 'host', 'create', 'values']) || null === $id || !is_bool($create)
+            || !is_array($values) || [] === $values
+            || count(array_diff(array_keys($values), SmbiosIdentity::FIELDS)) > 0
+        ) {
+            return self::no();
+        }
+        $keep = SmbiosIdentity::storable($values);
+        ksort($keep);
+        $sorted = $values;
+        ksort($sorted);
+        if ($keep !== $sorted) {
+            return self::no();
+        }
+        $Host = new Host($id);
+        if (!$Host->isValid()) {
+            return self::no();
+        }
+        $Inventory = $Host->get('inventory');
+        if ($create) {
+            if ($Inventory->isValid()) {
+                return self::no();
+            }
+            $New = (new Inventory())->set('hostID', $id);
+            foreach ($values as $field => $value) {
+                $New->set($field, $value);
+            }
+            return $New->save() ? self::yes(true) : self::no('the write failed');
+        }
+        if (!$Inventory->isValid()) {
+            return self::no();
+        }
+        $write = [];
+        foreach ($values as $field => $value) {
+            if (in_array($field, ['sysserial', 'mbserial', 'caseasset'], true)
+                && '' !== SmbiosIdentity::canonicalize($Inventory->get($field))
+            ) {
+                return self::no();
+            }
+            $write[$field] = $value;
+        }
+        return $Inventory->getManager()->update(['hostID' => $id], '', $write)
+            ? self::yes(true)
+            : self::no('the write failed');
+    }
+
+    /**
+     * Operation bootToken: BootToken::issue() for a hostless deploy or join.
+     * No task exists yet, so the rule is on what the task would use: the node
+     * is enabled and its group holds a node of N, and the image is in that
+     * group. A join names its session, which must be of that group and image.
+     * The main server mints the token and answers it once; it stores only the
+     * hash.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array token is the raw token for the kernel line
+     */
+    private static function _bootToken(array $op, array $nodes): array
+    {
+        $type = self::int($op['type'] ?? null, 1);
+        $image = self::int($op['image'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
+        $mc = self::int($op['mc'] ?? null, 0);
+        $mac = $op['mac'] ?? null;
+        $who = $op['who'] ?? null;
+        $ip = $op['ip'] ?? null;
+        if (!self::_only($op, ['op', 'type', 'image', 'node', 'mc', 'mac', 'who', 'ip'])
+            || null === $image || null === $node || null === $mc
+            || !in_array($type, [1, 8], true) || (8 === $type) !== ($mc > 0)
+            || !is_string($mac) || 1 !== preg_match('/^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$/', $mac)
+            || !is_string($who) || strlen($who) > 200
+            || !is_string($ip) || ('' !== $ip && false === filter_var($ip, FILTER_VALIDATE_IP))
+        ) {
+            return self::no();
+        }
+        $db = self::$DB->link();
+        $st = $db->prepare("SELECT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` = ? AND `ngmIsEnabled` = '1'");
+        $st->execute([$node]);
+        $group = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $group || !in_array((int)$group, self::_enabledGroups($nodes), true)) {
+            return self::no();
+        }
+        $st = $db->prepare('SELECT 1 FROM `imageGroupAssoc` WHERE `igaImageID` = ? AND `igaStorageGroupID` = ? LIMIT 1');
+        $st->execute([$image, (int)$group]);
+        $held = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $held) {
+            return self::no();
+        }
+        $Session = null;
+        if ($mc > 0) {
+            $st = $db->prepare('SELECT `msImage`, `msNFSGroupID` FROM `multicastSessions` WHERE `msID` = ?');
+            $st->execute([$mc]);
+            $row = $st->fetch(\PDO::FETCH_ASSOC);
+            $st->closeCursor();
+            if (false === $row || (int)$row['msImage'] !== $image || (int)$row['msNFSGroupID'] !== (int)$group) {
+                return self::no();
+            }
+            $Session = new MulticastSession($mc);
+        }
+        $Image = new Image($image);
+        $Node = new StorageNode($node);
+        if (!$Image->isValid() || !$Node->isValid() || (null !== $Session && !$Session->isValid())) {
+            return self::no();
+        }
+        $raw = BootToken::issue(new TaskType($type), $Image, $Node, $mac, $who, $Session, $ip);
+        return is_string($raw) ? self::yes(true, ['token' => $raw]) : self::no('the task was not saved');
     }
 
     /**
