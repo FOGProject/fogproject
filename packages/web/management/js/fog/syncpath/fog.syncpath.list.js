@@ -51,29 +51,35 @@
     // renders each card only for a user who holds snapin.view or image.view.
     // Each table has its own id, so its saved layout is its own and not the
     // sync items grid's.
-    function itemTable(selector, fileField, sub) {
+    function itemTable(selector, fileField, sub, withNewest) {
         if (!$(selector).length) {
             return;
+        }
+        var columns = [
+            {data: 'mainlink'},
+            {data: fileField},
+            {data: 'isEnabled'},
+            {data: 'toReplicate'},
+            {data: 'primarygroup'},
+            {data: 'othergroups'}
+        ];
+        // The Images card only (#2961): the group that holds the newest
+        // copy, empty when it is the primary group.
+        if (withNewest) {
+            columns.push({data: 'newestgroup'});
         }
         $(selector).registerTable(null, {
             order: [
                 [0, 'asc']
             ],
-            columns: [
-                {data: 'mainlink'},
-                {data: fileField},
-                {data: 'isEnabled'},
-                {data: 'toReplicate'},
-                {data: 'primarygroup'},
-                {data: 'othergroups'}
-            ],
+            columns: columns,
             rowId: 'id',
             columnDefs: [
                 {responsivePriority: -1, targets: 0},
                 {render: flag('isEnabled'), targets: 2},
                 {render: flag('toReplicate'), targets: 3},
                 // Built by the page, not a column of the table.
-                {orderable: false, targets: [4, 5]}
+                {orderable: false, targets: withNewest ? [4, 5, 6] : [4, 5]}
             ],
             processing: true,
             serverSide: true,
@@ -84,6 +90,6 @@
             }
         });
     }
-    itemTable('#syncpath-snapins', 'file', 'getSnapinList');
-    itemTable('#syncpath-images', 'path', 'getImageList');
+    itemTable('#syncpath-snapins', 'file', 'getSnapinList', false);
+    itemTable('#syncpath-images', 'path', 'getImageList', true);
 })(jQuery);

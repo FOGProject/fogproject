@@ -865,6 +865,15 @@ class Route extends FOGBase
         'image' => [
             'generation',
         ],
+        // The group that holds the newest copy of an image (#2961). Only a
+        // capture landing (ImageSource::promote()) sets it. A caller choosing
+        // it, over the API or by CSV import, would point replication at a
+        // group that never received the capture, and the next pass would
+        // copy old files over the new ones.
+        'imageassociation' => [
+            'newest',
+            'newestSince',
+        ],
         // The pin FOS checks a node's web certificate against (ADR 0046).
         // Only service/nodecert.php sets it, from the key it certified, so a
         // caller choosing it, over the API or by CSV import, could name a key

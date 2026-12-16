@@ -89,6 +89,11 @@ abstract class FOGReplicator extends FOGService
      *   enabledSetting  the settings key of a kind switch for this pass.
      *               A row with a value below 1 skips the pass and logs
      *               msg.kindOff; a missing row is on
+     *   isSource    the name of a static method of the model, called with
+     *               the group id and the item id, that answers true for the
+     *               group the item is copied from. Absent: getPrimaryGroup.
+     *               An image names isReplicationSource, the group that
+     *               holds the newest copy (#2961)
      *   skipItem    a callable taking an item id and answering true for an
      *               item the pass never copies. The row stays: a built-in
      *               sync item holds the group association that
@@ -513,9 +518,14 @@ abstract class FOGReplicator extends FOGService
             $this->_d('route'),
             ['id' => $itemIDs]
         ) : [];
+        // The static method of the model that answers "is this group the
+        // one the item is copied from?". An image names isReplicationSource
+        // (the group that holds the newest copy, else the primary group,
+        // #2961). Everything else keeps the primary group.
+        $sourceMethod = ($this->_current ?: $this->descriptor())['isSource'] ?? 'getPrimaryGroup';
         foreach ($Items as $Item) {
             $model = $this->_modelClass();
-            if (!$model::getPrimaryGroup($myStorageGroupID, $Item->id)) {
+            if (!$model::{$sourceMethod}($myStorageGroupID, $Item->id)) {
                 self::outall(
                     sprintf(
                         ' | %s: %s',
@@ -523,12 +533,45 @@ abstract class FOGReplicator extends FOGService
                         $Item->name
                     )
                 );
-                self::outall(
-                    sprintf(
-                        ' | %s.',
-                        _('This is not the primary group')
-                    )
-                );
+                // When the group that holds the newest copy is not the
+                // primary group, say which one it is. Otherwise the line is
+                // the one the log always had.
+                $sourceGroupID = 'getPrimaryGroup' === $sourceMethod
+                    ? 0
+                    : $model::replicationSourceGroupID((int)$Item->id);
+                if ($sourceGroupID > 0
+                    && !$model::getPrimaryGroup($sourceGroupID, $Item->id)
+                ) {
+                    $SourceGroup = Route::getItem('storagegroup', $sourceGroupID);
+                    self::outall(
+                        sprintf(
+                            ' | %s.',
+                            sprintf(
+                                _('Group %s holds the newest copy'),
+                                addcslashes(
+                                    (string)($SourceGroup ? $SourceGroup->name : $sourceGroupID),
+                                    "\0..\37\177"
+                                )
+                            )
+                        )
+                    );
+                } else {
+                    self::outall(
+                        sprintf(
+                            ' | %s.',
+                            _('This is not the primary group')
+                        )
+                    );
+                }
+                // A group pass that began while this group was the source
+                // keeps copying old files over the new capture. Stop it now,
+                // not at its end (#2961).
+                if ('getPrimaryGroup' !== $sourceMethod) {
+                    $this->stopTransfers(
+                        'group',
+                        $this->_d('model') . ':' . $Item->name
+                    );
+                }
                 continue;
             }
             $Obj = $this->_newItem($Item->id);

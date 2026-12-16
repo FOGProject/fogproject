@@ -124,7 +124,7 @@ $fixture = [
     'hostMAC' => [$macRow],
     'images' => [$imageRow],
     'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7,
-        'igaStorageGroupID' => 3, 'igaPrimary' => 1]],
+        'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null]],
     'nfsGroups' => [row('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
     'nfsGroupMembers' => [row('StorageNode', ['ngmID' => 5,
         'ngmMemberName' => 'master', 'ngmGroupID' => 3, 'ngmIsMasterNode' => 1,
@@ -240,6 +240,10 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
         if (preg_match('/^:?where_0_\d+$/', $key)) {
             $listedHosts[] = (int)$val;
         }
+    }
+    if ('tasks' === $table && false !== strpos($sql, 'AS `hname`')) {
+        // ImageSource::activeCapture() (#2961): no other capture of the image.
+        return [];
     }
     if ('tasks' === $table) {
         // Active tasks come from two pools. A query for the snapin task

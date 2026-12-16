@@ -203,6 +203,11 @@ class Audit extends FOGBase
     const IMAGE_GENERATION_DELETE_REQUESTED = 'image.generation.delete.requested';
     // The same, for a protect, an unprotect or a label (S5).
     const IMAGE_GENERATION_UPDATE_REQUESTED = 'image.generation.update.requested';
+    // An administrator settles a landing that never confirmed (#2961): the
+    // branch copy is confirmed as the newest, or the primary copy is used
+    // again. The subject is the image; the text names the group.
+    const IMAGE_NEWEST_COPY_CONFIRMED = 'image.newestcopy.confirmed';
+    const IMAGE_NEWEST_COPY_PRIMARY_USED = 'image.newestcopy.primary';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

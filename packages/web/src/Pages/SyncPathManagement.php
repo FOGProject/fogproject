@@ -21,6 +21,7 @@ use FOG\Items\SyncPath;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -167,7 +168,8 @@ class SyncPathManagement extends FOGPage
                     . 'Sync service copies them.'
                 ),
                 'syncpath-images',
-                _('Path')
+                _('Path'),
+                true
             );
         }
     }
@@ -183,11 +185,17 @@ class SyncPathManagement extends FOGPage
      * @param string $help     the help line under the title
      * @param string $tableId  the id of the grid
      * @param string $fileHead the header of the second column
+     * @param bool   $withNewest add the Newest Copy column (images only)
      *
      * @return string
      */
-    private function _itemCard($title, $help, $tableId, $fileHead)
-    {
+    private function _itemCard(
+        $title,
+        $help,
+        $tableId,
+        $fileHead,
+        $withNewest = false
+    ) {
         $savedHeader = $this->headerData;
         $savedAttributes = $this->attributes;
         $this->headerData = [
@@ -199,6 +207,12 @@ class SyncPathManagement extends FOGPage
             _('Other Storage Groups')
         ];
         $this->attributes = [[], [], [], [], [], []];
+        // The Images card has a column for the group that holds the newest
+        // copy when it is not the primary group (#2961).
+        if ($withNewest) {
+            $this->headerData[] = _('Newest Copy');
+            $this->attributes[] = [];
+        }
         $header = $this->buildHeaderRow();
         $this->headerData = $savedHeader;
         $this->attributes = $savedAttributes;
@@ -285,15 +299,23 @@ class SyncPathManagement extends FOGPage
      * @param string $assocRoute the route of the item's group association
      * @param string $idKey      the association field that holds the item id
      * @param string $fileField  the row field that holds the file or path
+     * @param bool   $withNewest add the newestgroup field (images only)
      *
      * @return void
      */
-    private static function _itemList($node, $assocRoute, $idKey, $fileField)
-    {
+    private static function _itemList(
+        $node,
+        $assocRoute,
+        $idKey,
+        $fileField,
+        $withNewest = false
+    ) {
         Authorization::requirePagePermission($node, 'list');
         header('Content-type: application/json');
         Route::listem($node);
         $data = json_decode(Route::getData());
+        // One read for the page: the images whose landing never confirmed.
+        $stuckImages = $withNewest ? ImageSource::stuckLandingImageIDs() : [];
         foreach ((array)$data->data as &$row) {
             // _groupCells() casts both lists to int.
             $groups = (array)Route::getIds(
@@ -310,6 +332,41 @@ class SyncPathManagement extends FOGPage
                 'storagegroupID'
             );
             self::_groupCells($row, $groups, $flagged);
+            // An image is copied from the group with its newest copy when a
+            // capture landed outside the primary group (#2961). The Primary
+            // column keeps the real primary group; this is its own field,
+            // set only when the newest copy is in another group. The flag
+            // is 1 (landed) or 2 (landing).
+            if ($withNewest) {
+                $row->newestgroup = '';
+                $newest = array_map(
+                    'intval',
+                    (array)Route::getIds(
+                        $assocRoute,
+                        [
+                            $idKey => $row->id,
+                            'newest' => [1, 2]
+                        ],
+                        'storagegroupID'
+                    )
+                );
+                $primaryIDs = array_map('intval', $flagged);
+                foreach ($newest as $groupID) {
+                    if (!in_array($groupID, $primaryIDs, true)) {
+                        $row->newestgroup = \Initiator::e(
+                            (string)(new StorageGroup($groupID))->get('name')
+                        );
+                        // A landing that never confirmed (#2961) says so.
+                        if (in_array((int)$row->id, $stuckImages, true)) {
+                            $row->newestgroup = sprintf(
+                                _('%s (landing not confirmed)'),
+                                $row->newestgroup
+                            );
+                        }
+                        break;
+                    }
+                }
+            }
             $row->{$fileField} = \Initiator::e(
                 (string)($row->{$fileField} ?? '')
             );
@@ -325,17 +382,18 @@ class SyncPathManagement extends FOGPage
      * permission of the image list (#2336 step 5). requirePagePermission()
      * refuses the way every page refuses (403 JSON) and writes the audit row.
      *
-     * The Primary column shows the stored primary flag, which is what the
-     * service copies from. An image with groups and no flag shows None. The
-     * association table is read directly because Image::getPrimaryGroup()
-     * and Image::getStorageGroup() write a row when an image has none, and a
-     * list must not write.
+     * The Primary column shows the stored primary flag. An image with groups
+     * and no flag shows None. The Newest copy column names the group that
+     * holds the newest copy when a capture landed outside the primary group
+     * (#2961), and is empty otherwise. The association table is read
+     * directly because Image::getPrimaryGroup() and Image::getStorageGroup()
+     * write a row when an image has none, and a list must not write.
      *
      * @return void
      */
     public function getImageList()
     {
-        self::_itemList('image', 'imageassociation', 'imageID', 'path');
+        self::_itemList('image', 'imageassociation', 'imageID', 'path', true);
     }
     /**
      * The help text under the path input, on the create and edit forms.
