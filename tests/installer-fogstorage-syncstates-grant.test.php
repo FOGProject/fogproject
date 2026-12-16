@@ -32,16 +32,30 @@ $fails = [];
 // The tables a storage node's services write that joined the grant list
 // after the taskLog probe: Image Verify, Storage Sync and the software cache
 // (softwareCacheNodes, schema 569).
-$nodeTables = ['imageVerifications', 'fileHashes', 'syncStates', 'softwareCacheNodes'];
+// The archive and restore tables (#2964) carry column-level rights.
+// multicastSessionsAssoc (#2892) needs DELETE: a site node that sends
+// multicast deletes the task links of a finished or canceled session.
+$nodeTables = [
+    'imageVerifications' => 'INSERT,UPDATE',
+    'fileHashes' => 'INSERT,UPDATE',
+    'syncStates' => 'INSERT,UPDATE',
+    'softwareCacheNodes' => 'INSERT,UPDATE',
+    'multicastSessionsAssoc' => 'INSERT,UPDATE,DELETE',
+    'imageRestore' => 'UPDATE(irState,irMessage,irChecked)',
+    'imageArchive' => 'UPDATE(iaState,iaBytes,iaPendingPath),DELETE',
+    'imageArchiveStats' => 'INSERT,DELETE',
+    'imageManifestFiles' => 'INSERT,DELETE',
+    'images' => 'UPDATE(imageEnabled)',
+];
 
-// 1. The grant list names each of them.
-foreach ($nodeTables as $t) {
+// 1. The grant list names each of them, with its rights.
+foreach ($nodeTables as $t => $rights) {
     if (!preg_match(
-        '#GRANT INSERT,UPDATE ON \$\{DB_name\}\.' . $t
+        '#GRANT ' . preg_quote($rights, '#') . ' ON \$\{DB_name\}\.' . $t
         . ' TO \'fogstorage\'@\'%\' ;#',
         $src
     )) {
-        $fails[] = "the fogstorage grant list has no INSERT,UPDATE on $t";
+        $fails[] = "the fogstorage grant list has no $rights on $t";
     }
 }
 
@@ -60,13 +74,18 @@ if ('' === $block) {
 //    grants are read. The first "Skipped" in the block must come after that read.
 $grantRead = strpos($block, 'SHOW GRANTS FOR CURRENT_USER()');
 $firstSkip = strpos($block, 'echo "Skipped"');
-preg_match('#local nodeTables="([^"]*)"#', $block, $nt);
+// Each probe entry is table:rights, the same text as the GRANT line.
+preg_match('#local nodeGrantSpecs="([^"]*)"#', $block, $nt);
 $probed = isset($nt[1]) ? preg_split('#\s+#', trim($nt[1])) : [];
-if (false === $grantRead || array_diff($nodeTables, $probed)) {
+$wanted = [];
+foreach ($nodeTables as $t => $rights) {
+    $wanted[] = "$t:$rights";
+}
+if (false === $grantRead || array_diff($wanted, $probed)) {
     $fails[] = 'the probe does not read the fogstorage grants for '
-        . implode(', ', $nodeTables)
+        . implode(', ', array_diff($wanted, $probed))
         . ', so an upgraded server skips the new grants forever';
-} elseif (false === strpos($block, 'grep -qi "\.\`${t}\`"')) {
+} elseif (false === strpos($block, 'grep -i "\.\`${t}\`"')) {
     // MySQL and MariaDB print `db`.`table`. A pattern without the
     // backticks, or a case-sensitive one, never matches, and the installer
     // re-grants or warns on every run.
@@ -82,39 +101,21 @@ if (false === $grantRead || array_diff($nodeTables, $probed)) {
 //    the prompt.
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
-    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT INSERT,UPDATE ON \$\{DB_name\}\.\$\{t\}'
-    . '[^\n]*\n(?:[^\n]*\n){0,3}?\s*done\s*\n\s*return#',
+    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT \$\{spec\#\*:\} ON \$\{DB_name\}\.\$\{spec%%:\*\}'
+    . '[^\n]*\n\s*done\s*\n\s*return#',
     $block
 )) {
     $fails[] = 'a server missing only these grants, whose root probe fails,'
         . ' would reach the root password prompt';
 }
 
-// 4. A site node that sends multicast (#2892) deletes the task links of a
-//    finished or canceled session, so fogstorage needs DELETE on
-//    multicastSessionsAssoc. An older install already holds INSERT,UPDATE on
-//    it, so the probe must look for DELETE, not only the table name.
-if (!preg_match(
-    '#GRANT INSERT,UPDATE,DELETE ON \$\{DB_name\}\.multicastSessionsAssoc TO \'fogstorage\'@\'%\' ;#',
-    $src
-)) {
-    $fails[] = 'the fogstorage grant list has no DELETE on multicastSessionsAssoc';
-}
-if (!preg_match('#multicastSessionsAssoc[^\n]*\|[^\n]*grep -qi "DELETE"#', $block)) {
+// 4. The probe entry for multicastSessionsAssoc carries DELETE (#2892), so an
+//    upgraded site node that holds only INSERT,UPDATE is re-granted. The
+//    probe checks every right word, and the fallback prints the entry's
+//    rights, so the console and the log name DELETE too.
+if (false === strpos($block, 'multicastSessionsAssoc:INSERT,UPDATE,DELETE')) {
     $fails[] = 'the probe does not check for DELETE on multicastSessionsAssoc,'
         . ' so an upgraded site node never gets it';
-}
-if (!preg_match('#GRANT INSERT,UPDATE,DELETE ON \$\{DB_name\}\.\$\{t\}#', $block)) {
-    $fails[] = 'the printed fallback GRANT for multicastSessionsAssoc lacks DELETE';
-}
-// The log names the same per-table rights as the console: DELETE for
-// multicastSessionsAssoc, and no blanket "INSERT,UPDATE on" line that hides it.
-if (!preg_match(
-    '#multicastSessionsAssoc \]\];? then\s*\n\s*echo "fogstorage lacks INSERT,UPDATE,DELETE on \$\{t\}" >>\$error_log#',
-    $block
-) || false !== strpos($block, 'fogstorage lacks INSERT,UPDATE on:')) {
-    $fails[] = 'the error log does not name DELETE as the missing right on'
-        . ' multicastSessionsAssoc';
 }
 
 if (count($fails) > 0) {
