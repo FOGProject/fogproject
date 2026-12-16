@@ -872,6 +872,7 @@ class Route extends FOGBase
         // copy old files over the new ones.
         'imageassociation' => [
             'newest',
+            'newestSince',
         ],
         // The pin FOS checks a node's web certificate against (ADR 0046).
         // Only service/nodecert.php sets it, from the key it certified, so a

@@ -558,5 +558,30 @@ return [
                 ];
             },
         ],
+        [
+            // The database time a landing flag (igaNewest = 2) was written
+            // (#2961). A 2 older than 15 minutes with no capture pending is
+            // a stuck landing: the replicator logs it and the image page
+            // offers two actions. NULL for every row, so no data is written
+            // and no image changes on upgrade. The ALTER reads
+            // information_schema first, so a second run changes nothing.
+            'id' => 'gh2961-image-newest-since',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('imageGroupAssoc', 'igaNewestSince')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `imageGroupAssoc` "
+                            . "ADD COLUMN `igaNewestSince` datetime DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

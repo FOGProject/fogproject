@@ -1254,6 +1254,7 @@ class TaskQueue extends TaskingElement
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
             $promotedFrom = null;
+            $promotedFlag = 0;
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
@@ -1287,7 +1288,7 @@ class TaskQueue extends TaskingElement
             if (!Outbox::transition(
                 $this->Task,
                 Outbox::TASK_COMPLETED,
-                function () use ($isCapture, $landGroup, &$promotedFrom) {
+                function () use ($isCapture, $landGroup, &$promotedFrom, &$promotedFlag) {
                     $saved = $this->Task->save();
                     // The newest-copy flag is written in the transaction that
                     // completes the capture task, so a task is never Complete
@@ -1297,7 +1298,8 @@ class TaskQueue extends TaskingElement
                     if ($saved && $isCapture) {
                         $promotedFrom = ImageSource::promote(
                             (int)$this->Image->get('id'),
-                            $landGroup
+                            $landGroup,
+                            $promotedFlag
                         );
                     }
                     return $saved;
@@ -1324,7 +1326,8 @@ class TaskQueue extends TaskingElement
                             ImageSource::revert(
                                 (int)$this->Image->get('id'),
                                 $promotedFrom,
-                                $landGroup
+                                $landGroup,
+                                $promotedFlag
                             );
                         } catch (\Throwable $revertError) {
                             self::logFault(

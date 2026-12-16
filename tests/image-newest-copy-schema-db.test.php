@@ -143,4 +143,33 @@ $flag = $pdo->query(
 )->fetchColumn();
 $t->check('a set flag survives the second run', '1' === (string)$flag);
 
+// --- gh2961-image-newest-since: igaNewestSince datetime NULL ------------------
+$t->check('the since step is shipped, after the flag step', (function () use ($steps) {
+    $ids = array_keys($steps);
+    $a = array_search('gh2961-image-newest-copy', $ids, true);
+    $b = array_search('gh2961-image-newest-since', $ids, true);
+    return false !== $b && false !== $a && $b > $a;
+})());
+$t->check('(*) the since step runs on the shape without the column', [] === $runStep('gh2961-image-newest-since'));
+$sinceShape = $show();
+$t->check('the since step runs a second time with no error and no change', [] === $runStep('gh2961-image-newest-since') && $sinceShape === $show());
+$q->execute(['imageGroupAssoc', 'igaNewestSince']);
+$since = $q->fetch(\PDO::FETCH_ASSOC);
+$t->check(
+    'igaNewestSince is datetime, nullable, default NULL',
+    is_array($since) && 'datetime' === $since['COLUMN_TYPE'] && 'YES' === $since['IS_NULLABLE'] && null === $since['COLUMN_DEFAULT']
+);
+$t->check(
+    'the manifest has igaNewestSince as datetime DEFAULT NULL, in columns and in create',
+    'datetime DEFAULT NULL' === ($manifest['tables']['imageGroupAssoc']['columns']['igaNewestSince'] ?? null)
+    && false !== strpos($manifest['tables']['imageGroupAssoc']['create'], '`igaNewestSince` datetime DEFAULT NULL')
+);
+$t->check(
+    'every row reads NULL for the new column',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaNewestSince` IS NOT NULL')->fetchColumn()
+);
+$pdo->exec("UPDATE `imageGroupAssoc` SET `igaNewestSince` = '2026-12-16 10:00:00' WHERE `igaImageID` = 1 AND `igaStorageGroupID` = 2");
+$t->check('the since step with the column present changes nothing and keeps a time', [] === $runStep('gh2961-image-newest-since')
+    && '2026-12-16 10:00:00' === (string)$pdo->query('SELECT `igaNewestSince` FROM `imageGroupAssoc` WHERE `igaImageID` = 1 AND `igaStorageGroupID` = 2')->fetchColumn());
+
 $t->finish();

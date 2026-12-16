@@ -88,7 +88,7 @@ $fixture = [
         'imageTypeName' => 'Single Disk', 'imageTypeValue' => 1,
         'imagePartitionTypeName' => 'Everything', 'imagePartitionTypeValue' => 1])],
     'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7,
-        'igaStorageGroupID' => 3, 'igaPrimary' => 1]],
+        'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null]],
     'nfsGroups' => [row('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
     'nfsGroupMembers' => [row('StorageNode', ['ngmID' => 5,
         'ngmMemberName' => 'master', 'ngmGroupID' => 3, 'ngmIsMasterNode' => 1,

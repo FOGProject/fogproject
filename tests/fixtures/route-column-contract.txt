@@ -312,6 +312,7 @@ imageassociation	4	igaStorageGroupID	storagegroupID	-	-
 imageassociation	5	igaStorageGroupID	storagegroupLink	f:node,relclass	storagegroup
 imageassociation	6	igaPrimary	primary	-	-
 imageassociation	7	igaNewest	newest	-	-
+imageassociation	8	igaNewestSince	newestSince	-	-
 imagepartitiontype	0	imagePartitionTypeID	id	-	-
 imagepartitiontype	1	imagePartitionTypeID	DT_RowId	f	-
 imagepartitiontype	2	imagePartitionTypeName	name	-	-

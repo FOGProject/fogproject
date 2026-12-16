@@ -41,10 +41,19 @@ use FOG\Items\TaskType;
  * handBack() clears only a 1, so the branch never hands the source back in
  * that window, when nothing is pending and the generation is unchanged. A
  * crash between the commit and landed(), a failed generation save, or a
- * revert() leaves 2: that group stays the source and never hands back until
- * the next capture of the image. Until then the primary group does not copy
- * the image out to the other groups. That is the safe side: a 1 could hand
- * back over a folder whose upload never moved.
+ * revert() of a 2 leaves a 2: that group stays the source, never hands back
+ * and the primary group does not copy the image out to the other groups. That
+ * is the safe side: a 1 could hand back over a folder whose upload never
+ * moved. revert() writes back the flag the previous group had, a 1 stays 1.
+ *
+ * A 2 is not left unseen. igaNewestSince is the database time promote() wrote
+ * the 2. A 2 older than STUCK_AFTER_MINUTES, with no capture pending, is a
+ * "stuck landing" (stuckLanding()): the replicator logs it each cycle, the
+ * image page and Storage Sync show "landing not confirmed", and the admin has
+ * two actions on the image's Storage Groups tab. confirmLanding() makes the
+ * branch copy the newest one (2 to 1, so it hands back). usePrimaryCopy()
+ * clears the flag so the primary group is the source again. Both are
+ * conditional on the row still being stuck.
  *
  * A capture that is queued, checked in or in progress, with its storage node
  * in a group, is "pending into" that group. It is derived from the task
@@ -59,6 +68,12 @@ use FOG\Items\TaskType;
  */
 class ImageSource extends FOGBase
 {
+    /**
+     * Minutes after which a landing flag (2) with no capture pending is
+     * stuck. A checkout's move runs inside one HTTP request, so no move is
+     * still running 15 minutes later.
+     */
+    public const STUCK_AFTER_MINUTES = 15;
     /**
      * The rows of an image's group associations.
      *
@@ -361,19 +376,26 @@ class ImageSource extends FOGBase
      *
      * The primary group clears every flag, because the primary group is the
      * source with none set. Any other group of the image gets the flag, set
-     * to 2 (landing), and every other row loses it. landed() turns the 2
-     * into 1 once the upload has moved and the generation is saved. Runs in
-     * the transaction that completes the capture task.
+     * to 2 (landing) with igaNewestSince at the database time, and every
+     * other row loses both. landed() turns the 2 into 1 once the upload has
+     * moved and the generation is saved. Runs in the transaction that
+     * completes the capture task.
      *
-     * @param int $imageID The image.
-     * @param int $groupID The group the capture landed in.
+     * @param int $imageID      The image.
+     * @param int $groupID      The group the capture landed in.
+     * @param int $previousFlag Out: the flag value (1 or 2) the previous
+     *                          group had, 0 when none. revert() takes it.
      *
      * @return int|null The group that held the flag before (0 for none), or
      *                  null when the image is not in that group. In that case
      *                  nothing changed.
      */
-    public static function promote(int $imageID, int $groupID): ?int
-    {
+    public static function promote(
+        int $imageID,
+        int $groupID,
+        int &$previousFlag = 0
+    ): ?int {
+        $previousFlag = 0;
         $rows = self::_rows($imageID);
         $found = false;
         foreach ($rows as $row) {
@@ -386,9 +408,15 @@ class ImageSource extends FOGBase
             return null;
         }
         $previous = self::_flagged($rows);
+        foreach ($rows as $row) {
+            if ((int)$row['gid'] === $previous) {
+                $previousFlag = (int)$row['newest'];
+            }
+        }
         if ($groupID === self::_primary($rows)) {
             self::$DB->query(
-                'UPDATE `imageGroupAssoc` SET `igaNewest` = 0 '
+                'UPDATE `imageGroupAssoc` SET `igaNewest` = 0, '
+                . '`igaNewestSince` = NULL '
                 . 'WHERE `igaImageID` = :image AND `igaNewest` <> 0',
                 [],
                 [':image' => $imageID]
@@ -397,9 +425,15 @@ class ImageSource extends FOGBase
         }
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = '
-            . 'IF(`igaStorageGroupID` = :group, 2, 0) WHERE `igaImageID` = :image',
+            . 'IF(`igaStorageGroupID` = :group, 2, 0), `igaNewestSince` = '
+            . 'IF(`igaStorageGroupID` = :groupsince, NOW(), NULL) '
+            . 'WHERE `igaImageID` = :image',
             [],
-            [':group' => $groupID, ':image' => $imageID]
+            [
+                ':group' => $groupID,
+                ':groupsince' => $groupID,
+                ':image' => $imageID
+            ]
         );
         return $previous;
     }
@@ -429,37 +463,49 @@ class ImageSource extends FOGBase
     /**
      * Put the flag back after a capture that did not finish landing.
      *
-     * The previous group gets the flag back as 2 (landing), never 1, so it
-     * stays the source until the next capture (see the class docblock).
+     * The previous group gets the flag back with the value it had: a 1
+     * (landed) stays 1, a 2 (landing) stays 2 and its igaNewestSince is set
+     * to the database time now, so the stuck clock restarts. A 2 that stays 2
+     * keeps that group as the source until the next capture, or until an
+     * admin acts on a stuck landing (#2961).
      *
      * Conditional: it changes the flag only while it is still what promote()
      * left. A capture of the same image that landed since keeps its flag.
      *
-     * @param int $imageID  The image.
-     * @param int $previous What promote() returned.
-     * @param int $promoted The group promote() was given.
+     * @param int $imageID      The image.
+     * @param int $previous     What promote() returned.
+     * @param int $promoted     The group promote() was given.
+     * @param int $previousFlag The flag value promote() reported for the
+     *                          previous group. Any value but 1 is written
+     *                          as 2, the safe side.
      *
      * @return bool Whether the flag was put back.
      */
     public static function revert(
         int $imageID,
         int $previous,
-        int $promoted
+        int $promoted,
+        int $previousFlag = 2
     ): bool {
         $rows = self::_rows($imageID);
         $expected = $promoted === self::_primary($rows) ? 0 : $promoted;
         if (self::_flagged($rows) !== $expected) {
             return false;
         }
-        // The previous group gets 2 (landing), not 1: promote() does not keep
-        // whether its flag was 1 or 2, and a 2 that comes back as 1 could
-        // hand back a folder whose upload never moved. A 2 only keeps that
-        // group as the source until the next capture, the safe side (#2961).
+        $flag = 1 === $previousFlag ? 1 : 2;
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = '
-            . 'IF(`igaStorageGroupID` = :group, 2, 0) WHERE `igaImageID` = :image',
+            . 'IF(`igaStorageGroupID` = :group, ' . $flag . ', 0), '
+            . '`igaNewestSince` = '
+            . 'IF(`igaStorageGroupID` = :groupsince, '
+            . (2 === $flag ? 'NOW()' : 'NULL') . ', NULL) '
+            . 'WHERE `igaImageID` = :image',
             [],
-            [':group' => $previous, ':image' => $imageID]
+            [
+                ':group' => $previous,
+                ':groupsince' => $previous,
+                ':image' => $imageID
+            ]
         );
         return true;
     }
@@ -489,7 +535,8 @@ class ImageSource extends FOGBase
         int $generation
     ): bool {
         self::$DB->query(
-            'UPDATE `imageGroupAssoc` SET `igaNewest` = 0 '
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 0, '
+            . '`igaNewestSince` = NULL '
             . 'WHERE `igaImageID` = :image AND `igaNewest` = 1 '
             . 'AND `igaStorageGroupID` = :group '
             . 'AND (SELECT `imageGeneration` FROM `images` '
@@ -505,6 +552,135 @@ class ImageSource extends FOGBase
                 ':generation' => $generation,
                 ':imagecap' => $imageID
             ]
+        );
+        return 1 === (int)self::$DB->affectedRows();
+    }
+    /**
+     * The SQL condition on `imageGroupAssoc` for "the landing is stuck": the
+     * flag is 2, igaNewestSince is older than STUCK_AFTER_MINUTES by the
+     * database clock, and no capture is pending for the image. The one
+     * definition, read by stuckLanding(), stuckLandingImageIDs(),
+     * confirmLanding() and usePrimaryCopy().
+     *
+     * @return string
+     */
+    private static function _stuckCondition(): string
+    {
+        return '`imageGroupAssoc`.`igaNewest` = 2 '
+            . 'AND `imageGroupAssoc`.`igaNewestSince` IS NOT NULL '
+            . 'AND `imageGroupAssoc`.`igaNewestSince` < NOW() - INTERVAL '
+            . self::STUCK_AFTER_MINUTES . ' MINUTE '
+            . 'AND NOT EXISTS (SELECT 1 FROM `tasks` WHERE '
+            . '`tasks`.`taskImageID` = `imageGroupAssoc`.`igaImageID` AND '
+            . self::_pendingCaptureCondition() . ')';
+    }
+    /**
+     * The stuck landing of an image, if it has one.
+     *
+     * @param int $imageID The image.
+     *
+     * @return array|null group (id), name (group name), node (the name of
+     *                    the group's master node), ip (its address) and
+     *                    since (database time of the 2), null when the image
+     *                    has no stuck landing.
+     */
+    public static function stuckLanding(int $imageID): ?array
+    {
+        $rows = self::$DB->query(
+            'SELECT `imageGroupAssoc`.`igaStorageGroupID` AS `gid`, '
+            . '`imageGroupAssoc`.`igaNewestSince` AS `since`, '
+            . '(SELECT `ngName` FROM `nfsGroups` WHERE `ngID` = '
+            . '`imageGroupAssoc`.`igaStorageGroupID`) AS `gname`, '
+            . '(SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE '
+            . '`ngmGroupID` = `imageGroupAssoc`.`igaStorageGroupID` '
+            . 'AND `ngmIsMasterNode` = \'1\' ORDER BY `ngmID` LIMIT 1) '
+            . 'AS `node`, '
+            . '(SELECT `ngmHostname` FROM `nfsGroupMembers` WHERE '
+            . '`ngmGroupID` = `imageGroupAssoc`.`igaStorageGroupID` '
+            . 'AND `ngmIsMasterNode` = \'1\' ORDER BY `ngmID` LIMIT 1) '
+            . 'AS `ip` '
+            . 'FROM `imageGroupAssoc` WHERE `imageGroupAssoc`.`igaImageID` = '
+            . ':image AND ' . self::_stuckCondition() . ' LIMIT 1',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows) || count($rows) < 1) {
+            return null;
+        }
+        return [
+            'group' => (int)$rows[0]['gid'],
+            'name' => (string)$rows[0]['gname'],
+            'node' => (string)$rows[0]['node'],
+            'ip' => (string)$rows[0]['ip'],
+            'since' => (string)$rows[0]['since']
+        ];
+    }
+    /**
+     * The images with a stuck landing.
+     *
+     * @return int[] Image ids, lowest first.
+     */
+    public static function stuckLandingImageIDs(): array
+    {
+        $rows = self::$DB->query(
+            'SELECT DISTINCT `imageGroupAssoc`.`igaImageID` AS `iid` '
+            . 'FROM `imageGroupAssoc` WHERE ' . self::_stuckCondition() . ' '
+            . 'ORDER BY `iid` ASC'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows)) {
+            return [];
+        }
+        return array_map(
+            static function ($row) {
+                return (int)$row['iid'];
+            },
+            $rows
+        );
+    }
+    /**
+     * The admin confirms that the branch copy landed: 2 becomes 1.
+     *
+     * One conditional UPDATE, only while the landing is still stuck on that
+     * group. The branch then hands back like any landed copy, once the
+     * primary master's copy is confirmed equal.
+     *
+     * @param int $imageID The image.
+     * @param int $groupID The group the admin saw stuck.
+     *
+     * @return bool Whether a row changed.
+     */
+    public static function confirmLanding(int $imageID, int $groupID): bool
+    {
+        self::$DB->query(
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 '
+            . 'WHERE `igaImageID` = :image AND `igaStorageGroupID` = :group '
+            . 'AND ' . self::_stuckCondition(),
+            [],
+            [':image' => $imageID, ':group' => $groupID]
+        );
+        return 1 === (int)self::$DB->affectedRows();
+    }
+    /**
+     * The admin drops the branch copy: the primary copy is the newest again.
+     *
+     * One conditional UPDATE clears the flag and its time, only while the
+     * landing is still stuck on that group. The primary group is the source
+     * again and replication overwrites the branch copy.
+     *
+     * @param int $imageID The image.
+     * @param int $groupID The group the admin saw stuck.
+     *
+     * @return bool Whether a row changed.
+     */
+    public static function usePrimaryCopy(int $imageID, int $groupID): bool
+    {
+        self::$DB->query(
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 0, '
+            . '`igaNewestSince` = NULL '
+            . 'WHERE `igaImageID` = :image AND `igaStorageGroupID` = :group '
+            . 'AND ' . self::_stuckCondition(),
+            [],
+            [':image' => $imageID, ':group' => $groupID]
         );
         return 1 === (int)self::$DB->affectedRows();
     }

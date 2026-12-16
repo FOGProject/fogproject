@@ -42,7 +42,8 @@ class ImageAssociation extends FOGController
         'imageID' => 'igaImageID',
         'storagegroupID' => 'igaStorageGroupID',
         'primary' => 'igaPrimary',
-        'newest' => 'igaNewest'
+        'newest' => 'igaNewest',
+        'newestSince' => 'igaNewestSince'
     ];
     /**
      * The required fields
