@@ -498,6 +498,9 @@ $expected = [
     // What the master proved about a boot file on a site node (#2892 phase
     // 2). `junction` and CASCADE.
     'bootFileNodes.bfnNodeID',
+    // The WinPE media a menu entry boots (#2914). `config` and RESTRICT: media
+    // that an entry boots cannot be deleted.
+    'pxeMenu.pxeWinpeID',
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways.
     'pxeMenuScopes.pmsMenuID',

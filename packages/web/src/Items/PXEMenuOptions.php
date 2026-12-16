@@ -56,7 +56,9 @@ class PXEMenuOptions extends FOGController
         'keysequence' => 'pxeKeySequence',
         'order' => 'pxeOrder',
         'parent' => 'pxeParentID',
-        'submenu' => 'pxeSubmenu'
+        'submenu' => 'pxeSubmenu',
+        // The WinPE media of a WinPE entry (#2914); NULL for any other entry.
+        'winpeID' => 'pxeWinpeID'
     ];
     /**
      * The required fields.
@@ -172,6 +174,9 @@ class PXEMenuOptions extends FOGController
         }
         if (isset($this->dirty['parent'])) {
             $this->_checkParent();
+        }
+        if (isset($this->dirty['winpeID']) || isset($this->dirty['submenu'])) {
+            $this->_checkWinpe();
         }
         if (isset($this->dirty['submenu']) && !$this->get('submenu')) {
             $this->_checkNoChildren();
@@ -301,6 +306,11 @@ class PXEMenuOptions extends FOGController
         $parent = (int)$this->get('parent');
         if ($parent > 0) {
             $copy->set('parent', $parent);
+        }
+        // A copy of a WinPE entry boots the same media (#2914).
+        $winpe = (int)$this->get('winpeID');
+        if ($winpe > 0) {
+            $copy->set('winpeID', $winpe);
         }
         if (!$copy->save()) {
             throw new \Exception(_('Clone menu failed!'));
@@ -437,6 +447,54 @@ class PXEMenuOptions extends FOGController
             throw new \Exception(_('No free name was found for the copy.'));
         }
         return $name;
+    }
+    /**
+     * Refuses WinPE media that does not exist, and a WinPE submenu (#2914).
+     *
+     * Blank, null and 0 mean no media and are stored as NULL. Anything else
+     * must be the id of an existing winpeMedia row. The check lives here, so
+     * the add and edit forms and the REST routes take it. The database
+     * foreign key would refuse a missing id too, but with a generic error.
+     * An incomplete row is allowed: the boot menu hides that entry until the
+     * files are in.
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return void
+     */
+    private function _checkWinpe()
+    {
+        $raw = $this->get('winpeID');
+        if (!is_scalar($raw) && null !== $raw) {
+            throw new \InvalidArgumentException(
+                _('The WinPE media is not valid.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if (null === $raw || false === $raw || '' === trim((string)$raw)
+            || '0' === trim((string)$raw)
+        ) {
+            $this->set('winpeID', null);
+            return;
+        }
+        $mediaID = filter_var(
+            $raw,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if (false === $mediaID || !(new WinpeMedia($mediaID))->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The WinPE media does not exist.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ($this->get('submenu')) {
+            throw new \InvalidArgumentException(
+                _('A submenu cannot be a WinPE entry.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->set('winpeID', $mediaID);
     }
     /**
      * Refuses a parent that is not a valid place for this item.

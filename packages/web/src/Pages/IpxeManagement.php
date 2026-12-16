@@ -20,6 +20,7 @@ use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\RecycleBin;
+use FOG\Items\WinpeMedia;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\NetworkScopes;
@@ -219,6 +220,9 @@ class IpxeManagement extends FOGPage
             null !== filter_input(INPUT_POST, 'submenu'),
             (string)filter_input(INPUT_POST, 'parentmenu'),
             0
+        ) + self::_winpeFields(
+            $labelClass,
+            self::_postedWinpe()
         ) + self::_passwordFields(
             $labelClass,
             Authorization::can('ipxe.edit'),
@@ -442,6 +446,79 @@ class IpxeManagement extends FOGPage
             . '>'
             . $options
             . '</select>'
+        ];
+    }
+    /**
+     * The WinPE media select (add and edit forms, #2914).
+     *
+     * Choosing media makes the entry a WinPE entry: the boot menu then boots
+     * wimboot with that media's three files and never reads the Parameters.
+     * The list holds names and the Ready or Incomplete state only. It needs
+     * no winpe permission: the page already needs ipxe.edit or ipxe.create to
+     * save an entry, and a name and a state grant no access to the files.
+     * The select is Select2, anchored to its modal by fog.common.js.
+     *
+     * @param string $labelClass the label column class
+     * @param string $selected   the selected media id, '' for none
+     * @param bool   $edit       true on the edit page: the input then
+     *                           declares the column it writes (#2748)
+     *
+     * @return array label => field
+     */
+    private static function _winpeFields($labelClass, $selected, $edit = false)
+    {
+        $winpeTag = $edit ? self::fogField('winpeID') : '';
+        $options = '<option value="">'
+            . \Initiator::e(_('(none)'))
+            . '</option>';
+        $q = self::$DB->link()->prepare(
+            'SELECT `wpmID`, `wpmName`, '
+            . '`wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, `wpmSdiSize`, '
+            . '`wpmWimSHA256`, `wpmWimSize` '
+            . 'FROM `winpeMedia` ORDER BY `wpmName`'
+        );
+        $q->execute();
+        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $q->closeCursor();
+        foreach ($rows as $row) {
+            $complete = WinpeMedia::valuesComplete(
+                [
+                    'bcd' => [$row['wpmBcdSHA256'], $row['wpmBcdSize']],
+                    'sdi' => [$row['wpmSdiSHA256'], $row['wpmSdiSize']],
+                    'wim' => [$row['wpmWimSHA256'], $row['wpmWimSize']]
+                ]
+            );
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                (int)$row['wpmID'],
+                (string)(int)$row['wpmID'] === $selected ? ' selected' : '',
+                \Initiator::e(
+                    sprintf(
+                        '%s (%s)',
+                        $row['wpmName'],
+                        $complete ? _('Ready') : _('Incomplete')
+                    )
+                )
+            );
+        }
+        return [
+            self::makeLabel(
+                $labelClass,
+                'winpe',
+                _('WinPE media')
+            ) => '<select name="winpe" id="winpe" '
+            . 'class="form-control fog-select2" autocomplete="off"'
+            . $winpeTag
+            . '>'
+            . $options
+            . '</select>'
+            . '<small class="form-text text-muted">'
+            . \Initiator::e(
+                _('Media makes this a WinPE entry. Its Parameters are not '
+                . 'used. An entry whose media is not Ready is not shown in '
+                . 'the boot menu. WinPE boots on x86 clients only.')
+            )
+            . '</small>'
         ];
     }
     /**
@@ -869,6 +946,16 @@ class IpxeManagement extends FOGPage
         return trim((string)filter_input(INPUT_POST, 'parentmenu'));
     }
     /**
+     * The posted WinPE media id, '' for none (#2914). PXEMenuOptions::save()
+     * checks that the media exists.
+     *
+     * @return string
+     */
+    private static function _postedWinpe()
+    {
+        return trim((string)filter_input(INPUT_POST, 'winpe'));
+    }
+    /**
      * Creates the new menu item.
      *
      * @return void
@@ -924,7 +1011,8 @@ class IpxeManagement extends FOGPage
                     ->set('keysequence', $keysequence)
                     ->set('order', $order)
                     ->set('submenu', intval($submenu))
-                    ->set('parent', $parent);
+                    ->set('parent', $parent)
+                    ->set('winpeID', self::_postedWinpe());
                 if (!self::savePlainInsert($iPXE, _('Add menu failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add menu failed!'));
@@ -1503,6 +1591,14 @@ class IpxeManagement extends FOGPage
             (int)$this->obj->get('id'),
             true
         );
+        $fields += self::_winpeFields(
+            $labelClass,
+            self::_postedWinpe()
+            ?: ((int)$this->obj->get('winpeID') > 0
+                ? (string)(int)$this->obj->get('winpeID')
+                : ''),
+            true
+        );
         $fields += self::_networkFields(
             $labelClass,
             (new NetworkScopeManager())->menuScopeIDs((int)$this->obj->get('id')),
@@ -1609,7 +1705,8 @@ class IpxeManagement extends FOGPage
             ->set('keysequence', $keysequence)
             ->set('order', $order)
             ->set('submenu', intval($submenu))
-            ->set('parent', $parent);
+            ->set('parent', $parent)
+            ->set('winpeID', self::_postedWinpe());
     }
     /**
      * Make this menu item the only default one.

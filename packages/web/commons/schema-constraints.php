@@ -495,6 +495,12 @@ return [
     // 2). `junction` and CASCADE: a row means nothing once its node is gone.
     // The table is new, so there is nothing to sweep.
     ['child' => 'bootFileNodes', 'column' => 'bfnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // The WinPE media a menu entry boots (gh2914-pxemenu-winpe, #2914). `config`
+    // and RESTRICT: media in use cannot be deleted. SET NULL would turn the
+    // entry into a plain entry, which boots FOS when it has no Parameters.
+    // WinpeMedia::destroy() names the entry first. The column is new and
+    // NULL, so there is nothing to sweep.
+    ['child' => 'pxeMenu', 'column' => 'pxeWinpeID', 'parent' => 'winpeMedia', 'pcolumn' => 'wpmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 15],
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways: a row links an entry to a scope, and means
     // nothing once either is gone. The table is new, so there is nothing to

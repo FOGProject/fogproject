@@ -829,12 +829,13 @@ function ratchetScanPlans()
                 [
                     '_orderInput' => ['$extra'],
                     '_passwordFields' => ['$extra'],
-                    '_submenuFields' => ['$submenuTag', '$parentTag']
+                    '_submenuFields' => ['$submenuTag', '$parentTag'],
+                    '_winpeFields' => ['$winpeTag']
                 ],
                 'FOG\\Pages\\IpxeManagement'
             ],
             ['edit', 'ipxeGeneral', '_orderInput', '_passwordFields', '_submenuFields',
-                '_networkFields']
+                '_winpeFields', '_networkFields']
         ],
         // Slice 4a. The five pages whose General tab is one method have no
         // helper to follow; Bundle's General tab and its create form share

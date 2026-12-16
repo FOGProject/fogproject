@@ -35,6 +35,7 @@ use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\Items\WinpeMedia;
 use FOG\Managers\HostManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
@@ -3848,6 +3849,25 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuScript($option, $type, array $Send)
     {
+        // A WinPE entry (#2914) boots wimboot with the media's three files;
+        // its Parameters are not used. _filterMenus() has already dropped an
+        // entry whose media is missing or incomplete, and every ARM entry.
+        // The initrd names are wimboot's: `initrd <url> <name>` puts the
+        // file in the WIM's virtual disk under that name.
+        $winpeID = (int)($option->winpeID ?? 0);
+        if ($winpeID > 0) {
+            $base = "$this->_booturl/ipxe/winpe/$winpeID";
+            return self::fastmerge(
+                $Send,
+                [
+                    "kernel $this->_booturl/ipxe/wimboot",
+                    "initrd $base/bcd BCD",
+                    "initrd $base/boot.sdi boot.sdi",
+                    "initrd $base/boot.wim boot.wim",
+                    'boot || goto MENU',
+                ]
+            );
+        }
         $params = array_filter(
             array_map(
                 'trim',
@@ -4269,18 +4289,50 @@ class IpxeBootMenu extends BootMenuBase
         if (!self::_arch()['memtest']) {
             $hide[] = 'fog.memtest';
         }
-        if (count($hide ?: []) < 1) {
+        /**
+         * A WinPE entry (#2914) is hidden when its media cannot boot: the
+         * row is gone, or a file is missing (!isComplete()). Without this an
+         * entry with no params falls through to a FOS boot in
+         * _menuScript(), which is not what the entry names. wimboot is an
+         * x86 program, so the entry is hidden on ARM too. Matched by pxeID,
+         * unlike the names above: a custom entry has no seeded name. A
+         * hidden default falls back in _countdownChoice().
+         */
+        $hideIDs = [];
+        foreach ((array)$Menus as $Menu) {
+            $winpeID = (int)($Menu->winpeID ?? 0);
+            if ($winpeID < 1) {
+                continue;
+            }
+            if (self::_arch()['isArm'] || !self::_winpeUsable($winpeID)) {
+                $hideIDs[(int)$Menu->id] = true;
+            }
+        }
+        if (count($hide ?: []) < 1 && count($hideIDs) < 1) {
             return $Menus;
         }
 
         return array_values(
             array_filter(
                 (array)$Menus,
-                function ($Menu) use ($hide) {
-                    return !in_array($Menu->name, $hide, true);
+                function ($Menu) use ($hide, $hideIDs) {
+                    return !in_array($Menu->name, $hide, true)
+                        && !isset($hideIDs[(int)$Menu->id]);
                 }
             )
         );
+    }
+    /**
+     * Whether a WinPE media row exists and holds all three files.
+     *
+     * @param int $id the winpeMedia id
+     *
+     * @return bool
+     */
+    private static function _winpeUsable($id)
+    {
+        $media = new WinpeMedia((int)$id);
+        return $media->isValid() && $media->isComplete();
     }
     /**
      * The pxemenuoptions regMenu values this host is shown.
