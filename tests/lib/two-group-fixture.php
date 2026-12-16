@@ -375,6 +375,10 @@ $db->pdo = new class extends FogFakePdo {
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $lock = $this->lockStatement($sql);
+        if (null !== $lock) {
+            return $lock;
+        }
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $rows = whereFilter(fixtureRows($m[1] ?? ''), $sql, []);
         if (preg_match('/^\s*SELECT\s+COUNT/i', $sql)) {

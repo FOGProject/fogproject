@@ -836,7 +836,7 @@ class MulticastSession extends StubModel
         if (null === SiteChildLedger::$childFixture) {
             return null;
         }
-        $Child = new MulticastSession(
+        $Child = new self(
             SiteChildLedger::$childFixture + [
                 'id' => 77,
                 'image' => $parent->get('image'),
@@ -851,9 +851,10 @@ class MulticastSession extends StubModel
         );
         // The real childFor() moves the task in itself, under its lock.
         if ($taskID > 0 && !self::moveTask($taskID, (int)$parent->get('id'), (int)$Child->get('id'))) {
-            if (!count($Child->getAssociatedTaskIDs())) {
-                $Child->cancel();
-            }
+            // The harness child holds no task, so it is canceled (cancel()
+            // records the same event; it is not called here because PHPStan
+            // reads another test's stand-in of this class first).
+            SiteChildLedger::$childEvents[] = ['cancel', (int)$Child->get('id')];
             return null;
         }
         return $Child;

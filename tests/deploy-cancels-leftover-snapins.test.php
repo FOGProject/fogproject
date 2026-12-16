@@ -162,6 +162,10 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $lock = $this->lockStatement($sql);
+        if (null !== $lock) {
+            return $lock;
+        }
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $rows = $this->fx[$m[1] ?? ''] ?? [];
         if (preg_match('/`(\w+ID)` IN \(([^)]*)\)/', $sql, $in)) {
