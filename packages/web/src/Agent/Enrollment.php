@@ -700,11 +700,18 @@ class Enrollment extends FOGBase
             ->addPriMAC(array_shift($macs))
             ->plainInsert();
         try {
-            $Host->save();
+            $hostSaved = $Host->save();
         } catch (DuplicateKey $e) {
             // A host took the name after the loop above (#2928). Nothing is
             // written yet, so the agent's next poll picks a free name.
             throw new \RuntimeException('enrollment_host_name_taken', 409);
+        }
+        if (!$hostSaved) {
+            // The host or its primary MAC did not store (#2968): do not bind
+            // the enrollment to a host the agent cannot be found by. 409, as
+            // for a taken name: the route answers only 400/403/409, and the
+            // agent's next poll tries again.
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         $hostID = (int)$Host->get('id');
         // After save, not before: addMAC() writes the hostMAC rows
