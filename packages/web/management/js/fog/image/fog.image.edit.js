@@ -74,6 +74,15 @@
                 imageStoragegroupPrimarySelector.html('');
                 $.get(url, function(data) {
                     imageStoragegroupPrimarySelector.html(data.content);
+                    // Read-only: the group that holds the newest copy, shown
+                    // only when it is not the primary group (#2961).
+                    if (data.newest) {
+                        imageStoragegroupPrimarySelector.append(
+                            '<div class="mt-2"><span class="badge text-bg-info" '
+                            + 'id="image-storagegroup-newest">'
+                            + $.escapeHtml(data.newest) + '</span></div>'
+                        );
+                    }
                     imageStoragegroupPrimaryUpdateBtn.prop('disabled', data.disablebtn);
                 }, 'json');
             });

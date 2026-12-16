@@ -60,6 +60,7 @@ function runChild($case)
     $perms = [
         'denied' => ['syncpath.view', 'snapin.view'],
         'allowed' => ['syncpath.view', 'snapin.view', 'image.view'],
+        'newest' => ['syncpath.view', 'snapin.view', 'image.view'],
         'imageonly' => ['syncpath.view', 'image.view']
     ];
     FogTestHarness::setStatic(
@@ -70,13 +71,16 @@ function runChild($case)
     // Image 1 is in groups 5 and 6, and 6 is flagged primary, so the flag
     // and the lowest id differ. Image 2 has groups 7 and 8 and no flag.
     // Image 3 has two flagged groups, 9 and 10. Group names hold markup.
+    // In the `newest` scenario a capture landed in group 5 of image 1, so
+    // group 5 holds the newest copy and group 6 is only the primary (#2961).
+    $newest = 'newest' === $scenario ? 5 : 0;
     $assoc = [
-        ['image' => 1, 'group' => 5, 'primary' => 0],
-        ['image' => 1, 'group' => 6, 'primary' => 1],
-        ['image' => 2, 'group' => 7, 'primary' => 0],
-        ['image' => 2, 'group' => 8, 'primary' => 0],
-        ['image' => 3, 'group' => 9, 'primary' => 1],
-        ['image' => 3, 'group' => 10, 'primary' => 1],
+        ['image' => 1, 'group' => 5, 'primary' => 0, 'newest' => (int)(5 === $newest)],
+        ['image' => 1, 'group' => 6, 'primary' => 1, 'newest' => 0],
+        ['image' => 2, 'group' => 7, 'primary' => 0, 'newest' => 0],
+        ['image' => 2, 'group' => 8, 'primary' => 0, 'newest' => 0],
+        ['image' => 3, 'group' => 9, 'primary' => 1, 'newest' => 0],
+        ['image' => 3, 'group' => 10, 'primary' => 1, 'newest' => 0],
     ];
     $db->responder = function ($sql, $params) use ($assoc) {
         // A storage group load: the id is the one bound value.
@@ -102,6 +106,7 @@ function runChild($case)
                     'igaImageID' => 'image',
                     'igaStorageGroupID' => 'group',
                     'igaPrimary' => 'primary',
+                    'igaNewest' => 'newest',
                 ]
             )) {
                 continue;
@@ -111,6 +116,7 @@ function runChild($case)
                 'igaImageID' => $row['image'],
                 'igaStorageGroupID' => $row['group'],
                 'igaPrimary' => $row['primary'],
+                'igaNewest' => $row['newest'],
             ];
         }
         return $out;
@@ -241,6 +247,23 @@ $t->check(
     'an image with two flagged groups shows both as primary',
     $g(9) . ', ' . $g(10) === ($third->primarygroup ?? null)
     && '' === ($third->othergroups ?? null)
+);
+// A capture landed in group 5 of image 1 (#2961): the Primary column shows
+// the group the service copies from, group 5, and group 6 is under Other.
+list($out) = runImageCase('newest:list');
+$doc = json_decode($out);
+$rows2 = is_object($doc) ? (array)$doc->data : [];
+$first2 = $rows2 ? $rows2[0] : new \stdClass();
+$t->check(
+    'the group with the newest copy shows as the source; the primary group shows under Other',
+    $g(5) === ($first2->primarygroup ?? null)
+    && $g(6) === ($first2->othergroups ?? null)
+);
+$t->check(
+    'an image with no newest flag keeps the stored primary flag',
+    isset($rows2[1], $rows2[2])
+    && 'None' === ($rows2[1]->primarygroup ?? null)
+    && $g(9) . ', ' . $g(10) === ($rows2[2]->primarygroup ?? null)
 );
 $t->check(
     'the group names, the path and the name link are escaped',

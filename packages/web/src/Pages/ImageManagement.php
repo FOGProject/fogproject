@@ -38,6 +38,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 
 /**
  * Image management page
@@ -1109,6 +1110,13 @@ class ImageManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         echo '<span id="storagegroupselector"></span>';
+        echo '<p class="form-text mt-2 mb-0">';
+        echo _(
+            'Replication copies from the group with the newest copy.'
+            . ' The primary group is where a capture goes when the host has'
+            . ' no site master, and where deploys go outside every site.'
+        );
+        echo '</p>';
         echo '</div>';
         echo '<div class="card-footer">';
         echo $buttons;
@@ -1206,6 +1214,24 @@ class ImageManagement extends FOGPage
         $this->assocPost('addHost', 'removeHost');
     }
     /**
+     * The name of the group that holds the newest copy of this image, when
+     * that is not the primary group (#2961). Empty when the primary group is
+     * the replication source.
+     *
+     * @return string
+     */
+    private function _newestGroupName()
+    {
+        $imageID = (int)$this->obj->get('id');
+        $source = ImageSource::sourceGroupID($imageID);
+        $primary = (int)$this->obj->getPrimaryStorageGroup()->get('id');
+        if ($source < 1 || $source === $primary) {
+            return '';
+        }
+        $group = Route::getItem('storagegroup', $source);
+        return $group ? (string)$group->name : '';
+    }
+    /**
      * Edit this image
      *
      * @return void
@@ -1224,6 +1250,11 @@ class ImageManagement extends FOGPage
             _('Size on Server') => self::formatByteSize($this->obj->get('srvsize')),
             _('Primary Storage Group') => $this->obj->getStorageGroup()->get('name')
         ];
+        // Shown only when a capture landed outside the primary group.
+        $newest = $this->_newestGroupName();
+        if ('' !== $newest) {
+            $this->notes[_('Newest copy')] = $newest;
+        }
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
         // load. Keys must match $notes exactly; notes left out here (the
@@ -3108,6 +3139,11 @@ class ImageManagement extends FOGPage
             'db' => 'igaPrimary',
             'dt' => 'primary'
         ];
+        // Read only: the group that holds the newest copy (#2961).
+        $columns[] = [
+            'db' => 'igaNewest',
+            'dt' => 'newest'
+        ];
         $columns[] = [
             'db' => 'imageAssoc',
             'dt' => 'association',
@@ -3246,10 +3282,16 @@ class ImageManagement extends FOGPage
             '',
             true
         );
+        // A read-only badge: the group that holds the newest copy, when it
+        // is not the primary group (#2961). The browser escapes it.
+        $newest = $this->_newestGroupName();
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             [
                 'content' => $storagegroupSelector,
-                'disablebtn' => false
+                'disablebtn' => false,
+                'newest' => '' === $newest
+                    ? ''
+                    : sprintf(_('Newest copy: %s'), $newest)
             ]
         ));
     }

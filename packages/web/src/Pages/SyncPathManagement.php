@@ -309,6 +309,22 @@ class SyncPathManagement extends FOGPage
                 ],
                 'storagegroupID'
             );
+            // An image is copied from the group with its newest copy when a
+            // capture landed outside the primary group (#2961). That group
+            // is the one the Primary column shows.
+            if ('imageassociation' === $assocRoute) {
+                $newest = (array)Route::getIds(
+                    $assocRoute,
+                    [
+                        $idKey => $row->id,
+                        'newest' => [1]
+                    ],
+                    'storagegroupID'
+                );
+                if (count($newest) > 0) {
+                    $flagged = $newest;
+                }
+            }
             self::_groupCells($row, $groups, $flagged);
             $row->{$fileField} = \Initiator::e(
                 (string)($row->{$fileField} ?? '')
@@ -325,8 +341,10 @@ class SyncPathManagement extends FOGPage
      * permission of the image list (#2336 step 5). requirePagePermission()
      * refuses the way every page refuses (403 JSON) and writes the audit row.
      *
-     * The Primary column shows the stored primary flag, which is what the
-     * service copies from. An image with groups and no flag shows None. The
+     * The Primary column shows the group the service copies from: the group
+     * with the newest copy when a capture landed outside the primary group,
+     * else the stored primary flag. An image with groups and no flag shows
+     * None. The
      * association table is read directly because Image::getPrimaryGroup()
      * and Image::getStorageGroup() write a row when an image has none, and a
      * list must not write.
