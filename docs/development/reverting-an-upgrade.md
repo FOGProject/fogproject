@@ -172,6 +172,12 @@ The proof between a dump and the database is a different one from
 Both numbers are readable without touching the database -- the row from the
 dump, the constant from `git show <commit>:packages/web/src/Base/System.php` --
 so a mismatch is refused before anything is connected to, stopped or dropped.
+Since #2894 both sides also carry the named schema steps, as
+`570+gh1-a,gh2-b`: the IDs in that commit's `commons/schema-named.php`, and
+the dump's `schemaNamedSteps` rows. A named step never moves the number, so
+the number alone would match a dump taken after another line's step ran.
+That is also the recovery for an update refused because the database holds a
+step the new line does not carry: restore a dump from before that step ran.
 That is what stops the script creating the state it exists to undo: old code
 at a newer schema, or new code at an older one. `--checkout` first, then
 `--restore-db`, or both flags together, is the order that makes a

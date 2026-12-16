@@ -232,13 +232,9 @@ headSchemaStatus=$?
 sqloptionsuser="${host} -s --user=${DB_user}"
 liveSchema=""
 if [[ ${DB_external} != yes ]]; then
-    liveSchema=$(schemaVersionInDB 2>/dev/null)
     # The same signature the commit and the dump carry: the number, then the
     # recorded named step IDs (#2894). A ledger that cannot be read adds none.
-    if [[ -n $liveSchema ]]; then
-        liveIds=$(schemaNamedAppliedInDB 2>/dev/null | LC_ALL=C sort | paste -sd, -)
-        liveSchema="${liveSchema}${liveIds:+"+$liveIds"}"
-    fi
+    liveSchema=$(schemaStateInDB)
 fi
 
 dumpdir="${DB_backup_path%/}/fogDBbackups"
