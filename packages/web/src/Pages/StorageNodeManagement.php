@@ -719,6 +719,10 @@ class StorageNodeManagement extends FOGPage
                     _('A storage node already exists with this name!')
                 );
             }
+            $addressRefusal = StorageNode::addressRefusal($ip);
+            if (null !== $addressRefusal) {
+                throw new \Exception($addressRefusal);
+            }
             if (is_numeric($bandwidth)) {
                 if ($bandwidth < 0) {
                     throw new \Exception(
@@ -1653,6 +1657,13 @@ class StorageNodeManagement extends FOGPage
         );
         if (null !== $refusal) {
             throw new \Exception($refusal);
+        }
+        $addressRefusal = StorageNode::addressRefusal(
+            $ip,
+            $this->obj->get('id')
+        );
+        if (null !== $addressRefusal) {
+            throw new \Exception($addressRefusal);
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
