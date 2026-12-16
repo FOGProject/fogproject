@@ -391,6 +391,31 @@ WinpeStore::useTransport(static function () use ($fakeClean) {
     return $fakeClean;
 });
 WinpeStore::install($fakeClean, $base, $id, $set1);
+// A row delete that fails after the folder is gone leaves an incomplete row.
+// A trigger makes the DELETE fail; the folder removal before it succeeds.
+$pdo->exec(
+    "CREATE TRIGGER `winpe_no_delete` BEFORE DELETE ON `winpeMedia` FOR EACH ROW "
+    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test: delete refused'"
+);
+$fakeRowFail = new WinpeFakeTransport();
+WinpeStore::install($fakeRowFail, $base, $id, $set1);
+WinpeStore::useTransport(static function () use ($fakeRowFail) {
+    return $fakeRowFail;
+});
+$t->check('the row is complete before the failed delete', true === (new WinpeMedia($id))->isComplete());
+try {
+    (new WinpeMedia($id))->destroy();
+} catch (\Throwable $e) {
+    // The failed DELETE may throw or return false; either is a kept row.
+}
+$t->check('a failed row delete keeps the row', [] !== $row($id));
+$t->check('a failed row delete after the folder is gone leaves the row incomplete', false === (new WinpeMedia($id))->isComplete());
+$pdo->exec('DROP TRIGGER `winpe_no_delete`');
+WinpeStore::install($fakeClean, $base, $id, $set1);
+WinpeStore::useTransport(static function () use ($fakeClean) {
+    return $fakeClean;
+});
+
 // The edit page's object, loaded before the delete.
 $stale = new WinpeMedia($id);
 $gone = (new WinpeMedia($id))->destroy();

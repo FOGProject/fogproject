@@ -359,6 +359,10 @@ class WinpeMedia extends FOGController
                 if (!$gone) {
                     return false;
                 }
+                // The files are gone. Empty the hashes before the row goes,
+                // so a row whose delete fails is incomplete, never a boot
+                // entry over files that are not there.
+                $this->clearFiles()->writeFiles();
                 return parent::destroy($key);
             } finally {
                 self::unlockFiles($lock);
