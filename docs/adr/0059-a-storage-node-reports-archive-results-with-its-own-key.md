@@ -126,9 +126,11 @@ body.
   wants to check it compares the fingerprint on the storage node page with the
   one on the node (`openssl pkey -in /etc/fog/pki/node/identity.key -pubout
   -outform DER | openssl dgst -sha256`).
-- **The five #2964 grants stay until the next change.** This change adds the
-  endpoint and the node client. A later change revokes the grants, after a lab
-  run shows that a node archives and restores through the endpoint.
+- **The five #2964 grants are revoked.** The installer no longer grants them.
+  On an update it reads `SHOW GRANTS` for `fogstorage` and revokes only the
+  rights it finds on `imageRestore`, `imageArchive`, `imageArchiveStats`,
+  `imageManifestFiles` and `images`. With an external database it changes no
+  grant and prints the `REVOKE` lines for the database admin.
 
 ## Consequences
 
@@ -140,6 +142,12 @@ body.
 - **No new setting.** The endpoint needs the pin of the main server (the same
   condition as the boot file mirror), the storage password and a registered
   node record.
+- **Preconditions.** A node reports only when all of these hold: the main
+  server serves HTTPS (not install mode http-only); `FOG_WEB_HOST` is an IP
+  address; the master node record carries its TLS pin; and the node is
+  enrolled. After the revoke, a node that fails one of them archives and
+  restores nothing, and logs one line an hour. There is no direct database
+  fallback.
 - **Schema.** Named step `gh2974-node-identities` adds `nodeIdentities` and
   `nodeReportNonces`. A deleted node record takes its key (ADR 0031).
 - **OpenAPI.** `nodereport.php` and `nodecert.php` are service endpoints, not
