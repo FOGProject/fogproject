@@ -219,7 +219,7 @@ jobs:
     # a run, discarded, on essentially every push.
     if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' }}
 
-    uses: FOGProject/fog-workflows/.github/workflows/fogproject-tests.yml@main
+    uses: FOGProject/fog-workflows/.github/workflows/fogproject-tests.yml@ci/db-tmpfs
 
   # Static analysis. Fails only on errors this pull request ADDS -- everything
   # the tree reported when it was introduced is captured in
