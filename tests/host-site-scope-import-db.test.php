@@ -113,6 +113,47 @@ $t->check(
     is_array($r) && null === $r[0] && 'old file row' === $r[1]
 );
 
+// #2975: the same old headerless file, exported WITH its trailing
+// associations cell. That cell now sits where siteScopeID is, so it must
+// still be read as the associations, and the pin stays NULL.
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (75, 'Lab 2975')");
+$cells[0] = '02:00:00:00:61:09';
+foreach ($keys as $i => $key) {
+    if ('name' === $key) {
+        $cells[$i + 1] = 'imp61i';
+    }
+}
+$cells[] = 'groups:Lab 2975';
+$fh = fopen('php://memory', 'w+b');
+fputcsv($fh, $cells);
+rewind($fh);
+$line = rtrim((string)stream_get_contents($fh), "\n");
+$r = $import('', $line, 'imp61i');
+$member = (int)$pdo->query(
+    "SELECT COUNT(*) FROM `groupMembers` JOIN `hosts` ON `gmHostID` = `hostID`"
+    . " WHERE `hostName` = 'imp61i' AND `gmGroupID` = 75"
+)->fetchColumn();
+$t->check(
+    'an old headerless file with associations: the host joins the group, got ' . json_encode($r),
+    is_array($r) && 1 === $member
+);
+$t->check(
+    'and the associations cell is not read as the pin, and warns nothing about it',
+    is_array($r) && null === $r[0] && false === strpos($r[2], 'siteScopeID')
+);
+$page = \FOG\Base\FOGPage::class;
+$cfg = ['groups' => [], 'snapins' => []];
+$t->check(
+    'a short row whose last cell is a field value with a colon is not associations',
+    9 === $page::positionalAssocIndex(['m', 'n', 'note: x'], 9, $cfg)
+        && 9 === $page::positionalAssocIndex(['m', 'n', 'groups:a;nope:b'], 9, $cfg)
+);
+$t->check(
+    'a short row ending in groups/snapins cells reads them there; a full row does not move',
+    2 === $page::positionalAssocIndex(['m', 'n', 'groups:a;SNAPINS:b'], 9, $cfg)
+        && 9 === $page::positionalAssocIndex(array_fill(0, 10, 'groups:a'), 9, $cfg)
+);
+
 // The export writes the name, not the id.
 $fk = (new \ReflectionMethod(\FOG\Base\FOGPage::class, 'fkIdToName'));
 if (PHP_VERSION_ID < 80100) {

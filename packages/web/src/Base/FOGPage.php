@@ -5441,6 +5441,49 @@ abstract class FOGPage extends FOGBase
         return $result;
     }
     /**
+     * The column that holds the associations cell of one headerless row.
+     *
+     * A headerless file is read by position, and each new field adds a
+     * position before the associations column. So a file exported before a
+     * field existed is one or more cells short, and its associations cell
+     * sits where the new field now is (#2975). When a row is shorter than
+     * the full layout and its last cell is an associations cell, that cell
+     * is the associations; the fields from it on keep their defaults.
+     *
+     * A cell counts only when every segment is "label:values" with a label
+     * of this class, so an ordinary field value is never taken for one.
+     *
+     * @param array $data       the row's cells
+     * @param int   $assocIndex the associations column of the full layout
+     * @param array $config     the class's association config
+     *
+     * @return int the column to read the associations from
+     */
+    public static function positionalAssocIndex(array $data, int $assocIndex, array $config): int
+    {
+        $count = count($data);
+        if ($count < 2 || $count > $assocIndex || [] === $config) {
+            return $assocIndex;
+        }
+        $cell = trim((string)$data[$count - 1]);
+        if ('' === $cell) {
+            return $assocIndex;
+        }
+        foreach (self::splitOnUnescaped($cell, ';') as $segment) {
+            $segment = trim($segment);
+            if ('' === $segment) {
+                continue;
+            }
+            $colon = strpos($segment, ':');
+            if (false === $colon
+                || !isset($config[strtolower(trim(substr($segment, 0, $colon)))])
+            ) {
+                return $assocIndex;
+            }
+        }
+        return $count - 1;
+    }
+    /**
      * Applies the associations described by a CSV cell to an item. Unresolved
      * references and unknown labels are collected in $warnings and skipped;
      * the item itself is never failed by this method.
@@ -6356,7 +6399,7 @@ abstract class FOGPage extends FOGBase
                 // import fails closed. Then the reader goes back to where it
                 // was and the loop below reads the same rows again.
                 $resumeAt = $isJson ? $jsonNext : ftell($fh);
-                $checkChunk = function (array $checkRows) use ($assocCol, $assocConfig, $sitePermission, &$siteless) {
+                $checkChunk = function (array $checkRows) use ($assocCol, $assocConfig, $sitePermission, $headerMode, &$siteless) {
                     $wantedSites = [];
                     foreach ($checkRows as $checkRow) {
                         // A blank line is no row, so it needs no site.
@@ -6367,11 +6410,17 @@ abstract class FOGPage extends FOGBase
                         ) {
                             continue;
                         }
-                        if (null === $assocCol || !isset($checkRow[$assocCol])) {
+                        // A short headerless row may carry its associations
+                        // one or more columns early (#2975), as the row loop
+                        // reads them.
+                        $col = null === $assocCol || $headerMode ?
+                            $assocCol :
+                            self::positionalAssocIndex($checkRow, $assocCol, $assocConfig);
+                        if (null === $col || !isset($checkRow[$col])) {
                             $siteless = true;
                             continue;
                         }
-                        $parsed = self::parseAssociationCell($checkRow[$assocCol]);
+                        $parsed = self::parseAssociationCell($checkRow[$col]);
                         if (!isset($parsed['site'])) {
                             $siteless = true;
                             continue;
@@ -6465,15 +6514,20 @@ abstract class FOGPage extends FOGBase
                         if ($isHost) {
                             $rowVals['primac'] = isset($data[0]) ? $data[0] : '';
                         }
+                        // A file from before a newer field: its associations
+                        // cell sits early, and no field reads it (#2975).
+                        $rowAssoc = $hasAssoc ?
+                            self::positionalAssocIndex($data, $assocIndex, $assocConfig) :
+                            $assocIndex;
                         foreach ($dbkeys as $i => $f) {
                             $idx = $i + $iterator;
-                            $rowVals[strtolower($f)] = isset($data[$idx]) ?
+                            $rowVals[strtolower($f)] = $idx < $rowAssoc && isset($data[$idx]) ?
                                 $data[$idx] :
                                 '';
                         }
                         if ($hasAssoc) {
-                            $rowVals['associations'] = isset($data[$assocIndex]) ?
-                                $data[$assocIndex] :
+                            $rowVals['associations'] = isset($data[$rowAssoc]) ?
+                                $data[$rowAssoc] :
                                 '';
                         }
                     }
