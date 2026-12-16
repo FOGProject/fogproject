@@ -62,8 +62,8 @@ class LegacyNode extends StorageNode
 }
 
 $t = new FogChecks();
-$snapin = (new ReflectionClass(Snapin::class))->newInstanceWithoutConstructor();
-$host = (new ReflectionClass(Host::class))->newInstanceWithoutConstructor();
+$snapin = (new \ReflectionClass(Snapin::class))->newInstanceWithoutConstructor();
+$host = (new \ReflectionClass(Host::class))->newInstanceWithoutConstructor();
 
 /**
  * Seams: scope nodes $site, snapin group nodes $group, nodes by id $nodes.
