@@ -110,8 +110,19 @@ $decisions = [
     ['fdGuid' => 'g9', 'fdVersion' => '9.9', 'fdState' => 'excluded', 'fdUser' => 'a-admin'] + $decided,
 ];
 
-$db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware, $offers, $decisions) {
+// The global mode and the policy of each host's model (#2651). Host 12 holds
+// a model that says 'none', host 13 holds no model, host 20 holds a model
+// with the global setting ''.
+\FOG\Base\FOGBase::$settingsCacheTTL = 0;
+$world = new stdClass();
+$world->mode = 'off';
+$world->policies = [12 => 'none', 20 => ''];
+
+$db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware, $offers, $decisions, $world) {
     $sql = (string)preg_replace('/\s+/', ' ', $sql);
+    if (false !== strpos($sql, 'FROM `globalSettings`')) {
+        return [['settingKey' => 'FOG_FIRMWARE_APPROVAL', 'settingValue' => $world->mode]];
+    }
     // The scope clause, as the SQL carries it. No clause: every host.
     $allowed = null;
     if (preg_match('/`(?:hfHostID|foHostID)` IN \(([\d,]+)\)/', $sql, $m)) {
@@ -133,6 +144,7 @@ $db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware
                 'iSysproduct' => $inventory[$id][1] ?? null,
                 // The LEFT JOIN on hardwareModels: host 12 holds a model.
                 'hwmName' => 12 === $id ? 'OptiPlex 7090 family' : null,
+                'hwmFirmwarePolicy' => $world->policies[$id] ?? null,
                 'foGuids' => null,
                 'foVersion' => null,
             ];
@@ -228,6 +240,43 @@ $t->check(
     1 === preg_match("/escaped\('model'\)[^;]*?escaped\('hardwareModel'\)/s", $js)
         && false !== strpos($js, "data[7] !== ''")
         && false === strpos($js, "data[6] !== ''")
+);
+
+// The Firmware policy column (#2651): the effective mode, the stricter of
+// the global mode and the policy of the host's model, last in the row.
+$policyOf = function ($rows, $id) {
+    foreach ($rows as $r) {
+        if ($id === $r['hostID']) {
+            return $r['policy'] ?? null;
+        }
+    }
+    return null;
+};
+$t->check(
+    'a host in a model set to none under global off has policy none',
+    'No firmware updates (inventory only)' === $policyOf($rows, 12)
+);
+$t->check(
+    'a host with no model has the global mode (off)',
+    'Flash any offered release' === $policyOf($rows, 13)
+);
+$world->mode = 'required';
+$world->policies[12] = 'off';
+$t->check(
+    'global required and model off gives required',
+    'Flash approved releases only' === $policyOf(FirmwareApproval::hostDeviceRows($scope), 12)
+);
+$world->mode = 'off';
+$world->policies[12] = 'none';
+$t->check(
+    'the site limit still drops the out-of-scope host with the policy column',
+    [12, 13] === array_values(array_unique(array_column(FirmwareApproval::hostDeviceRows($scope), 'hostID')))
+        && null === $policyOf(FirmwareApproval::hostDeviceRows($scope), 20)
+);
+$t->check(
+    'the Host devices table and the script carry the policy column last',
+    1 === preg_match("/_\('Reported'\),\s*_\('Firmware policy'\)\s*\] as \\\$title/", $fwPage)
+        && 1 === preg_match("/escaped\('date'\),\s*escaped\('policy'\)\s*\],/", $js)
 );
 
 // The release table: the same limit on the offer rows and the Hosts count.

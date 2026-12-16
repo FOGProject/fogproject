@@ -33,7 +33,8 @@
       },
       $.escapedColumn('description'),
       {data: 'rules'},
-      {data: 'hosts'}
+      {data: 'hosts'},
+      $.escapedColumn('policy')
     ],
     rowId: 'id',
     processing: true,

@@ -25,6 +25,7 @@ use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 
@@ -75,9 +76,10 @@ class HardwareModelManagement extends FOGPage
             _('Name'),
             _('Description'),
             _('Rules'),
-            _('Hosts')
+            _('Hosts'),
+            _('Firmware policy')
         ];
-        $this->attributes = [[], [], [], []];
+        $this->attributes = [[], [], [], [], []];
     }
     /**
      * Whether the caller may run Apply rules now.
@@ -255,13 +257,14 @@ class HardwareModelManagement extends FOGPage
      * @param string $id       the id and the name
      * @param array  $options  value => label
      * @param string $selected the value to select
+     * @param string $extra    more attributes, with a leading space
      *
      * @return string
      */
-    private static function _select($id, array $options, $selected = '')
+    private static function _select($id, array $options, $selected = '', $extra = '')
     {
         $html = '<select class="form-control" id="' . \Initiator::e($id)
-            . '" name="' . \Initiator::e($id) . '">';
+            . '" name="' . \Initiator::e($id) . '"' . $extra . '>';
         foreach ($options as $value => $label) {
             $html .= '<option value="' . \Initiator::e((string)$value) . '"'
                 . ((string)$value === (string)$selected ? ' selected' : '')
@@ -509,19 +512,34 @@ class HardwareModelManagement extends FOGPage
             $rules[(int)$row['m']] = (int)$row['n'];
         }
         $data = [];
+        $words = FirmwareApproval::policyLabels();
+        // The global mode, read once for every row.
+        $global = FirmwareApproval::mode();
         foreach (
             self::_rows(
-                'SELECT `hwmID`, `hwmName`, `hwmDescription` '
+                'SELECT `hwmID`, `hwmName`, `hwmDescription`, '
+                . '`hwmFirmwarePolicy` '
                 . 'FROM `hardwareModels` ORDER BY `hwmName`'
             ) as $row
         ) {
             $id = (int)$row['hwmID'];
+            $policy = (string)($row['hwmFirmwarePolicy'] ?? '');
             $data[] = [
                 'id' => $id,
                 'name' => (string)$row['hwmName'],
                 'description' => (string)$row['hwmDescription'],
                 'rules' => $rules[$id] ?? 0,
-                'hosts' => $hosts[$id] ?? 0
+                'hosts' => $hosts[$id] ?? 0,
+                // The stored policy. A policy that the global setting
+                // beats (the effective mode is stricter than the stored
+                // one) says so. An equal mode is not beaten.
+                'policy' => '' === $policy
+                    || FirmwareApproval::effectiveMode($global, $policy) === $policy
+                    ? ($words[$policy] ?? $policy)
+                    : sprintf(
+                        _('%1$s (the global setting is stricter)'),
+                        $words[$policy] ?? $policy
+                    )
             ];
         }
         $this->_sendList($data);
@@ -547,6 +565,14 @@ class HardwareModelManagement extends FOGPage
         $name = $isNew ? '' : (string)$this->obj->get('name');
         $description = $isNew ? '' : (string)$this->obj->get('description');
         $labelClass = 'col-sm-3 col-form-label';
+        $policy = $isNew ? '' : (string)$this->obj->get('firmwarePolicy');
+        $words = FirmwareApproval::policyLabels();
+        $global = FirmwareApproval::mode();
+        $effective = FirmwareApproval::effectiveMode($global, $policy);
+        // A policy changes which firmware a host flashes, so the select is
+        // live only for a user who may approve firmware (ADR 0057).
+        $policyAttrs = self::fogFieldIf(!$isNew, 'firmwarePolicy')
+            . (Authorization::can('firmware.approve') ? '' : ' disabled');
         return [
             self::makeLabel(
                 $labelClass,
@@ -578,7 +604,29 @@ class HardwareModelManagement extends FOGPage
                 false,
                 false,
                 self::fogFieldIf(!$isNew, 'description')
+            ),
+            self::makeLabel(
+                $labelClass,
+                'firmwarePolicy',
+                _('Firmware policy')
+            ) => self::_select(
+                'firmwarePolicy',
+                $words,
+                $policy,
+                $policyAttrs
             )
+                . '<p class="form-text">'
+                . \Initiator::e(
+                    sprintf(
+                        _(
+                            'Effective: %1$s. The global setting is %2$s; '
+                            . 'the stricter of the two applies.'
+                        ),
+                        $words[$effective] ?? $effective,
+                        $words[$global] ?? $global
+                    )
+                )
+                . '</p>'
         ];
     }
     /**
@@ -621,6 +669,11 @@ class HardwareModelManagement extends FOGPage
                         'description',
                         trim((string)filter_input(INPUT_POST, 'description'))
                     );
+                // A create with a policy is a change from '', so it needs
+                // firmware.approve (the page copy of
+                // Route::_assertFirmwarePolicyOf). A disabled select posts
+                // nothing, which reads as ''.
+                $this->_applyFirmwarePolicy($Model);
                 if (!self::savePlainInsert($Model, _('Add hardware model failed!'))) {
                     $serverFault = true;
                     throw new \Exception(_('Add hardware model failed!'));
@@ -673,6 +726,42 @@ class HardwareModelManagement extends FOGPage
                 'description',
                 trim((string)filter_input(INPUT_POST, 'description'))
             );
+        $this->_applyFirmwarePolicy($this->obj);
+    }
+    /**
+     * Sets the posted firmware policy on a model, or refuses (#2651).
+     *
+     * A policy decides which firmware a host flashes, so a CHANGED value
+     * needs firmware.approve on top of hardwaremodel.edit. This mirrors
+     * Route::_assertFirmwarePolicyOf: a post of the stored value, and a
+     * create with '', need nothing extra. A post with no value (the select
+     * is disabled without the permission) leaves the policy as it is.
+     * assertPermission() writes the inline DENIED row (#2559). Its 403
+     * exception is what handleEditPost() and handleAddPost() answer as a
+     * refusal.
+     *
+     * @param HardwareModel $model the model to set the policy on
+     *
+     * @throws \Exception code 403 when the value changed and the user lacks
+     *                    firmware.approve
+     *
+     * @return void
+     */
+    private function _applyFirmwarePolicy(HardwareModel $model)
+    {
+        $posted = filter_input(INPUT_POST, 'firmwarePolicy');
+        if (!is_string($posted)) {
+            return;
+        }
+        $posted = trim($posted);
+        if ($posted === (string)$model->get('firmwarePolicy')) {
+            return;
+        }
+        Authorization::assertPermission(
+            'firmware.approve',
+            _('You do not have permission to change a firmware policy.')
+        );
+        $model->set('firmwarePolicy', $posted);
     }
     /**
      * Displays the Rules tab: the grid, and the form that adds a rule.

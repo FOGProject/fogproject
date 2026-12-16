@@ -142,7 +142,8 @@ class FirmwareManagement extends FOGPage
                 _('Installed'),
                 _('Offered'),
                 _('Decision'),
-                _('Reported')
+                _('Reported'),
+                _('Firmware policy')
             ] as $title
         ) {
             echo '<th>' . \Initiator::e($title) . '</th>';

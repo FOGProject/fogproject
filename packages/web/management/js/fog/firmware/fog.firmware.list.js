@@ -94,7 +94,8 @@
         escaped('installed'),
         escaped('offered'),
         escaped('decision'),
-        escaped('date')
+        escaped('date'),
+        escaped('policy')
       ],
       order: [[0, 'asc']],
       processing: true,
