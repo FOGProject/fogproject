@@ -106,6 +106,8 @@ mkleaf() {
 #   refuse   {"error": ...}
 #   mismatch a leaf for some OTHER key
 #   badchain a good leaf and a chain that is not a certificate
+#   nomac, macotherchain, macothercsr, macotherkey
+#            a good answer with no mac, or a mac over the wrong input (#2916)
 cat > "$WORK/bin/curl" <<'EOF'
 #!/bin/bash
 echo x >> "$STUB_LOG"
@@ -148,7 +150,25 @@ if [[ $STUB_MODE == otherchain ]]; then
         -keyout "$d/x.key" -out "$d/x.pem" >/dev/null 2>&1
     chain="$(cat "$d/x.pem")"
 fi
-jq -n --arg leaf "$(cat "$d/leaf.pem")" --arg chain "$chain" '{leaf:$leaf, chain:$chain}'
+leaf="$(cat "$d/leaf.pem")"
+# The answer's mac, by the expression in nodecert.php itself (#2916), so this
+# stub cannot drift from the master. Each forged mode breaks one input: the
+# chain it covers, the request it answers, the key.
+macchain="$chain"; maccsr="$csr"; mackey="$STUB_PW"
+[[ $STUB_MODE == macotherchain ]] && macchain="$(cat "$STUB_CA/ca.pem")x"
+[[ $STUB_MODE == macothercsr ]] && maccsr="${csr}AAAA"
+[[ $STUB_MODE == macotherkey ]] && mackey="not-the-secret"
+mac="$(T="$type" C="$maccsr" L="$leaf" H="$macchain" S="$mackey" "$REALPHP" -r '
+    if (!preg_match("/\\\$responseMac = (hash_hmac\(.*?\));/s", file_get_contents(getenv("MASTER_SRC")), $m)) { exit(3); }
+    $type = getenv("T"); $csrB64 = getenv("C"); $leaf = getenv("L"); $chain = getenv("H"); $secret = getenv("S");
+    echo eval("return " . $m[1] . ";");
+')"
+[[ -n $mac ]] || { echo '{"error":"stub: no $responseMac expression in nodecert.php"}'; exit 0; }
+if [[ $STUB_MODE == nomac ]]; then
+    jq -n --arg leaf "$leaf" --arg chain "$chain" '{leaf:$leaf, chain:$chain}'
+else
+    jq -n --arg leaf "$leaf" --arg chain "$chain" --arg mac "$mac" '{leaf:$leaf, chain:$chain, mac:$mac}'
+fi
 rm -rf "$d"
 EOF
 SCLOG="$WORK/systemctl.log"
@@ -169,6 +189,7 @@ chmod +x "$WORK/bin/curl" "$WORK/bin/systemctl" "$WORK/bin/php" "$WORK/bin/opens
 export PATH="$WORK/bin:$PATH"
 export STUB_LOG="$WORK/curl.log" STUB_PW="$TESTPW" STUB_IP="$NODEIP" STUB_CA="$WORK/ca" STUB_MODE=ok
 export STUB_ARGV="$WORK/argv.log" STUB_BODY="$WORK/lastbody" STUB_FAIL_MV="" REALPHP
+export MASTER_SRC="$REPO/packages/web/service/nodecert.php"
 
 # settings [install type]
 settings() {
@@ -274,6 +295,12 @@ failcase() { # <label> <stub mode> [pattern the output must hold]
 failcase "master refuses" refuse "no storage node is registered at this address"
 failcase "leaf does not match the new key" mismatch
 failcase "chain does not parse" badchain
+# The answer must carry the master's mac over this request's leaf and chain
+# (#2916). Each case below is otherwise a good answer.
+failcase "answer is not signed" nomac "is not signed"
+failcase "mac covers another chain" macotherchain "did not verify"
+failcase "mac answers another request" macothercsr "did not verify"
+failcase "mac made with another key" macotherkey "did not verify"
 # A chain that parses but did not sign the leaf. The files are already
 # replaced by then, so the check is: no reload, and .webChain.pem, which the
 # Apache vhost names, is still there (#2911).
