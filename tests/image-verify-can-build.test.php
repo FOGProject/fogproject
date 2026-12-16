@@ -59,6 +59,10 @@ eval(
     . '  public static function imageFolder($root, $path) { return self::$folder; }'
     . '  public static function currentGeneration($id) { return 3; }'
     . '  public static function withSlot($serve, $max, $name) { return $serve(); }'
+    // #2974: _verifyImage() takes its manifest writer from archiveWrites().
+    . '  public static function archiveWrites(array $ids) {'
+    . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
+    . '  }'
     . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild) { self::$canBuild = $canBuild; return null; }'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
     . '}'
