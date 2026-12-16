@@ -473,7 +473,7 @@ class APIToken extends FOGController
      *
      * @return bool
      */
-    private static function _scopeParses($scope)
+    public static function scopeParses($scope)
     {
         if ('*' === $scope) {
             return true;
@@ -553,7 +553,7 @@ class APIToken extends FOGController
             }
             $scopes = self::normalizeScopes($scopes);
             foreach ($scopes as $scope) {
-                if ('' === $scope || !self::_scopeParses($scope)) {
+                if ('' === $scope || !self::scopeParses($scope)) {
                     return self::INVALID_SCOPE;
                 }
             }
