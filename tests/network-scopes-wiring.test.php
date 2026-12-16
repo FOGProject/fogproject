@@ -106,9 +106,9 @@ $t->check(
 $t->check(
     'the write reads storageNodeIDs as an array, checks it with NetworkScopes::storageNodes() against the nodes that exist, puts an error on storageNodeIDs, and stores the ids',
     1 === preg_match('/filter_input\(\s*INPUT_POST,\s*\'storageNodeIDs\',\s*FILTER_UNSAFE_RAW,\s*FILTER_REQUIRE_ARRAY\s*\)/', $post)
-    && 1 === preg_match('/false === \$postedNodes\s*\? \[\'ids\' => \[\], \'error\' => \'invalid\'\]\s*: NetworkScopes::storageNodes\(\s*\$postedNodes,\s*array_keys\(\$this->_storageNodes\(\)\)\s*\)/', $post)
-    && false !== strpos($post, "\$errors['storageNodeIDs'] = \$nodeCheck['error']")
-    && false !== strpos($post, "'storageNodeIDs' => \$nodeCheck['ids']")
+    && 1 === preg_match('/NetworkScopes::siteSource\(\s*\$postedNodes,/', $post)
+    && false !== strpos($post, "\$errors += \$source['errors']")
+    && false !== strpos($post, "'storageNodeIDs' => \$source['storageNodeIDs']")
 );
 $t->check(
     'the write gives the validator the VLAN rows, so a direct scope cannot name an unconfirmed VLAN',
@@ -300,7 +300,52 @@ $t->check(
 );
 $t->check(
     'the site storage nodes help text is the decided sentence',
-    false !== strpos($html, 'Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online.')
+    false !== strpos($html, 'Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use the storage group below, or else every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online.')
+);
+// ---- The storage group select (#2960) ---------------------------------------
+$groupHtml = (string)$modals->invoke(
+    $page,
+    ['NET_interface' => 'no-such-if'],
+    [],
+    [],
+    false,
+    [7 => 'zone <b>B</b>', 3 => 'Alpha']
+);
+$t->check(
+    'the scope form has a Site nodes from storage group select with a (none) option, then the groups by name, escaped (*)',
+    1 === preg_match(
+        '#<label class="form-label" for="scope-storageGroupID">Site nodes from storage group</label>'
+        . '<select class="form-select" name="storageGroupID" id="scope-storageGroupID">'
+        . '<option value="">\(none\)</option>'
+        . '<option value="3">Alpha</option>'
+        . '<option value="7">zone &lt;b&gt;B&lt;/b&gt;</option></select>#',
+        $groupHtml
+    )
+);
+$t->check(
+    'the select comes right after the site storage nodes and has a field for its error and the decided help',
+    1 === preg_match('#id="scope-storageNodeIDs">.*?</select><div class="invalid-feedback" data-field="storageNodeIDs"></div><div class="form-text">[^<]*</div></div><div class="mb-3"><label class="form-label" for="scope-storageGroupID">#', $groupHtml)
+    && false !== strpos($groupHtml, 'data-field="storageGroupID"')
+    && false !== strpos($groupHtml, 'Clients on this network use the enabled nodes of this group, read at each boot. A node you add to the group later serves this network with no change here. Leave Site storage nodes empty to use a group.')
+);
+$t->check(
+    'the write reads storageGroupID with filter_input() and checks both sources with NetworkScopes::siteSource() (*)',
+    1 === preg_match('/filter_input\(\s*INPUT_POST,\s*\'storageGroupID\',\s*FILTER_UNSAFE_RAW\s*\)/', $post)
+    && 1 === preg_match('/NetworkScopes::siteSource\(\s*\$postedNodes,\s*\$postedGroup,\s*array_keys\(\$this->_storageNodes\(\)\),\s*array_keys\(\$manager->storageGroups\(\)\)\s*\)/', $post)
+    && false !== strpos($post, "'storageGroupID' => \$source['storageGroupID']")
+);
+$t->check(
+    'a group deleted since the form was read is an invalid storageGroupID, before the duplicate check (*)',
+    1 === preg_match('/NetworkScopeManager::missingGroup\(\$ex\).*?\$errors\[\'storageGroupID\'\] = \'invalid\'.*?NetworkScopeManager::duplicateField\(\$ex\)/s', $post)
+);
+$t->check(
+    'the audit text names the site group',
+    1 === preg_match("/' site group '\s*\. \(null === \\\$values\['storageGroupID'\]/", $post)
+);
+$t->check(
+    'site_source_both has its own sentence, on the scope errors',
+    'Choose site storage nodes or a storage group, not both.' === $method->invoke($page, 'site_source_both')
+    && false !== strpos($errorBody, "case 'site_source_both':")
 );
 $t->check(
     'the site storage nodes have a field for their error',
@@ -339,10 +384,12 @@ $t->check(
 $t->check(
     'the list has a Site storage nodes column after the registration profile, filled by _siteNodesCell(); each row carries its explicit ids for the edit form',
     1 === preg_match("/_\('Registration profile'\)\).*?_\('Site storage nodes'\)\).*?_\('Limited menu entries'\)/s", $listSrc)
-    && false !== strpos($listSrc, "\$this->_siteNodesCell(\$r, \$nodes, \$nodeAddresses)")
+    && 1 === preg_match('/\$this->_siteNodesCell\(\s*\$r,\s*\$nodes,\s*\$nodeAddresses,\s*\$groups\s*\)/', $listSrc)
     && false !== strpos($listSrc, 'NetworkScopes::addressesByNode($nodes)')
+    && false !== strpos($listSrc, 'NetworkScopes::needsAddresses($r)')
     && false !== strpos($listSrc, "data-storagenodeids=\"'")
     && false !== strpos($listSrc, "implode(',', array_map('intval', \$r['storageNodeIDs']))")
+    && false !== strpos($listSrc, "data-storagegroupid=\"'")
 );
 $cell = new \ReflectionMethod(NetworkManagement::class, '_siteNodesCell');
 $cell->setAccessible(true);
@@ -362,6 +409,19 @@ $t->check(
 $t->check(
     'a scope with no list shows Automatic and the names of the nodes inside its network',
     'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $siteNodes, $addr)
+);
+$groupScope = ['storageGroupID' => 3, 'storageGroupNodeIDs' => [6, 4, 99]] + $scopeB;
+$t->check(
+    'a group scope shows Storage group NAME: and the names of its enabled nodes, escaped, and resolves no address (*)',
+    'Storage group Site &lt;A&gt;: siteb-1, &lt;i&gt;far&lt;/i&gt;' === $cell->invoke($page, $groupScope, $siteNodes, [], [3 => 'Site <A>'])
+);
+$t->check(
+    'a group with no enabled node says so, and does not show the network nodes (*)',
+    'Storage group Empty: no enabled nodes' === $cell->invoke($page, ['storageGroupNodeIDs' => []] + $groupScope, $siteNodes, $addr, [3 => 'Empty'])
+);
+$t->check(
+    'an explicit list beats the group in the cell',
+    'siteb-2' === $cell->invoke($page, ['storageNodeIDs' => [5]] + $groupScope, $siteNodes, [], [3 => 'x'])
 );
 $t->check(
     'a scope with no list and no node inside its network shows an em dash like the other empty cells',
@@ -478,9 +538,9 @@ $t->check(
 );
 $siteHtml = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], [], [], true);
 $t->check(
-    'the site-only form has the name, description, IP version, VLAN, network, prefix, registration profile and site storage nodes fields',
-    8 === preg_match_all(
-        '#name="(name|description|family|vlan|network|prefix|regProfileID|storageNodeIDs\[\])"#',
+    'the site-only form has the name, description, IP version, VLAN, network, prefix, registration profile, site storage nodes and storage group fields (*)',
+    9 === preg_match_all(
+        '#name="(name|description|family|vlan|network|prefix|regProfileID|storageNodeIDs\[\]|storageGroupID)"#',
         $siteHtml
     )
 );
@@ -524,7 +584,7 @@ $t->check(
 $t->check(
     'the buttons still need settings.edit and no hard block, and the form gets the site-only flag',
     false !== strpos($scopesPage, "Authorization::can('settings.edit') && '' === \$reason")
-    && false !== strpos($scopesPage, '$this->_scopeModals($config, $profiles, $nodes, $siteOnly)')
+    && 1 === preg_match('/\$this->_scopeModals\(\s*\$config,\s*\$profiles,\s*\$nodes,\s*\$siteOnly,\s*\$groups\s*\)/', $scopesPage)
 );
 $t->check(
     'the write refuses action=toggle in site-only mode with the site-only reason, before it reads the row',

@@ -187,6 +187,9 @@ foreach (eval('return ' . $m513[1] . ';') as $sql) {
 // The named step gh2892-site-boot-files adds nsBootFiles, which
 // NetworkScopeManager writes (#2892). Its ALTER, as the step runs it.
 $pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0');
+// The named step gh2960-scope-storage-group adds nsStorageGroupID (#2960),
+// without its foreign key (no nfsGroups table here).
+$pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsStorageGroupID` int(11) NULL DEFAULT NULL');
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -196,7 +199,7 @@ $byName = array_column($cols, null, 'COLUMN_NAME');
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
-    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 22 === count($cols)
+    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 23 === count($cols)
 );
 $t->check('step 513: networkScopes has no nsStorageNodeID column', !isset($byName['nsStorageNodeID']));
 $jcols = $pdo->query(
