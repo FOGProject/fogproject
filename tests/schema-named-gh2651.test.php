@@ -51,9 +51,16 @@ $web = dirname(__DIR__) . '/packages/web';
 
 $named = (string)file_get_contents($web . '/commons/schema-named.php');
 $start = strpos($named, "'id' => 'gh2651-hardware-models',");
+// The step ends where the next one (gh2651-model-firmware-policy, unit 2)
+// starts, so this test reads only its own step.
+$end = strpos($named, "'id' => 'gh2651-model-firmware-policy',");
 $step = false === $start
     ? ''
-    : (string)preg_replace('/"\s*\.\s*"/', '', substr($named, $start));
+    : (string)preg_replace(
+        '/"\s*\.\s*"/',
+        '',
+        false === $end ? substr($named, $start) : substr($named, $start, $end - $start)
+    );
 $t->check('schema-named.php carries the step gh2651-hardware-models', '' !== $step);
 $t->check(
     'the ID is on a line of its own, as the installer reads it',
@@ -77,6 +84,15 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
         $m
     ) ? $m[0] : '';
     $table = $manifest['tables'][$name] ?? null;
+    // The manifest is the end state. A later named step added the firmware
+    // policy column to hardwareModels, so take it out before the compare.
+    if ('hardwareModels' === $name && null !== $table) {
+        $table['create'] = str_replace(
+            ' `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\',',
+            '',
+            $table['create']
+        );
+    }
     $t->check("the step creates $name", '' !== $create);
     $t->check("the manifest lists $name", null !== $table);
     $t->check(
