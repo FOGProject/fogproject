@@ -163,6 +163,17 @@ and fail on a node: see "Known gaps".
   `tests/node-side-code-writes-nothing.test.php` replaces the
   `nfsGroupMembers` gate of #2987.
 
+- **D8. The node's web server reads the node key.** The web-path writes
+  (`bootArm`, `bootToken`, `snapinStart`, `taskBind`, `hostBoot`) run in the
+  web server, not as root, so they sign with the same key. The installer sets
+  the key to 0640 and its directory to 0750, both in the web user's primary
+  group, on every run (`_nodeKeyWebReadable`). A break-in through the node's
+  web server can then sign as that node. It could write these tables directly
+  before this change, and the main server still accepts each operation only
+  under the rules of D3. A second key for the web server, or a root signing
+  service, was the other option. It lost because each adds an enrollment flow
+  or a daemon for a small gain. Approved 2026-12-16.
+
 ## Known gaps
 
 A stolen node can still:
