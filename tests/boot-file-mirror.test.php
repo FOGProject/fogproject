@@ -832,7 +832,7 @@ $eq('two mirrors: no temporary file left', ['bzImage'], $listing($dir));
 
 // --- WinPE media on a node (#2914, E2) -----------------------------------------
 // Only the SSH session, the download, the free space and the database are fake.
-// The pass, swapIn(), the directory checks and WinpeStore::path() are real.
+// The pass, _swapIn(), the directory checks and WinpeStore::path() are real.
 use FOG\Util\WinpeStore;
 
 $wpBodies = ['bcd' => 'regf-bcd-bytes', 'sdi' => '$SDI0001-bytes', 'wim' => "MSWIM\0\0\0-wim-bytes"];

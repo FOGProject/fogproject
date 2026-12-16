@@ -464,7 +464,7 @@ class BootFileMirror extends FOGBase
                     self::E_DENIED
                 );
             }
-            self::swapIn($ssh, $tmp, $dest, $verify);
+            self::_swapIn($ssh, $tmp, $dest, $verify);
         } catch (\Throwable $e) {
             // Whatever failed, no half-written temporary name stays behind.
             $ssh->unlinkFile($tmp);
@@ -491,7 +491,7 @@ class BootFileMirror extends FOGBase
      *
      * @return void
      */
-    public static function swapIn(object $ssh, string $tmp, string $dest, callable $verify): void
+    private static function _swapIn(object $ssh, string $tmp, string $dest, callable $verify): void
     {
         $fail = new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $dest));
         if (!$ssh->sftp_chmod($tmp, 0644)) {
@@ -837,7 +837,7 @@ class BootFileMirror extends FOGBase
             );
         }
         // The bytes are proven above, before the rename.
-        self::swapIn($ssh, $stage, $dest, function (): bool {
+        self::_swapIn($ssh, $stage, $dest, function (): bool {
             return true;
         });
         $stage = '';
