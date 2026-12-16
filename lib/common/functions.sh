@@ -20113,7 +20113,11 @@ _resignKernels() {
     # once per run. The signatures never stack. The firmware and shim (15.3 and
     # later) accept a PE when any of its signatures chains to a trusted
     # certificate.
-    for kernel in bzImage bzImage32 arm_Image mt86plus_x86_64 mt86plus_i586; do
+    # wimboot (#2914) rides along too: it is the same kind of file, a bzImage
+    # that is also a PE, and iPXE chains it as a PE on a UEFI client. It ships
+    # unsigned, and the shipped file is copied over the deployed one every run,
+    # so it takes the same .unsigned snapshot path as the rest.
+    for kernel in bzImage bzImage32 arm_Image mt86plus_x86_64 mt86plus_i586 wimboot; do
         kpath="${webdirdest}/service/ipxe/${kernel}"
         [[ -f $kpath ]] || continue
         # Already carrying our signature means nothing was re-downloaded since
