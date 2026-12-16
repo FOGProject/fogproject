@@ -282,6 +282,8 @@ class NodeIdentity extends FOGBase
             );
             $st->execute([$id]);
             $row = $st->fetch(\PDO::FETCH_ASSOC);
+            // The link is unbuffered: drain the statement before the next query.
+            $st->closeCursor();
             if (false === $row) {
                 // INSERT IGNORE: two first requests race, and one wins. The
                 // loser reads the winner's row on its next call.
@@ -292,6 +294,7 @@ class NodeIdentity extends FOGBase
                 )->execute([$id, $pem, $fp]);
                 $st->execute([$id]);
                 $row = $st->fetch(\PDO::FETCH_ASSOC);
+                $st->closeCursor();
             }
             if (false === $row || $fp === (string)$row['niFingerprint']) {
                 continue;
@@ -346,6 +349,7 @@ class NodeIdentity extends FOGBase
         );
         $st->execute([(int)$nodeID]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
         if (false === $row) {
             return ['state' => 'none', 'fingerprint' => '', 'pending' => ''];
         }
@@ -375,6 +379,7 @@ class NodeIdentity extends FOGBase
         );
         $st->execute([(string)$fingerprint]);
         $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
         if (count($rows) < 1) {
             return null;
         }

@@ -33,12 +33,15 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function archived($id, $bytes, $imageID)
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null)
     {
         $archives = new ImageArchiveManager();
         $archives->markArchived($id, $bytes);
         // The image's own number, else the global setting (S5).
         $archives->trim($imageID, ImageGenerations::keepFor((int)$imageID));
+        if (null !== $onOk) {
+            $onOk();
+        }
     }
 
     /**
@@ -60,9 +63,12 @@ class DbArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function drop(array $row)
+    public function drop(array $row, ?callable $onOk = null)
     {
         (new ImageArchiveManager())->dropGeneration($row);
+        if (null !== $onOk) {
+            $onOk();
+        }
     }
 
     /**

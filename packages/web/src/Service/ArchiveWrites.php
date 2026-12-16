@@ -35,11 +35,14 @@ interface ArchiveWrites
      *
      * @param int $id      The imageArchive row.
      * @param int $bytes   The bytes stored.
-     * @param int $imageID The image of the row.
+     * @param int           $imageID The image of the row.
+     * @param callable|null $onOk    Runs when the write took. The main server
+     *                               runs it at once; a node, when the main
+     *                               server answers ok for the operation.
      *
      * @return void
      */
-    public function archived($id, $bytes, $imageID);
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null);
 
     /**
      * A pending generation is broken.
@@ -63,11 +66,12 @@ interface ArchiveWrites
     /**
      * A deleted generation loses its manifest rows and its archive row.
      *
-     * @param array $row ['id', 'imageID', 'generation']
+     * @param array         $row  ['id', 'imageID', 'generation']
+     * @param callable|null $onOk Runs when the write took (see archived()).
      *
      * @return void
      */
-    public function drop(array $row);
+    public function drop(array $row, ?callable $onOk = null);
 
     /**
      * The store statistics of some nodes.

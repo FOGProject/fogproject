@@ -253,6 +253,7 @@ class NodeReportEndpoint extends FOGBase
         );
         $st->execute([(int)$id]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
         return false === $row ? null : $row;
     }
 
@@ -273,6 +274,7 @@ class NodeReportEndpoint extends FOGBase
         );
         $st->execute([(int)$id]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
         return false === $row ? null : $row;
     }
 
@@ -364,6 +366,7 @@ class NodeReportEndpoint extends FOGBase
         );
         $st->execute([$image, $gen]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
         if (false === $row || !self::_owns($row['iaNodeID'], $nodes)) {
             return self::_no('refused');
         }
@@ -375,7 +378,9 @@ class NodeReportEndpoint extends FOGBase
             . " AND `irGeneration` = ? AND `irState` = 'running' LIMIT 1"
         );
         $run->execute([$image, $gen]);
-        if ('archived' !== $row['iaState'] || false === $run->fetchColumn()) {
+        $running = $run->fetchColumn();
+        $run->closeCursor();
+        if ('archived' !== $row['iaState'] || false === $running) {
             return self::_no('no restore of the generation is running');
         }
         $writes->brokenArchived($image, $gen);
@@ -574,6 +579,7 @@ class NodeReportEndpoint extends FOGBase
         );
         $st->execute([(int)$row['irNewImageID']]);
         $gen = $st->fetchColumn();
+        $st->closeCursor();
         if (false === $gen) {
             return self::_no('the new image is gone');
         }
@@ -601,6 +607,7 @@ class NodeReportEndpoint extends FOGBase
         $st = $db->prepare('SELECT `imageGeneration` FROM `images` WHERE `imageID` = ?');
         $st->execute([$image]);
         $current = $st->fetchColumn();
+        $st->closeCursor();
         if (false === $current || (int)$current !== $gen) {
             return self::_no('the generation is not the current one');
         }
@@ -612,7 +619,9 @@ class NodeReportEndpoint extends FOGBase
             . " AND n.`ngmIsMasterNode` = '1' AND g.`igaImageID` = ? AND g.`igaPrimary` = 1 LIMIT 1"
         );
         $st->execute(array_merge($nodes, [$image]));
-        if (false === $st->fetchColumn()) {
+        $isMaster = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $isMaster) {
             return self::_no('no node of this key is the master of a primary group of the image');
         }
         if (ImageIntegrity::isBeingCaptured($image)) {
@@ -628,7 +637,9 @@ class NodeReportEndpoint extends FOGBase
                 . ' AND `imfGeneration` = ? LIMIT 1 FOR UPDATE'
             );
             $st->execute([$image, $gen]);
-            if (false !== $st->fetchColumn()) {
+            $exists = $st->fetchColumn();
+            $st->closeCursor();
+            if (false !== $exists) {
                 $db->rollBack();
                 $have = $manifests->forGeneration($image, $gen);
                 ksort($have, SORT_STRING);

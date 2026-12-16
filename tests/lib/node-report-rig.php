@@ -52,7 +52,22 @@ function nodeReportRigOpen($tag)
         'ALTER TABLE `nodeIdentities` ADD CONSTRAINT `fk_nodeIdentities_niNodeID`'
         . ' FOREIGN KEY (`niNodeID`) REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE'
     );
-    directoryTestBindPdodb($pdo);
+    // The application's link is unbuffered, as PDODB opens it in production: a
+    // statement fetched once and not drained fails the next query with 2014.
+    // The rig binds PDODB to its own unbuffered link; the PDO it returns is a
+    // buffered one that the test uses to write rows and read them back.
+    directoryTestBindPdodb(
+        new \PDO(
+            $server . ';dbname=' . $db . ';charset=utf8',
+            $user,
+            $pass,
+            [
+                \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+                \PDO::ATTR_EMULATE_PREPARES => false,
+                \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
+            ]
+        )
+    );
     return $pdo;
 }
 

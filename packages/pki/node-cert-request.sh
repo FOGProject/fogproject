@@ -147,10 +147,18 @@ _enrollNodeIdentity() {
     # bootstrap. The control is the HMAC above and the master's HMAC over its
     # answer, checked below, not TLS. The request carries no secret.
     [[ -n ${NET_fog_server_ip:-} ]] && bind=(--interface "${NET_fog_server_ip}")
-    resp=$(curl -sS --noproxy '*' -k ${bind[@]+"${bind[@]}"} -X POST \
-        --data-binary "@${body}" \
+    # -w appends the HTTP code on its own last line; it is split off below, so
+    # the body the HMAC check reads is the body alone.
+    local out code
+    out=$(curl -sS --noproxy '*' -k ${bind[@]+"${bind[@]}"} -X POST \
+        --data-binary "@${body}" -w $'\n%{http_code}' \
         "${WEB_url_proto:-http}://${DB_host}${WEB_root:-/fog/}service/nodecert.php" 2>>"$errlog")
     rm -rf "$tmpdir" >>"$errlog" 2>&1
+    code=${out##*$'\n'}
+    resp=${out%$'\n'*}
+    if [[ $code =~ ^[0-9]+$ && ( $code -lt 200 || $code -gt 299 ) ]]; then
+        echo " * The master answered HTTP ${code} to the report key request."
+    fi
     state=$(echo "$resp" | jq -r '.identity // empty' 2>/dev/null)
     if [[ -z $state ]]; then
         local why

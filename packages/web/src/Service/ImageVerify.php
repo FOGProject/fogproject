@@ -1519,7 +1519,30 @@ class ImageVerify extends FOGService
             if (null !== $done) {
                 // The main server also trims the image to its keep number
                 // (the image's own number, else the global setting, S5).
-                $writes->archived($row['id'], $done['bytes'], $row['imageID']);
+                // The line is logged when the write took: at once on the
+                // main server, when it answers ok on a node.
+                $bytes = $done['bytes'];
+                $gen = $row['generation'];
+                $imageID = $row['imageID'];
+                $writes->archived(
+                    $row['id'],
+                    $bytes,
+                    $imageID,
+                    static function () use ($gen, $imageID, $label, $bytes) {
+                        self::outall(
+                            sprintf(
+                                ' * %s',
+                                sprintf(
+                                    _('Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored'),
+                                    $gen,
+                                    $imageID,
+                                    $label,
+                                    $bytes
+                                )
+                            )
+                        );
+                    }
+                );
                 unset($this->archiveFailed[$row['id']]);
                 // A new generation is due a sweep even when the inputs
                 // read the same (it can be gone by cascade already).
@@ -1527,18 +1550,6 @@ class ImageVerify extends FOGService
                 if (ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])) {
                     $this->archiveDeletePending[$ftppath][$row['pendingPath']] = true;
                 }
-                self::outall(
-                    sprintf(
-                        ' * %s',
-                        sprintf(
-                            _('Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored'),
-                            $row['generation'],
-                            $row['imageID'],
-                            $label,
-                            $done['bytes']
-                        )
-                    )
-                );
                 continue;
             }
             // With no pending folder at all (the storage not mounted), a
@@ -1564,17 +1575,23 @@ class ImageVerify extends FOGService
             if (ImageArchiveStore::recipeExists($ftppath, $serverDir, $row['imageID'], $row['generation'])) {
                 continue;
             }
-            $writes->drop($row);
-            self::outall(
-                sprintf(
-                    ' * %s',
-                    sprintf(
-                        _('Deleted archived generation %1$d of image ID %2$d on %3$s'),
-                        $row['generation'],
-                        $row['imageID'],
-                        $label
-                    )
-                )
+            $gen = $row['generation'];
+            $imageID = $row['imageID'];
+            $writes->drop(
+                $row,
+                static function () use ($gen, $imageID, $label) {
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            sprintf(
+                                _('Deleted archived generation %1$d of image ID %2$d on %3$s'),
+                                $gen,
+                                $imageID,
+                                $label
+                            )
+                        )
+                    );
+                }
             );
         }
         $writes->flush();

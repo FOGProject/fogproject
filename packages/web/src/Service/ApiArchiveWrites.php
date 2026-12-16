@@ -73,11 +73,19 @@ class ApiArchiveWrites implements ArchiveWrites
      */
     private $_io;
     /**
-     * When the log last got a line about the main server.
+     * When the log last got each line about the main server, by the text of
+     * the line.
      *
-     * @var int
+     * @var int[]
      */
-    private static $_lastLog = 0;
+    private static $_lastLog = [];
+    /**
+     * The callbacks of the held operations, by the index of the operation.
+     * Each runs when the main server answers ok for its operation.
+     *
+     * @var callable[]
+     */
+    private $_heldOk = [];
 
     /**
      * Makes the writer of one machine.
@@ -150,7 +158,8 @@ class ApiArchiveWrites implements ArchiveWrites
     }
 
     /**
-     * Logs a line about the main server, at most once an hour.
+     * Logs a line about the main server, at most once an hour for each
+     * distinct line.
      *
      * @param string $line What happened.
      *
@@ -159,22 +168,24 @@ class ApiArchiveWrites implements ArchiveWrites
     private function _note(string $line): void
     {
         $now = (int)$this->_io['now']();
-        if ($now - self::$_lastLog < self::LOG_EVERY) {
+        if (isset(self::$_lastLog[$line]) && $now - self::$_lastLog[$line] < self::LOG_EVERY) {
             return;
         }
-        self::$_lastLog = $now;
+        self::$_lastLog[$line] = $now;
         $this->_io['log']($line);
     }
 
     /**
      * Sends operations and reads the answer.
      *
-     * @param array $ops The operations.
+     * @param array      $ops The operations.
+     * @param callable[] $ok  Callbacks by operation index; each runs when
+     *                        the main server answers ok for its operation.
      *
      * @return array|null One result per operation, or null when the main
      *                    server did not take the report
      */
-    private function _send(array $ops): ?array
+    private function _send(array $ops, array $ok = []): ?array
     {
         if (count($ops) < 1) {
             return [];
@@ -228,7 +239,11 @@ class ApiArchiveWrites implements ArchiveWrites
             return null;
         }
         foreach ($doc['results'] as $i => $result) {
-            if (empty($result['ok'])) {
+            if (!empty($result['ok'])) {
+                if (isset($ok[$i])) {
+                    $ok[$i]();
+                }
+            } else {
                 $this->_note(
                     sprintf(
                         _('The main server refused a %1$s result: %2$s'),
@@ -248,9 +263,12 @@ class ApiArchiveWrites implements ArchiveWrites
      *
      * @return void
      */
-    private function _hold(array $op): void
+    private function _hold(array $op, ?callable $ok = null): void
     {
         $this->_held[] = $op;
+        if (null !== $ok) {
+            $this->_heldOk[count($this->_held) - 1] = $ok;
+        }
     }
 
     /**
@@ -268,8 +286,10 @@ class ApiArchiveWrites implements ArchiveWrites
     {
         $ops = $this->_held;
         $ops[] = $op;
+        $oks = $this->_heldOk;
         $this->_held = [];
-        $results = $this->_send($ops);
+        $this->_heldOk = [];
+        $results = $this->_send($ops, $oks);
         if (null === $results) {
             throw new \RuntimeException('The main server did not take the report', self::E_UNAVAILABLE);
         }
@@ -279,9 +299,9 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function archived($id, $bytes, $imageID)
+    public function archived($id, $bytes, $imageID, ?callable $onOk = null)
     {
-        $this->_hold(['op' => 'archived', 'id' => (int)$id, 'bytes' => (int)$bytes]);
+        $this->_hold(['op' => 'archived', 'id' => (int)$id, 'bytes' => (int)$bytes], $onOk);
     }
 
     /**
@@ -303,9 +323,9 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
-    public function drop(array $row)
+    public function drop(array $row, ?callable $onOk = null)
     {
-        $this->_hold(['op' => 'drop', 'id' => (int)$row['id']]);
+        $this->_hold(['op' => 'drop', 'id' => (int)$row['id']], $onOk);
     }
 
     /**
@@ -457,8 +477,10 @@ class ApiArchiveWrites implements ArchiveWrites
     public function flush()
     {
         $ops = $this->_held;
+        $oks = $this->_heldOk;
         $this->_held = [];
+        $this->_heldOk = [];
         // A refused or lost report is dropped. The next pass derives it again.
-        $this->_send($ops);
+        $this->_send($ops, $oks);
     }
 }

@@ -93,7 +93,21 @@ foreach ($manifest['tables'] as $table) {
 }
 
 FogTestHarness::boot('image-archive-rebuild');
-directoryTestBindPdodb($pdo);
+// PDODB gets an unbuffered link, as in production (a fetched and undrained
+// statement fails the next query with 2014); $pdo stays the buffered link
+// that the test writes and reads through.
+directoryTestBindPdodb(
+    new \PDO(
+        $server . ';dbname=' . $dbName . ';charset=utf8',
+        $user,
+        $pass,
+        [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
+        ]
+    )
+);
 
 // The work folder, made like mktemp -d; removed at the end.
 $work = sys_get_temp_dir() . '/fog-archive-rebuild-' . getmypid() . '-' . bin2hex(random_bytes(4));
@@ -599,6 +613,17 @@ foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as $n) {
 // ---------------------------------------------------------------------------
 $archiveGen(2, $g[2], true);
 $t->check('setup: generation 2 is archived by the real ingest', 'archived' === arbGenState($pdo, 7, 2));
+$t->check(
+    'the "Archived generation" line is logged when the write took (main server and node alike)',
+    1 === count(
+        array_filter(
+            \FOGTestRebuild\Svc::$log,
+            static function ($l) {
+                return false !== strpos((string)$l, 'Archived generation 2 of image ID 7');
+            }
+        )
+    )
+);
 $r2 = $request(2);
 $t->check('setup: a restore of generation 2 is requested: a disabled new image and a queued row', null !== $r2
     && ['queued', '', '', $r2['imageID']] === arbRestoreRow($pdo, $r2['restoreID'])
