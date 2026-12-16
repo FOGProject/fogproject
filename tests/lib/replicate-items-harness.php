@@ -189,6 +189,20 @@ final class ReplicateItemsHarness
             . "    public static function isBeingCaptured(\$imageID) { return !empty(self::\$capturing[\$imageID]); }\n"
             . "    public static function isBeingDeployedTo(\$imageID, \$nodeID) { return !empty(self::\$deploying[\$imageID . '|' . \$nodeID]); }\n"
             . "}\n"
+            // The other snapin that names the file on a target (#2926): a test
+            // sets $owners['<target ip>'] to ['id' => n, 'name' => s]. Each
+            // call's arguments land in $calls; $throw makes the check fail.
+            // The SQL runs in tests/snapin-replica-owner-db.test.php.
+            . "class Snapin {\n"
+            . "    public static \$owners = [];\n"
+            . "    public static \$calls = [];\n"
+            . "    public static \$throw = false;\n"
+            . "    public static function replicaOwner(string \$file, int \$id, string \$hash, int \$src, bool \$groupPass, int \$group, string \$ip, string \$path): ?array {\n"
+            . "        self::\$calls[] = [\$file, \$id, \$hash, \$src, \$groupPass, \$group, \$ip, \$path];\n"
+            . "        if (self::\$throw) { throw new \\RuntimeException('snapins table is gone'); }\n"
+            . "        return self::\$owners[\$ip] ?? null;\n"
+            . "    }\n"
+            . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
             . "}\n"
