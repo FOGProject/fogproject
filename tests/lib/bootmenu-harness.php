@@ -638,7 +638,28 @@ class VerifyDb extends \VerifiedSetDb
      */
     private $_firmware = null;
     /**
-     * Answers a firmwareDecision query itself; any other goes to the policy.
+     * The hwmFirmwarePolicy of the host's model (#2651), or null for a host
+     * with no model. FirmwareApproval::modeForHost() reads it.
+     *
+     * @var string|null
+     */
+    public static $firmwarePolicy = null;
+    /**
+     * Whether the modeForHost() read throws.
+     *
+     * @var bool
+     */
+    public static $firmwarePolicyThrows = false;
+    /**
+     * The hostHardwareModelManual flag of the host. modeForHost() must not
+     * read it (ADR 0057): a read that names it gets no row for a pinned host.
+     *
+     * @var int
+     */
+    public static $firmwareManual = 0;
+    /**
+     * Answers a firmwareDecision query and the model policy query itself;
+     * any other goes to the policy.
      *
      * @param string $sql   The statement.
      * @param array  $flags Unused.
@@ -648,6 +669,17 @@ class VerifyDb extends \VerifiedSetDb
      */
     public function query($sql, $flags = [], $binds = [])
     {
+        if (false !== strpos((string)$sql, '`hwmFirmwarePolicy`')) {
+            if (self::$firmwarePolicyThrows) {
+                throw new \PDOException('policy read failed');
+            }
+            if (false !== stripos((string)$sql, 'Manual') && self::$firmwareManual) {
+                $this->_firmware = [];
+                return $this;
+            }
+            $this->_firmware = [['hwmFirmwarePolicy' => self::$firmwarePolicy]];
+            return $this;
+        }
         if (false !== strpos((string)$sql, '`firmwareDecision`')) {
             $this->_firmware = self::$firmwareRows;
             return $this;

@@ -55,6 +55,18 @@ function firmwareTaskResponder(string $mac, callable $task, ?callable $onMacLook
                 ? [['hmHostID' => 12]]
                 : [];
         }
+        // The firmware policy of the host's hardware model (#2651, ADR 0057):
+        // the task array names it with 'firmwarePolicy'. No key is a host
+        // with no model (a NULL from the LEFT JOIN). ADR 0057: the read must
+        // not depend on hostHardwareModelManual. A read that names the flag
+        // gets no row for a pinned host ('manual' 1), so a policy that
+        // applied only to automatic hosts fails the pinned-host cases.
+        if (false !== strpos($sql, '`hwmFirmwarePolicy`')) {
+            if (false !== stripos($sql, 'Manual') && !empty($task()['manual'])) {
+                return [];
+            }
+            return [['hwmFirmwarePolicy' => $task()['firmwarePolicy'] ?? null]];
+        }
         if (0 === strpos($sql, 'SELECT `hosts`.*')) {
             return $hostRow;
         }

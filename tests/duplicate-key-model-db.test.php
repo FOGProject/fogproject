@@ -424,6 +424,8 @@ $overrides = [
     // model id of a host names no model, and Host::save() refuses that (400).
     'HardwareModelRule' => ['source' => 'sysproduct', 'mode' => 'exact'],
     'Host' => ['hardwareModelID' => ''],
+    // The firmware policy is one of four values (ADR 0057); a filler is a 400.
+    'HardwareModel' => ['firmwarePolicy' => ''],
     'SoftwareAssociation' => ['state' => 'present'],
     'RegProfile' => ['mask' => 'pc-*', 'imageID' => ''],
     'Role' => ['allowednetworks' => ''],

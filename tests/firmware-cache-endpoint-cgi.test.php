@@ -273,6 +273,14 @@ foreach ([
     'a stored value that is not off or required, with no decision row' => [['mode' => 'maybe'], 404],
     'required with an approved row' => [['mode' => 'required', 'decisions' => [$row('approved')]], 200],
     'off with no decision row' => [['mode' => 'off'], 200],
+    // The firmware policy of the host's hardware model (#2651, ADR 0057),
+    // for an automatic host (manual 0) and a pinned one (manual 1).
+    'model policy none, off, approved row, an automatic host' => [['mode' => 'off', 'firmwarePolicy' => 'none', 'manual' => 0, 'decisions' => [$row('approved')]], 404],
+    'model policy none, off, approved row, a pinned host' => [['mode' => 'off', 'firmwarePolicy' => 'none', 'manual' => 1, 'decisions' => [$row('approved')]], 404],
+    'model policy required, off, no decision row, an automatic host' => [['mode' => 'off', 'firmwarePolicy' => 'required', 'manual' => 0], 404],
+    'model policy required, off, no decision row, a pinned host' => [['mode' => 'off', 'firmwarePolicy' => 'required', 'manual' => 1], 404],
+    'model policy off, required, an approved row' => [['mode' => 'required', 'firmwarePolicy' => 'off', 'decisions' => [$row('approved')]], 200],
+    'model policy off, required, no decision row (cannot loosen)' => [['mode' => 'required', 'firmwarePolicy' => 'off'], 404],
 ] as $what => list($over, $status)) {
     $run = fceRun($bin, ['base' => $base] + $over, $good);
     $t->check(

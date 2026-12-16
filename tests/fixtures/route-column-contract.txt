@@ -102,6 +102,7 @@ hardwaremodel	3	hwmName	mainlink	f:classname,tmpcolumns	-
 hardwaremodel	4	hwmDescription	description	-	-
 hardwaremodel	5	hwmCreatedTime	createdTime	f	-
 hardwaremodel	6	hwmCreatedBy	createdBy	-	-
+hardwaremodel	7	hwmFirmwarePolicy	firmwarePolicy	-	-
 hardwaremodelrule	0	hwrID	id	-	-
 hardwaremodelrule	1	hwrID	DT_RowId	f	-
 hardwaremodelrule	2	hwrModelID	modelID	-	-

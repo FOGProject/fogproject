@@ -236,7 +236,11 @@ final class FirmwareCache
         // dbx task and a metadata request are not checked.
         if (!$metadata
             && TaskType::FIRMWARE_UPDATE === $type
-            && FirmwareApproval::cabRefused($file, $sha256)
+            && FirmwareApproval::cabRefused(
+                $file,
+                $sha256,
+                FirmwareApproval::modeForHost((int)FOGBase::$Host->get('id'))
+            )
         ) {
             return null;
         }

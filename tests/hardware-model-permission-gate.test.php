@@ -154,6 +154,57 @@ $t->check('[host.edit] DELETE hardwaremodel/1 is 403', 403 === $status('host.vie
 $h = $hostModel();
 $t->check('the refused delete left the host pinned to its model', 1 === (int)$h['m'] && 1 === (int)$h['f']);
 
+// --- the firmware policy of a model needs firmware.approve as well (ADR 0057) ------
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`, `hwmFirmwarePolicy`) VALUES (50, 'P50', ''), (51, 'P51', 'none')");
+$policyOf = static function ($id) use ($pdo) {
+    return $pdo->query('SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmID` = ' . (int)$id)->fetchColumn();
+};
+$denied = static function () use ($pdo) {
+    return (int)$pdo->query(
+        "SELECT COUNT(*) FROM `auditLog` WHERE `alPermission` = 'firmware.approve' AND `alOutcome` = 'denied'"
+    )->fetchColumn();
+};
+$edit = 'hardwaremodel.view,hardwaremodel.edit';
+$both = $edit . ',firmware.approve';
+$d0 = $denied();
+$code = $status($edit, 'PUT', 'hardwaremodel/50', ['firmwarePolicy' => 'none']);
+$t->check("[edit only] a policy change is 403, got $code", 403 === $code);
+$t->check('[edit only] the refused change stored nothing', '' === $policyOf(50));
+$t->check('[edit only] the refusal wrote one DENIED firmware.approve row', $d0 + 1 === $denied());
+$code = $status($edit, 'PUT', 'hardwaremodel/51', ['firmwarePolicy' => 'none']);
+$t->check("[edit only] the same value is accepted, got $code", $code >= 200 && $code < 300 && 'none' === $policyOf(51));
+$t->check('[edit only] the same value wrote no DENIED row', $d0 + 1 === $denied());
+$code = $status($edit, 'PUT', 'hardwaremodel/50', ['name' => 'P50 renamed']);
+$t->check("[edit only] a name-only change is accepted, got $code", $code >= 200 && $code < 300);
+$t->check(
+    '[edit only] the name changed and the policy did not',
+    'P50 renamed' === $pdo->query('SELECT `hwmName` FROM `hardwareModels` WHERE `hwmID` = 50')->fetchColumn()
+        && '' === $policyOf(50)
+);
+$code = $status($both, 'PUT', 'hardwaremodel/50', ['firmwarePolicy' => 'required']);
+$t->check("[edit + firmware.approve] a policy change is accepted, got $code", $code >= 200 && $code < 300 && 'required' === $policyOf(50));
+$code = $status('hardwaremodel.view,hardwaremodel.create', 'POST', 'hardwaremodel', ['name' => 'C1', 'firmwarePolicy' => '']);
+$t->check("[create only] a create with '' is accepted, got $code", $code >= 200 && $code < 300);
+$d1 = $denied();
+$code = $status('hardwaremodel.view,hardwaremodel.create', 'POST', 'hardwaremodel', ['name' => 'C2', 'firmwarePolicy' => 'none']);
+$t->check("[create only] a create with 'none' is 403, got $code", 403 === $code);
+$t->check('[create only] the refused create left no row and wrote one DENIED row', 0 === (int)$pdo->query("SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmName` = 'C2'")->fetchColumn() && $d1 + 1 === $denied());
+$code = $status($both . ',hardwaremodel.create', 'POST', 'hardwaremodel', ['name' => 'C3', 'firmwarePolicy' => 'none']);
+$t->check("[create + firmware.approve] a create with 'none' is accepted, got $code", $code >= 200 && $code < 300 && 'none' === $pdo->query("SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmName` = 'C3'")->fetchColumn());
+// A mass update with one refused row refuses the whole request: 51 already
+// holds none, 50 holds required, so setting none changes 50 only.
+$pdo->exec("UPDATE `hardwareModels` SET `hwmFirmwarePolicy` = 'none' WHERE `hwmID` = 51");
+$pdo->exec("UPDATE `hardwareModels` SET `hwmFirmwarePolicy` = 'required' WHERE `hwmID` = 50");
+$code = $status($edit, 'PUT', 'hardwaremodel/join', ['ids' => [51, 50], 'firmwarePolicy' => 'none', 'description' => 'mass']);
+$t->check("[edit only] a mass update where one row changes policy is 403, got $code", 403 === $code);
+$t->check(
+    '[edit only] the refused mass update changed no row',
+    'required' === $policyOf(50) && 'none' === $policyOf(51)
+        && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmDescription` = 'mass'")->fetchColumn()
+);
+$code = $status($both, 'PUT', 'hardwaremodel/join', ['ids' => [51, 50], 'firmwarePolicy' => 'none']);
+$t->check("[edit + firmware.approve] the same mass update is accepted, got $code", $code >= 200 && $code < 300 && 'none' === $policyOf(50));
+
 // --- the registry ----------------------------------------------------------------
 FogTestHarness::boot('hardware-model-permission-gate');
 FogTestHarness::fakeDb();

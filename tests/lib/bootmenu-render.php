@@ -358,6 +358,13 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
+// The firmware policy of the host's hardware model (#2651, ADR 0057): a
+// string, or null for a host with no model. A scenario sets 'firmwarePolicy';
+// 'firmwarePolicyThrows' makes the read fail.
+\FOG\VerifyDb::$firmwarePolicy = $scenario['firmwarePolicy'] ?? null;
+\FOG\VerifyDb::$firmwarePolicyThrows = !empty($scenario['firmwarePolicyThrows']);
+// 'manual' 1 is a pinned host; the policy read must not depend on it.
+\FOG\VerifyDb::$firmwareManual = (int)($scenario['manual'] ?? 0);
 /*
  * The scopes with their explicit site nodes, the storage nodes with their
  * addresses, the load of each node, and the node ids each storage group

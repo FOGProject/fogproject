@@ -17,6 +17,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
 
 /**
@@ -48,7 +49,8 @@ class HardwareModel extends FOGController
         'name' => 'hwmName',
         'description' => 'hwmDescription',
         'createdTime' => 'hwmCreatedTime',
-        'createdBy' => 'hwmCreatedBy'
+        'createdBy' => 'hwmCreatedBy',
+        'firmwarePolicy' => 'hwmFirmwarePolicy'
     ];
     /**
      * The required fields.
@@ -84,6 +86,22 @@ class HardwareModel extends FOGController
         }
         if ($name !== (string)$this->get('name')) {
             $this->set('name', $name);
+        }
+        // The firmware policy (ADR 0057): an exact match of one of the
+        // values, '' included. A stored value is never guessed from a near
+        // miss, so a REST call with a bad one gets a 400.
+        $policy = $this->get('firmwarePolicy');
+        if (null === $policy) {
+            $policy = '';
+            $this->set('firmwarePolicy', $policy);
+        }
+        if (!is_string($policy)
+            || !in_array($policy, FirmwareApproval::POLICIES, true)
+        ) {
+            throw new \InvalidArgumentException(
+                _('The firmware policy must be empty, off, required or none.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
         return parent::save();
     }

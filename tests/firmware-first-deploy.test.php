@@ -197,8 +197,11 @@ namespace {
     $calledUrls = function () use ($spy) {
         return $spy->calls;
     };
-    $served = function ($type, $flag, $state, $mode, $name) use ($spy, $cache, $mac, $cdn, $calledUrls) {
-        $spy->state = ['hasTask' => true, 'type' => $type, 'state' => $state, 'firmwareFirst' => $flag];
+    $served = function ($type, $flag, $state, $mode, $name, $policy = null) use ($spy, $cache, $mac, $cdn, $calledUrls) {
+        $spy->state = [
+            'hasTask' => true, 'type' => $type, 'state' => $state, 'firmwareFirst' => $flag,
+            'firmwarePolicy' => $policy,
+        ];
         $spy->mode = $mode;
         $spy->calls = [];
         $body = 'CAB body of ' . $cdn . $name;
@@ -215,6 +218,10 @@ namespace {
     $t->check('Firmware Update task in progress: still served', null !== $got && [$cdn . 'aaaa04.cab'] === $calls);
     list($got, $calls) = $served($DEPLOY, '1', $progress, 'required', 'aaaa05.cab');
     $t->check('flagged deploy, approval required, no approved decision: the CAB is refused', null === $got && [] === $calls);
+    list($got, $calls) = $served($DEPLOY, '1', $progress, 'off', 'aaaa07.cab', 'none');
+    $t->check('flagged deploy, model policy none, setting off: the CAB is refused (ADR 0057)', null === $got && [] === $calls);
+    list($got, $calls) = $served($DEPLOY, '1', $progress, 'off', 'aaaa08.cab', 'required');
+    $t->check('flagged deploy, model policy required, setting off, no approved decision: the CAB is refused', null === $got && [] === $calls);
     list($got, $calls) = $served(TaskType::CAPTURE, '1', $progress, 'off', 'aaaa06.cab');
     $t->check('a flag on a Capture: no CAB, no fetch', null === $got && [] === $calls);
 
