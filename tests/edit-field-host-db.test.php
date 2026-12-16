@@ -77,7 +77,7 @@ class EfhHostPage extends HostManagement
 function efhSeed(\PDO $pdo)
 {
     // Parents before children.
-    foreach (['hostMAC', 'inventory', 'hostDirectory', 'hosts', 'images',
+    foreach (['hostMAC', 'inventory', 'hostDirectory', 'hosts', 'networkScopes', 'images',
         'architectures', 'imageTypes', 'imagePartitionTypes', 'os'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -99,6 +99,14 @@ function efhSeed(\PDO $pdo)
         "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`,"
         . " `imagePartitionTypeID`, `imageOSID`) VALUES"
         . " (1, 'img-a', 'img-a', 1, 1, 1), (2, 'img-b', 'img-b', 1, 1, 1)"
+    );
+    // Two network scopes, so the site scope select has something to change
+    // to (#2959). The host holds none.
+    $pdo->exec(
+        "INSERT INTO `networkScopes` (`nsID`, `nsName`, `nsKind`, `nsNetwork`, `nsPrefix`,"
+        . " `nsRangeStart`, `nsRangeEnd`, `nsEnabled`) VALUES"
+        . " (1, 'scope-a', 'site', '10.21.0.0', 24, '', '', 0),"
+        . " (2, 'scope-b', 'site', '10.22.0.0', 24, '', '', 0)"
     );
     // A stored product key that is not blank: a tab that blanks it is caught.
     // Every column a form round-trips holds the value that form shows.
@@ -300,6 +308,8 @@ $expected = [
     // Declared in the slice 3a review round (each writes one host column).
     'useAD', 'enforce', 'agentDesiredVersion', 'agentUpdateRing',
     'sbenrolled', 'sbenrollvia', 'sbenrollcert',
+    // The site scope pin (#2959).
+    'siteScopeID',
 ];
 $seen = array_values(array_unique(array_map(function ($row) {
     return $row[3];

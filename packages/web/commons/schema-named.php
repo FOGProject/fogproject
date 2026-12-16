@@ -407,5 +407,64 @@ return [
                 ];
             },
         ],
+        [
+            // The site scope a host is pinned to (#2959).
+            // hosts.hostSiteScopeID names the network scope whose site nodes
+            // serve the host. NULL (the default) uses the host's address, as
+            // before. The type matches networkScopes.nsID (int(10) unsigned).
+            // The foreign key is ON DELETE SET NULL: a deleted scope clears
+            // the pin and the host stays. No data is written, so no host
+            // changes on upgrade. Every ALTER reads information_schema first,
+            // so a second run changes nothing. The key has its own guard: on
+            // a 1.5 upgrade the reconcile at step 290 adds the column from
+            // the manifest with no key.
+            'id' => 'gh2959-host-site-scope',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('hosts', 'hostSiteScopeID')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `hosts` "
+                            . "ADD COLUMN `hostSiteScopeID` int(10) unsigned NULL DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        if (DatabaseManager::hasIndex('hosts', 'hostSiteScopeID')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `hosts` ADD KEY `hostSiteScopeID` (`hostSiteScopeID`)"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'hosts' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = 'fk_hosts_hostSiteScopeID'"
+                        );
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `hosts` "
+                            . "ADD CONSTRAINT `fk_hosts_hostSiteScopeID` "
+                            . "FOREIGN KEY (`hostSiteScopeID`) "
+                            . "REFERENCES `networkScopes` (`nsID`) ON DELETE SET NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

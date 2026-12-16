@@ -485,6 +485,7 @@ $expected = [
     'hardwareModelRules.hwrModelID',
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
+    'hosts.hostSiteScopeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

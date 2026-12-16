@@ -637,4 +637,9 @@ return [
     ['child' => 'hardwareModelRules', 'column' => 'hwrModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 23],
     ['child' => 'hardwareModelRules', 'column' => 'hwrManufacturerID', 'parent' => 'hardwareManufacturers', 'pcolumn' => 'hwfID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 23],
     ['child' => 'hosts', 'column' => 'hostHardwareModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 23],
+    // The site scope a host is pinned to (gh2959-host-site-scope, #2959).
+    // `config` and SET NULL: a host has a life of its own and stays when its
+    // scope is deleted, with no pin (uses its address). The column is new and
+    // NULL, so there is nothing to sweep.
+    ['child' => 'hosts', 'column' => 'hostSiteScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
 ];

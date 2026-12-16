@@ -384,6 +384,19 @@
         });
     }
 
+    if ('sitescope' in colIndex) {
+        columnDefs.push({
+            render: function (data, type, row) {
+                // Display only. The name is stored text, so it is escaped.
+                if (type !== 'display') {
+                    return data;
+                }
+                return $.escapeHtml(String(data || ''));
+            },
+            targets: colIndex.sitescope
+        });
+    }
+
     if ('sbstate' in colIndex) {
         columnDefs.push({
             render: function (data, type, row) {
