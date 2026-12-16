@@ -37,6 +37,11 @@ const HMG_VIEW = 33;
 const HMG_MODELEDIT = 34;
 const HMG_BOTH = 35;
 const HMG_VIEWHOST = 36;
+// A model editor who may approve firmware, a creator, and a creator who may
+// approve firmware (#2651, ADR 0057).
+const HMG_APPROVER = 37;
+const HMG_CREATE = 38;
+const HMG_CREATEAPPROVE = 39;
 
 /**
  * Child: one case, `<sub>:<user>:<method>`.
@@ -66,18 +71,31 @@ function hmgChild($case)
         HMG_MODELEDIT => ['hardwaremodel.view', 'hardwaremodel.edit'],
         HMG_BOTH => ['hardwaremodel.view', 'hardwaremodel.edit', 'host.edit', 'host.view'],
         HMG_VIEWHOST => ['hardwaremodel.view', 'host.view'],
+        HMG_APPROVER => ['hardwaremodel.view', 'hardwaremodel.edit', 'firmware.approve'],
+        HMG_CREATE => ['hardwaremodel.view', 'hardwaremodel.create'],
+        HMG_CREATEAPPROVE => ['hardwaremodel.view', 'hardwaremodel.create', 'firmware.approve'],
     ]);
+    // The stored policy of the model and the posted fields of one case.
+    $x = (array)json_decode((string)($_GET['x'] ?? '[]'), true);
+    if ('edit' === $sub && $isPost) {
+        $GLOBALS['tab'] = 'hardwaremodel-general';
+    }
     // The page constructor loads the addressed object and answers 404 for a
     // row that does not exist, before the permission gate.
     // The audit rows the request writes, as their bound values, so a
     // refusal can be checked for its DENIED row (#2559).
     $GLOBALS['hmgAudit'] = [];
-    $db->responder = function ($sql, $params = []) {
+    $db->responder = function ($sql, $params = []) use ($x) {
         if (preg_match('/^\s*INSERT INTO\s+`auditLog`/i', $sql)) {
             $GLOBALS['hmgAudit'][] = json_encode(array_values((array)$params));
         }
         if (false !== strpos($sql, 'FROM `hardwareModels`')) {
-            return ['hwmID' => 7, 'hwmName' => 'probe-model', 'hwmDescription' => ''];
+            return [
+                'hwmID' => 7,
+                'hwmName' => 'probe-model',
+                'hwmDescription' => '',
+                'hwmFirmwarePolicy' => (string)($x['stored'] ?? '')
+            ];
         }
         return null;
     };
@@ -108,6 +126,9 @@ function hmgChild($case)
             'body' => substr($out, 0, 300),
             // The edit page draws the Hosts tab only with host.view.
             'hosttab' => false !== strpos($out, 'hardwaremodel-hosts-tab'),
+            // The policy select of the edit page, to check its disabled state.
+            'select' => preg_match('/<select[^>]*id="firmwarePolicy"[^>]*>/', $out, $sel)
+                ? $sel[0] : '',
             'audit' => $GLOBALS['hmgAudit'],
             'writes' => $writes,
         ]) . "\n";
@@ -130,18 +151,20 @@ if (isset($_GET['case'])) {
  *
  * @return array code, body, writes
  */
-function hmgRun($sub, $user, $method = 'POST')
+function hmgRun($sub, $user, $method = 'POST', array $x = [])
 {
     $case = "$sub:$user:$method";
     $get = 'GET' === $method;
-    $raw = $get ? '' : '_csrf=hmg-token';
+    $raw = $get ? '' : '_csrf=hmg-token'
+        . ('' === http_build_query((array)($x['post'] ?? [])) ? '' : '&' . http_build_query($x['post']));
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
         'REQUEST_METHOD' => $method,
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         'CONTENT_LENGTH' => (string)strlen($raw),
-        'QUERY_STRING' => 'case=' . rawurlencode($case),
+        'QUERY_STRING' => 'case=' . rawurlencode($case)
+            . ([] === $x ? '' : '&x=' . rawurlencode((string)json_encode($x))),
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
@@ -330,6 +353,82 @@ $r = hmgRun('applyrules', HMG_BOTH, 'GET');
 $t->check(
     'both permissions: GET Apply is 405 and writes nothing (' . json_encode($r) . ')',
     405 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+);
+
+// The firmware policy (#2651, ADR 0057): the page copy of
+// Route::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
+// top of hardwaremodel.edit; the same value, and a create with '', need
+// nothing extra. A refusal is a 403, one inline DENIED row for
+// firmware.approve, and no write.
+$fwDenied = function ($r) {
+    return count(array_filter(
+        (array)($r['audit'] ?? []),
+        function ($row) {
+            return false !== strpos($row, '"access.inline"')
+                && false !== strpos($row, '"firmware.approve"')
+                && false !== stripos($row, '"denied"');
+        }
+    ));
+};
+$hmWrites = function ($r) {
+    return array_values(array_filter(
+        (array)($r['writes'] ?? []),
+        function ($w) {
+            return 0 === strpos($w, 'UPDATE `hardwareModels`')
+                || 0 === strpos($w, 'INSERT INTO `hardwareModels`');
+        }
+    ));
+};
+$name = ['hardwaremodel' => 'probe-model', 'description' => ''];
+$r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => '', 'post' => $name + ['firmwarePolicy' => 'none']]);
+$t->check(
+    'edit without firmware.approve: a changed policy is 403, one DENIED row, no write (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && 1 === $fwDenied($r) && [] === $hmWrites($r)
+);
+$r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => 'none', 'post' => $name + ['firmwarePolicy' => 'off']]);
+$t->check(
+    'edit without firmware.approve: loosening a stored policy is 403 too (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && 1 === $fwDenied($r) && [] === $hmWrites($r)
+);
+$r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => 'none', 'post' => $name + ['firmwarePolicy' => 'none']]);
+$t->check(
+    'edit without firmware.approve: the same policy is accepted, no DENIED row (' . json_encode($r) . ')',
+    202 === ($r['code'] ?? 0) && 0 === $fwDenied($r)
+);
+$r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => 'none', 'post' => $name]);
+$t->check(
+    'edit without firmware.approve: a post with no policy (a disabled select) is accepted (' . json_encode($r) . ')',
+    202 === ($r['code'] ?? 0) && 0 === $fwDenied($r)
+);
+$r = hmgRun('edit', HMG_APPROVER, 'POST', ['stored' => '', 'post' => $name + ['firmwarePolicy' => 'none']]);
+$t->check(
+    'edit with both permissions: a changed policy is accepted and written (' . json_encode($r) . ')',
+    202 === ($r['code'] ?? 0) && 0 === $fwDenied($r) && 1 === count($hmWrites($r))
+);
+$r = hmgRun('add', HMG_CREATE, 'POST', ['post' => ['hardwaremodel' => 'new-model', 'description' => '', 'firmwarePolicy' => '']]);
+$t->check(
+    'create without firmware.approve: a policy of "" is accepted (' . json_encode($r) . ')',
+    0 === $fwDenied($r) && 403 !== ($r['code'] ?? 0)
+);
+$r = hmgRun('add', HMG_CREATE, 'POST', ['post' => ['hardwaremodel' => 'new-model', 'description' => '', 'firmwarePolicy' => 'none']]);
+$t->check(
+    'create without firmware.approve: a policy of none is 403, one DENIED row, no write (' . json_encode($r) . ')',
+    403 === ($r['code'] ?? 0) && 1 === $fwDenied($r) && [] === $hmWrites($r)
+);
+$r = hmgRun('add', HMG_CREATEAPPROVE, 'POST', ['post' => ['hardwaremodel' => 'new-model', 'description' => '', 'firmwarePolicy' => 'none']]);
+$t->check(
+    'create with firmware.approve: a policy of none is accepted (' . json_encode($r) . ')',
+    0 === $fwDenied($r) && 403 !== ($r['code'] ?? 0)
+);
+$r = hmgRun('edit', HMG_MODELEDIT, 'GET', ['stored' => 'none']);
+$t->check(
+    'the General tab disables the policy select without firmware.approve (' . json_encode($r) . ')',
+    false !== strpos((string)($r['select'] ?? ''), 'disabled')
+);
+$r = hmgRun('edit', HMG_APPROVER, 'GET', ['stored' => 'none']);
+$t->check(
+    'the General tab leaves the policy select live with firmware.approve (' . json_encode($r) . ')',
+    '' !== (string)($r['select'] ?? '') && false === strpos((string)$r['select'], 'disabled')
 );
 
 // The button is drawn only for both permissions.

@@ -7,6 +7,20 @@ policies only tighten, never loosen".
 
 This is unit 2 of #2651. It closes the gap that ADR 0056 left for unit 2.
 
+## Amended 2026-12-16 — a model policy is not a lock
+
+This record closes one direction of the gap: a machine cannot give itself a
+policy looser than the global setting. The other direction stays open. A
+machine that reports different SMBIOS strings, or matches no rule, loses its
+model, and falls back to the global setting even when its model was stricter.
+For example, with `FOG_FIRMWARE_APPROVAL` at `off` and a model at `none`, a
+machine of that model that reports other strings can flash offered releases.
+
+So a model policy is a fleet convenience, not a security boundary. The
+boundaries stay `FOG_FIRMWARE_APPROVAL` and the per-release exclusions. The
+user docs say so. Closing this direction would need model strings that a
+machine cannot choose, and FOG has no such source (ADR 0056 Consequences).
+
 ## Context
 
 A machine reports its own SMBIOS strings, so a machine chooses its own

@@ -184,6 +184,68 @@ class FirmwareApproval extends FOGBase
         return self::RANK[$policy] > self::RANK[$global] ? $policy : $global;
     }
     /**
+     * The words for a stored firmware policy (#2651, ADR 0057).
+     *
+     * One map for the model form, its help text, the model list, the Host
+     * devices column and the host Firmware tab.
+     *
+     * @return array policy => label
+     */
+    public static function policyLabels(): array
+    {
+        return [
+            '' => _('Use the global setting'),
+            self::OFF => _('Flash any offered release'),
+            self::REQUIRED => _('Flash approved releases only'),
+            self::NONE => _('No firmware updates (inventory only)')
+        ];
+    }
+    /**
+     * Whether a model policy tightened the rule.
+     *
+     * True only when the effective mode is strictly stricter than the
+     * global mode, so a policy that the global mode already covers is not
+     * the source of the rule.
+     *
+     * @param string $global the mode() value
+     * @param string $policy the stored hwmFirmwarePolicy
+     *
+     * @return bool
+     */
+    public static function policyFromModel(string $global, string $policy): bool
+    {
+        $global = isset(self::RANK[$global]) ? $global : self::REQUIRED;
+        return self::RANK[self::effectiveMode($global, $policy)]
+            > self::RANK[self::effectiveMode($global, '')];
+    }
+    /**
+     * The firmware policy line of the host Firmware tab.
+     *
+     * The label is the one of the EFFECTIVE mode. The line names the model
+     * only when its policy tightened the rule (policyFromModel()).
+     *
+     * @param string $global    the mode() value
+     * @param string $policy    the stored hwmFirmwarePolicy of the model
+     * @param string $modelName the name of the model, '' for no model
+     *
+     * @return string
+     */
+    public static function policyLine(
+        string $global,
+        string $policy,
+        string $modelName
+    ): string {
+        $label = self::policyLabels()[self::effectiveMode($global, $policy)];
+        if ('' !== $modelName && self::policyFromModel($global, $policy)) {
+            return sprintf(
+                _('Firmware policy: %1$s (from model %2$s)'),
+                $label,
+                $modelName
+            );
+        }
+        return sprintf(_('Firmware policy: %1$s (global setting)'), $label);
+    }
+    /**
      * The effective mode of one host, read now.
      *
      * One SELECT joins the host to its model. No host and no model give the
@@ -423,7 +485,8 @@ class FirmwareApproval extends FOGBase
      *                           for no limit
      *
      * @return array rows: hostID, host, manufacturer, model, hardwareModel,
-     *               device, vendor, installed, offered, decision, date
+     *               device, vendor, installed, offered, decision, date,
+     *               policy (the label of the effective mode of the host)
      */
     public static function hostDeviceRows(?string $scope = null): array
     {
@@ -431,6 +494,7 @@ class FirmwareApproval extends FOGBase
             'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
             . '`hardwareModels`.`hwmName`, '
+            . '`hardwareModels`.`hwmFirmwarePolicy`, '
             . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
@@ -447,6 +511,9 @@ class FirmwareApproval extends FOGBase
             . (null === $scope ? '' : ' WHERE (' . $scope . ')')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $decisions = self::decisionRows();
+        // The global mode, read once for every row.
+        $global = self::mode();
+        $labels = self::policyLabels();
         $out = [];
         foreach ((array)$rows as $row) {
             if (!is_array($row)) {
@@ -476,7 +543,14 @@ class FirmwareApproval extends FOGBase
                         $offered,
                         $decisions
                     ),
-                'date' => (string)($row['hfDate'] ?? '')
+                'date' => (string)($row['hfDate'] ?? ''),
+                // The effective mode of the host (#2651): the stricter of
+                // the global mode and the policy of its model.
+                // Shown as its label.
+                'policy' => $labels[self::effectiveMode(
+                    $global,
+                    (string)($row['hwmFirmwarePolicy'] ?? '')
+                )]
             ];
         }
         return $out;

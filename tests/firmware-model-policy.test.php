@@ -164,4 +164,44 @@ $t->check(
     ['', 'off', 'required', 'none'] === (new \ReflectionClassConstant(FirmwareApproval::class, 'POLICIES'))->getValue()
 );
 
+// policyFromModel(): true only when the model policy tightened the rule.
+foreach ([
+    ['off', 'required', true],
+    ['required', 'required', false],
+    ['required', 'off', false],
+    ['off', '', false],
+    ['required', '', false],
+    ['off', 'none', true],
+    ['required', 'none', true],
+    ['none', 'none', false],
+] as [$g, $p, $want]) {
+    $t->check(
+        "policyFromModel($g, '$p') is " . json_encode($want),
+        $want === FirmwareApproval::policyFromModel($g, $p)
+    );
+}
+
+// The host Firmware tab line: the label of the EFFECTIVE mode, and the
+// model named only when its policy tightened the rule.
+$t->check(
+    'tab line: global required, model off says the global setting',
+    'Firmware policy: Flash approved releases only (global setting)'
+        === FirmwareApproval::policyLine('required', 'off', 'T580')
+);
+$t->check(
+    'tab line: global off, model required names the model',
+    'Firmware policy: Flash approved releases only (from model T580)'
+        === FirmwareApproval::policyLine('off', 'required', 'T580')
+);
+$t->check(
+    'tab line: no model says the global setting',
+    'Firmware policy: Flash any offered release (global setting)'
+        === FirmwareApproval::policyLine('off', '', '')
+);
+$hostPage = (string)file_get_contents(__DIR__ . '/../packages/web/src/Pages/HostManagement.php');
+$t->check(
+    'the host Firmware tab builds its line with policyLine()',
+    false !== strpos($hostPage, 'FirmwareApproval::policyLine(')
+);
+
 $t->finish();

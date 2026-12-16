@@ -54,6 +54,7 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
@@ -6860,6 +6861,42 @@ class HostManagement extends FOGPage
                 )
             )
         );
+        // The effective firmware policy of the host (#2651): the stricter of
+        // the global setting and the policy of its hardware model.
+        // One query gives the model name and its policy.
+        $policy = '';
+        $modelName = '';
+        $global = FirmwareApproval::REQUIRED;
+        try {
+            $global = FirmwareApproval::mode();
+            $rows = self::$DB->query(
+                'SELECT `hardwareModels`.`hwmName`, '
+                . '`hardwareModels`.`hwmFirmwarePolicy` FROM `hosts` '
+                . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+                . '`hosts`.`hostHardwareModelID` WHERE `hosts`.`hostID` = :id',
+                [],
+                [':id' => (int)$this->obj->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            $rows = null;
+        }
+        if (!is_array($rows)) {
+            // A read error: modeForHost() fails closed to required, so the
+            // tab says that, and says why, not "global setting".
+            $line = sprintf(
+                _('Firmware policy: %1$s (the policy could not be read)'),
+                FirmwareApproval::policyLabels()[FirmwareApproval::REQUIRED]
+            );
+        } else {
+            if (is_array($rows[0] ?? null)) {
+                $policy = (string)($rows[0]['hwmFirmwarePolicy'] ?? '');
+                $modelName = (string)($rows[0]['hwmName'] ?? '');
+            }
+            $line = FirmwareApproval::policyLine($global, $policy, $modelName);
+        }
+        echo '<p id="host-firmware-policy">'
+            . \Initiator::e($line)
+            . '</p>';
         $this->renderHistoryTab(
             [
                 _('Device'),
