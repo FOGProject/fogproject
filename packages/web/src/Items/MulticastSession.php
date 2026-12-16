@@ -552,8 +552,10 @@ class MulticastSession extends FOGController
         if (count($this->getAssociatedTaskIDs()) >= $expected) {
             return false;
         }
-        return self::niceDate()->getTimestamp()
-            < (strtotime($start) + (int)$this->get('maxwait'));
+        $startAt = self::_storedTime($start);
+        return null !== $startAt
+            && self::niceDate()->getTimestamp()
+            < ($startAt + (int)$this->get('maxwait'));
     }
     /**
      * The sender's first wait for this session, in whole minutes.
@@ -634,8 +636,8 @@ class MulticastSession extends FOGController
      */
     public function windowEnd(): int
     {
-        $start = strtotime((string)$this->get('starttime'));
-        if (false === $start) {
+        $start = self::_storedTime($this->get('starttime'));
+        if (null === $start) {
             return 0;
         }
         $seconds = (int)$this->get('maxwait');
@@ -785,8 +787,32 @@ class MulticastSession extends FOGController
         ) {
             return false;
         }
-        $start = strtotime((string)($row['starttime'] ?? ''));
-        return false !== $start && $now - $start > 2 * $sleepSecs;
+        $start = self::_storedTime($row['starttime'] ?? '');
+        return null !== $start && $now - $start > 2 * $sleepSecs;
+    }
+    /**
+     * A stored session time as a Unix time.
+     *
+     * starttime and senderstart are written by niceDate() in the storage
+     * time zone (UTC after the storage epoch, FOG_TZ_INFO before it), so they
+     * are read back the same way. strtotime() used PHP's date.timezone, which
+     * put every window off by the zone's offset on a box not set to it.
+     *
+     * @param mixed $value The stored 'Y-m-d H:i:s' value.
+     *
+     * @return int|null Null when empty or unreadable.
+     */
+    private static function _storedTime($value): ?int
+    {
+        $value = trim((string)$value);
+        if ('' === $value) {
+            return null;
+        }
+        try {
+            return self::niceDate($value)->getTimestamp();
+        } catch (\Exception $e) {
+            return null;
+        }
     }
     /**
      * The words that say why a child is not being sent (#2892).

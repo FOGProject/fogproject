@@ -38,6 +38,21 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/named-schema-db.php';
 
+/**
+ * A Unix time as a session writer stores it: niceDate()'s storage zone, not
+ * PHP's date.timezone.
+ *
+ * @param int $ts The Unix time.
+ *
+ * @return string
+ */
+function storeTime(int $ts): string
+{
+    return (new \DateTime('@' . $ts))
+        ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+        ->format('Y-m-d H:i:s');
+}
+
 use FOG\Items\MulticastSession;
 use FOG\Service\MulticastTask;
 
@@ -129,7 +144,7 @@ function startWorld(string $parentStart): void
         . '`msNodeID`, `msParentID`) VALUES (?, ?, ?, ?, 5, ?, ?, 1, 600, ?, ?)'
     );
     $session->execute([1, 'parent', 63100, 'img', $queued, $parentStart, null, null]);
-    $session->execute([2, 'child', 63102, 'img', $queued, date('Y-m-d H:i:s'), 7, 1]);
+    $session->execute([2, 'child', 63102, 'img', $queued, storeTime(time()), 7, 1]);
     $task = $pdo->prepare(
         'INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskBootIP`, `taskHostID`, '
         . '`taskMulticastSessionID`) VALUES (?, ?, ?, ?, ?)'
@@ -188,7 +203,8 @@ function childGo(int $connections, int $session = 2, int $expected = 4): array
 $go = pack('nn', 2, 0);
 
 // The parent started a minute ago: its window (10 minutes) is open.
-$parentStart = date('Y-m-d H:i:s', time() - 60);
+$parentAt = time() - 60;
+$parentStart = storeTime($parentAt);
 startWorld($parentStart);
 $t->check(
     'the fixture child is a child of the parent',
@@ -196,7 +212,7 @@ $t->check(
 );
 $t->check(
     'the parent\'s window ends at its start plus its max wait',
-    (new MulticastSession(1))->windowEnd() === strtotime($parentStart) + 600
+    (new MulticastSession(1))->windowEnd() === $parentAt + 600
 );
 
 list($ret, $got) = childGo(2);
@@ -232,7 +248,7 @@ list($ret, $got) = childGo(2);
 $t->check('(control) the late host holds the child while the window is open', false === $ret);
 $pdo->exec(
     "UPDATE `multicastSessions` SET `msStartDateTime` = '"
-    . date('Y-m-d H:i:s', time() - 3600) . "' WHERE `msID` = 1"
+    . storeTime(time() - 3600) . "' WHERE `msID` = 1"
 );
 list($ret, $got) = childGo(2);
 $t->check(
@@ -247,7 +263,7 @@ $t->check(
 // A session that is not a child keeps its rule: it sends only when hosts were
 // removed (fewer expected than launched for).
 $pdo->exec(
-    "UPDATE `multicastSessions` SET `msStartDateTime` = '" . date('Y-m-d H:i:s') . "' WHERE `msID` = 1"
+    "UPDATE `multicastSessions` SET `msStartDateTime` = '" . storeTime(time()) . "' WHERE `msID` = 1"
 );
 $pdo->exec("UPDATE `tasks` SET `taskStateID` = $progress WHERE `taskID` IN (12)");
 $pdo->exec("INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 13)");
@@ -263,7 +279,7 @@ $t->check(
 );
 
 // An empty parent: cancel() ends it and leaves its children alone.
-startWorld(date('Y-m-d H:i:s'));
+startWorld(storeTime(time()));
 $pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `msID` = 1');
 $parent = new MulticastSession(1);
 $parent->cancel();

@@ -29,6 +29,21 @@ use FOG\Service\MulticastTask;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
+/**
+ * A Unix time as a session writer stores it: niceDate()'s storage zone, not
+ * PHP's date.timezone.
+ *
+ * @param int $ts The Unix time.
+ *
+ * @return string
+ */
+function storeTime(int $ts): string
+{
+    return (new \DateTime('@' . $ts))
+        ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+        ->format('Y-m-d H:i:s');
+}
+
 FogTestHarness::boot('multicast-join-closes-at-transfer');
 $db = FogTestHarness::fakeDb();
 
@@ -50,7 +65,7 @@ function waitingSession($transferstart)
         ->set('name', 'lab')
         ->set('senderpid', 4242)
         ->set('sessclients', 2)
-        ->set('senderstart', date('Y-m-d H:i:s', time() - 60))
+        ->set('senderstart', storeTime(time() - 60))
         ->set('maxwait', 600)
         ->set('transferstart', $transferstart);
 }
@@ -62,7 +77,7 @@ $t->check(
 );
 $t->check(
     'a session whose transfer has started cannot be joined',
-    false === waitingSession(date('Y-m-d H:i:s'))->isJoinable()
+    false === waitingSession(storeTime(time()))->isJoinable()
 );
 
 // --- recordTransferStart() ------------------------------------------------

@@ -46,8 +46,12 @@ $queued = (int)MulticastSession::getQueuedState();
 $complete = (int)MulticastSession::getCompleteState();
 $now = 1800000000;
 $sleep = 10;
+// Written the way the session writers write it: niceDate(), in the storage
+// zone -- not PHP's date.timezone, which the old strtotime() read assumed.
 $started = static function (int $secondsAgo) use ($now): string {
-    return date('Y-m-d H:i:s', $now - $secondsAgo);
+    return (new \DateTime('@' . ($now - $secondsAgo)))
+        ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+        ->format('Y-m-d H:i:s');
 };
 $child = [
     'stateID' => $queued, 'parentID' => 5, 'sendernode' => null,
@@ -65,6 +69,18 @@ $flag = static function (array $over, int $ago) use ($child, $started, $now, $sl
 $t->check('one second over two cycles: unclaimed', true === $flag([], 2 * $sleep + 1));
 $t->check('exactly two cycles: not yet', false === $flag([], 2 * $sleep));
 $t->check('one cycle: not yet', false === $flag([], $sleep));
+// PHP's own zone far from the storage zone: the window must not move.
+$phpZone = date_default_timezone_get();
+date_default_timezone_set(
+    'Pacific/Kiritimati' === \FOG\Base\FOGBase::storageTimeZone()->getName()
+        ? 'Pacific/Pago_Pago'
+        : 'Pacific/Kiritimati'
+);
+$t->check(
+    'the rule reads the start in the storage zone, whatever PHP\'s zone is',
+    true === $flag([], 2 * $sleep + 1) && false === $flag([], $sleep)
+);
+date_default_timezone_set($phpZone);
 $t->check('a claimed child is not flagged', false === $flag(['sendernode' => 7], 600));
 $t->check('a sender of 0 (the old "none") is unclaimed', true === $flag(['sendernode' => 0], 600));
 $t->check('a session with no parent is never flagged', false === $flag(['parentID' => null], 600));
