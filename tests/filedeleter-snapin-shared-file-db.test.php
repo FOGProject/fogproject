@@ -1,0 +1,209 @@
+<?php
+/**
+ * FOGFileDeleter keeps a snapin file that another snapin still names (#2949).
+ *
+ * Deleting a snapin "with its file" queues the file in every group of the
+ * snapin. FOGFileDeleter deleted it on each node without asking whether
+ * another snapin names a file of the same name there. This drives the real
+ * FOGFileDeleter loop (its private _commonOutput()) against a scratch
+ * database, with only the SSH layer stubbed, and asserts:
+ *
+ *  - the node whose group another snapin names the file on gets no delete
+ *    call, and the log says why;
+ *  - the other node of the same queue row still gets the delete;
+ *  - the queue row is completed either way;
+ *  - a failed check (the association table is gone) refuses the delete and
+ *    logs it;
+ *  - an image item never asks the check and still deletes.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * Its scratch database is per run: efdBoot() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/filedeleter-snapin-shared-file-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP filedeleter snapin shared file DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('filedeleter');
+$t = new FogChecks();
+
+/**
+ * The SSH stub: every node connects and has the file, and a delete is
+ * recorded with the host it went to.
+ */
+class FdSsh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    public $deleted = [];
+    public function connect($a = '', $port = 22)
+    {
+        return true;
+    }
+    public function sftp_lstat($path)
+    {
+        return ['size' => 1];
+    }
+    public function delete($path)
+    {
+        $this->deleted[] = $this->host . ' ' . $path;
+        return true;
+    }
+    public function disconnect()
+    {
+        return true;
+    }
+}
+
+$log = tempnam(sys_get_temp_dir(), 'fdlog');
+$ssh = new FdSsh();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+FogTestHarness::setStatic('FOGService', 'log', $log);
+FogTestHarness::setStatic('FOGService', 'zzz', 0);
+$pdo->exec(
+    "INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FILEDELETEQUEUEGLOBALENABLED', '1')"
+);
+
+/**
+ * Seed groups 1 and 2 (one node each, own address and snapin path) and a
+ * queued row for each group, plus snapin 7 on group 2 naming the file.
+ *
+ * @param \PDO   $pdo      the connection
+ * @param string $type     Snapin or Image
+ * @param bool   $other    whether snapin 7 exists
+ *
+ * @return void
+ */
+function fdSeed(\PDO $pdo, $type, $other)
+{
+    foreach (['snapins', 'snapinGroupAssoc', 'nfsGroups', 'nfsGroupMembers', 'fileDeleteQueue'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    foreach ([1 => '10.9.0.1', 2 => '10.9.0.2'] as $group => $ip) {
+        $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES ($group, 'g$group')");
+        $pdo->exec(
+            'INSERT INTO `nfsGroupMembers` (`ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`,'
+            . ' `ngmSnapinPath`, `ngmIsEnabled`, `ngmHostname`, `ngmUser`, `ngmPass`) VALUES ('
+            . "'n$group', $group, '/', '/images', '/opt/fog/snapins', '1', '$ip', 'u', 'p')"
+        );
+        $pdo->exec(
+            'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+            . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES ('
+            . "'f.exe', $group, '2000-01-01 00:00:00', 'tester', 1, '$type')"
+        );
+    }
+    if ($other) {
+        $pdo->exec(
+            'INSERT INTO `snapins` (`sID`, `sName`, `sDesc`, `sFilePath`, `sArgs`, `sReboot`, `sRunWith`,'
+            . ' `sRunWithArgs`, `snapinProtect`, `sEnabled`, `sReplicate`, `sShutdown`, `sHideLog`,'
+            . ' `sTimeout`, `sPackType`, `sHash`, `sSize`, `sReturnCodes`, `sRerunLimit`,'
+            . " `sBeforeSoftware`, `sOS`) VALUES (7, 'keeper', '', 'f.exe', '', '0', '/bin/bash', '',"
+            . " 0, 1, 1, 0, 0, 30, 0, 'h', 1, '0=success', 3, 0, 'windows')"
+        );
+        $pdo->exec(
+            'INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (7, 2, 1)'
+        );
+    }
+}
+
+/**
+ * Run one pass of the real deleter loop.
+ *
+ * @param FdSsh  $ssh the SSH stub
+ * @param string $log the log path
+ *
+ * @return array [delete calls, log text]
+ */
+function fdRun(FdSsh $ssh, $log)
+{
+    $ssh->deleted = [];
+    file_put_contents($log, '');
+    $svc = (new \ReflectionClass(\FOG\Service\FileDeleter::class))->newInstanceWithoutConstructor();
+    $m = new \ReflectionMethod($svc, '_commonOutput');
+    if (PHP_VERSION_ID < 80100) {
+        $m->setAccessible(true);
+    }
+    $m->invoke($svc);
+    return [$ssh->deleted, (string)file_get_contents($log)];
+}
+
+// (a) snapin 7 names f.exe on group 2: node 2 keeps it, node 1 loses it.
+fdSeed($pdo, 'Snapin', true);
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(a) group 1 node still gets the delete', ['10.9.0.1 /opt/fog/snapins/f.exe'] === $deleted);
+$t->check('(a) group 2 node gets no delete call', !preg_grep('/^10\.9\.0\.2 /', $deleted));
+$t->check(
+    '(a) the log names the file, node and snapin',
+    false !== strpos($text, 'Not deleting snapin file f.exe on n2: snapin keeper (id 7) still names it.')
+);
+$states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('(a) both queue rows are completed', ['4', '4'] === array_map('strval', $states));
+
+// (b) no other snapin: both nodes delete.
+fdSeed($pdo, 'Snapin', false);
+list($deleted, $text) = fdRun($ssh, $log);
+sort($deleted);
+$t->check(
+    '(b) no other snapin: both nodes get the delete',
+    ['10.9.0.1 /opt/fog/snapins/f.exe', '10.9.0.2 /opt/fog/snapins/f.exe'] === $deleted
+);
+$t->check('(b) nothing is logged as kept', false === strpos($text, 'Not deleting'));
+
+// (c) a failed check refuses every delete, and logs it.
+fdSeed($pdo, 'Snapin', true);
+$pdo->exec('DROP TABLE `snapinGroupAssoc`');
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(c) a failed check deletes nothing', [] === $deleted);
+$t->check(
+    '(c) the log says the check failed',
+    false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
+);
+$pdo->exec(
+    'CREATE TABLE `snapinGroupAssoc` (`sgaID` int(11) NOT NULL AUTO_INCREMENT, `sgaSnapinID` int(11) NOT NULL,'
+    . ' `sgaStorageGroupID` int(11) NOT NULL, `sgaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`sgaID`))'
+);
+
+// (d) an image item never asks the check, even with a snapin of that name.
+fdSeed($pdo, 'Image', true);
+list($deleted, $text) = fdRun($ssh, $log);
+sort($deleted);
+$t->check(
+    '(d) an image item deletes on both nodes',
+    ['10.9.0.1 /images/f.exe', '10.9.0.2 /images/f.exe'] === $deleted
+);
+$t->check('(d) an image item logs no snapin refusal', false === strpos($text, 'Not deleting'));
+
+// (e) the real delete flow: deleteFile() queues the snapin's own file, then
+// destroy() removes its row, as FOGPage::deletePost() does. The deleter
+// must then delete the file: the deleted snapin is not "another" snapin.
+fdSeed($pdo, 'Snapin', true);
+$pdo->exec('DELETE FROM `fileDeleteQueue`');
+// deleteFile() names the queuing user; the deleter needs the real one back.
+$priorUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new class {
+    public function get($key)
+    {
+        return 'tester';
+    }
+});
+$own = new \FOG\Items\Snapin(7);
+$own->deleteFile();
+$own->destroy();
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $priorUser);
+// The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
+$t->check(
+    '(e) the deleted snapin row is gone before the deleter runs',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `snapins` WHERE `sID` = 7')->fetchColumn()
+);
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(e) its own file is deleted on its group', ['10.9.0.2 /opt/fog/snapins/f.exe'] === $deleted);
+$t->check('(e) nothing is logged as kept', false === strpos($text, 'Not deleting'));
+
+$t->finish();
