@@ -420,6 +420,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\ContentEndpoint' => __DIR__ . '/../..' . '/src/Net/ContentEndpoint.php',
         'FOG\\Net\\ContentSender' => __DIR__ . '/../..' . '/src/Net/ContentSender.php',
         'FOG\\Net\\ContentToken' => __DIR__ . '/../..' . '/src/Net/ContentToken.php',
+        'FOG\\Net\\DhcpBootOptions' => __DIR__ . '/../..' . '/src/Net/DhcpBootOptions.php',
         'FOG\\Net\\FOGFTP' => __DIR__ . '/../..' . '/src/Net/FOGFTP.php',
         'FOG\\Net\\FOGLdap' => __DIR__ . '/../..' . '/src/Net/FOGLdap.php',
         'FOG\\Net\\FOGRollingURL' => __DIR__ . '/../..' . '/src/Net/FOGRollingURL.php',
