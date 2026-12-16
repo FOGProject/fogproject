@@ -236,6 +236,25 @@ $check(
 
 $r = FosTlsPin::kernelWeb(
     'http://127.0.0.1/fog/',
+    $io([], ['127.0.0.1'], ['https://127.0.0.1/fog/' => $pinA])
+);
+$check(
+    '10g. a loopback IPv4 host that serves a key is unchanged',
+    ['http://127.0.0.1/fog/', ''] === $r,
+    $show($r)
+);
+$r = FosTlsPin::kernelWeb(
+    'http://[::1]/fog/',
+    $io([], ['::1'], ['https://[::1]/fog/' => $pinA])
+);
+$check(
+    '10h. a loopback IPv6 host that serves a key is unchanged',
+    ['http://[::1]/fog/', ''] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://127.0.0.1/fog/',
     $io([$key('127.0.0.1') => [$pinA]])
 );
 $check('9. a loopback IPv4 host is unchanged', ['http://127.0.0.1/fog/', ''] === $r, $show($r));

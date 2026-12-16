@@ -119,10 +119,15 @@ class FosTlsPin
          * the same URL: localPin() still pins only a key this machine serves
          * at a local address, so this is the line an https fetch gets. Only
          * the default port (none, or 80) is mapped to 443; another http
-         * port says nothing about where https listens.
+         * port says nothing about where https listens. A loopback literal is
+         * left alone, as the node path below leaves it: FOS cannot reach the
+         * server at 127.0.0.1 or ::1, so a pin there helps nothing.
          */
+        $literal = trim($parts['host'], '[]');
         if ('http' === strtolower($parts['scheme'] ?? '')
             && (!isset($parts['port']) || 80 === (int)$parts['port'])
+            && !(filter_var($literal, FILTER_VALIDATE_IP)
+            && self::isLoopback($literal))
         ) {
             $https = 'https://' . $parts['host'] . ($parts['path'] ?? '');
             $own = (string)$io['localPin']($https);
