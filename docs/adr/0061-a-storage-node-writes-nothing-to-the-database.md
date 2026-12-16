@@ -24,14 +24,24 @@ Of those tables, a node's own code wrote only five: `imageVerifications`,
 (with `multicastSessionsAssoc`, `tasks` and `taskLog` through
 `MulticastSession::cancel()` and `complete()`), plus the two sync stamps of
 `nfsGroupMembers` and, in the task scheduler, the sweeps and the scheduled
-tasks. The other rights were never used by node code.
+tasks. That list was incomplete. A node's web server also wrote: the snapin
+download marked the snapin task, job and host task (`tasks`, `snapinJobs`,
+`snapinTasks`); the boot menu of a site node bound the task to its storage
+node and group, armed the boot (`taskBootIP`, `taskBootTime`,
+`taskSecretsServed`) and recorded the host architecture and Secure Boot state
+(`hosts`). These now go through the operations `snapinStart`, `taskBind`,
+`bootArm` and `hostBoot` (D2, D3). The other rights were not used by any
+other node code that this ADR found. A few boot-menu writes are still direct
+and fail on a node: see "Known gaps".
 
 ## Decisions
 
 - **D1. `fogstorage` holds `SELECT` on the whole database and nothing else.**
   The installer grants only `SELECT`, and on an upgrade it revokes every write
   right found on the 19 tables of `fogstorageStaleGrantTables` (the five
-  archive tables of #2964, then the 14 above). The installer probe connects as
+  archive tables of #2964, then the 14 above). It also revokes every privilege
+  except `SELECT` that the account holds on the whole database: `ALL
+  PRIVILEGES` is revoked whole and `SELECT` is granted again. The installer probe connects as
   `fogstorage` and reads `SHOW GRANTS FOR CURRENT_USER()`. It skips only when
   `SELECT` on the database is held and nothing is to be revoked. It writes no
   probe row. With an external database it changes no grant and prints the
@@ -47,7 +57,11 @@ tasks. The other rights were never used by node code.
   `syncCycle`, and the multicast operations `mcClaim`, `mcRelease`, `mcState`,
   `mcStats`, `mcCancel` and `mcComplete`. `mcCancel` and `mcComplete` run
   `MulticastSession::cancel()` and `complete()` on the main server, with their
-  task, task log and association changes.
+  task, task log and association changes. The web paths of a node use four
+  more: `snapinStart` (the snapin download), `taskBind` (the task names the
+  node that renders its boot menu), `bootArm` (`TaskBootArm::arm()`) and
+  `hostBoot` (the architecture and the Secure Boot state of a booting host).
+  An operation answers `ok` only when its write succeeded.
 - **D3. The main server accepts a row only when the key may write it.** The
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
@@ -58,8 +72,26 @@ tasks. The other rights were never used by node code.
   - `cacheNode` and `syncCycle` accept nodes of N only. `verify scheduled`
     names nodes of N only.
   - A multicast session is writable when its sender node is in N, or it has no
-    sender and is pinned to a node of N or to none. `mcClaim` is the
-    conditional `UPDATE` of `MulticastSession::claimSender()`.
+    sender and is pinned to a node of N. A session with no sender and no pin
+    is nobody's: only `mcClaim` takes it. `mcClaim` is the conditional
+    `UPDATE` of `MulticastSession::claimSender()`.
+  - `snapinStart`: the snapin task is queued or in progress, and a group of
+    its snapin holds a node of N. The main server runs
+    `Snapins::markInProgress()`.
+  - `taskBind`: the node is in N and enabled, the task is active, and the
+    node's group is a group of the task's image or the group the task names
+    already. The main server sets the node and the group.
+  - `bootArm`: the task is active and names a node of N, or is bindable to an
+    enabled node of N. The node sends the task, the booting address, the
+    new-boot flag and the host name for the log. The main server runs
+    `TaskBootArm::arm()` and answers its result word. No secret crosses the
+    wire in either direction. A refusal or no answer leaves the task unarmed,
+    so a release of the FOS secrets sends nothing.
+  - `hostBoot`: the architecture name and the Secure Boot word are checked
+    against their enums, the host must exist, and the main server stamps the
+    time. It is not tied to a task: a host that boots with no task still
+    reports its architecture. Both values are advisory (ADR 0029), and any
+    unauthenticated request to `boot.php` writes them today.
   - Each operation checks its fields. An unknown field is refused.
 - **D4. A 404 falls back for one release (#2988).** A 404 from the main server
   means it is older than the node and has no `nodereport.php`. The write then
@@ -73,8 +105,10 @@ tasks. The other rights were never used by node code.
   names (`HookManager`) is not written by a node either.
 - **D6. File hashes are sent in batches.** `FileHashManager` holds the rows of
   one image on a node and sends them together (`FileHashCache::flush()` at the
-  end of the image, 50 rows at most per request, and at the end of the
-  process). A `hashForget` sends the held rows first.
+  end of each image pull and of each replicator cycle, 50 rows at most per
+  request, and at the end of the process). One shared manager holds the rows,
+  so the long-running replicator sends them. A `hashForget` sends the held
+  rows first.
 - **D7. A test refuses any database write in the node-side code.**
   `tests/node-side-code-writes-nothing.test.php` replaces the
   `nfsGroupMembers` gate of #2987.
@@ -88,6 +122,13 @@ A stolen node can still:
 - report a false verification result for its own copies;
 - write hash and sync rows for its targets (the target rule above);
 - cancel and complete its own multicast sessions;
+- bind an active task to itself, arm the boot of a task it serves, and record
+  an architecture or a Secure Boot word for any host;
+- reach boot-menu writes that are not routed yet and fail on its `SELECT`-only
+  account: host registration from the iPXE menu, the boot token of a task, the
+  iPXE product record, the product key change, the mok-pending stamp and the
+  inventory identity write. Each is listed in
+  `tests/node-side-code-writes-nothing.test.php`;
 - register a new record at its own address, change its own credentials and its
   own pin (ADR 0060).
 

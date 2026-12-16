@@ -202,6 +202,20 @@ class SyncPath extends Image
 }
 
 /**
+ * Stands in for the hash cache. The cycle sends the hash rows a storage node
+ * held back when it ends (#2988); the main server has none, so it does nothing.
+ */
+class FileHashCache
+{
+    /**
+     * @return void
+     */
+    public static function flush()
+    {
+    }
+}
+
+/**
  * Stands in for the database the cycle times are written to (schema 533).
  * It takes the UPDATE and says nothing, so the transcript is unchanged.
  */

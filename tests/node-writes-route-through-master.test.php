@@ -285,5 +285,92 @@ $t->check('a node that cannot claim a session gets false', false === MulticastSe
 $GLOBALS['answer'] = [404, ''];
 $t->check('a 404 on a claim falls back to the direct UPDATE', true === MulticastSessionWrites::claim(1, 1));
 
+// ---- the web paths of a node: arm, task bind, snapin start, host boot -------
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO `architectures` (`archID`, `archName`) VALUES (1, 'x86_64')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostArchID`) VALUES (100, 'host100', 10, 0)");
+$pdo->exec("INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskImageID`, `taskBootIP`) VALUES (200, 100, 1, 10, '')");
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (300, 'snap', 'snap.zip')");
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (400, 100, 1)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (500, 400, 1, 300)');
+$taskRow = static function () use ($pdo) {
+    $row = $pdo->query('SELECT `taskBootIP`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = 200')->fetch(\PDO::FETCH_NUM);
+    return $row[0] . '/' . (int)$row[1];
+};
+$sentOps = static function () {
+    $names = [];
+    foreach ($GLOBALS['sent'] as $ops) {
+        foreach ($ops as $op) {
+            $names[] = $op;
+        }
+    }
+    return $names;
+};
+
+// A node: the arm is one bootArm with the five fields, and the answer is the word.
+NodeWrites::useForTest(rtClient($keyFile), true);
+$GLOBALS['sent'] = [];
+$GLOBALS['answer'] = rtOk(['arm' => 'owned']);
+$word = \FOG\Net\TaskBootArm::arm(200, '10.1.1.1', true, 'host100');
+$ops = $sentOps();
+$t->check('a node arms through one bootArm and returns the word of the main server', 'owned' === $word && 1 === count($ops) && 'bootArm' === $ops[0]['op']);
+$t->check(
+    'bootArm carries the task, the address, the flag and the name, and no secret',
+    [200, '10.1.1.1', true, 'host100'] === [$ops[0]['task'], $ops[0]['ip'], $ops[0]['newBoot'], $ops[0]['who']]
+    && ['op', 'task', 'ip', 'newBoot', 'who'] === array_keys($ops[0])
+);
+$t->check('and the node wrote no boot IP', '/0' === $taskRow());
+$GLOBALS['answer'] = [200, json_encode(['results' => [['ok' => false, 'changed' => false, 'error' => 'refused']]])];
+$t->check('a refused arm is skipped: the task stays unarmed (fail closed)', 'skipped' === \FOG\Net\TaskBootArm::arm(200, '10.1.1.1', true, 'host100') && '/0' === substr($taskRow(), 0, 2));
+$GLOBALS['answer'] = [500, ''];
+$t->check('an arm with no answer is skipped, and writes nothing', 'skipped' === \FOG\Net\TaskBootArm::arm(200, '10.1.1.1', true, 'host100') && '/0' === substr($taskRow(), 0, 2));
+
+// A node: the task bind is one taskBind, and the object keeps the node.
+$bind = new \ReflectionMethod(\FOG\Boot\BootMenuBase::class, '_saveTaskNode');
+$bind->setAccessible(true);
+$task = new \FOG\Items\Task(200);
+$task->set('storagenodeID', 1);
+$GLOBALS['sent'] = [];
+$GLOBALS['answer'] = rtOk();
+$bind->invoke(null, $task);
+$ops = $sentOps();
+$t->check('a node binds a task through one taskBind', 1 === count($ops) && 'taskBind' === $ops[0]['op'] && 200 === $ops[0]['task'] && 1 === $ops[0]['node']);
+$t->check('and writes no task row', '/0' === $taskRow());
+
+// A node: the snapin download marks nothing; the file streams either way.
+$mark = \FOG\Net\ContentEndpoint::defaultIo()['markSnapin'];
+$GLOBALS['sent'] = [];
+$mark(100, 500);
+$ops = $sentOps();
+$t->check('a node starts a snapin task through one snapinStart', 1 === count($ops) && 'snapinStart' === $ops[0]['op'] && 500 === $ops[0]['task']);
+$t->check('and writes no snapin task row', 1 === (int)$pdo->query('SELECT `stState` FROM `snapinTasks` WHERE `stID` = 500')->fetchColumn());
+$GLOBALS['answer'] = [500, ''];
+$mark(100, 500);
+$t->check('a snapin start the main server did not take is dropped without an error', 1 === (int)$pdo->query('SELECT `stState` FROM `snapinTasks` WHERE `stID` = 500')->fetchColumn());
+
+// A node: the boot menu sends the architecture and the Secure Boot word.
+\FOG\Base\FOGBase::$Host = new \FOG\Items\Host(100);
+$_POST['arch'] = 'x86_64';
+$GLOBALS['sent'] = [];
+$GLOBALS['answer'] = rtOk();
+$arch = new \ReflectionMethod(\FOG\Boot\IpxeBootMenu::class, '_recordHostArch');
+$arch->setAccessible(true);
+$arch->invoke(null);
+$ops = $sentOps();
+$t->check('a node sends the architecture of a booting host as hostBoot', 1 === count($ops) && 'hostBoot' === $ops[0]['op'] && 100 === $ops[0]['host'] && 'x86_64' === $ops[0]['arch']);
+$t->check('and writes no host row', 0 === (int)$pdo->query('SELECT `hostArchID` FROM `hosts` WHERE `hostID` = 100')->fetchColumn());
+
+// The main server: the same calls write directly and send nothing.
+NodeWrites::useForTest(rtClient($keyFile), false);
+$GLOBALS['sent'] = [];
+$GLOBALS['answer'] = rtOk();
+$mark(100, 500);
+// The node call set archID on the object, as the page does for its own render.
+\FOG\Base\FOGBase::$Host = new \FOG\Items\Host(100);
+$arch->invoke(null);
+$t->check('the main server starts the snapin task itself', 3 === (int)$pdo->query('SELECT `stState` FROM `snapinTasks` WHERE `stID` = 500')->fetchColumn());
+$t->check('and records the architecture itself', 1 === (int)$pdo->query('SELECT `hostArchID` FROM `hosts` WHERE `hostID` = 100')->fetchColumn());
+$t->check('and sends nothing', [] === $GLOBALS['sent']);
+
 NodeWrites::useForTest();
 $t->finish();

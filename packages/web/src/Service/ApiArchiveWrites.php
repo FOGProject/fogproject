@@ -21,8 +21,8 @@ use FOG\Managers\ImageManifestFileManager;
  * service/nodereport.php on the main server (FOG\Net\NodeReportEndpoint).
  *
  * The transport is NodeReportClient (#2988). A `restoreMove`, a `finishPlace`
- * and a baseline go at once, with whatever else is held. Every other result is held and goes
- * with flush(), once for each pass of one ftppath.
+ * and a baseline go at once, with whatever else is held. Every other result
+ * is held and goes with flush(), once for each pass of one ftppath.
  *
  * The main server unreachable, no pin, no key: the call changes nothing and
  * the log gets one line an hour. Nothing is queued across passes. Each pass
@@ -77,20 +77,6 @@ class ApiArchiveWrites implements ArchiveWrites
     }
 
     /**
-     * Sends operations and reads the answer.
-     *
-     * @param array      $ops The operations.
-     * @param callable[] $ok  Callbacks by operation index.
-     *
-     * @return array|null One result per operation, or null when the main
-     *                    server did not take the report
-     */
-    private function _send(array $ops, array $ok = []): ?array
-    {
-        return $this->_client->send($ops, $ok);
-    }
-
-    /**
      * Holds an operation until flush().
      *
      * @param array $op The operation.
@@ -123,7 +109,7 @@ class ApiArchiveWrites implements ArchiveWrites
         $oks = $this->_heldOk;
         $this->_held = [];
         $this->_heldOk = [];
-        $results = $this->_send($ops, $oks);
+        $results = $this->_client->send($ops, $oks);
         if (null === $results) {
             throw new \RuntimeException('The main server did not take the report', self::E_UNAVAILABLE);
         }
@@ -242,7 +228,7 @@ class ApiArchiveWrites implements ArchiveWrites
         try {
             $result = $this->_now(['op' => 'pin', 'id' => (int)$id, 'pin' => (string)$pin]);
         } catch (\RuntimeException $e) {
-            // Logged by _send(). The next cycle derives the pin again.
+            // Logged by the client. The next cycle derives the pin again.
             return false;
         }
         return !empty($result['ok']);
@@ -267,7 +253,7 @@ class ApiArchiveWrites implements ArchiveWrites
             foreach ($files as $path => $info) {
                 $list[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
             }
-            // A refusal is logged once by _send(). Nothing is written, and
+            // A refusal is logged once by the client. Nothing is written, and
             // the caller sees that through hasGeneration(). It is no error:
             // the pass goes on to the archive tier. Only an unreachable
             // main server throws (E_UNAVAILABLE, from _now()).
@@ -336,6 +322,6 @@ class ApiArchiveWrites implements ArchiveWrites
         $this->_held = [];
         $this->_heldOk = [];
         // A refused or lost report is dropped. The next pass derives it again.
-        $this->_send($ops, $oks);
+        $this->_client->send($ops, $oks);
     }
 }

@@ -25,6 +25,7 @@ use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 
@@ -302,7 +303,7 @@ abstract class BootMenuBase extends FOGBase
                     if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
                         $Task->set('storagegroupID', $StorageGroup->get('id'));
                     }
-                    $Task->save();
+                    self::_saveTaskNode($Task);
                 }
                 self::$HookManager->processEvent(
                     'BOOT_TASK_NEW_SETTINGS',
@@ -346,7 +347,8 @@ abstract class BootMenuBase extends FOGBase
                 if (!$renderOnly
                     && $Task->get('storagenodeID') != $StorageNode->get('id')
                 ) {
-                    $Task->set('storagenodeID', $StorageNode->get('id'))->save();
+                    $Task->set('storagenodeID', $StorageNode->get('id'));
+                    self::_saveTaskNode($Task);
                 }
                 // The hand-off (#2429): the node is final, and the kernel
                 // line below gives it to FOS. A plugin's node from either
@@ -1163,6 +1165,32 @@ abstract class BootMenuBase extends FOGBase
         );
     }
 
+    /**
+     * Saves the node and the group a boot request chose for a task.
+     *
+     * @param \FOG\Items\Task $Task The task, with its new node set.
+     *
+     * @return void
+     */
+    protected static function _saveTaskNode($Task)
+    {
+        // A storage node writes nothing (#2988, ADR 0061). It asks the main
+        // server to bind the task to the node it chose; the main server
+        // derives the group from that node, and refuses a node that is not
+        // this key's or not enabled in a group of the task's image. The
+        // object keeps the chosen node, so the kernel line below is the
+        // same either way.
+        if (!NodeWrites::route(
+            [
+                'op' => 'taskBind',
+                'task' => (int)$Task->get('id'),
+                'node' => (int)$Task->get('storagenodeID'),
+            ]
+        )) {
+            return;
+        }
+        $Task->save();
+    }
     /**
      * The extraargs the chain arrived with, '' when there were none.
      *

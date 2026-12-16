@@ -13,13 +13,20 @@
 
 namespace FOG\Net;
 
+use FOG\Agent\Snapins;
 use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
+use FOG\Boot\SecureBootState;
+use FOG\Items\Architecture;
+use FOG\Items\Host;
 use FOG\Items\MulticastSession;
+use FOG\Items\SnapinTask;
 use FOG\Managers\FileHashManager;
+use FOG\Managers\HostManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
+use FOG\Service\MulticastSessionWrites;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -43,10 +50,24 @@ use FOG\Util\ImageIntegrity;
  *  - syncCycle(column, nodeIDs): a stamp on nodes of N only.
  *  - mcClaim, mcRelease, mcState, mcStats, mcCancel, mcComplete: a multicast
  *    session whose sender node is in N, or that has no sender and is pinned to
- *    a node of N or to none. mcClaim is the conditional UPDATE of
+ *    a node of N. A session with no sender and no pin is taken by mcClaim
+ *    only. mcClaim is the conditional UPDATE of
  *    MulticastSession::claimSender(); mcCancel and mcComplete run
  *    MulticastSession::cancel() and complete() on the main server, with the
  *    task, task log and association changes they make.
+ *
+ *  - snapinStart(task): the snapin task is queued or in progress and a group
+ *    of its snapin holds a node of N. The main server runs
+ *    Snapins::markInProgress().
+ *  - taskBind(task, node): node is in N and enabled; the task is active and
+ *    its image, or the group it names, holds the node's group. It sets the
+ *    node and the group of the task.
+ *  - bootArm(task, ip, newBoot, who): TaskBootArm::arm() for an active task
+ *    that names a node of N or is bindable to an enabled node of N. The
+ *    answer carries the result word `arm`. No secret is minted or sent.
+ *  - hostBoot(host, arch, sbstate): the architecture name and the Secure Boot
+ *    word of an iPXE boot, each checked against its enum. The main server
+ *    stamps the time. The host must exist.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -110,8 +131,262 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'snapinStart':
+                return self::_snapinStart($op, $nodes);
+            case 'taskBind':
+                return self::_taskBind($op, $nodes);
+            case 'bootArm':
+                return self::_bootArm($op, $nodes);
+            case 'hostBoot':
+                return self::_hostBoot($op);
         }
         return null;
+    }
+
+    /**
+     * The task states in which a task is active: queued, checked in and
+     * in progress.
+     *
+     * @return int[]
+     */
+    private static function _activeStates(): array
+    {
+        return array_map(
+            'intval',
+            array_merge((array)self::getQueuedStates(), [self::getProgressState()])
+        );
+    }
+
+    /**
+     * The storage groups a task may be bound to: the groups of its image,
+     * and the group it names already. Null when there is no such task or it
+     * is not active.
+     *
+     * @param int $task The task.
+     *
+     * @return array|null [int[] groups, int|null the node the task names]
+     */
+    private static function _taskGroups(int $task): ?array
+    {
+        $db = self::$DB->link();
+        $st = $db->prepare(
+            'SELECT t.`taskStateID`, t.`taskNFSGroupID`, t.`taskNFSMemberID`,'
+            . ' IF(t.`taskImageID` > 0, t.`taskImageID`, h.`hostImage`) AS `image`'
+            . ' FROM `tasks` t LEFT JOIN `hosts` h ON h.`hostID` = t.`taskHostID`'
+            . ' WHERE t.`taskID` = ?'
+        );
+        $st->execute([$task]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        if (false === $row || !in_array((int)$row['taskStateID'], self::_activeStates(), true)) {
+            return null;
+        }
+        $groups = [];
+        if ((int)$row['taskNFSGroupID'] > 0) {
+            $groups[] = (int)$row['taskNFSGroupID'];
+        }
+        if ((int)$row['image'] > 0) {
+            $st = $db->prepare('SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = ?');
+            $st->execute([(int)$row['image']]);
+            $groups = array_merge($groups, array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)));
+            $st->closeCursor();
+        }
+        return [
+            array_values(array_unique($groups)),
+            (int)$row['taskNFSMemberID'] > 0 ? (int)$row['taskNFSMemberID'] : null,
+        ];
+    }
+
+    /**
+     * The groups of the enabled nodes of N.
+     *
+     * @param int[] $nodes N.
+     *
+     * @return int[]
+     */
+    private static function _enabledGroups(array $nodes): array
+    {
+        $marks = implode(',', array_fill(0, count($nodes), '?'));
+        $st = self::$DB->link()->prepare(
+            'SELECT DISTINCT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
+            . " AND `ngmIsEnabled` = '1'"
+        );
+        $st->execute(array_values($nodes));
+        $out = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+        $st->closeCursor();
+        return $out;
+    }
+
+    /**
+     * Operation snapinStart: the snapin task that a node starts to serve
+     * moves to in progress, as Snapins::markInProgress() moves it. Accepted
+     * only when the snapin task is queued or in progress and a group of the
+     * snapin holds a node of N.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _snapinStart(array $op, array $nodes): array
+    {
+        $id = self::int($op['task'] ?? null, 1);
+        if (!self::_only($op, ['op', 'task']) || null === $id) {
+            return self::no();
+        }
+        $db = self::$DB->link();
+        $st = $db->prepare(
+            'SELECT `stState`, `stSnapinID`, `sjHostID` FROM `snapinTasks`'
+            . ' JOIN `snapinJobs` ON `sjID` = `stJobID` WHERE `stID` = ?'
+        );
+        $st->execute([$id]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        if (false === $row || !in_array((int)$row['stState'], self::_activeStates(), true)) {
+            return self::no();
+        }
+        $marks = implode(',', array_fill(0, count($nodes), '?'));
+        $st = $db->prepare(
+            'SELECT 1 FROM `snapinGroupAssoc` JOIN `nfsGroupMembers`'
+            . ' ON `ngmGroupID` = `sgaStorageGroupID` WHERE `sgaSnapinID` = ?'
+            . ' AND `ngmID` IN (' . $marks . ') LIMIT 1'
+        );
+        $st->execute(array_merge([(int)$row['stSnapinID']], array_values($nodes)));
+        $held = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $held) {
+            return self::no();
+        }
+        Snapins::markInProgress(new Host((int)$row['sjHostID']), new SnapinTask($id));
+        return self::yes(true);
+    }
+
+    /**
+     * Operation taskBind: the task names the node that renders its boot menu,
+     * and that node's group. The node is one of N and enabled, the task is
+     * active, and the node's group is a group of the task's image or the group
+     * the task names already.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _taskBind(array $op, array $nodes): array
+    {
+        $task = self::int($op['task'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
+        if (!self::_only($op, ['op', 'task', 'node']) || null === $task || null === $node
+            || !in_array($node, $nodes, true)
+        ) {
+            return self::no();
+        }
+        $db = self::$DB->link();
+        $st = $db->prepare("SELECT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` = ? AND `ngmIsEnabled` = '1'");
+        $st->execute([$node]);
+        $group = $st->fetchColumn();
+        $st->closeCursor();
+        $known = self::_taskGroups($task);
+        if (false === $group || null === $known || !in_array((int)$group, $known[0], true)) {
+            return self::no();
+        }
+        $marks = implode(',', array_fill(0, count(self::_activeStates()), '?'));
+        $st = $db->prepare(
+            'UPDATE `tasks` SET `taskNFSMemberID` = ?, `taskNFSGroupID` = ?'
+            . ' WHERE `taskID` = ? AND `taskStateID` IN (' . $marks . ')'
+        );
+        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates()));
+        // A task already bound to this node and group matches no changed row.
+        return self::_wrote($ok ? $st->rowCount() : false);
+    }
+
+    /**
+     * Operation bootArm: TaskBootArm::arm() for a task of the key. The
+     * node sends the task, the address that booted it, whether it is a new
+     * boot and the host name for the log. The main server writes the three
+     * boot columns and answers the result word. The main server mints and
+     * releases no secret here. The task must be active, and it must name a
+     * node of N or be bindable to an enabled node of N (the rule of taskBind).
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array arm is the result word of TaskBootArm::arm()
+     */
+    private static function _bootArm(array $op, array $nodes): array
+    {
+        $task = self::int($op['task'] ?? null, 1);
+        $ip = $op['ip'] ?? null;
+        $who = $op['who'] ?? '';
+        $new = $op['newBoot'] ?? null;
+        if (!self::_only($op, ['op', 'task', 'ip', 'newBoot', 'who']) || null === $task
+            || !is_string($ip) || '' === $ip || false === filter_var($ip, FILTER_VALIDATE_IP)
+            || !is_string($who) || strlen($who) > 64 || !is_bool($new)
+        ) {
+            return self::no();
+        }
+        $known = self::_taskGroups($task);
+        if (null === $known
+            || !(in_array($known[1], $nodes, true)
+                || count(array_intersect($known[0], self::_enabledGroups($nodes))) > 0)
+        ) {
+            return self::no();
+        }
+        $arm = TaskBootArm::arm($task, $ip, $new, $who);
+        return 'skipped' === $arm
+            ? self::no('the task was not armed')
+            : self::yes(in_array($arm, ['owned', 'rearmed'], true), ['arm' => $arm]);
+    }
+
+    /**
+     * Operation hostBoot: the two facts an iPXE boot reports about the host,
+     * its architecture and its Secure Boot state. The values only are
+     * checked, against the enums the boot menu accepts, and the time is the
+     * main server's. The host must exist. Both are advisory (ADR 0029).
+     *
+     * @param array $op The operation.
+     *
+     * @return array
+     */
+    private static function _hostBoot(array $op): array
+    {
+        $id = self::int($op['host'] ?? null, 1);
+        $arch = $op['arch'] ?? null;
+        $state = $op['sbstate'] ?? null;
+        if (!self::_only($op, ['op', 'host', 'arch', 'sbstate']) || null === $id
+            || (null === $arch && null === $state)
+            || (null !== $arch && !in_array($arch, ['i386', 'x86_64', 'arm64'], true))
+            || (null !== $state && (!is_string($state) || SecureBootState::UNKNOWN === $state || !SecureBootState::isKnown($state)))
+        ) {
+            return self::no();
+        }
+        $st = self::$DB->link()->prepare('SELECT `hostArchID` FROM `hosts` WHERE `hostID` = ?');
+        $st->execute([$id]);
+        $current = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $current) {
+            return self::no();
+        }
+        $set = [];
+        if (null !== $arch) {
+            $archID = Architecture::idFromName($arch);
+            if ($archID < 1) {
+                return self::no();
+            }
+            if ($archID !== (int)$current) {
+                $set['archID'] = $archID;
+            }
+        }
+        if (null !== $state) {
+            $set['sbstate'] = $state;
+            $set['sbstatetime'] = self::niceDate()->format('Y-m-d H:i:s');
+        }
+        if ([] === $set) {
+            return self::yes(false);
+        }
+        return (new HostManager())->update(['id' => $id], '', $set)
+            ? self::yes(true)
+            : self::no('the write failed');
     }
 
     /**
@@ -122,7 +397,7 @@ class NodeReportOps extends FOGBase
      *
      * @return array
      */
-    private static function _yes($changed, array $extra = []): array
+    public static function yes($changed, array $extra = []): array
     {
         return ['ok' => true, 'changed' => (bool)$changed] + $extra;
     }
@@ -134,9 +409,22 @@ class NodeReportOps extends FOGBase
      *
      * @return array
      */
-    private static function _no($why = 'refused'): array
+    public static function no($why = 'refused'): array
     {
         return ['ok' => false, 'changed' => false, 'error' => (string)$why];
+    }
+
+    /**
+     * The result of a write: ok only when the write answered success. The
+     * managers answer the rows they changed, or false.
+     *
+     * @param int|false $rows The answer of the write.
+     *
+     * @return array
+     */
+    private static function _wrote($rows): array
+    {
+        return false === $rows ? self::no('the write failed') : self::yes((int)$rows > 0);
     }
 
     /**
@@ -147,12 +435,31 @@ class NodeReportOps extends FOGBase
      *
      * @return int|null
      */
-    private static function _int($v, $min = 0): ?int
+    public static function int($v, $min = 0): ?int
     {
         if (is_string($v) && 1 === preg_match('/^[0-9]{1,18}$/', $v)) {
             $v = (int)$v;
         }
         return is_int($v) && $v >= $min ? $v : null;
+    }
+
+    /**
+     * The node ids of an operation: whole numbers, at least one.
+     *
+     * @param mixed $ids The nodeIDs field as sent.
+     *
+     * @return int[]|null null when it is not a list of node ids
+     */
+    private static function _nodeIDs($ids): ?array
+    {
+        if (!is_array($ids) || count($ids) < 1) {
+            return null;
+        }
+        $ints = [];
+        foreach ($ids as $id) {
+            $ints[] = self::int($id, 1);
+        }
+        return in_array(null, $ints, true) ? null : $ints;
     }
 
     /**
@@ -261,68 +568,59 @@ class NodeReportOps extends FOGBase
         $kind = (string)($op['kind'] ?? '');
         $manager = new ImageVerificationManager();
         if ('scheduled' === $kind) {
-            $ids = is_array($op['nodeIDs'] ?? null) ? $op['nodeIDs'] : [];
-            $ints = [];
-            foreach ($ids as $id) {
-                $ints[] = self::_int($id, 1);
-            }
-            if (!self::_only($op, ['op', 'kind', 'nodeIDs']) || count($ints) < 1
-                || in_array(null, $ints, true) || count(array_diff($ints, $nodes)) > 0
+            $ints = self::_nodeIDs($op['nodeIDs'] ?? null);
+            if (!self::_only($op, ['op', 'kind', 'nodeIDs']) || null === $ints
+                || count(array_diff($ints, $nodes)) > 0
             ) {
-                return self::_no();
+                return self::no();
             }
-            $manager->markScheduled($ints);
-            return self::_yes(true);
+            return self::_wrote($manager->markScheduled($ints));
         }
-        $image = self::_int($op['image'] ?? null, 1);
-        $node = self::_int($op['node'] ?? null, 1);
+        $image = self::int($op['image'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
         if (null === $image || null === $node || !self::_mayTarget($nodes, $node, 'image', $image)) {
-            return self::_no();
+            return self::no();
         }
         switch ($kind) {
             case 'record':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node', 'values', 'unless'])
                     || !is_array($op['values'] ?? null)
                 ) {
-                    return self::_no();
+                    return self::no();
                 }
                 $values = self::_verifyValues($op['values']);
                 $unless = $op['unless'] ?? null;
                 if (null === $values || (null !== $unless && null === self::_time($unless))) {
-                    return self::_no();
+                    return self::no();
                 }
-                $manager->record($image, $node, $values, $unless);
-                return self::_yes(true);
+                return self::_wrote($manager->record($image, $node, $values, $unless));
             case 'due':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
-                    return self::_no();
+                    return self::no();
                 }
-                $manager->markDue($image, $node);
-                return self::_yes(true);
+                return self::_wrote($manager->markDue($image, $node));
             case 'repairing':
                 $generation = $op['generation'] ?? null;
-                $generation = null === $generation ? null : self::_int($generation);
+                $generation = null === $generation ? null : self::int($generation);
                 if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation'])
                     || (null === $generation && null !== ($op['generation'] ?? null))
                 ) {
-                    return self::_no();
+                    return self::no();
                 }
-                return self::_yes(true, ['repair' => (bool)$manager->markRepairing($image, $node, $generation)]);
+                return self::yes(true, ['repair' => (bool)$manager->markRepairing($image, $node, $generation)]);
             case 'demote':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
-                    return self::_no();
+                    return self::no();
                 }
-                $manager->demoteScheduled($image, $node);
-                return self::_yes(true);
+                return self::_wrote($manager->demoteScheduled($image, $node));
             case 'clearRequested':
                 $start = self::_time($op['passStart'] ?? null);
                 if (!self::_only($op, ['op', 'kind', 'image', 'node', 'passStart']) || null === $start) {
-                    return self::_no();
+                    return self::no();
                 }
-                $manager->clearRequested($image, $node, $start);
-                return self::_yes(true);
+                return self::_wrote($manager->clearRequested($image, $node, $start));
         }
-        return self::_no('unknown operation');
+        return self::no('unknown operation');
     }
 
     /**
@@ -345,10 +643,10 @@ class NodeReportOps extends FOGBase
                 case 'lastSuccessGeneration':
                 case 'repairAttempts':
                 case 'duration':
-                    $out[$name] = self::_int($v);
+                    $out[$name] = self::int($v);
                     break;
                 case 'requested':
-                    $out[$name] = self::_int($v);
+                    $out[$name] = self::int($v);
                     if (null !== $out[$name] && $out[$name] > ImageIntegrity::SCHEDULED) {
                         return null;
                     }
@@ -402,35 +700,40 @@ class NodeReportOps extends FOGBase
         if (!self::_only($op, ['op', 'rows']) || !is_array($rows) || count($rows) < 1
             || count($rows) > self::MAX_HASH_ROWS
         ) {
-            return self::_no();
+            return self::no();
         }
         $clean = [];
         foreach ($rows as $row) {
             if (!is_array($row) || !self::_only($row, ['node', 'path', 'size', 'mtime', 'ctime', 'sha256'])) {
-                return self::_no();
+                return self::no();
             }
-            $node = self::_int($row['node'] ?? null, 1);
+            $node = self::int($row['node'] ?? null, 1);
             $path = $row['path'] ?? null;
             $sha = (string)($row['sha256'] ?? '');
-            $size = self::_int($row['size'] ?? null);
-            $mtime = self::_int($row['mtime'] ?? null);
-            $ctime = self::_int($row['ctime'] ?? null);
+            $size = self::int($row['size'] ?? null);
+            $mtime = self::int($row['mtime'] ?? null);
+            $ctime = self::int($row['ctime'] ?? null);
             if (null === $node || !is_string($path) || '' === $path || strlen($path) > 4096
                 || false !== strpos($path, "\0") || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
                 || null === $size || null === $mtime || null === $ctime
                 || !self::_mayTarget($nodes, $node)
             ) {
-                return self::_no();
+                return self::no();
             }
             $clean[] = [$node, $path, $size, $mtime, $ctime, $sha];
         }
         // The main server's own clock, and the hash of the path it computes.
         $manager = new FileHashManager();
         $now = $manager->storageNow();
+        $changed = 0;
         foreach ($clean as $r) {
-            $manager->store($r[0], $r[1], hash('sha256', $r[1]), $r[2], $r[3], $r[4], $r[5], $now);
+            $rows = $manager->write($r[0], $r[1], hash('sha256', $r[1]), $r[2], $r[3], $r[4], $r[5], $now);
+            if (false === $rows) {
+                return self::no('the write failed');
+            }
+            $changed += $rows;
         }
-        return self::_yes(true);
+        return self::_wrote($changed);
     }
 
     /**
@@ -443,15 +746,14 @@ class NodeReportOps extends FOGBase
      */
     private static function _hashForget(array $op, array $nodes): array
     {
-        $node = self::_int($op['node'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
         $hash = (string)($op['pathHash'] ?? '');
         if (!self::_only($op, ['op', 'node', 'pathHash']) || null === $node
             || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash) || !self::_mayTarget($nodes, $node)
         ) {
-            return self::_no();
+            return self::no();
         }
-        (new FileHashManager())->forget($node, $hash);
-        return self::_yes(true);
+        return self::_wrote((new FileHashManager())->forget($node, $hash));
     }
 
     /**
@@ -465,8 +767,8 @@ class NodeReportOps extends FOGBase
     private static function _syncState(array $op, array $nodes): array
     {
         $kind = (string)($op['kind'] ?? '');
-        $item = self::_int($op['item'] ?? null, 1);
-        $node = self::_int($op['node'] ?? null, 1);
+        $item = self::int($op['item'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
         $state = (string)($op['state'] ?? '');
         $message = $op['message'] ?? '';
         if (!self::_only($op, ['op', 'kind', 'item', 'node', 'state', 'message'])
@@ -475,10 +777,9 @@ class NodeReportOps extends FOGBase
             || null === $item || null === $node || !is_string($message) || strlen($message) > 4096
             || !self::_mayTarget($nodes, $node, $kind, $item)
         ) {
-            return self::_no();
+            return self::no();
         }
-        (new SyncStateManager())->record($kind, $item, $node, $state, $message);
-        return self::_yes(true);
+        return self::_wrote((new SyncStateManager())->record($kind, $item, $node, $state, $message));
     }
 
     /**
@@ -492,27 +793,29 @@ class NodeReportOps extends FOGBase
     private static function _cacheNode(array $op, array $nodes): array
     {
         $kind = (string)($op['kind'] ?? '');
-        $id = self::_int($op['id'] ?? null, 1);
-        $node = self::_int($op['node'] ?? null, 1);
+        $id = self::int($op['id'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
         $sha = (string)($op['sha'] ?? '');
         if (null === $id || null === $node || !in_array($node, $nodes, true)
             || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
         ) {
-            return self::_no();
+            return self::no();
         }
         if ('restamp' === $kind && self::_only($op, ['op', 'kind', 'id', 'node', 'sha'])) {
-            SoftwareCache::restampNode($id, $node, $sha);
-            return self::_yes(true);
+            return SoftwareCache::restampNode($id, $node, $sha)
+                ? self::yes(true)
+                : self::no('the write failed');
         }
         $state = (string)($op['state'] ?? '');
         $message = $op['message'] ?? '';
         if ('record' !== $kind || !self::_only($op, ['op', 'kind', 'id', 'node', 'sha', 'state', 'message'])
             || 1 !== preg_match('/^[a-z]{1,16}$/', $state) || !is_string($message)
         ) {
-            return self::_no();
+            return self::no();
         }
-        SoftwareCache::recordNode($id, $node, $sha, $state, $message);
-        return self::_yes(true);
+        return SoftwareCache::recordNode($id, $node, $sha, $state, $message)
+            ? self::yes(true)
+            : self::no('the write failed');
     }
 
     /**
@@ -527,22 +830,18 @@ class NodeReportOps extends FOGBase
     private static function _syncCycle(array $op, array $nodes): array
     {
         $column = (string)($op['column'] ?? '');
-        $ids = is_array($op['nodeIDs'] ?? null) ? $op['nodeIDs'] : [];
-        $ints = [];
-        foreach ($ids as $id) {
-            $ints[] = self::_int($id, 1);
-        }
+        $ints = self::_nodeIDs($op['nodeIDs'] ?? null);
         if (!self::_only($op, ['op', 'column', 'nodeIDs'])
             || !in_array($column, ['ngmSyncCycleStart', 'ngmSyncCycleEnd'], true)
-            || count($ints) < 1 || in_array(null, $ints, true) || count(array_diff($ints, $nodes)) > 0
+            || null === $ints || count(array_diff($ints, $nodes)) > 0
         ) {
-            return self::_no();
+            return self::no();
         }
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'UPDATE `nfsGroupMembers` SET `' . $column . '` = NOW() WHERE `ngmID` IN ('
             . implode(',', array_fill(0, count($ints), '?')) . ')'
-        )->execute($ints);
-        return self::_yes(true);
+        );
+        return self::_wrote($st->execute($ints) ? $st->rowCount() : false);
     }
 
     /**
@@ -565,7 +864,8 @@ class NodeReportOps extends FOGBase
 
     /**
      * Is a session the key's own to write: its sender node is in N, or it has
-     * no sender and is pinned to a node of N or to none?
+     * no sender and is pinned to a node of N? A session with no sender and no
+     * pin is nobody's: only mcClaim takes it.
      *
      * @param array|null $row   The row of _session().
      * @param int[]      $nodes N.
@@ -581,7 +881,23 @@ class NodeReportOps extends FOGBase
         if ($sender > 0) {
             return in_array($sender, $nodes, true);
         }
-        return null === $row['msNodeID'] || in_array((int)$row['msNodeID'], $nodes, true);
+        return null !== $row['msNodeID'] && in_array((int)$row['msNodeID'], $nodes, true);
+    }
+
+    /**
+     * Updates a session through its manager, and answers ok only when the
+     * update succeeded.
+     *
+     * @param array $where The match.
+     * @param array $set   friendly name => value
+     *
+     * @return array
+     */
+    private static function _updated(array $where, array $set): array
+    {
+        return (new MulticastSessionManager())->update($where, '', $set)
+            ? self::yes(true)
+            : self::no('the write failed');
     }
 
     /**
@@ -595,14 +911,14 @@ class NodeReportOps extends FOGBase
      */
     private static function _mcClaim(array $op, array $nodes): array
     {
-        $id = self::_int($op['session'] ?? null, 1);
-        $node = self::_int($op['node'] ?? null, 1);
+        $id = self::int($op['session'] ?? null, 1);
+        $node = self::int($op['node'] ?? null, 1);
         if (!self::_only($op, ['op', 'session', 'node']) || null === $id || null === $node
             || !in_array($node, $nodes, true) || null === self::_session($id)
         ) {
-            return self::_no();
+            return self::no();
         }
-        return self::_yes(MulticastSession::claimSender($id, $node));
+        return self::yes(MulticastSession::claimSender($id, $node));
     }
 
     /**
@@ -615,16 +931,11 @@ class NodeReportOps extends FOGBase
      */
     private static function _mcRelease(array $op, array $nodes): array
     {
-        $id = self::_int($op['session'] ?? null, 1);
+        $id = self::int($op['session'] ?? null, 1);
         if (!self::_only($op, ['op', 'session']) || null === $id || !self::_mcOwn(self::_session($id), $nodes)) {
-            return self::_no();
+            return self::no();
         }
-        (new MulticastSessionManager())->update(
-            ['id' => $id],
-            '',
-            ['senderpid' => 0, 'sendernode' => null]
-        );
-        return self::_yes(true);
+        return self::_updated(['id' => $id], ['senderpid' => 0, 'sendernode' => null]);
     }
 
     /**
@@ -638,13 +949,13 @@ class NodeReportOps extends FOGBase
      */
     private static function _mcState(array $op, array $nodes): array
     {
-        $id = self::_int($op['session'] ?? null, 1);
+        $id = self::int($op['session'] ?? null, 1);
         $fields = $op['fields'] ?? null;
         if (!self::_only($op, ['op', 'session', 'fields']) || null === $id || !is_array($fields)
-            || count($fields) < 1 || !self::_only($fields, ['stateID', 'senderpid', 'sendernode', 'senderstart', 'transferstart', 'name'])
+            || count($fields) < 1 || !self::_only($fields, MulticastSessionWrites::STATE_FIELDS)
             || !self::_mcOwn(self::_session($id), $nodes)
         ) {
-            return self::_no();
+            return self::no();
         }
         $states = [
             (int)self::getQueuedState(),
@@ -656,44 +967,46 @@ class NodeReportOps extends FOGBase
         foreach ($fields as $name => $v) {
             switch ($name) {
                 case 'stateID':
-                    $v = self::_int($v);
+                    $v = self::int($v);
                     if (null === $v || !in_array($v, $states, true)) {
-                        return self::_no();
+                        return self::no();
                     }
                     break;
                 case 'senderpid':
-                    $v = self::_int($v);
+                    $v = self::int($v);
                     if (null === $v) {
-                        return self::_no();
+                        return self::no();
                     }
                     break;
                 case 'sendernode':
-                    // A reference: NULL, or a node of N.
+                    // A reference: a node of N, or NULL, the release of a
+                    // claim the key already holds (_mcOwn() passed above).
+                    // Never a node the key does not hold.
                     if (null !== $v) {
-                        $v = self::_int($v, 1);
+                        $v = self::int($v, 1);
                         if (null === $v || !in_array($v, $nodes, true)) {
-                            return self::_no();
+                            return self::no();
                         }
                     }
                     break;
                 case 'senderstart':
                     $v = self::_time($v);
                     if (null === $v) {
-                        return self::_no();
+                        return self::no();
                     }
                     break;
                 case 'transferstart':
                     if (null !== $v) {
                         $v = self::_time($v);
                         if (null === $v) {
-                            return self::_no();
+                            return self::no();
                         }
                     }
                     break;
                 case 'name':
                     // Only the empty name of a session canceled with no task.
                     if ('' !== $v || (int)($fields['stateID'] ?? -1) !== (int)self::getCancelledState()) {
-                        return self::_no();
+                        return self::no();
                     }
                     $st = self::$DB->link()->prepare(
                         'SELECT 1 FROM `multicastSessionsAssoc` WHERE `msID` = ? LIMIT 1'
@@ -702,14 +1015,13 @@ class NodeReportOps extends FOGBase
                     $has = $st->fetchColumn();
                     $st->closeCursor();
                     if (false !== $has) {
-                        return self::_no();
+                        return self::no();
                     }
                     break;
             }
             $set[$name] = $v;
         }
-        (new MulticastSessionManager())->update(['id' => $id], '', $set);
-        return self::_yes(true);
+        return self::_updated(['id' => $id], $set);
     }
 
     /**
@@ -722,15 +1034,14 @@ class NodeReportOps extends FOGBase
      */
     private static function _mcStats(array $op, array $nodes): array
     {
-        $id = self::_int($op['session'] ?? null, 1);
-        $percent = self::_int($op['percent'] ?? null);
+        $id = self::int($op['session'] ?? null, 1);
+        $percent = self::int($op['percent'] ?? null);
         if (!self::_only($op, ['op', 'session', 'percent']) || null === $id || null === $percent
             || $percent > 100 || !self::_mcOwn(self::_session($id), $nodes)
         ) {
-            return self::_no();
+            return self::no();
         }
-        (new MulticastSessionManager())->update(['id' => $id], '', ['percent' => $percent]);
-        return self::_yes(true);
+        return self::_updated(['id' => $id], ['percent' => $percent]);
     }
 
     /**
@@ -745,14 +1056,14 @@ class NodeReportOps extends FOGBase
      */
     private static function _mcEnd(array $op, array $nodes, bool $complete): array
     {
-        $id = self::_int($op['session'] ?? null, 1);
+        $id = self::int($op['session'] ?? null, 1);
         $await = $op['await'] ?? false;
         if (!self::_only($op, $complete ? ['op', 'session', 'await'] : ['op', 'session'])
             || null === $id || !is_bool($await) || !self::_mcOwn(self::_session($id), $nodes)
         ) {
-            return self::_no();
+            return self::no();
         }
         $session = new MulticastSession($id);
-        return self::_yes($complete ? $session->complete($await) : $session->cancel());
+        return self::yes($complete ? $session->complete($await) : $session->cancel());
     }
 }

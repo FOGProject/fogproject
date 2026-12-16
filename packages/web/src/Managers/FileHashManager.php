@@ -93,7 +93,9 @@ class FileHashManager extends FOGManagerController
      * @param int    $nodeID   The storage node.
      * @param string $pathHash The sha256 of the path text.
      *
-     * @return void
+     * @return int|false The rows deleted; false when the write failed. 0 on a
+     *                   storage node, which hands the write to the main
+     *                   server.
      */
     public function forget($nodeID, $pathHash)
     {
@@ -103,11 +105,12 @@ class FileHashManager extends FOGManagerController
         if (!NodeWrites::route(
             ['op' => 'hashForget', 'node' => (int)$nodeID, 'pathHash' => (string)$pathHash]
         )) {
-            return;
+            return 0;
         }
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'DELETE FROM `fileHashes` WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
-        )->execute([(int)$nodeID, (string)$pathHash]);
+        );
+        return $st->execute([(int)$nodeID, (string)$pathHash]) ? $st->rowCount() : false;
     }
     /**
      * Stores the hash of one file, replacing the row of the same node and path.
@@ -156,7 +159,7 @@ class FileHashManager extends FOGManagerController
             }
             return $now;
         }
-        $this->_write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now);
+        $this->write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now);
         return $now;
     }
     /**
@@ -180,7 +183,7 @@ class FileHashManager extends FOGManagerController
         }
         $now = self::storageNow();
         foreach ($rows as $row) {
-            $this->_write(
+            $this->write(
                 $row['node'],
                 $row['path'],
                 hash('sha256', $row['path']),
@@ -204,11 +207,11 @@ class FileHashManager extends FOGManagerController
      * @param string $sha256   The hash of the content.
      * @param string $now      The storage-zone datetime.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
      */
-    private function _write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now)
+    public function write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now)
     {
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'INSERT INTO `fileHashes` (`fhNodeID`,`fhPath`,`fhPathHash`,'
             . '`fhSize`,`fhMtime`,`fhCtime`,`fhSha256`,`fhHashedAt`)'
             . ' VALUES (?,?,?,?,?,?,?,?)'
@@ -217,7 +220,8 @@ class FileHashManager extends FOGManagerController
             . '`fhCtime` = VALUES(`fhCtime`),'
             . '`fhSha256` = VALUES(`fhSha256`),'
             . '`fhHashedAt` = VALUES(`fhHashedAt`)'
-        )->execute(
+        );
+        $ok = $st->execute(
             [
                 (int)$nodeID,
                 (string)$path,
@@ -229,5 +233,6 @@ class FileHashManager extends FOGManagerController
                 $now,
             ]
         );
+        return $ok ? $st->rowCount() : false;
     }
 }

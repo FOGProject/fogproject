@@ -2712,6 +2712,10 @@ updateDB() {
         # held is error 1147 or 1141.
         echo "${staleGrantNote}"
         echo "   If fogstorage holds them, the database admin runs:"
+        # An earlier install, or an admin, can hold write rights on the whole
+        # database (INSERT, UPDATE and so on, or ALL PRIVILEGES on db.*). The
+        # grant below puts SELECT back.
+        echo "     REVOKE ALL PRIVILEGES, GRANT OPTION ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         for staleTable in $staleGrantTables; do
             case $staleTable in
                 imageRestore) staleCols="UPDATE (irState, irMessage, irChecked)" ;;
@@ -2743,8 +2747,10 @@ updateDB() {
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         # Skip only when SELECT on the whole database is held and none of the
-        # stale write rights is (the 19 tables of fogstorageStaleGrantTables:
-        # the #2964 archive rights and the node write rights of #2988).
+        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
+        # (the #2964 archive rights and the node write rights of #2988), and
+        # any privilege but SELECT on the whole database. An account with ALL
+        # PRIVILEGES on the database is not skipped.
         fogstorageHasSelect "${DB_name}" <<<"$nodeGrants" || missingGrants=" SELECT"
         staleRevokes=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants")
         if [[ -z $missingGrants && -z $staleRevokes ]]; then
@@ -2878,16 +2884,23 @@ fogstorageHasSelect() {
 # line TO 'fogstorage'@'%' on one of the stale tables, prints the REVOKE that
 # removes it. $1 is the database name. It prints nothing for any other table,
 # for a grant to another host of the account (the REVOKE below names '%'), for
-# a SELECT on the whole database, or when none of the tables is granted.
+# a SELECT alone on the whole database, or when none of the tables is granted.
+# A right on the whole database (db.*) keeps SELECT and loses every other
+# privilege: INSERT, UPDATE and the rest are revoked by name, and ALL
+# PRIVILEGES is revoked whole and followed by a GRANT SELECT. A WITH GRANT
+# OPTION is revoked too.
 # The privilege text is reused as printed, so a column-level right revokes in
 # its column-level form. A server in ANSI_QUOTES mode prints double quotes:
 # they become backticks.
 fogstorageStaleGrantRevokes() {
-    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee=""
+    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee="" rest=""
     local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
+    local tok="" extra="" all=0
+    local -a toks=()
     while IFS= read -r line; do
         [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\ (.+)$ ]] || continue
-        grantee=${BASH_REMATCH[3]%% *}
+        rest=${BASH_REMATCH[3]}
+        grantee=${rest%% *}
         case $grantee in
             '`fogstorage`@`%`' | "'fogstorage'@'%'" | '"fogstorage"@"%"') ;;
             *) continue ;;
@@ -2900,6 +2913,31 @@ fogstorageStaleGrantRevokes() {
         dbraw=${dbraw//[\`\"]/}
         dbplain=${dbraw//\\/}
         [[ $dbplain == "$dbname" ]] || continue
+        if [[ $table == '*' ]]; then
+            # The whole database. A column list cannot be here.
+            [[ $privs == *'('* ]] && continue
+            all=0
+            extra=""
+            IFS=',' read -ra toks <<<"$privs"
+            for tok in "${toks[@]}"; do
+                tok=${tok#"${tok%%[![:space:]]*}"}
+                tok=${tok%"${tok##*[![:space:]]}"}
+                case ${tok^^} in
+                    SELECT | '') ;;
+                    ALL | 'ALL PRIVILEGES') all=1 ;;
+                    *) extra="${extra:+${extra}, }${tok}" ;;
+                esac
+            done
+            if [[ $all -eq 1 ]]; then
+                echo "REVOKE ALL PRIVILEGES ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+                echo "GRANT SELECT ON \`${dbraw}\`.* TO 'fogstorage'@'%' ;"
+            elif [[ -n $extra ]]; then
+                echo "REVOKE ${extra} ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            fi
+            [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+                && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            continue
+        fi
         [[ $stale == *" ${table,,} "* ]] || continue
         echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done

@@ -379,6 +379,14 @@ abstract class FOGReplicator extends FOGService
                 }
             }
         } finally {
+            // The hash rows a storage node held back through the pass go
+            // to the main server with the end of the cycle (#2988, ADR
+            // 0061). Nothing to send on the main server.
+            try {
+                FileHashCache::flush();
+            } catch (\Throwable $e) {
+                self::outall(' * ' . addcslashes($e->getMessage(), "\0..\37\177"));
+            }
             $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
     }

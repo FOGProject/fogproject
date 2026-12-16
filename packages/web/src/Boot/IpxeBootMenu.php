@@ -41,6 +41,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
@@ -308,11 +309,17 @@ class IpxeBootMenu extends BootMenuBase
         if ($archID === (int)self::$Host->get('archID')) {
             return;
         }
-        (new HostManager())->update(
-            ['id' => self::$Host->get('id')],
-            '',
-            ['archID' => $archID]
-        );
+        // A storage node writes nothing (#2988, ADR 0061): it sends the
+        // checked name and the main server resolves the row.
+        if (NodeWrites::route(
+            ['op' => 'hostBoot', 'host' => (int)self::$Host->get('id'), 'arch' => $raw]
+        )) {
+            (new HostManager())->update(
+                ['id' => self::$Host->get('id')],
+                '',
+                ['archID' => $archID]
+            );
+        }
         self::$Host->set('archID', $archID);
     }
     /**
@@ -368,11 +375,17 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $now = self::niceDate()->format('Y-m-d H:i:s');
-        (new HostManager())->update(
-            ['id' => self::$Host->get('id')],
-            '',
-            ['sbstate' => $state, 'sbstatetime' => $now]
-        );
+        // A storage node writes nothing (#2988, ADR 0061): the main server
+        // stamps the time itself.
+        if (NodeWrites::route(
+            ['op' => 'hostBoot', 'host' => (int)self::$Host->get('id'), 'sbstate' => $state]
+        )) {
+            (new HostManager())->update(
+                ['id' => self::$Host->get('id')],
+                '',
+                ['sbstate' => $state, 'sbstatetime' => $now]
+            );
+        }
         self::$Host->set('sbstate', $state);
         self::$Host->set('sbstatetime', $now);
     }

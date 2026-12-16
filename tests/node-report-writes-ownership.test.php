@@ -277,6 +277,121 @@ $t->check('mcCancel on its own session works', true === $r['ok']
 $r = wrOne('A', ['op' => 'mcComplete', 'session' => 3, 'await' => 'yes']);
 $t->check('mcComplete with a bad flag is refused', false === $r['ok']);
 
+// A session with no sender and no pin is nobody's: only mcClaim takes it, so
+// no key can cancel, complete or change the main server's own sessions.
+$pdo->exec('INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) VALUES (4, \'four\', 1)');
+foreach (['A', 'B'] as $who) {
+    $t->check("mcState on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcState', 'session' => 4, 'fields' => ['senderpid' => 7]])['ok']);
+    $t->check("mcState that sets a sender on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcState', 'session' => 4, 'fields' => ['sendernode' => 'A' === $who ? 1 : 2]])['ok']);
+    $t->check("mcStats on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcStats', 'session' => 4, 'percent' => 9])['ok']);
+    $t->check("mcRelease on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcRelease', 'session' => 4])['ok']);
+    $t->check("mcCancel on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcCancel', 'session' => 4])['ok']);
+    $t->check("mcComplete on a free session is refused for key $who", false === wrOne($who, ['op' => 'mcComplete', 'session' => 4, 'await' => false])['ok']);
+}
+$t->check(
+    'and the free session is unchanged',
+    null === $sender(4) && 0 === (int)wrVal($pdo, 'SELECT `msSenderPID` FROM `multicastSessions` WHERE `msID` = 4')
+    && 0 === (int)wrVal($pdo, 'SELECT `msPercent` FROM `multicastSessions` WHERE `msID` = 4')
+);
+$r = wrOne('B', ['op' => 'mcClaim', 'session' => 4, 'node' => 2]);
+$t->check('mcClaim takes the free session', true === $r['ok'] && true === $r['changed'] && 2 === (int)$sender(4));
+$t->check('and then its holder may write it', true === wrOne('B', ['op' => 'mcStats', 'session' => 4, 'percent' => 9])['ok']);
+
+// A write that fails answers not ok (the endpoint contract), and never ok.
+$pdo->exec(
+    "CREATE TRIGGER `nodereport_refuse` BEFORE UPDATE ON `multicastSessions` FOR EACH ROW"
+    . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'"
+);
+$r = wrOne('B', ['op' => 'mcStats', 'session' => 4, 'percent' => 10]);
+$t->check('mcStats whose write fails answers not ok', false === $r['ok'] && false === $r['changed']);
+$r = wrOne('B', ['op' => 'mcState', 'session' => 4, 'fields' => ['senderpid' => 11]]);
+$t->check('mcState whose write fails answers not ok', false === $r['ok']);
+$r = wrOne('B', ['op' => 'mcRelease', 'session' => 4]);
+$t->check('mcRelease whose write fails answers not ok', false === $r['ok']);
+$pdo->exec('DROP TRIGGER `nodereport_refuse`');
+// The first clear sets the flag to 0, so the second one changes no row.
+$clear = ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00'];
+wrOne('A', $clear);
+$r = wrOne('A', $clear);
+$t->check('a write that changes no row answers ok, unchanged', true === $r['ok'] && false === $r['changed']);
+
+// ---- snapinStart, taskBind, bootArm, hostBoot (the web paths of a node) -----
+// Host 100 has image 10 (group 1). Task 200 is queued, task 201 is complete.
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO `architectures` (`archID`, `archName`) VALUES (1, 'x86_64')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostArchID`) VALUES (100, 'host100', 10, 0), (101, 'host101', 11, 0)");
+$pdo->exec(
+    'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskImageID`, `taskNFSGroupID`, `taskNFSMemberID`, `taskBootIP`)'
+    . " VALUES (200, 100, 1, 10, 0, 0, ''), (201, 100, 4, 10, 0, 0, ''), (202, 101, 1, 11, 0, 0, '')"
+);
+$bound = static function (int $task) use ($pdo) {
+    return wrVal($pdo, "SELECT CONCAT(`taskNFSMemberID`, '/', `taskNFSGroupID`) FROM `tasks` WHERE `taskID` = $task");
+};
+$r = wrOne('A', ['op' => 'taskBind', 'task' => 200, 'node' => 1]);
+$t->check('taskBind of an active task to the own node works', true === $r['ok'] && '1/1' === $bound(200));
+$r = wrOne('A', ['op' => 'taskBind', 'task' => 200, 'node' => 3]);
+$t->check('taskBind to a node the key is not bound to is refused', false === $r['ok'] && '1/1' === $bound(200));
+$r = wrOne('B', ['op' => 'taskBind', 'task' => 200, 'node' => 2]);
+$t->check('taskBind to a node of a group that holds neither the image nor the task is refused', false === $r['ok'] && '1/1' === $bound(200));
+$r = wrOne('A', ['op' => 'taskBind', 'task' => 201, 'node' => 1]);
+$t->check('taskBind of a task that is not active is refused', false === $r['ok'] && '0/0' === $bound(201));
+$r = wrOne('A', ['op' => 'taskBind', 'task' => 202, 'node' => 1]);
+$t->check('taskBind of a task of an image of another group is refused', false === $r['ok'] && '0/0' === $bound(202));
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = 0 WHERE `ngmID` = 1');
+$t->check('taskBind to a disabled node is refused', false === wrOne('A', ['op' => 'taskBind', 'task' => 200, 'node' => 1])['ok']);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 1");
+$t->check('taskBind with an unknown field is refused', false === wrOne('A', ['op' => 'taskBind', 'task' => 200, 'node' => 1, 'group' => 2])['ok']);
+
+$ip = static function (int $task) use ($pdo) {
+    return wrVal($pdo, "SELECT `taskBootIP` FROM `tasks` WHERE `taskID` = $task");
+};
+$arm = ['op' => 'bootArm', 'task' => 200, 'ip' => '10.1.1.1', 'newBoot' => true, 'who' => 'host100'];
+$r = wrOne('B', $arm);
+$t->check('bootArm of a task that names a node of another key is refused', false === $r['ok'] && '' === $ip(200));
+$r = wrOne('A', $arm);
+$t->check('bootArm of a task bound to the own node arms it, and answers the result word', true === $r['ok'] && 'owned' === ($r['arm'] ?? null) && '10.1.1.1' === $ip(200));
+$r = wrOne('A', ['ip' => '10.9.9.9'] + $arm);
+$t->check('a second address is refused by the arm rules, and the owner stays', true === $r['ok'] && 'refused' === ($r['arm'] ?? null) && '10.1.1.1' === $ip(200));
+$t->check('bootArm of a task that is not active is refused', false === wrOne('A', ['task' => 201] + $arm)['ok']);
+$t->check('bootArm with an address that is no IP is refused', false === wrOne('A', ['ip' => 'x; DROP'] + $arm)['ok']);
+$t->check('bootArm with a new boot flag that is no bool is refused', false === wrOne('A', ['newBoot' => 'yes'] + $arm)['ok']);
+$t->check('bootArm with an unknown field is refused', false === wrOne('A', $arm + ['secret' => 'x'])['ok']);
+$r = wrOne('A', ['task' => 202] + $arm);
+$t->check('bootArm of a task of an unbound image group is refused', false === $r['ok'] && '' === $ip(202));
+
+$arch = static function (int $host) use ($pdo) {
+    return (int)wrVal($pdo, "SELECT `hostArchID` FROM `hosts` WHERE `hostID` = $host");
+};
+$sb = static function (int $host) use ($pdo) {
+    return wrVal($pdo, "SELECT `hostSbState` FROM `hosts` WHERE `hostID` = $host");
+};
+$r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'x86_64']);
+$t->check('hostBoot writes the architecture', true === $r['ok'] && 1 === $arch(100));
+$t->check('hostBoot with an architecture outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'sparc'])['ok']);
+$r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'enforcing']);
+$t->check('hostBoot writes the Secure Boot state, and the time comes from the main server', true === $r['ok'] && 'enforcing' === $sb(100)
+    && null !== wrVal($pdo, 'SELECT `hostSbStateTime` FROM `hosts` WHERE `hostID` = 100'));
+$t->check('hostBoot with a state outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'bogus'])['ok']);
+$t->check('hostBoot of "unknown" writes nothing and is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'unknown'])['ok']);
+$t->check('hostBoot of a host that does not exist is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 999, 'sbstate' => 'enforcing'])['ok']);
+$t->check('hostBoot with a time from the node is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'setup', 'sbstatetime' => '2020-01-01 00:00:00'])['ok']);
+$t->check('hostBoot with nothing to write is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100])['ok']);
+
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (300, 'snap', 'snap.zip')");
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`) VALUES (300, 1)');
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (400, 100, 1), (401, 101, 1)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (500, 400, 1, 300), (501, 401, 4, 300)');
+$stState = static function (int $id) use ($pdo) {
+    return (int)wrVal($pdo, "SELECT `stState` FROM `snapinTasks` WHERE `stID` = $id");
+};
+$r = wrOne('B', ['op' => 'snapinStart', 'task' => 500]);
+$t->check('snapinStart of a snapin no node of the key holds is refused', false === $r['ok'] && 1 === $stState(500));
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 501]);
+$t->check('snapinStart of a snapin task that is complete is refused', false === $r['ok'] && 4 === $stState(501));
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
+$t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
+$t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
+
 // ---- unknown operation -----------------------------------------------------
 $t->check('an operation that does not exist is refused', false === wrOne('A', ['op' => 'dropEverything'])['ok']);
 

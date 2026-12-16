@@ -147,14 +147,15 @@ class SoftwareCache extends FOGBase
      *
      * @throws \RuntimeException when the write failed
      *
-     * @return void
+     * @return bool true: a failed write throws
      */
-    private static function _write($sql, array $params = [])
+    private static function _write($sql, array $params = []): bool
     {
         self::$DB->query($sql, [], $params);
         if (!empty(self::$DB->error)) {
             throw new \RuntimeException(_('A database write failed'));
         }
+        return true;
     }
 
     /**
@@ -169,11 +170,11 @@ class SoftwareCache extends FOGBase
      * @param string $state   The state.
      * @param string $message The reason.
      *
-     * @return void
+     * @return bool true when it was written
      */
-    public static function recordNode(int $id, int $nodeID, string $sha, string $state, string $message)
+    public static function recordNode(int $id, int $nodeID, string $sha, string $state, string $message): bool
     {
-        self::_write(
+        return self::_write(
             'INSERT INTO `softwareCacheNodes` (`scnSoftwareID`,`scnNodeID`,'
             . '`scnManifestSHA256`,`scnState`,`scnMessage`,`scnCheckedAt`) '
             . 'VALUES (:id,:node,:sha,:state,:msg,UTC_TIMESTAMP()) '
@@ -198,11 +199,11 @@ class SoftwareCache extends FOGBase
      * @param int    $nodeID The node.
      * @param string $sha    The manifest hash the row must hold.
      *
-     * @return void
+     * @return bool true when it was written
      */
-    public static function restampNode(int $id, int $nodeID, string $sha)
+    public static function restampNode(int $id, int $nodeID, string $sha): bool
     {
-        self::_write(
+        return self::_write(
             'UPDATE `softwareCacheNodes` SET `scnCheckedAt`=UTC_TIMESTAMP() '
             . 'WHERE `scnSoftwareID`=:id AND `scnNodeID`=:node AND '
             . '`scnManifestSHA256`=:sha AND `scnState`=:state',
