@@ -81,6 +81,9 @@ class FosTlsPin
      * scripts it runs as root (#2906). When the web host is another machine
      * that the database names as a storage node with a stored tlsPin, the
      * line now gets https and that pin, as the main server's own line does.
+     * When the web host is THIS machine and the URL is http, the line gets
+     * the https form and this machine's own pin, if it serves a key there
+     * (#2935).
      *
      * Trust: the pin is the one the main server stored for that node. It is
      * given only when all hold: the host is an IP literal (a name can resolve
@@ -106,6 +109,26 @@ class FosTlsPin
         $parts = parse_url($web);
         if (!is_array($parts) || empty($parts['host'])) {
             return [$web, ''];
+        }
+        /*
+         * The main server's own line over http (#2935). The installer's
+         * default for a server addressed by IP with a private CA is http
+         * netboot and https web, so boot.php arrives over http and $web is
+         * http://<this server>/. localPin() pins https only, so the line
+         * carried no pin and FOS refused its scripts. Try the https form of
+         * the same URL: localPin() still pins only a key this machine serves
+         * at a local address, so this is the line an https fetch gets. Only
+         * the default port (none, or 80) is mapped to 443; another http
+         * port says nothing about where https listens.
+         */
+        if ('http' === strtolower($parts['scheme'] ?? '')
+            && (!isset($parts['port']) || 80 === (int)$parts['port'])
+        ) {
+            $https = 'https://' . $parts['host'] . ($parts['path'] ?? '');
+            $own = (string)$io['localPin']($https);
+            if ('' !== $own) {
+                return [$https, ' fogpin=' . $own];
+            }
         }
         $host = trim($parts['host'], '[]');
         if (!filter_var($host, FILTER_VALIDATE_IP)

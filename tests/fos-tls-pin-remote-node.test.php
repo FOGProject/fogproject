@@ -173,6 +173,67 @@ $check(
     $show($r)
 );
 
+// #2935: the main server's own line, boot.php fetched over http.
+$r = FosTlsPin::kernelWeb(
+    'http://192.0.2.9/fog/',
+    $io([], ['192.0.2.9'], ['https://192.0.2.9/fog/' => $pinA])
+);
+$check(
+    '10. an http local host that serves a key: https form and its own pin',
+    ['https://192.0.2.9/fog/', " fogpin=$pinA"] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://192.0.2.9:80/fog/',
+    $io([], ['192.0.2.9'], ['https://192.0.2.9/fog/' => $pinA])
+);
+$check(
+    '10b. an explicit :80 maps to the https default port',
+    ['https://192.0.2.9/fog/', " fogpin=$pinA"] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://[2001:db8::9]/fog/',
+    $io([], ['2001:db8::9'], ['https://[2001:db8::9]/fog/' => $pinA])
+);
+$check(
+    '10c. an http local IPv6 host stays bracketed',
+    ['https://[2001:db8::9]/fog/', " fogpin=$pinA"] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://fog.example/fog/',
+    $io([], [], ['https://fog.example/fog/' => $pinA])
+);
+$check(
+    '10d. a host name localPin() pins on https: https form and its pin',
+    ['https://fog.example/fog/', " fogpin=$pinA"] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://192.0.2.9:8080/fog/',
+    $io([], ['192.0.2.9'], ['https://192.0.2.9:8080/fog/' => $pinA, 'https://192.0.2.9/fog/' => $pinA])
+);
+$check(
+    '10e. a non-default http port is unchanged, no pin',
+    ['http://192.0.2.9:8080/fog/', ''] === $r,
+    $show($r)
+);
+
+$r = FosTlsPin::kernelWeb(
+    'http://192.0.2.7/fog/',
+    $io([$key('192.0.2.7') => [$pinA]], [], ['https://192.0.2.7/fog/' => $pinB])
+);
+$check(
+    '10f. a local pin on the https form wins over a node row pin',
+    ['https://192.0.2.7/fog/', " fogpin=$pinB"] === $r,
+    $show($r)
+);
+
 $r = FosTlsPin::kernelWeb(
     'http://127.0.0.1/fog/',
     $io([$key('127.0.0.1') => [$pinA]])
