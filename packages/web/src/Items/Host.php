@@ -430,7 +430,8 @@ class Host extends FOGController
             $value = null;
         }
         if (null !== $value) {
-            $id = filter_var(
+            // A boolean is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
+            $id = is_bool($value) ? false : filter_var(
                 $value,
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
@@ -484,7 +485,8 @@ class Host extends FOGController
         if (null === $value) {
             return;
         }
-        $id = filter_var(
+        // A boolean is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
+        $id = is_bool($value) ? false : filter_var(
             $value,
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1]]

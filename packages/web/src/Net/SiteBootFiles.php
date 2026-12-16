@@ -420,14 +420,10 @@ final class SiteBootFiles extends FOGBase
             'scope' => function (string $ip, ?Host $Host = null): ?array {
                 $rows = (new NetworkScopeManager())->all();
                 // NetworkScopeManager::_shape() always supplies bootFiles.
-                return null !== $Host && $Host->isValid()
-                    ? NetworkScopes::scopeForHost($Host, $ip, $rows)
-                    : NetworkScopes::scopeForAddress($ip, $rows);
+                return NetworkScopes::scopeForHost($Host, $ip, $rows);
             },
             'siteNodes' => function (string $ip, ?Host $Host = null): array {
-                return null !== $Host && $Host->isValid()
-                    ? NetworkScopes::siteNodesForHost($Host, $ip)
-                    : NetworkScopes::siteNodesFor($ip);
+                return NetworkScopes::siteNodesForHost($Host, $ip);
             },
             'held' => function (array $nodeIDs, array $names): array {
                 return self::_heldRows($nodeIDs, $names);

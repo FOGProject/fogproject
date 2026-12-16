@@ -155,7 +155,7 @@ $r = $call('PUT', 'host/1', ['siteScopeID' => '2']);
 $t->check('a numeric string names a scope', $ok($r) && 2 === $pin());
 
 // --- refused values change nothing --------------------------------------------
-foreach ([999, 'abc', '-1', '1.5', -1, 1.5, '1 OR 1=1'] as $bad) {
+foreach ([999, 'abc', '-1', '1.5', -1, 1.5, '1 OR 1=1', true, false] as $bad) {
     $r = $call('PUT', 'host/1', ['siteScopeID' => $bad]);
     $t->check(
         'PUT ' . json_encode($bad) . ' is 400 and changes nothing, got ' . $r['status'],

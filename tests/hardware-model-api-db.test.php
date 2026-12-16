@@ -218,6 +218,10 @@ $r = $call('PUT', 'host/1', ['hardwareModelID' => 999999]);
 $t->check('a model id that names no model is 400, got ' . $r['status'], 400 === $r['status']);
 $h = $host();
 $t->check('the host did not change', null === $h['m'] && 0 === (int)$h['f']);
+// A JSON true is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
+$r = $call('PUT', 'host/1', ['hardwareModelID' => true]);
+$h = $host();
+$t->check('a boolean model id is 400 and stores nothing, got ' . $r['status'], 400 === $r['status'] && null === $h['m'] && 0 === (int)$h['f']);
 $r = $call('PUT', 'host/1', ['hardwareModelID' => 'abc']);
 $t->check('a model id that is not a number is refused, got ' . $r['status'], $r['status'] >= 400 && $r['status'] < 500);
 $r = $call('PUT', 'host/1', ['description' => 'edited']);

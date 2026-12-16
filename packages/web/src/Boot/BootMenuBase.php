@@ -407,9 +407,7 @@ abstract class BootMenuBase extends FOGBase
         ?callable $accept = null,
         ?Host $Host = null
     ): ?array {
-        $siteNodeIDs = null !== $Host && $Host->isValid()
-            ? NetworkScopes::siteNodeIDsForHost($Host, $ip)
-            : NetworkScopes::siteNodeIDsForAddress($ip);
+        $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
         // No scope, or an empty set: no scope hit, and no verification query.
         if ([] === $siteNodeIDs) {
             return null;

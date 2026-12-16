@@ -1274,17 +1274,20 @@ class NetworkScopes
      *
      * A pin that names a scope wins, enabled or not: a site-only scope is
      * stored disabled. A pin whose row is gone (a delete race) or a host
-     * with no pin falls back to the address.
+     * with no pin falls back to the address. A null or invalid host has no
+     * pin, so it is the address result.
      *
-     * @param Host   $Host the host
-     * @param string $ip   the client's address
-     * @param array  $rows scopes as NetworkScopeManager::all() returns them
+     * @param Host|null $Host the host, null when the caller has none
+     * @param string    $ip   the client's address
+     * @param array     $rows scopes as NetworkScopeManager::all() returns them
      *
      * @return array|null the scope row, null for none
      */
-    public static function scopeForHost(Host $Host, string $ip, array $rows): ?array
+    public static function scopeForHost(?Host $Host, string $ip, array $rows): ?array
     {
-        $pin = (int)$Host->get('siteScopeID');
+        $pin = null !== $Host && $Host->isValid()
+            ? (int)$Host->get('siteScopeID')
+            : 0;
         if ($pin > 0) {
             foreach ($rows as $row) {
                 if ((int)($row['id'] ?? 0) === $pin) {
@@ -1299,12 +1302,12 @@ class NetworkScopes
      * host is pinned to, even when that set is empty, else the set of the
      * scope that holds its address (siteNodeIDsForAddress()).
      *
-     * @param Host   $Host the host
-     * @param string $ip   the client's address
+     * @param Host|null $Host the host, null or invalid for the address
+     * @param string    $ip   the client's address
      *
      * @return int[] node ids, ascending
      */
-    public static function siteNodeIDsForHost(Host $Host, string $ip): array
+    public static function siteNodeIDsForHost(?Host $Host, string $ip): array
     {
         $scope = self::scopeForHost(
             $Host,
@@ -1380,13 +1383,13 @@ class NetworkScopes
      * siteNodesFor() for a known host (#2959): the nodes of the scope the
      * host is pinned to, else of its address. A siteNodeIDs seam in $io wins.
      *
-     * @param Host   $Host the host
-     * @param string $ip   the client's address
-     * @param array  $io   seams, as siteNodesFor()
+     * @param Host|null $Host the host, null or invalid for the address
+     * @param string    $ip   the client's address
+     * @param array     $io   seams, as siteNodesFor()
      *
      * @return StorageNode[] nodes by id, ascending
      */
-    public static function siteNodesForHost(Host $Host, string $ip, array $io = []): array
+    public static function siteNodesForHost(?Host $Host, string $ip, array $io = []): array
     {
         $io += [
             'siteNodeIDs' => function (string $ip) use ($Host): array {

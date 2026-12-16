@@ -411,9 +411,7 @@ class Snapins extends FOGBase
                     : null;
             },
             'siteNodeIDs' => function (string $ip, ?Host $Host = null): array {
-                return null !== $Host && $Host->isValid()
-                    ? NetworkScopes::siteNodeIDsForHost($Host, $ip)
-                    : NetworkScopes::siteNodeIDsForAddress($ip);
+                return NetworkScopes::siteNodeIDsForHost($Host, $ip);
             },
             'groupNodeIDs' => function (Snapin $Snapin): array {
                 $groups = [$Snapin->getStorageGroup()];

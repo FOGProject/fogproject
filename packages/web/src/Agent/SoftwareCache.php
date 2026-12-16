@@ -530,9 +530,7 @@ class SoftwareCache extends FOGBase
             $io,
             array_flip(['siteNodeIDs', 'node', 'isLocal'])
         );
-        $nodes = null !== $Host && $Host->isValid()
-            ? NetworkScopes::siteNodesForHost($Host, $ip, $nodeIo)
-            : NetworkScopes::siteNodesFor($ip, $nodeIo);
+        $nodes = NetworkScopes::siteNodesForHost($Host, $ip, $nodeIo);
         foreach ($nodes as $id => $node) {
             $out[(int)$id] = self::nodeBaseUrl(
                 (string)$node->get('ip'),

@@ -403,9 +403,7 @@ final class FirmwareCache
                     return (string)FOGBase::getSetting(self::NODE_SETTING);
                 },
                 'nodes' => function (string $ip, ?Host $Host = null): array {
-                    return null !== $Host && $Host->isValid()
-                        ? NetworkScopes::siteNodesForHost($Host, $ip)
-                        : NetworkScopes::siteNodesFor($ip);
+                    return NetworkScopes::siteNodesForHost($Host, $ip);
                 },
                 'url' => function (string $ip, string $webroot): string {
                     return ContentToken::serviceUrl(

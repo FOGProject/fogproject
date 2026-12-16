@@ -308,5 +308,29 @@ $gone = new PinHost(['id' => 9, 'siteScopeID' => 99]);
 $t->check('scopeForHost: a pin with no row takes the address scope', 1 === $byHost($gone, '172.16.2.40'));
 $zero = new PinHost(['id' => 9, 'siteScopeID' => 0]);
 $t->check('scopeForHost: a pin of 0 takes the address scope', 1 === $byHost($zero, '172.16.2.40'));
+// A null or invalid host is the address result, for all three host-aware functions.
+$t->check('scopeForHost: null host is the address result', 1 === $byHost(null, '172.16.2.40') && null === $byHost(null, '192.168.9.9'));
+$t->check('scopeForHost: an invalid pinned host is the address result', 1 === $byHost($invalid, '172.16.2.40') && null === $byHost($invalid, '192.168.9.9'));
+foreach (['null host' => null, 'invalid host' => $invalid] as $label => $H) {
+    $t->check(
+        "siteNodeIDsForHost: $label equals siteNodeIDsForAddress",
+        NetworkScopes::siteNodeIDsForAddress('10.0.0.50') === NetworkScopes::siteNodeIDsForHost($H, '10.0.0.50')
+    );
+    $io = [
+        'siteNodeIDs' => null,
+        'node' => function (int $id) use ($all) {
+            return $all[$id] ?? null;
+        },
+        'isLocal' => function (string $host): bool {
+            return false;
+        },
+    ];
+    unset($io['siteNodeIDs']);
+    $t->check(
+        "siteNodesForHost: $label equals siteNodesFor",
+        array_keys(NetworkScopes::siteNodesFor('10.0.0.50', $io))
+            === array_keys(NetworkScopes::siteNodesForHost($H, '10.0.0.50', $io))
+    );
+}
 
 $t->finish();
