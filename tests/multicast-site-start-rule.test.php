@@ -156,13 +156,27 @@ function startWorld(string $parentStart): void
  */
 function childGo(int $connections, int $session = 2, int $expected = 4): array
 {
+    // Port 0 cannot be used: the code under test sends CMD_GO to the sender's
+    // port + 1, so the receiver must hold a port the task can derive. Try the
+    // next pair when a bind fails (a neighbor test or a service holds it),
+    // and stop after a bounded number of tries.
     $port = 47000 + 2 * mt_rand(0, 900);
-    $recv = stream_socket_server(
-        sprintf('udp://127.0.0.1:%d', $port + 1),
-        $errno,
-        $errstr,
-        STREAM_SERVER_BIND
-    );
+    $recv = false;
+    for ($try = 0; $try < 50 && false === $recv; $try++) {
+        $recv = @stream_socket_server(
+            sprintf('udp://127.0.0.1:%d', $port + 1),
+            $errno,
+            $errstr,
+            STREAM_SERVER_BIND
+        );
+        if (false === $recv) {
+            $port = 47000 + (($port - 47000 + 2) % 1802);
+        }
+    }
+    if (false === $recv) {
+        fwrite(STDERR, "no free UDP port pair for the receiver\n");
+        exit(1);
+    }
     stream_set_blocking($recv, false);
     $log = tempnam(sys_get_temp_dir(), 'mcrule');
     $text = "Udp-sender 20250223\nUDP sender for img at 127.0.0.1 on lo\n";

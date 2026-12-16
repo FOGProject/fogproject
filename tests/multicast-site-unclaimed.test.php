@@ -209,7 +209,8 @@ const render = new Function('$', 'return (function(data, type, row) ' +
 const hostile = '<img src=x onerror=alert(1)> Site node <b>"x"</b> has not started';
 console.log(JSON.stringify({
   hostile: render('', 'display', {taskstateicon: 'x', unclaimed: hostile}),
-  none: render('', 'display', {taskstateicon: 'x', unclaimed: ''})
+  none: render('', 'display', {taskstateicon: 'x', unclaimed: ''}),
+  icon: render('', 'display', {taskstateicon: '"><img src=x onerror=alert(1)>', unclaimed: ''})
 }));
 JS;
     $json = (string)shell_exec(
@@ -229,6 +230,10 @@ JS;
         $t->check(
             'a session with no notice draws only the state icon',
             '<i class="fas fa-x"></i>' === $got['none']
+        );
+        $t->check(
+            'a state icon with markup is escaped, as the other columns do (E3)',
+            false === strpos($got['icon'], '<img') && false !== strpos($got['icon'], '&lt;img')
         );
     }
 }

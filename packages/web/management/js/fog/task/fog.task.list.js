@@ -293,7 +293,7 @@
           render: function(data, type, row) {
             // A site child that no node sends carries a notice (#2892). It
             // holds a node name an admin typed, so it is escaped.
-            return '<i class="fas fa-' + row.taskstateicon + '"></i>'
+            return '<i class="fas fa-' + $.escapeHtml(row.taskstateicon || '') + '"></i>'
               + (row.unclaimed
                 ? ' <span class="text-danger small unclaimed-notice">'
                   + $.escapeHtml(row.unclaimed) + '</span>'

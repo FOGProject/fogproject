@@ -2747,13 +2747,16 @@ updateDB() {
         # turn an unattended update into a root password prompt.
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
-            echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
+            echo "fogstorage lacks grants on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
             echo "   * Storage nodes cannot record Image Verify, Storage Sync or software cache"
             echo "     results, or clean up multicast sessions, until the database root user runs:"
             for t in $missingTables; do
+                # The log names the same per-table rights the console prints.
                 if [[ $t == multicastSessionsAssoc ]]; then
+                    echo "fogstorage lacks INSERT,UPDATE,DELETE on ${t}" >>$error_log
                     echo "     GRANT INSERT,UPDATE,DELETE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
                 else
+                    echo "fogstorage lacks INSERT,UPDATE on ${t}" >>$error_log
                     echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
                 fi
             done

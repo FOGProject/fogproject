@@ -107,6 +107,15 @@ if (!preg_match('#multicastSessionsAssoc[^\n]*\|[^\n]*grep -qi "DELETE"#', $bloc
 if (!preg_match('#GRANT INSERT,UPDATE,DELETE ON \$\{DB_name\}\.\$\{t\}#', $block)) {
     $fails[] = 'the printed fallback GRANT for multicastSessionsAssoc lacks DELETE';
 }
+// The log names the same per-table rights as the console: DELETE for
+// multicastSessionsAssoc, and no blanket "INSERT,UPDATE on" line that hides it.
+if (!preg_match(
+    '#multicastSessionsAssoc \]\];? then\s*\n\s*echo "fogstorage lacks INSERT,UPDATE,DELETE on \$\{t\}" >>\$error_log#',
+    $block
+) || false !== strpos($block, 'fogstorage lacks INSERT,UPDATE on:')) {
+    $fails[] = 'the error log does not name DELETE as the missing right on'
+        . ' multicastSessionsAssoc';
+}
 
 if (count($fails) > 0) {
     fwrite(STDERR, 'FAIL: ' . count($fails) . " problem(s):\n");
