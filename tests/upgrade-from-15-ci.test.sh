@@ -165,13 +165,27 @@ CT="${UP15_CONTAINER:-docker}"
 command -v "$CT" >/dev/null || fail "no $CT to run the web server (set UP15_CONTAINER)"
 IMAGE=fog-upgrade-from-15:php74
 mkdir -p "$WORK/image"
-# mirror.gcr.io is Google's pull-through copy of Docker Hub's library images.
-# Anonymous Docker Hub pulls from CI runners are throttled (429), which failed
-# this test before it started.
-printf 'FROM mirror.gcr.io/library/php:7.4-apache\nRUN docker-php-ext-install pdo_mysql mysqli gettext >/dev/null\n' \
-    > "$WORK/image/Containerfile"
-"$CT" build -q -t "$IMAGE" -f "$WORK/image/Containerfile" "$WORK/image" >/dev/null \
-    || fail "could not build the web server image"
+# The base comes from mirror.gcr.io (Google's pull-through copy of Docker
+# Hub's library images) first, then Docker Hub. Both throttle anonymous pulls
+# from CI runners with 429: Docker Hub often, the mirror sometimes (fogproject
+# #3000, 2026-12-16). So each attempt tries both, and three attempts back off.
+# The build's own output is kept and printed only if every attempt fails.
+built=
+for wait in 0 20 60; do
+    sleep "$wait"
+    for base in mirror.gcr.io/library/php:7.4-apache docker.io/library/php:7.4-apache; do
+        printf 'FROM %s\nRUN docker-php-ext-install pdo_mysql mysqli gettext >/dev/null\n' \
+            "$base" > "$WORK/image/Containerfile"
+        if "$CT" build -q -t "$IMAGE" -f "$WORK/image/Containerfile" "$WORK/image" \
+            > "$WORK/image/build.log" 2>&1; then
+            built=$base
+            break 2
+        fi
+        echo "  base $base did not build; trying the next source"
+    done
+done
+[ -n "$built" ] || { cat "$WORK/image/build.log"; fail "could not build the web server image"; }
+echo "  web server image built from $built"
 # Apache runs as www-data, and the 1.5 updater writes its error log into the
 # tree, while the 1.6 one writes its logs under FOG_BASE_DIR.
 chmod -R a+rwX "$WORK"
