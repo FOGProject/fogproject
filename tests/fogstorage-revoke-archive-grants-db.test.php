@@ -10,7 +10,7 @@
  * fogstorageStaleGrantRevokes (lib/common/functions.sh, extracted and run in
  * bash) on the user's SHOW GRANTS output and runs the statements it prints.
  *
- * Requires: SHOW GRANTS lists none of the five tables afterwards; SELECT on
+ * Requires: SHOW GRANTS lists none of the five tables afterward; SELECT on
  * the database and the other table grants remain; a second run prints no
  * REVOKE and so raises no error (1147 or 1141 is what a REVOKE of a right not
  * held raises).
@@ -77,7 +77,7 @@ $revokes = function (array $lines) use (&$fnFile, $db, $user) {
     }));
 };
 $grants = function (PDO $pdo) use ($acct) {
-    return $pdo->query("SHOW GRANTS FOR $acct")->fetchAll(PDO::FETCH_COLUMN);
+    return $pdo->query("SHOW GRANTS FOR $acct")->fetchAll(\PDO::FETCH_COLUMN);
 };
 $mentions = function (array $lines, $table) {
     foreach ($lines as $l) {
@@ -92,8 +92,8 @@ $pdo = null;
 try {
     $fnFile = tempnam(sys_get_temp_dir(), 'fsrevoke');
     file_put_contents($fnFile, $tm[0] . "\n" . $fm[0] . "\n");
-    $pdo = new PDO($dsn, getenv('FOG_TEST_USER') ?: 'root', getenv('FOG_TEST_PASS') ?: '');
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo = new \PDO($dsn, getenv('FOG_TEST_USER') ?: 'root', getenv('FOG_TEST_PASS') ?: '');
+    $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
     $pdo->exec("DROP DATABASE IF EXISTS `$db`");
     $pdo->exec("DROP USER IF EXISTS $acct");
     $pdo->exec("CREATE DATABASE `$db`");
@@ -164,7 +164,7 @@ try {
     $errored = false;
     try {
         $pdo->exec(implode("\n", $again) . "\nFLUSH PRIVILEGES");
-    } catch (PDOException $e) {
+    } catch (\PDOException $e) {
         $errored = true;
     }
     $check('a second run raises no error', !$errored);
@@ -199,7 +199,7 @@ try {
     $check('an ANSI_QUOTES grant to another host prints nothing', [] === $revokes([
         'GRANT UPDATE ("imageEnabled") ON "' . $db . '"."images" TO "fogstorage"@"localhost"',
     ]));
-} catch (Throwable $e) {
+} catch (\Throwable $e) {
     $check('no exception: ' . $e->getMessage(), false);
 } finally {
     if (null !== $pdo) {
