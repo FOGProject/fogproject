@@ -1972,6 +1972,49 @@ class TaskBootArm
 }
 
 /**
+ * NodeWrites stub (#2988). The boot menu asks it before a write a storage node
+ * hands to the main server. The harness is the main server: it answers "write
+ * directly" and sends nothing. The real routing has its own tests
+ * (tests/node-writes-route-through-master.test.php).
+ */
+class NodeWrites
+{
+    /**
+     * Writes directly: this is not a storage node.
+     *
+     * @param array $op     the operation
+     * @param mixed $result set to null
+     *
+     * @return bool
+     */
+    public static function route(array $op, &$result = null): bool
+    {
+        $result = null;
+        return true;
+    }
+    /**
+     * This is not a storage node.
+     *
+     * @return bool
+     */
+    public static function active(): bool
+    {
+        return false;
+    }
+    /**
+     * Nothing was sent, so nothing was accepted.
+     *
+     * @param mixed $result the result of route()
+     *
+     * @return bool
+     */
+    public static function accepted($result): bool
+    {
+        return false;
+    }
+}
+
+/**
  * The signed-in menu account: valid, and allowed everything, so a scenario
  * tests the registration gate and not the permission checks beside it.
  */

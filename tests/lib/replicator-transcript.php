@@ -228,6 +228,20 @@ class SyncPath extends Image
 }
 
 /**
+ * Stands in for the hash cache. The cycle sends the hash rows a storage node
+ * held back when it ends (#2988); the main server has none, so it does nothing.
+ */
+class FileHashCache
+{
+    /**
+     * @return void
+     */
+    public static function flush()
+    {
+    }
+}
+
+/**
  * Stands in for the database the cycle times are written to (schema 533).
  * It takes the UPDATE and says nothing, so the transcript is unchanged.
  */
@@ -278,6 +292,15 @@ abstract class FOGService
     public $procPipes = [];
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
+    /**
+     * The cycle times are written directly: this is the main server.
+     *
+     * @return bool
+     */
+    public static function onStorageNodeInstall()
+    {
+        return false;
+    }
     /**
      * Builds the stub, with the database stand-in the cycle times are
      * written to. Set here, not from outside the class: other test files
@@ -467,6 +490,13 @@ if (is_readable($dir . '/FOGReplicator.php')) {
     // Publishes the FOGService stub above as FOG\Service\FOGService,
     // the name FOGReplicator extends since Move 2.
     require_once dirname(__DIR__) . '/lib/stub-buckets.php';
+    // The cycle times go through NodeWrites since #2988. An older tree under
+    // diff has no such file.
+    foreach (['NodeReportClient', 'NodeWrites'] as $nodeClass) {
+        if (is_readable($dir . '/' . $nodeClass . '.php')) {
+            require_once $dir . '/' . $nodeClass . '.php';
+        }
+    }
     require_once $dir . '/FOGReplicator.php';
 }
 // PSR-4: the basename is the class name exactly, no lowercasing and no

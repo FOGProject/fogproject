@@ -50,6 +50,10 @@ use FOG\Util\ImageIntegrity;
  *    image, and the generation has no manifest yet. It never replaces one.
  *  - pin(id, pin): the record is in N, and the pin has the shape of a pin. It
  *    writes the one column ngmTlsPin (#2987).
+ *  - verify, hashStore, hashForget, syncState, cacheNode, syncCycle, mcClaim,
+ *    mcRelease, mcState, mcStats, mcCancel, mcComplete, snapinStart, taskBind,
+ *    bootArm, hostBoot (#2988): see NodeReportOps. They replace the other
+ *    database writes of a node.
  *
  * Every answer is a list with one result per operation: ok, changed (the row
  * moved), and an error text. A repeated operation answers ok with no change.
@@ -144,36 +148,12 @@ class NodeReportEndpoint extends FOGBase
             try {
                 $results[] = is_array($op)
                     ? self::_run($op, $nodes, $writes)
-                    : self::_no('bad operation');
+                    : NodeReportOps::no('bad operation');
             } catch (\Throwable $e) {
-                $results[] = self::_no('refused');
+                $results[] = NodeReportOps::no('refused');
             }
         }
         return [200, ['results' => $results]];
-    }
-
-    /**
-     * An accepted result.
-     *
-     * @param bool $changed Did a row change?
-     *
-     * @return array
-     */
-    private static function _yes($changed)
-    {
-        return ['ok' => true, 'changed' => (bool)$changed];
-    }
-
-    /**
-     * A refused result.
-     *
-     * @param string $why Why.
-     *
-     * @return array
-     */
-    private static function _no($why)
-    {
-        return ['ok' => false, 'changed' => false, 'error' => (string)$why];
     }
 
     /**
@@ -209,7 +189,8 @@ class NodeReportEndpoint extends FOGBase
             case 'pin':
                 return self::_pin($op, $nodes);
         }
-        return self::_no('unknown operation');
+        // The writes that replace a storage node's own (#2988, ADR 0062).
+        return NodeReportOps::run($op, $nodes) ?? NodeReportOps::no('unknown operation');
     }
 
     /**
@@ -224,32 +205,16 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _pin(array $op, array $nodes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         $pin = (string)($op['pin'] ?? '');
         if (null === $id || !self::_owns($id, $nodes) || !FosTlsPin::isPin($pin)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         $st = self::$DB->link()->prepare(
             'UPDATE `nfsGroupMembers` SET `ngmTlsPin` = ? WHERE `ngmID` = ? AND `ngmTlsPin` <> ?'
         );
         $st->execute([$pin, $id, $pin]);
-        return self::_yes($st->rowCount() > 0);
-    }
-
-    /**
-     * An integer field, or null when it is not a whole number in range.
-     *
-     * @param mixed $v   The value.
-     * @param int   $min The smallest.
-     *
-     * @return int|null
-     */
-    private static function _int($v, $min = 0)
-    {
-        if (is_string($v) && 1 === preg_match('/^[0-9]{1,18}$/', $v)) {
-            $v = (int)$v;
-        }
-        return is_int($v) && $v >= $min ? $v : null;
+        return NodeReportOps::yes($st->rowCount() > 0);
     }
 
     /**
@@ -316,20 +281,20 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _archived(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
-        $bytes = self::_int($op['bytes'] ?? null);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
+        $bytes = NodeReportOps::int($op['bytes'] ?? null);
         $row = null === $id ? null : self::_archiveRow($id);
         if (null === $bytes || null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('archived' === $row['iaState']) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         if ('pending' !== $row['iaState']) {
-            return self::_no('the generation is not pending');
+            return NodeReportOps::no('the generation is not pending');
         }
         $writes->archived($id, $bytes, (int)$row['iaImageID']);
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -343,19 +308,19 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _broken(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         $row = null === $id ? null : self::_archiveRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('broken' === $row['iaState']) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         if ('pending' !== $row['iaState']) {
-            return self::_no('the generation is not pending');
+            return NodeReportOps::no('the generation is not pending');
         }
         $writes->broken($id);
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -369,10 +334,10 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _brokenArchived(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $image = self::_int($op['image'] ?? null, 1);
-        $gen = self::_int($op['gen'] ?? null);
+        $image = NodeReportOps::int($op['image'] ?? null, 1);
+        $gen = NodeReportOps::int($op['gen'] ?? null);
         if (null === $image || null === $gen) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         $st = self::$DB->link()->prepare(
             'SELECT `iaNodeID`, `iaState` FROM `imageArchive`'
@@ -382,10 +347,10 @@ class NodeReportEndpoint extends FOGBase
         $row = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
         if (false === $row || !self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('broken' === $row['iaState']) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         $run = self::$DB->link()->prepare(
             "SELECT 1 FROM `imageRestore` WHERE `irSourceImageID` = ?"
@@ -395,10 +360,10 @@ class NodeReportEndpoint extends FOGBase
         $running = $run->fetchColumn();
         $run->closeCursor();
         if ('archived' !== $row['iaState'] || false === $running) {
-            return self::_no('no restore of the generation is running');
+            return NodeReportOps::no('no restore of the generation is running');
         }
         $writes->brokenArchived($image, $gen);
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -412,21 +377,21 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _drop(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         if (null === $id) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         $row = self::_archiveRow($id);
         // A row that is gone was dropped already: nothing to do, nothing to
         // learn about it.
         if (null === $row) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         if (!self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('deleting' !== $row['iaState']) {
-            return self::_no('the generation is not being deleted');
+            return NodeReportOps::no('the generation is not being deleted');
         }
         $writes->drop(
             [
@@ -435,7 +400,7 @@ class NodeReportEndpoint extends FOGBase
                 'generation' => (int)$row['iaGeneration']
             ]
         );
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -452,19 +417,19 @@ class NodeReportEndpoint extends FOGBase
         $ids = isset($op['nodeIDs']) && is_array($op['nodeIDs']) ? $op['nodeIDs'] : [];
         $ints = [];
         foreach ($ids as $id) {
-            $ints[] = self::_int($id, 1);
+            $ints[] = NodeReportOps::int($id, 1);
         }
         $stats = [];
         foreach (['chunks', 'bytes', 'logical', 'at'] as $key) {
-            $stats[$key] = self::_int($op[$key] ?? null);
+            $stats[$key] = NodeReportOps::int($op[$key] ?? null);
         }
         if (count($ints) < 1 || in_array(null, $ints, true) || in_array(null, $stats, true)
             || count(array_diff($ints, $nodes)) > 0
         ) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         $writes->stats($ints, $stats);
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -478,19 +443,19 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _restoreMove(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         $from = (string)($op['from'] ?? '');
         $to = (string)($op['to'] ?? '');
         $row = null === $id ? null : self::_restoreRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if (!in_array($from . '>' . $to, self::MOVES, true)) {
-            return self::_no('that move is not allowed');
+            return NodeReportOps::no('that move is not allowed');
         }
         $moved = $writes->restoreMove($id, $from, $to, (string)($op['message'] ?? ''));
         // A repeat finds the row in the new state already.
-        return self::_yes($moved);
+        return NodeReportOps::yes($moved);
     }
 
     /**
@@ -504,19 +469,19 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _restoreFail(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         $row = null === $id ? null : self::_restoreRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes)) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('failed' === $row['irState']) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         if (!in_array($row['irState'], ['queued', 'running', 'placing'], true)) {
-            return self::_no('the restore is not open');
+            return NodeReportOps::no('the restore is not open');
         }
         $writes->restoreFail($id, (string)($op['message'] ?? ''));
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -534,7 +499,7 @@ class NodeReportEndpoint extends FOGBase
         $out = [];
         foreach ($files as $path => $info) {
             $path = (string)$path;
-            $size = is_array($info) ? self::_int($info['size'] ?? null) : null;
+            $size = is_array($info) ? NodeReportOps::int($info['size'] ?? null) : null;
             $sha = is_array($info) ? (string)($info['sha256'] ?? '') : '';
             if ('' === $path || strlen($path) > 1024 || false !== strpos($path, "\0")
                 || null === $size || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
@@ -558,20 +523,20 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _finishPlace(array $op, array $nodes, ArchiveWrites $writes)
     {
-        $id = self::_int($op['id'] ?? null, 1);
+        $id = NodeReportOps::int($op['id'] ?? null, 1);
         $checked = (string)($op['checked'] ?? '');
         $files = self::_files($op['files'] ?? null);
         $row = null === $id ? null : self::_restoreRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || null === $files
             || count($files) < 1 || !in_array($checked, ['manifest', 'ingest'], true)
         ) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         if ('done' === $row['irState']) {
-            return self::_yes(false);
+            return NodeReportOps::yes(false);
         }
         if ('placing' !== $row['irState']) {
-            return self::_no('the restore is not placing');
+            return NodeReportOps::no('the restore is not placing');
         }
         $manifest = (new ImageManifestFileManager())->forGeneration(
             (int)$row['irSourceImageID'],
@@ -585,7 +550,7 @@ class NodeReportEndpoint extends FOGBase
         // `manifest`: the files equal the manifest the master holds. `ingest`:
         // only a source with no manifest, which has nothing to compare with.
         if ('manifest' === $checked ? $want !== $files : count($want) > 0) {
-            return self::_no('the files do not match the manifest of the source');
+            return NodeReportOps::no('the files do not match the manifest of the source');
         }
         // The new image and its generation come from the master's own rows.
         $st = self::$DB->link()->prepare(
@@ -595,10 +560,10 @@ class NodeReportEndpoint extends FOGBase
         $gen = $st->fetchColumn();
         $st->closeCursor();
         if (false === $gen) {
-            return self::_no('the new image is gone');
+            return NodeReportOps::no('the new image is gone');
         }
         $writes->finishPlace($id, (int)$row['irNewImageID'], (int)$gen, $files, $checked);
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 
     /**
@@ -611,11 +576,11 @@ class NodeReportEndpoint extends FOGBase
      */
     private static function _baseline(array $op, array $nodes)
     {
-        $image = self::_int($op['image'] ?? null, 1);
-        $gen = self::_int($op['gen'] ?? null);
+        $image = NodeReportOps::int($op['image'] ?? null, 1);
+        $gen = NodeReportOps::int($op['gen'] ?? null);
         $files = self::_files($op['files'] ?? null);
         if (null === $image || null === $gen || null === $files || count($files) < 1) {
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
         $db = self::$DB->link();
         $st = $db->prepare('SELECT `imageGeneration` FROM `images` WHERE `imageID` = ?');
@@ -623,7 +588,7 @@ class NodeReportEndpoint extends FOGBase
         $current = $st->fetchColumn();
         $st->closeCursor();
         if (false === $current || (int)$current !== $gen) {
-            return self::_no('the generation is not the current one');
+            return NodeReportOps::no('the generation is not the current one');
         }
         // A node of N that is the master of a primary group of the image.
         $marks = implode(',', array_fill(0, count($nodes), '?'));
@@ -636,10 +601,10 @@ class NodeReportEndpoint extends FOGBase
         $isMaster = $st->fetchColumn();
         $st->closeCursor();
         if (false === $isMaster) {
-            return self::_no('no node of this key is the master of a primary group of the image');
+            return NodeReportOps::no('no node of this key is the master of a primary group of the image');
         }
         if (ImageIntegrity::isBeingCaptured($image)) {
-            return self::_no('a capture is queued or running');
+            return NodeReportOps::no('a capture is queued or running');
         }
         $manifests = new ImageManifestFileManager();
         // Create only. Rows that exist already are never replaced; the same
@@ -658,8 +623,8 @@ class NodeReportEndpoint extends FOGBase
                 $have = $manifests->forGeneration($image, $gen);
                 ksort($have, SORT_STRING);
                 return $have === $files
-                    ? self::_yes(false)
-                    : self::_no('the generation has a manifest already');
+                    ? NodeReportOps::yes(false)
+                    : NodeReportOps::no('the generation has a manifest already');
             }
             $manifests->replace($image, $gen, $files, null, true);
             $db->commit();
@@ -667,8 +632,8 @@ class NodeReportEndpoint extends FOGBase
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            return self::_no('refused');
+            return NodeReportOps::no('refused');
         }
-        return self::_yes(true);
+        return NodeReportOps::yes(true);
     }
 }

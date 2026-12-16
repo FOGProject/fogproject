@@ -86,26 +86,7 @@ class NodeRegisterClient
             },
             // [HTTP code, body]; code 0 when the request did not complete.
             'post' => function (string $url, array $headers, string $body, string $pin): array {
-                $ch = curl_init($url);
-                if (false === $ch) {
-                    return [0, ''];
-                }
-                // The left side wins the union: curlOptions() streams to a
-                // file, and this reads the answer.
-                curl_setopt_array(
-                    $ch,
-                    [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_POST => true,
-                        CURLOPT_POSTFIELDS => $body,
-                        CURLOPT_HTTPHEADER => $headers,
-                        CURLOPT_TIMEOUT => 60,
-                    ] + BootFileMirror::curlOptions($pin, 0)
-                );
-                $answer = curl_exec($ch);
-                $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-                curl_close($ch);
-                return [false === $answer ? 0 : $code, false === $answer ? '' : (string)$answer];
+                return NodeReportClient::post($url, $headers, $body, $pin, 60);
             },
         ];
     }

@@ -13,6 +13,7 @@
 namespace FOG\Net;
 
 use FOG\Base\FOGBase;
+use FOG\Service\NodeWrites;
 
 /**
  * Arms a task for one boot, and releases its FOS secrets once (#2607).
@@ -80,9 +81,23 @@ class TaskBootArm extends FOGBase
         string $who = '',
         array $io = []
     ): string {
+        $viaMaster = !isset($io['exec']);
         $io += self::defaultIo();
         if ($taskId < 1 || '' === $ip) {
             return 'skipped';
+        }
+        // A storage node writes nothing (#2988, ADR 0062). It sends the task,
+        // the booting address, the new-boot flag and the host name for the
+        // log. The main server runs this method and answers the result word.
+        // A refusal or no answer is 'skipped', so the task stays unarmed and
+        // a release sends nothing (fail closed).
+        if ($viaMaster && NodeWrites::route(
+            ['op' => 'bootArm', 'task' => $taskId, 'ip' => $ip, 'newBoot' => $newBoot, 'who' => substr(self::_clean($who), 0, 64)],
+            $result
+        ) === false) {
+            return NodeWrites::accepted($result) && is_string($result['arm'] ?? null)
+                ? (string)$result['arm']
+                : 'skipped';
         }
         // A boot never fails because the arm did. The task is then unarmed,
         // so a release finds no boot and sends nothing (fail closed).

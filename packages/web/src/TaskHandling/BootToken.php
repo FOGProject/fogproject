@@ -24,6 +24,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Net\TaskBootArm;
+use FOG\Service\NodeWrites;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -86,6 +87,31 @@ class BootToken extends FOGBase
     ) {
         try {
             $mac = strtolower(trim((string)$mac));
+            // A storage node writes nothing (#2988, ADR 0062). It sends the
+            // type, the image, the node, the MAC, the menu user, the session
+            // and the booting address. The main server saves the task, mints
+            // the token and answers the raw token once. A refusal or no
+            // answer returns null: the machine boots without a token, as it
+            // does when the task cannot be saved.
+            if (NodeWrites::route(
+                [
+                    'op' => 'bootToken',
+                    'type' => (int)$TaskType->get('id'),
+                    'image' => (int)$Image->get('id'),
+                    'node' => (int)$StorageNode->get('id'),
+                    'mc' => $mc && $mc->isValid() ? (int)$mc->get('id') : 0,
+                    'mac' => $mac,
+                    'who' => substr((string)$createdBy, 0, 200),
+                    'ip' => (string)$bootIp,
+                ],
+                $result
+            ) === false) {
+                return NodeWrites::accepted($result)
+                    && is_string($result['token'] ?? null)
+                    && 1 === preg_match('/^[0-9a-f]{64}$/', $result['token'])
+                    ? $result['token']
+                    : null;
+            }
             $raw = bin2hex(random_bytes(32));
             $Task = (new Task())
                 ->set('name', sprintf('Unregistered - %s', $mac))

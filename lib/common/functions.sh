@@ -2694,12 +2694,14 @@ updateDB() {
     # External Unprivileged Database Implementation
     # Bypass DB user management (fogstorage) requiring root GRANT
     # ---------------------------------------------------------
-    # FOG 1.8 storage nodes report archive results through the main server
-    # (#2974); an earlier install granted the account rights on five tables.
+    # FOG 1.8 storage nodes write nothing to the database (#2988, ADR 0061):
+    # they report each result to the main server, and fogstorage holds SELECT
+    # only. An earlier install granted the account write rights on 19 tables
+    # (five archive and restore tables, #2974, and fourteen more).
     # One note for both places that tell the operator (external database and
     # failed root probe), and one table list for them and for the probe.
-    local staleGrantNote=" * FOG 1.8 storage nodes report archive results through the main server;
-   the storage account no longer needs these rights."
+    local staleGrantNote=" * FOG 1.8 storage nodes write nothing to the database; they report each
+   result to the main server, so the storage account keeps SELECT only."
     local staleGrantTables="" staleTable="" staleCols=""
     staleGrantTables=$(fogstorageStaleGrantTables)
     if [[ ${DB_external} == yes ]]; then
@@ -2710,16 +2712,22 @@ updateDB() {
         # held is error 1147 or 1141.
         echo "${staleGrantNote}"
         echo "   If fogstorage holds them, the database admin runs:"
+        # An earlier install, or an admin, can hold write rights on the whole
+        # database (INSERT, UPDATE and so on, or ALL PRIVILEGES on db.*). The
+        # grant below puts SELECT back.
+        echo "     REVOKE ALL PRIVILEGES, GRANT OPTION ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         for staleTable in $staleGrantTables; do
             case $staleTable in
                 imageRestore) staleCols="UPDATE (irState, irMessage, irChecked)" ;;
                 imageArchive) staleCols="UPDATE (iaState, iaBytes, iaPendingPath), DELETE" ;;
                 images) staleCols="UPDATE (imageEnabled)" ;;
-                *) staleCols="INSERT, DELETE" ;;
+                imageArchiveStats | imageManifestFiles) staleCols="INSERT, DELETE" ;;
+                *) staleCols="" ;;
             esac
-            echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
+            [[ -n $staleCols ]] && echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
             echo "     REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
         done
+        echo "     GRANT SELECT ON \`${DB_name}\`.* TO 'fogstorage'@'%';"
         echo "   A line that fails with error 1141 or 1147 names a right the account does not hold; skip it."
         # Return cleanly, skipping the GRANT/ALTER commands below
         return 0
@@ -2729,82 +2737,35 @@ updateDB() {
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_STORAGENODE_MYSQLPASS', 'This setting defines the password the storage nodes should use to connect to the fog server.', \"$snmysqlstoragepass\", 'FOG Storage Nodes') ON DUPLICATE KEY UPDATE settingValue=\"$snmysqlstoragepass\"" ${DB_name} >>$error_log 2>&1
     errorStat $?
     dots "Granting access to fogstorage database user"
-    # The probe writes a throwaway row to find out whether fogstorage still
-    # holds INSERT; a failure here is read as "the grants need redoing", which
-    # is what sends the installer off to ask for the database root password.
-    #
-    # NAME THE COLUMNS. This probe has now broken twice, both times because it
-    # was a positional INSERT against a table somebody else changed, and both
-    # times the symptom was identical and misleading: an upgrade demanding a
-    # database root password on a server whose grants were perfectly correct.
-    #
-    #   schema 336 made taskID the int(11) it always held. The marker was the
-    #     literal '999test' in that column, and under STRICT_TRANS_TABLES --
-    #     the MariaDB default -- a non-numeric string there is error 1265, not
-    #     a warning. Fixed by moving the marker to createdBy, which left the
-    #     positional list in place;
-    #   schema 338 added logType and logText, taking the table from six
-    #     columns to eight, so the six-value list became error 1136, "Column
-    #     count doesn't match value count".
-    #
-    # A named column list cannot break that way: a column added later takes
-    # its default and this INSERT does not care. That -- not the marker's
-    # position -- is the actual fix, and it is why the previous repair did not
-    # hold.
-    #
-    # id is AUTO_INCREMENT so it is omitted. taskID 0 points at no task, which
-    # is what a throwaway row should. The marker lives in createdBy (varchar
-    # 30) and the DELETE below keys on it.
-    $sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="INSERT INTO ${DB_name}.taskLog (taskID, taskStateID, ip, createTime, createdBy) VALUES (0, 3, '127.0.0.1', NOW(), 'fog-install-probe');" >/dev/null 2>&1
+    # The probe connects as fogstorage and reads its own grants. It writes
+    # nothing: the account holds SELECT only (#2988), so a throwaway INSERT
+    # would fail on a correct account and send the installer off to ask for
+    # the database root password. A connection that fails is read as "the
+    # grants need redoing".
+    local nodeGrants="" missingGrants="" staleRevokes=""
+    nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
-        $sqlclient $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
-        # The taskLog probe passes on a server granted before these three
-        # tables joined the grant list, so it alone would skip the grant
-        # below forever. Image Verify (imageVerifications, fileHashes) and
-        # Storage Sync (syncStates, schema 533) and the software cache
-        # (softwareCacheNodes, schema 569) write them on a storage node.
-        # Read the grants themselves: their rows need real ids (foreign
-        # keys), so a throwaway INSERT cannot probe them.
-        #
-        # Each entry is table:rights. A table that holds only INSERT,UPDATE
-        # must still be re-granted DELETE. SHOW GRANTS prints a column right
-        # as UPDATE (`col`, ...): split the rights into words (right names and
-        # column names) and require each word on the table's grant.
-        # A site node that sends multicast (#2892) deletes the task links of
-        # the session it finished or canceled, so multicastSessionsAssoc
-        # needs DELETE too: older installs granted only INSERT,UPDATE there.
-        local nodeGrantSpecs="imageVerifications:INSERT,UPDATE fileHashes:INSERT,UPDATE syncStates:INSERT,UPDATE softwareCacheNodes:INSERT,UPDATE multicastSessionsAssoc:INSERT,UPDATE,DELETE"
-        local nodeGrants="" missingGrants="" t="" spec="" tableGrants="" word="" staleRevokes=""
-        nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
-        # -i: with lower_case_table_names=1 the server prints syncstates.
-        for spec in $nodeGrantSpecs; do
-            t=${spec%%:*}
-            tableGrants=$(grep -i "\.\`${t}\`" <<<"$nodeGrants")
-            for word in $(tr '(),' '   ' <<<"${spec#*:}"); do
-                grep -qiw "$word" <<<"$tableGrants" || { missingGrants="${missingGrants} ${spec}"; break; }
-            done
-        done
-        # An earlier install granted the #2964 archive and restore rights.
-        # The account must lose them (#2974), so a server that still holds
-        # one is not skipped.
+        # Skip only when SELECT on the whole database is held and none of the
+        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
+        # (the #2964 archive rights and the node write rights of #2988), and
+        # any privilege but SELECT on the whole database. An account with ALL
+        # PRIVILEGES on the database is not skipped.
+        fogstorageHasSelect "${DB_name}" <<<"$nodeGrants" || missingGrants=" SELECT"
         staleRevokes=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants")
         if [[ -z $missingGrants && -z $staleRevokes ]]; then
             echo "Skipped"
             return
         fi
-        # Only these grants are missing, or stale. Run them if the root probe
-        # succeeds. Otherwise say so and go on: a missing grant must not
+        # Only SELECT is missing, or a write right is stale. Run the grant if
+        # the root probe succeeds. Otherwise say so and go on: it must not
         # turn an unattended update into a root password prompt.
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
-            echo "fogstorage lacks grants on:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
+            echo "fogstorage lacks:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
             if [[ -n $missingGrants ]]; then
-                echo "   * Storage nodes cannot record Image Verify, Storage Sync, software cache,"
-                echo "     or clean up multicast sessions, until the database root user runs:"
-                for spec in $missingGrants; do
-                    echo "     GRANT ${spec#*:} ON ${DB_name}.${spec%%:*} TO 'fogstorage'@'%';"
-                done
+                echo "   * Storage nodes cannot read the database until the database root user runs:"
+                echo "     GRANT SELECT ON ${DB_name}.* TO 'fogstorage'@'%';"
             fi
             if [[ -n $staleRevokes ]]; then
                 echo "   ${staleGrantNote}"
@@ -2856,20 +2817,6 @@ updateDB() {
     cat >"${sqltmp}/fog-db-grant-fogstorage-access.sql" <<EOF
 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='ANSI' ;
 GRANT SELECT ON ${DB_name}.* TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.hosts TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.inventory TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.multicastSessions TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE,DELETE ON ${DB_name}.multicastSessionsAssoc TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.nfsGroupMembers TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.tasks TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.taskStates TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.taskLog TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.snapinTasks TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.snapinJobs TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.softwareCacheNodes TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF
@@ -2899,24 +2846,61 @@ EOF
     fi
     errorStat $grantStatus
 }
-# The five tables #2964 granted the storage account rights on (#2974).
+# Every table an install ever granted the storage account write rights on: the
+# five archive and restore tables of #2964 (revoked by #2974), then the
+# fourteen node tables the account held INSERT, UPDATE or DELETE on until
+# #2988 (ADR 0061). A storage node now writes nothing; it holds SELECT only.
 fogstorageStaleGrantTables() {
-    echo "imageRestore imageArchive imageArchiveStats imageManifestFiles images"
+    echo "imageRestore imageArchive imageArchiveStats imageManifestFiles images hosts inventory multicastSessions multicastSessionsAssoc nfsGroupMembers tasks taskStates taskLog snapinTasks snapinJobs imageVerifications fileHashes syncStates softwareCacheNodes"
+}
+# Reads SHOW GRANTS output for the fogstorage account on stdin. Returns 0 when
+# the account holds SELECT on the whole of database $1, 1 otherwise. A server
+# in ANSI_QUOTES mode prints double quotes, and a grant to another host of the
+# account does not count.
+fogstorageHasSelect() {
+    local dbname="$1" line="" privs="" obj="" grantee="" dbraw="" dbplain=""
+    while IFS= read -r line; do
+        [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\ (.+)$ ]] || continue
+        grantee=${BASH_REMATCH[3]%% *}
+        case $grantee in
+            '`fogstorage`@`%`' | "'fogstorage'@'%'" | '"fogstorage"@"%"') ;;
+            *) continue ;;
+        esac
+        privs=${BASH_REMATCH[1]}
+        obj=${BASH_REMATCH[2]}
+        [[ ${obj##*.} == '*' ]] || continue
+        dbraw=${obj%.*}
+        dbraw=${dbraw//[\`\"]/}
+        dbplain=${dbraw//\\/}
+        [[ $dbplain == "$dbname" ]] || continue
+        # A column list ends in ")": only a whole-database right counts, and
+        # SELECT must be a word of it.
+        [[ $privs == *'('* ]] && continue
+        [[ ,${privs// /}, == *,SELECT,* || ,${privs// /}, == *,ALL,* || ,${privs// /}, == *,ALLPRIVILEGES,* ]] && return 0
+    done
+    return 1
 }
 # Reads SHOW GRANTS output for the fogstorage account on stdin. For each grant
-# line TO 'fogstorage'@'%' on one of the five tables, prints the REVOKE that
+# line TO 'fogstorage'@'%' on one of the stale tables, prints the REVOKE that
 # removes it. $1 is the database name. It prints nothing for any other table,
 # for a grant to another host of the account (the REVOKE below names '%'), for
-# a SELECT on the whole database, or when none of the five is granted.
+# a SELECT alone on the whole database, or when none of the tables is granted.
+# A right on the whole database (db.*) keeps SELECT and loses every other
+# privilege: INSERT, UPDATE and the rest are revoked by name, and ALL
+# PRIVILEGES is revoked whole and followed by a GRANT SELECT. A WITH GRANT
+# OPTION is revoked too.
 # The privilege text is reused as printed, so a column-level right revokes in
 # its column-level form. A server in ANSI_QUOTES mode prints double quotes:
 # they become backticks.
 fogstorageStaleGrantRevokes() {
-    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee=""
+    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee="" rest=""
     local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
+    local tok="" extra="" all=0
+    local -a toks=()
     while IFS= read -r line; do
         [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\ (.+)$ ]] || continue
-        grantee=${BASH_REMATCH[3]%% *}
+        rest=${BASH_REMATCH[3]}
+        grantee=${rest%% *}
         case $grantee in
             '`fogstorage`@`%`' | "'fogstorage'@'%'" | '"fogstorage"@"%"') ;;
             *) continue ;;
@@ -2929,6 +2913,31 @@ fogstorageStaleGrantRevokes() {
         dbraw=${dbraw//[\`\"]/}
         dbplain=${dbraw//\\/}
         [[ $dbplain == "$dbname" ]] || continue
+        if [[ $table == '*' ]]; then
+            # The whole database. A column list cannot be here.
+            [[ $privs == *'('* ]] && continue
+            all=0
+            extra=""
+            IFS=',' read -ra toks <<<"$privs"
+            for tok in "${toks[@]}"; do
+                tok=${tok#"${tok%%[![:space:]]*}"}
+                tok=${tok%"${tok##*[![:space:]]}"}
+                case ${tok^^} in
+                    SELECT | '') ;;
+                    ALL | 'ALL PRIVILEGES') all=1 ;;
+                    *) extra="${extra:+${extra}, }${tok}" ;;
+                esac
+            done
+            if [[ $all -eq 1 ]]; then
+                echo "REVOKE ALL PRIVILEGES ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+                echo "GRANT SELECT ON \`${dbraw}\`.* TO 'fogstorage'@'%' ;"
+            elif [[ -n $extra ]]; then
+                echo "REVOKE ${extra} ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            fi
+            [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+                && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            continue
+        fi
         [[ $stale == *" ${table,,} "* ]] || continue
         echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done

@@ -18,7 +18,6 @@ use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\Task;
-use FOG\Managers\MulticastSessionManager;
 use FOG\Router\Route;
 
 /**
@@ -220,14 +219,7 @@ class MulticastTask extends FOGService
                 continue;
             }
             if ($count < 1) {
-                (new MulticastSessionManager())->update(
-                    ['id' => $Task->id],
-                    '',
-                    [
-                        'stateID' => self::getCancelledState(),
-                        'name' => ''
-                    ]
-                );
+                MulticastSessionWrites::cancelEmpty((int)$Task->id, (int)self::getCancelledState());
                 self::outall(
                     _('Task not created as there are no associated Tasks')
                 );
@@ -1600,27 +1592,23 @@ class MulticastTask extends FOGService
         // A new sender has transmitted nothing yet, so the session is
         // joinable again until recordTransferStart() says otherwise.
         $this->_transferRecorded = false;
-        $this->_MultiSess
-            ->set('stateID', self::getQueuedState())
-            ->set('senderpid', $running ? (int)$this->getPID($this->procRef) : 0)
+        $fields = [
+            'stateID' => self::getQueuedState(),
+            'senderpid' => $running ? (int)$this->getPID($this->procRef) : 0,
             // A failed spawn releases the claim to NULL, a reference's
             // "none" (never 0, which the foreign key refuses). A session
             // pinned to a site node keeps its claim: no other node may
             // send it (#2892).
-            ->set(
-                'sendernode',
-                ($running || $this->_MultiSess->isPinned())
-                    ? $this->_intNodeID
-                    : null
-            )
-            ->set('transferstart', null);
+            'sendernode' => ($running || $this->_MultiSess->isPinned())
+                ? $this->_intNodeID
+                : null,
+            'transferstart' => null,
+        ];
         if ($running) {
-            $this->_MultiSess->set(
-                'senderstart',
-                self::niceDate()->format('Y-m-d H:i:s')
-            );
+            $fields['senderstart'] = self::niceDate()->format('Y-m-d H:i:s');
         }
-        $this->_MultiSess->save();
+        // A storage node asks the main server to write (#2988, ADR 0062).
+        MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
     }
     /**
@@ -1674,16 +1662,7 @@ class MulticastTask extends FOGService
         ) {
             return false;
         }
-        (new MulticastSessionManager())->update(
-            ['id' => $this->getID()],
-            '',
-            [
-                // senderpid is a process id; sendernode is a reference and
-                // its "none" is NULL. See schema step 386.
-                'senderpid' => 0,
-                'sendernode' => null
-            ]
-        );
+        MulticastSessionWrites::release((int)$this->getID());
         return true;
     }
     /**
@@ -1710,11 +1689,7 @@ class MulticastTask extends FOGService
         // first-seen snapshot back every tick. That silently undid the
         // clients counter TaskQueue::checkIn() increments as hosts arrive,
         // which is why a session's client count never climbed.
-        (new MulticastSessionManager())->update(
-            ['id' => $this->_intID],
-            '',
-            ['percent' => self::maxId($TaskPercent)]
-        );
+        MulticastSessionWrites::stats((int)$this->_intID, self::maxId($TaskPercent));
     }
     /**
      * Reads where the current udp-sender is from its log.
@@ -1787,11 +1762,8 @@ class MulticastTask extends FOGService
         if (!$state['started']) {
             return false;
         }
-        (new MulticastSessionManager())->update(
-            ['id' => $this->getID()],
-            '',
-            ['transferstart' => self::niceDate()->format('Y-m-d H:i:s')]
-        );
+        // Written by id, not saved from the first-sighting copy.
+        MulticastSessionWrites::transferStart((int)$this->getID(), self::niceDate()->format('Y-m-d H:i:s'));
         $this->_transferRecorded = true;
         return true;
     }

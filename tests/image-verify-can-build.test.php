@@ -50,6 +50,7 @@ eval(
     . '  public static $source = 2;'
     . '  public static function isSource($group, $image) { return $group === self::$source; }'
     . '}'
+    . 'class FileHashCache { public static function flush() { } }'
     . 'class ImageVerificationManager { }'
     . 'class ImageManifestFileManager { }'
     . 'class Probe {'

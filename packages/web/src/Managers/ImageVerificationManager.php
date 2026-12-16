@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Service\NodeWrites;
 use FOG\Util\ImageIntegrity;
 
 /**
@@ -182,7 +183,9 @@ class ImageVerificationManager extends FOGManagerController
      *                                         (dbNow() from before the read);
      *                                         null writes always.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function record(
         $imageID,
@@ -190,6 +193,20 @@ class ImageVerificationManager extends FOGManagerController
         array $values,
         $unlessRepairedAfter = null
     ) {
+        // A storage node writes nothing (#2988, ADR 0062): the main server
+        // writes the row, after it checks that the key may write this one.
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'record',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'values' => $values,
+                'unless' => null === $unlessRepairedAfter ? null : (string)$unlessRepairedAfter,
+            ]
+        )) {
+            return 0;
+        }
         $cols = ['`ivImageID`', '`ivNodeID`'];
         $args = [(int)$imageID, (int)$nodeID];
         $upd = [];
@@ -246,9 +263,8 @@ class ImageVerificationManager extends FOGManagerController
         if ($upd) {
             $sql .= ' ON DUPLICATE KEY UPDATE ' . implode(',', $upd);
         }
-        self::$DB->link()->prepare($sql)->execute(
-            array_merge($args, $updArgs)
-        );
+        $st = self::$DB->link()->prepare($sql);
+        return $st->execute(array_merge($args, $updArgs)) ? $st->rowCount() : false;
     }
     /**
      * Was the copy marked as repairing at or after a time?
@@ -365,14 +381,21 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function markDue($imageID, $nodeID)
     {
+        if (!NodeWrites::route(
+            ['op' => 'verify', 'kind' => 'due', 'image' => (int)$imageID, 'node' => (int)$nodeID]
+        )) {
+            return 0;
+        }
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
         $due = ImageIntegrity::DUE;
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'INSERT INTO `imageVerifications`'
             . ' (`ivImageID`, `ivNodeID`, `ivRequested`, `ivRequestedAt`)'
             . ' VALUES (?, ?, ' . $due . ', NOW())'
@@ -380,7 +403,8 @@ class ImageVerificationManager extends FOGManagerController
             . ' `ivRequestedAt` = NOW(),'
             . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
             . '), `ivRequested`, ' . $due . ')'
-        )->execute([(int)$imageID, (int)$nodeID]);
+        );
+        return $st->execute([(int)$imageID, (int)$nodeID]) ? $st->rowCount() : false;
     }
     /**
      * Marks a target copy as being repaired, after the replicator deleted or
@@ -426,6 +450,19 @@ class ImageVerificationManager extends FOGManagerController
      */
     public function markRepairing($imageID, $nodeID, $generation = null)
     {
+        // The main server decides the kind of mark and answers it.
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'repairing',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'generation' => null === $generation ? null : (int)$generation,
+            ],
+            $result
+        )) {
+            return NodeWrites::accepted($result) && !empty($result['repair']);
+        }
         $link = self::$DB->link();
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
@@ -445,6 +482,8 @@ class ImageVerificationManager extends FOGManagerController
         );
         $st->execute([(int)$imageID, (int)$nodeID]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
+        // The link is unbuffered: drain the statement before the next one.
+        $st->closeCursor();
         // Without a generation every mark on an existing row is a repair;
         // the insert path makes a row with no attempt.
         $repair = false !== $row;
@@ -573,17 +612,25 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function demoteScheduled($imageID, $nodeID)
     {
-        self::$DB->link()->prepare(
+        if (!NodeWrites::route(
+            ['op' => 'verify', 'kind' => 'demote', 'image' => (int)$imageID, 'node' => (int)$nodeID]
+        )) {
+            return 0;
+        }
+        $st = self::$DB->link()->prepare(
             'UPDATE `imageVerifications`'
             . ' SET `ivRequested` = ' . ImageIntegrity::DUE
             . ', `ivRequestedAt` = NOW()'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND `ivRequested` = ' . ImageIntegrity::SCHEDULED
-        )->execute([(int)$imageID, (int)$nodeID]);
+        );
+        return $st->execute([(int)$imageID, (int)$nodeID]) ? $st->rowCount() : false;
     }
     /**
      * Marks every enabled image of each node's storage group as scheduled for
@@ -598,18 +645,23 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @param int[] $nodeIDs The storage nodes this service is.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function markScheduled(array $nodeIDs)
     {
         $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
         if (!$nodeIDs) {
-            return;
+            return 0;
+        }
+        if (!NodeWrites::route(['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => $nodeIDs])) {
+            return 0;
         }
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
         // The ids are cast to int above, so they are safe to write inline.
-        self::$DB->link()->exec(
+        return self::$DB->link()->exec(
             'INSERT INTO `imageVerifications`'
             . ' (`ivImageID`, `ivNodeID`, `ivRequested`, `ivRequestedAt`)'
             . ' SELECT `images`.`imageID`, `nfsGroupMembers`.`ngmID`, '
@@ -639,15 +691,29 @@ class ImageVerificationManager extends FOGManagerController
      * @param int    $nodeID    The storage node.
      * @param string $passStart dbNow() from before the pass read the flag.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function clearRequested($imageID, $nodeID, $passStart)
     {
-        self::$DB->link()->prepare(
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'clearRequested',
+                'image' => (int)$imageID,
+                'node' => (int)$nodeID,
+                'passStart' => (string)$passStart,
+            ]
+        )) {
+            return 0;
+        }
+        $st = self::$DB->link()->prepare(
             'UPDATE `imageVerifications` SET `ivRequested` = 0'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND (`ivRequestedAt` IS NULL OR `ivRequestedAt` < ?)'
-        )->execute([(int)$imageID, (int)$nodeID, (string)$passStart]);
+        );
+        return $st->execute([(int)$imageID, (int)$nodeID, (string)$passStart]) ? $st->rowCount() : false;
     }
     /**
      * The count of each derived state for each of several nodes.

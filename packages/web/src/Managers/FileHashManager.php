@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Service\NodeWrites;
 
 /**
  * File hash manager class
@@ -39,6 +40,24 @@ class FileHashManager extends FOGManagerController
      * @var string
      */
     public $tablename = 'fileHashes';
+    /**
+     * The rows a storage node reports in one request.
+     *
+     * @var int
+     */
+    const BATCH = 50;
+    /**
+     * The rows a storage node holds back until flushStores().
+     *
+     * @var array
+     */
+    private $_held = [];
+    /**
+     * Is the shutdown flush registered?
+     *
+     * @var bool
+     */
+    private $_flushAtEnd = false;
     /**
      * The stored hash of one file on one node.
      *
@@ -74,13 +93,24 @@ class FileHashManager extends FOGManagerController
      * @param int    $nodeID   The storage node.
      * @param string $pathHash The sha256 of the path text.
      *
-     * @return void
+     * @return int|false The rows deleted; false when the write failed. 0 on a
+     *                   storage node, which hands the write to the main
+     *                   server.
      */
     public function forget($nodeID, $pathHash)
     {
-        self::$DB->link()->prepare(
+        // A storage node writes nothing (#2988, ADR 0062). Rows held back go
+        // first, so a forget is never overtaken by the store it follows.
+        $this->flushStores();
+        if (!NodeWrites::route(
+            ['op' => 'hashForget', 'node' => (int)$nodeID, 'pathHash' => (string)$pathHash]
+        )) {
+            return 0;
+        }
+        $st = self::$DB->link()->prepare(
             'DELETE FROM `fileHashes` WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
-        )->execute([(int)$nodeID, (string)$pathHash]);
+        );
+        return $st->execute([(int)$nodeID, (string)$pathHash]) ? $st->rowCount() : false;
     }
     /**
      * Deletes the stored hashes of a path and of everything below it on one
@@ -148,7 +178,80 @@ class FileHashManager extends FOGManagerController
         $now = null
     ) {
         $now = null === $now ? self::storageNow() : (string)$now;
-        self::$DB->link()->prepare(
+        // A storage node holds the row back, and reports the rows of one
+        // image together (flushStores(), #2988, ADR 0062). The time it
+        // returns is its own clock; the main server writes its own.
+        if (NodeWrites::active()) {
+            $this->_held[] = [
+                'node' => (int)$nodeID,
+                'path' => (string)$path,
+                'size' => (int)$size,
+                'mtime' => (int)$mtime,
+                'ctime' => (int)$ctime,
+                'sha256' => (string)$sha256,
+            ];
+            if (!$this->_flushAtEnd) {
+                $this->_flushAtEnd = true;
+                register_shutdown_function([$this, 'flushStores']);
+            }
+            if (count($this->_held) >= self::BATCH) {
+                $this->flushStores();
+            }
+            return $now;
+        }
+        $this->write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now);
+        return $now;
+    }
+    /**
+     * Reports the rows a storage node held back to the main server, in one
+     * request. The caller ends a pass with it (ImageVerify::serveImage()),
+     * and it runs by itself when the batch is full and at the end of the
+     * process. A main server that is older than this node (404) is written
+     * to directly, for one release.
+     *
+     * @return void
+     */
+    public function flushStores()
+    {
+        if (!$this->_held) {
+            return;
+        }
+        $rows = $this->_held;
+        $this->_held = [];
+        if (!NodeWrites::route(['op' => 'hashStore', 'rows' => $rows])) {
+            return;
+        }
+        $now = self::storageNow();
+        foreach ($rows as $row) {
+            $this->write(
+                $row['node'],
+                $row['path'],
+                hash('sha256', $row['path']),
+                $row['size'],
+                $row['mtime'],
+                $row['ctime'],
+                $row['sha256'],
+                $now
+            );
+        }
+    }
+    /**
+     * The upsert itself: the main server's write, and a node's fallback.
+     *
+     * @param int    $nodeID   The storage node.
+     * @param string $path     The normalized path text.
+     * @param string $pathHash The sha256 of $path.
+     * @param int    $size     The size when hashed.
+     * @param int    $mtime    The mtime when hashed.
+     * @param int    $ctime    The ctime when hashed.
+     * @param string $sha256   The hash of the content.
+     * @param string $now      The storage-zone datetime.
+     *
+     * @return int|false The rows the write changed; false when it failed.
+     */
+    public function write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now)
+    {
+        $st = self::$DB->link()->prepare(
             'INSERT INTO `fileHashes` (`fhNodeID`,`fhPath`,`fhPathHash`,'
             . '`fhSize`,`fhMtime`,`fhCtime`,`fhSha256`,`fhHashedAt`)'
             . ' VALUES (?,?,?,?,?,?,?,?)'
@@ -157,7 +260,8 @@ class FileHashManager extends FOGManagerController
             . '`fhCtime` = VALUES(`fhCtime`),'
             . '`fhSha256` = VALUES(`fhSha256`),'
             . '`fhHashedAt` = VALUES(`fhHashedAt`)'
-        )->execute(
+        );
+        $ok = $st->execute(
             [
                 (int)$nodeID,
                 (string)$path,
@@ -169,6 +273,6 @@ class FileHashManager extends FOGManagerController
                 $now,
             ]
         );
-        return $now;
+        return $ok ? $st->rowCount() : false;
     }
 }

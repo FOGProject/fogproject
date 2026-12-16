@@ -63,19 +63,20 @@ if ($checks < 1) {
         . ' testing anything and needs its pattern checked';
 }
 
-// The grant probe specifically: name it, so a rewrite that drops the probe
-// entirely does not silently pass the check above.
-if (false === strpos($src, "fog-install-probe")) {
-    $fails[] = 'the fogstorage grant probe marker is gone; if the probe was'
-        . ' replaced, point this test at whatever replaced it';
+// The fogstorage grant probe wrote a throwaway taskLog row until #2988. The
+// account holds SELECT only now, so the probe reads SHOW GRANTS and writes
+// nothing: a probe INSERT would fail on a correct account and send every
+// upgrade to the database root password prompt.
+if (false !== strpos($src, 'fog-install-probe')) {
+    $fails[] = 'the fogstorage grant probe writes a row again (fog-install-probe);'
+        . ' the account holds SELECT only, so the probe would always fail';
 }
 if (!preg_match(
-    '#INSERT INTO \$\{DB_name\}\.taskLog \([^)]*createdBy[^)]*\) VALUES#',
+    '#--user=fogstorage[^\n]*SHOW GRANTS FOR CURRENT_USER\(\)#',
     $src
 )) {
-    $fails[] = 'the fogstorage grant probe no longer names its columns, which'
-        . ' is the one thing that keeps a schema change from turning an'
-        . ' upgrade into a root-password prompt';
+    $fails[] = 'the fogstorage grant probe no longer reads SHOW GRANTS FOR'
+        . ' CURRENT_USER() as fogstorage';
 }
 
 if (count($fails) > 0) {
