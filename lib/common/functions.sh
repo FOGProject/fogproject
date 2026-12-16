@@ -2741,18 +2741,27 @@ updateDB() {
         # (softwareCacheNodes, schema 569) write them on a storage node.
         # Read the grants themselves: their rows need real ids (foreign
         # keys), so a throwaway INSERT cannot probe them.
-        local nodeTables="imageVerifications fileHashes syncStates softwareCacheNodes"
-        local nodeGrants="" missingTables="" t=""
+        #
+        # Each entry is table:rights. The archive and restore work (#2964)
+        # needs column-level UPDATE and DELETE, so a table that holds only
+        # INSERT,UPDATE must still be re-granted. SHOW GRANTS prints a column
+        # right as UPDATE (`col`, ...): split the rights into words (right
+        # names and column names) and require each word on the table's grant.
+        # A site node that sends multicast (#2892) deletes the task links of
+        # the session it finished or canceled, so multicastSessionsAssoc
+        # needs DELETE too: older installs granted only INSERT,UPDATE there.
+        local nodeGrantSpecs="imageVerifications:INSERT,UPDATE fileHashes:INSERT,UPDATE syncStates:INSERT,UPDATE softwareCacheNodes:INSERT,UPDATE multicastSessionsAssoc:INSERT,UPDATE,DELETE imageRestore:UPDATE(irState,irMessage,irChecked) imageArchive:UPDATE(iaState,iaBytes,iaPendingPath),DELETE imageArchiveStats:INSERT,DELETE imageManifestFiles:INSERT,DELETE images:UPDATE(imageEnabled)"
+        local nodeGrants="" missingGrants="" t="" spec="" tableGrants="" word=""
         nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
         # -i: with lower_case_table_names=1 the server prints syncstates.
-        for t in $nodeTables; do
-            grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
+        for spec in $nodeGrantSpecs; do
+            t=${spec%%:*}
+            tableGrants=$(grep -i "\.\`${t}\`" <<<"$nodeGrants")
+            for word in $(tr '(),' '   ' <<<"${spec#*:}"); do
+                grep -qiw "$word" <<<"$tableGrants" || { missingGrants="${missingGrants} ${spec}"; break; }
+            done
         done
-        # A site node that sends multicast (#2892) deletes the task links of
-        # the session it finished or canceled. Older installs granted only
-        # INSERT,UPDATE on that table, so the table name alone is not enough.
-        grep -i "\.\`multicastSessionsAssoc\`" <<<"$nodeGrants" | grep -qi "DELETE" || missingTables="${missingTables} multicastSessionsAssoc"
-        if [[ -z $missingTables ]]; then
+        if [[ -z $missingGrants ]]; then
             echo "Skipped"
             return
         fi
@@ -2761,18 +2770,12 @@ updateDB() {
         # turn an unattended update into a root password prompt.
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
-            echo "fogstorage lacks grants on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
-            echo "   * Storage nodes cannot record Image Verify, Storage Sync or software cache"
-            echo "     results, or clean up multicast sessions, until the database root user runs:"
-            for t in $missingTables; do
-                # The log names the same per-table rights the console prints.
-                if [[ $t == multicastSessionsAssoc ]]; then
-                    echo "fogstorage lacks INSERT,UPDATE,DELETE on ${t}" >>$error_log
-                    echo "     GRANT INSERT,UPDATE,DELETE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
-                else
-                    echo "fogstorage lacks INSERT,UPDATE on ${t}" >>$error_log
-                    echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
-                fi
+            echo "fogstorage lacks grants on:${missingGrants}; the database root probe failed (error above), so the grant was not run" >>$error_log
+            echo "   * Storage nodes cannot record Image Verify, Storage Sync, software cache,"
+            echo "     image archive or image restore results, or clean up multicast sessions,"
+            echo "     until the database root user runs:"
+            for spec in $missingGrants; do
+                echo "     GRANT ${spec#*:} ON ${DB_name}.${spec%%:*} TO 'fogstorage'@'%';"
             done
             return
         fi
@@ -2831,6 +2834,11 @@ GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.softwareCacheNodes TO 'fogstorage'@'%' ;
+GRANT UPDATE(irState,irMessage,irChecked) ON ${DB_name}.imageRestore TO 'fogstorage'@'%' ;
+GRANT UPDATE(iaState,iaBytes,iaPendingPath),DELETE ON ${DB_name}.imageArchive TO 'fogstorage'@'%' ;
+GRANT INSERT,DELETE ON ${DB_name}.imageArchiveStats TO 'fogstorage'@'%' ;
+GRANT INSERT,DELETE ON ${DB_name}.imageManifestFiles TO 'fogstorage'@'%' ;
+GRANT UPDATE(imageEnabled) ON ${DB_name}.images TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF

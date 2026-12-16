@@ -43,7 +43,8 @@ echo "fogstorage grants:"
 
 # The per-table grants, read out of the real heredoc. `${DB_name}.*` is the
 # database-wide SELECT and names no table, so it is excluded.
-granted="$(grep -oE "GRANT [A-Z,]+ ON \\\$\{DB_name\}\.[A-Za-z_][A-Za-z0-9_]*" "$FUNCS" \
+# A right may carry a column list, e.g. UPDATE(irState,irMessage),DELETE (#2964).
+granted="$(grep -oE "GRANT [A-Z,()A-Za-z0-9_]+ ON \\\$\{DB_name\}\.[A-Za-z_][A-Za-z0-9_]*" "$FUNCS" \
     | sed -E 's/.*\}\.//' | sort -u)"
 count=$(printf '%s\n' "$granted" | grep -cvE '^$')
 
@@ -91,6 +92,14 @@ printf '%s\n' "$dropped" | grep -qxF imagingLog \
 printf '%s\n' "$granted" | grep -qxF softwareCacheNodes \
     && ok "softwareCacheNodes is granted to fogstorage" \
     || bad "softwareCacheNodes is not granted to fogstorage"
+
+# The archive and restore tables (#2964) carry column-level grants. The
+# extraction must still see them, or the schema check above skips them.
+for t in imageRestore imageArchive imageArchiveStats imageManifestFiles images; do
+    printf '%s\n' "$granted" | grep -qxF "$t" \
+        && ok "$t is granted to fogstorage" \
+        || bad "$t is not granted to fogstorage (or the extraction skips column-level grants)"
+done
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1

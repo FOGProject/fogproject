@@ -295,6 +295,59 @@ class StorageNode extends FOGController
         return _('Type the password again to change the node address, user, SSH port or FTP port.');
     }
     /**
+     * Refuses an address another storage node already uses (#2965).
+     *
+     * A node finds its own row by address, so two rows with one address make
+     * that lookup depend on which row is read first. There is no unique index:
+     * a database may already hold duplicates, and those rows are left alone.
+     * Only a save that sets the address is checked. The create page, the edit
+     * page and the REST create and edit all call this, so the rule and its
+     * message cannot drift.
+     *
+     * @param string $ip     The address the save sets.
+     * @param int    $selfId The id of the node being edited, 0 on a create.
+     *
+     * @return string|null The message, or null when the address is free.
+     */
+    public static function addressRefusal($ip, $selfId = 0)
+    {
+        $want = strtolower(trim((string)$ip));
+        if ('' === $want) {
+            return null;
+        }
+        // Every node, not the ones the signed-in user can see: an address is
+        // taken whether or not this user may read the node that holds it.
+        $nodes = (array)self::$DB
+            ->query(
+                'SELECT `ngmID`, `ngmMemberName`, `ngmHostname`'
+                . ' FROM `nfsGroupMembers`'
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+        // An edit that keeps the stored address is not refused, so a node
+        // that is already a duplicate can still save its other fields.
+        foreach ($nodes as $node) {
+            if ((int)$node['ngmID'] === (int)$selfId
+                && strtolower(trim((string)$node['ngmHostname'])) === $want
+            ) {
+                return null;
+            }
+        }
+        foreach ($nodes as $node) {
+            if ((int)$node['ngmID'] === (int)$selfId) {
+                continue;
+            }
+            if (strtolower(trim((string)$node['ngmHostname'])) === $want) {
+                return sprintf(
+                    _('Storage node %s already uses this address.'),
+                    $node['ngmMemberName']
+                );
+            }
+        }
+
+        return null;
+    }
+    /**
      * The SSH port to use for this node.
      *
      * The node's own port when set, else FOG_SSH_PORT, else 22. 0 on the
