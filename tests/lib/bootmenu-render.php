@@ -900,7 +900,7 @@ if (!empty($scenario['renderOnly'])) {
     exit(0);
 }
 $menu = new $menuClass(true, !empty($scenario['tftp']));
-$falseTasking =(array)($scenario['falseTasking'] ?? []);
+$falseTasking = (array)($scenario['falseTasking'] ?? []);
 if ($falseTasking) {
     // Built through StubTask rather than `new Image` directly: Image is
     // declared in the harness, so only a call site INSIDE the harness
