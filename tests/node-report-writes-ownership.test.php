@@ -391,6 +391,17 @@ $t->check('snapinStart of a snapin task that is complete is refused', false === 
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
+// A save that fails answers not-ok, not ok (the marks are the node's only way
+// to know the main server moved the task).
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (402, 100, 1)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (502, 402, 1, 300)');
+$pdo->exec(
+    "CREATE TRIGGER `snapinStartFails` BEFORE UPDATE ON `snapinTasks` FOR EACH ROW"
+    . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'"
+);
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 502]);
+$t->check('snapinStart whose save fails answers not-ok', false === $r['ok'] && 1 === $stState(502));
+$pdo->exec('DROP TRIGGER `snapinStartFails`');
 
 // ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (100, 'aa:bb:cc:dd:ee:01', 1)");

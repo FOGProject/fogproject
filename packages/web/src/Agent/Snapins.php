@@ -523,26 +523,28 @@ class Snapins extends FOGBase
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask the task being fetched
      *
-     * @return void
+     * @return bool true when every save answered success
      */
-    public static function markInProgress(Host $Host, SnapinTask $SnapinTask): void
+    public static function markInProgress(Host $Host, SnapinTask $SnapinTask): bool
     {
         $date = self::niceDate()->format('Y-m-d H:i:s');
+        $ok = true;
         // Only a snapin task is this run's to move; see queue().
         $Task = $Host->get('task');
         if ($Task->isSnapinTasking()) {
-            $Task
+            $ok = false !== $Task
                 ->set('stateID', self::getProgressState())
                 ->set('checkInTime', $date)
-                ->save();
+                ->save() && $ok;
         }
-        $Host->get('snapinjob')->set('stateID', self::getProgressState())->save();
-        $SnapinTask
+        $ok = false !== $Host->get('snapinjob')->set('stateID', self::getProgressState())->save() && $ok;
+        $ok = false !== $SnapinTask
             ->set('checkin', $date)
             ->set('stateID', self::getProgressState())
             ->set('return', -1)
             ->set('details', _('Pending...'))
-            ->save();
+            ->save() && $ok;
+        return $ok;
     }
 
     /**
