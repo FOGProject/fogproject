@@ -164,7 +164,7 @@ $expected = [
         ['SELECT `nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
             . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
             . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-            . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`'
+            . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`'
             . ' FROM `networkScopes` WHERE `nsID` = ?', [7]],
         ['UPDATE `networkScopes` SET `nsState` = ?,`nsMessage` = ?'
             . ' WHERE `nsID` = ? AND `nsUpdatedAt` <=> ?',

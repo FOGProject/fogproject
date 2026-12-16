@@ -137,6 +137,10 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (the global setting is stricter)"
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
@@ -3178,6 +3182,22 @@ msgstr "Conexão FTP falhou"
 msgid "Boot Payload"
 msgstr ""
 
+#, fuzzy
+msgid "Boot file check failed"
+msgstr "Opções de inicialização:"
+
+#, fuzzy
+msgid "Boot file mirrored"
+msgstr "Opções de inicialização:"
+
+#, fuzzy
+msgid "Boot file pull failed"
+msgstr "Opções de inicialização:"
+
+#, fuzzy
+msgid "Boot files"
+msgstr "Opções de inicialização:"
+
 msgid "Boot files from"
 msgstr ""
 
@@ -3528,6 +3548,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Cannot record the software cache state"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Cannot remove a boot file row"
 msgstr "Não foi possível ler o arquivo tmp."
 
 #, php-format
@@ -4091,6 +4115,9 @@ msgid "Clients can be created only for an API-only user."
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
+msgstr ""
+
+msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
 msgstr ""
 
 msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
@@ -5798,6 +5825,10 @@ msgstr "anfitrião Descrição"
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr ""
 
+#, php-format
+msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
+msgstr ""
+
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr ""
 
@@ -6906,6 +6937,21 @@ msgstr ""
 msgid "Firmware decisions saved."
 msgstr ""
 
+msgid "Firmware policy"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (from model %2$s)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (global setting)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
 #, php-format
 msgid "Firmware updates start only between %s and %s (server time)"
 msgstr ""
@@ -6926,6 +6972,12 @@ msgstr ""
 #, fuzzy
 msgid "First seen"
 msgstr "host criado"
+
+msgid "Flash any offered release"
+msgstr ""
+
+msgid "Flash approved releases only"
+msgstr ""
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -11161,6 +11213,9 @@ msgstr "Nenhum campo passado"
 msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
 msgstr ""
 
+msgid "No firmware updates (inventory only)"
+msgstr ""
+
 #, fuzzy
 msgid "No free name was found for the copy."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
@@ -11311,6 +11366,9 @@ msgid "No need to sync"
 msgstr ""
 
 msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
+
+msgid "No network scope serves boot files from its site nodes"
 msgstr ""
 
 #, fuzzy
@@ -11691,6 +11749,14 @@ msgstr "Não é capaz de atualizar"
 
 msgid "No viable storage groups found"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
+msgstr "Sem conexão para obter Snapin"
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is ready"
+msgstr "Sem conexão para obter Snapin"
 
 msgid "Node API Signing Key"
 msgstr ""
@@ -15331,6 +15397,9 @@ msgstr "Serial sistema"
 msgid "Serial Number"
 msgstr "Número de série"
 
+msgid "Serve boot files from site nodes"
+msgstr ""
+
 #, fuzzy
 msgid "Serve images over HTTPS"
 msgstr "reinicialização"
@@ -17788,7 +17857,30 @@ msgid "The boot directory cannot be read."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
+msgid "The boot file check could not read its data"
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 msgid "The boot file depends on the client architecture."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "The boot file directory is missing"
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
+msgid "The boot file pass cannot reach this node over SSH"
+msgstr "Não foi possível ler arquivo temporário"
+
+msgid "The boot file pass cannot write to the boot directory as the storage account"
+msgstr ""
+
+#, fuzzy
+msgid "The boot file pass could not read its data"
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "The boot file pass has no pin for the main server"
 msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
@@ -17965,6 +18057,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The download does not match its SHA-256 in the manifest"
+msgstr "O método não existe"
+
+#, fuzzy
+msgid "The download does not match the main server's SHA-256"
 msgstr "O método não existe"
 
 #, fuzzy
@@ -18400,6 +18496,10 @@ msgstr ""
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
+
+#, fuzzy
+msgid "The installed file does not match the main server's SHA-256"
+msgstr "O método não existe"
 
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
@@ -21242,6 +21342,10 @@ msgstr "Atualizar impressora"
 msgid "Use the following link to go to the client page."
 msgstr ""
 
+#, fuzzy
+msgid "Use the global setting"
+msgstr "Falha ao atualizar"
+
 msgid "Use the input below to set the name for your new initrd."
 msgstr ""
 
@@ -21990,6 +22094,10 @@ msgstr "Anual"
 msgid "Yes"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Yes (%1$d of %2$d nodes ready)"
+msgstr "Não foi possível ler arquivo temporário"
+
 #, php-format
 msgid "You are connected from %s. If the new subnet contains this address, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
 msgstr ""
@@ -22460,6 +22568,10 @@ msgstr "Não foi possível ler arquivo temporário"
 #, fuzzy
 msgid "could not be killed"
 msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "curl_init failed"
+msgstr "Carga falhou: %s"
 
 #. translators: 1: http or https, 2: why that value is in effect
 #, php-format

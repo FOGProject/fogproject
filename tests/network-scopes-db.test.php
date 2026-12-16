@@ -184,6 +184,9 @@ if (!preg_match('/\n\/\/ 513\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m5
 foreach (eval('return ' . $m513[1] . ';') as $sql) {
     $pdo->exec($sql);
 }
+// The named step gh2892-site-boot-files adds nsBootFiles, which
+// NetworkScopeManager writes (#2892). Its ALTER, as the step runs it.
+$pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0');
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -193,7 +196,7 @@ $byName = array_column($cols, null, 'COLUMN_NAME');
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
-    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 21 === count($cols)
+    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 22 === count($cols)
 );
 $t->check('step 513: networkScopes has no nsStorageNodeID column', !isset($byName['nsStorageNodeID']));
 $jcols = $pdo->query(

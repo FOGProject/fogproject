@@ -1,0 +1,822 @@
+<?php
+/**
+ * The storage-node boot file mirror (#2892, phase 2, slice S4, decisions D11
+ * and D12, guard inputs G3).
+ *
+ * THE RISK. A node serves what it holds, and a client boots it. A mirror that
+ * keeps a partial or wrong download, writes through a symlink, follows a name
+ * out of the boot directory or touches a signed loader hands clients a bad
+ * kernel, or overwrites a file the node must keep. So a file reaches its
+ * place only by an atomic rename after its SHA-256 equals the main server's,
+ * and only a plain kernel or init name is ever touched.
+ *
+ * WHAT THIS DRIVES. BootFileMirror::mirror() with a real temporary directory
+ * and fake seams for the node records, the wanted list and the download. A
+ * child process drives the real AgentReleaseSync::serviceRun() as a node
+ * install: it runs the mirror pass, and a main install never does.
+ *
+ * Usage: php tests/boot-file-mirror.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+$mode = $argv[1] ?? '';
+if ('main' === $mode || 'node' === $mode) {
+    define('DATABASE_USERNAME', 'node' === $mode ? 'fogstorage' : 'fog');
+    require __DIR__ . '/lib/fog-test-harness.php';
+    $baseDir = (string)tempnam(sys_get_temp_dir(), 'fog-bfm-run-');
+    unlink($baseDir);
+    mkdir($baseDir, 0700);
+    define('FOG_BASE_DIR', $baseDir);
+    register_shutdown_function(function () use ($baseDir) {
+        @rmdir($baseDir);
+    });
+    FogTestHarness::boot('boot-file-mirror-' . $mode);
+    $db = FogTestHarness::fakeDb();
+    $db->responder = function ($sql, $params) {
+        if (false !== strpos($sql, 'globalSettings')) {
+            return [
+                ['settingKey' => 'AGENTRELEASESYNCGLOBALENABLED', 'settingValue' => '1'],
+                ['settingKey' => 'FOG_SOFTWARECACHE_NODES', 'settingValue' => '0'],
+                ['settingKey' => 'FOG_STORAGENODE_MYSQLUSER', 'settingValue' => 'fogstorage'],
+            ];
+        }
+        return null;
+    };
+    /**
+     * Skips the master election: the fake database has no node records.
+     */
+    class BfmSync extends \FOG\Service\AgentReleaseSync
+    {
+        protected function checkIfNodeMaster()
+        {
+            return [];
+        }
+    }
+    (new BfmSync())->serviceRun();
+    $all = implode("\n", $db->log);
+    echo json_encode(
+        [
+            'nodeLookup' => false !== strpos($all, 'nfsGroupMembers'),
+            'probeQuery' => false !== strpos($all, 'networkScopes'),
+        ]
+    ) . "\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/fog-test-harness.php';
+FogTestHarness::boot('boot-file-mirror');
+$fakeDb = FogTestHarness::fakeDb();
+$fakeDb->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'globalSettings')) {
+        return [
+            ['settingKey' => 'FOG_WEB_HOST', 'settingValue' => '10.0.0.1'],
+            ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => '/fog'],
+        ];
+    }
+    return null;
+};
+
+use FOG\Service\BootFileMirror;
+
+/**
+ * An SSH session over a real local directory: the same calls the install makes,
+ * with the OpenSSH rule that a rename will not replace a name that is there
+ * and switches to make each call fail. Every call is logged.
+ */
+class BfmFakeSsh
+{
+    public $log = [];
+    public $username;
+    public $password;
+    public $host;
+    public $connectOk = true;
+    public $sftpFails = false;
+    public $putFails = false;
+    public $chmodFails = false;
+    public $failRenames = [];
+    public $corruptOnRename = false;
+    public $renames = 0;
+    public $disconnects = 0;
+
+    public function connect($host = '', $port = 0)
+    {
+        $this->log[] = 'connect';
+        return $this->connectOk;
+    }
+
+    public function sftp()
+    {
+        $this->log[] = 'sftp';
+        if ($this->sftpFails) {
+            throw new \Exception('sftp failed');
+        }
+    }
+
+    public function disconnect()
+    {
+        $this->disconnects++;
+        return true;
+    }
+
+    public function put($local, $remote)
+    {
+        $this->log[] = 'put';
+        if ($this->putFails) {
+            // A partial file may be left behind.
+            file_put_contents($remote, 'partial');
+            throw new \Exception('Could not open file');
+        }
+        copy($local, $remote);
+    }
+
+    public function sftp_chmod($path, $mode)
+    {
+        $this->log[] = 'chmod';
+        return !$this->chmodFails && chmod($path, $mode);
+    }
+
+    public function sftp_rename($from, $to)
+    {
+        $this->log[] = 'rename';
+        $this->renames++;
+        if (in_array($this->renames, $this->failRenames, true)) {
+            return false;
+        }
+        if (file_exists($to) || is_link($to)) {
+            return false;
+        }
+        if ($this->corruptOnRename && false !== strpos(basename($from), '.bf-')) {
+            file_put_contents($from, 'wrong bytes');
+        }
+        return rename($from, $to);
+    }
+
+    public function sftp_lstat($path)
+    {
+        $this->log[] = 'lstat';
+        return (file_exists($path) || is_link($path)) ? ['size' => 1] : false;
+    }
+
+    public function exists($path)
+    {
+        $this->log[] = 'exists';
+        return file_exists($path);
+    }
+
+    public function unlinkFile($path)
+    {
+        $this->log[] = 'unlink';
+        return @unlink($path);
+    }
+}
+
+$t = new FogChecks();
+$eq = function ($label, $want, $got) use ($t) {
+    return $t->check(
+        $label . ' [want ' . var_export($want, true)
+            . ', got ' . var_export($got, true) . ']',
+        $want === $got
+    );
+};
+
+$root = (string)tempnam(sys_get_temp_dir(), 'fog-bfm-');
+unlink($root);
+mkdir($root, 0700);
+register_shutdown_function(function () use ($root) {
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($it as $f) {
+        $f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+    }
+    @rmdir($root);
+});
+
+$bodies = [
+    'bzImage' => 'master kernel bytes',
+    'init.xz' => 'master init bytes',
+];
+$sha = function ($body) {
+    return hash('sha256', $body);
+};
+// A pin of the right shape, the one the fake main server "holds".
+$PIN = base64_encode(hash('sha256', 'main server key', true));
+$pinSeam = function () use ($PIN) {
+    return $PIN;
+};
+$row = function ($name, $role = 'kernel', $hash = null) use ($bodies, $sha) {
+    return [
+        'name' => $name,
+        'sha' => $hash ?? $sha($bodies[$name] ?? 'x'),
+        'role' => $role,
+    ];
+};
+$listing = function ($dir) {
+    $out = array_values(array_diff((array)scandir($dir), ['.', '..']));
+    sort($out, SORT_STRING);
+    return $out;
+};
+
+/**
+ * A pass over a fresh directory. $files seeds it; $rows is the wanted list;
+ * $serve maps a URL's name to the bytes the fake download writes.
+ */
+$run = function (array $files, array $rows, array $serve = null, array $over = []) use ($root, $bodies, $pinSeam) {
+    $dir = $root . '/' . bin2hex(random_bytes(4));
+    mkdir($dir, 0755);
+    foreach ($files as $n => $b) {
+        file_put_contents($dir . '/' . $n, $b);
+    }
+    $serve = $serve ?? $bodies;
+    $log = ['fetch' => [], 'say' => [], 'install' => [], 'open' => 0, 'close' => 0, 'tmps' => []];
+    $io = $over + [
+        'pin' => $pinSeam,
+        'open' => function (array $node) use (&$log) {
+            $log['open']++;
+        },
+        'close' => function () use (&$log) {
+            $log['close']++;
+        },
+        // The fake SFTP install: records what it was given, then puts the file
+        // at the destination by rename, as the SFTP rename does.
+        'install' => function ($local, $dest) use (&$log, $dir) {
+            $log['install'][] = [
+                'local' => $local,
+                'dest' => $dest,
+                'mode' => substr(sprintf('%o', fileperms($local)), -4),
+                'localDir' => dirname($local),
+                'body' => file_get_contents($local),
+            ];
+            $t = $dir . '/.bf-' . bin2hex(random_bytes(4));
+            copy($local, $t);
+            chmod($t, 0644);
+            rename($t, $dest);
+        },
+        'localNodes' => function () {
+            return [['id' => 11]];
+        },
+        'wanted' => function (array $ids) use ($rows) {
+            return $rows;
+        },
+        'dir' => function () use ($dir) {
+            return $dir;
+        },
+        'baseUrl' => function () {
+            return 'http://10.0.0.1/fog/service/ipxe/';
+        },
+        'fetch' => function ($url, $to) use (&$log, $serve) {
+            $log['fetch'][] = $url;
+            $log['tmps'][] = $to;
+            $name = rawurldecode(basename($url));
+            if (!array_key_exists($name, $serve)) {
+                throw new \RuntimeException('HTTP 404');
+            }
+            file_put_contents($to, $serve[$name]);
+        },
+    ];
+    $log['counts'] = BootFileMirror::mirror(
+        function ($l) use (&$log) {
+            $log['say'][] = $l;
+        },
+        $io
+    );
+    $log['dir'] = $dir;
+    return $log;
+};
+
+// --- A mismatch writes nothing -------------------------------------------
+$r = $run(
+    ['bzImage' => 'old kernel'],
+    [$row('bzImage')],
+    ['bzImage' => 'tampered bytes']
+);
+$eq('mismatch: the old file is kept', 'old kernel', file_get_contents($r['dir'] . '/bzImage'));
+$eq('mismatch: no temporary file is left', ['bzImage'], $listing($r['dir']));
+$eq('mismatch: counted as failed', [0, 1], [$r['counts']['downloaded'], $r['counts']['failed']]);
+$r = $run([], [$row('bzImage')], ['bzImage' => 'tampered bytes']);
+$eq('mismatch on a new file: nothing is created', [], $listing($r['dir']));
+
+// --- A match renames into place ------------------------------------------
+$r = $run(['bzImage' => 'old kernel'], [$row('bzImage'), $row('init.xz', 'init')]);
+$eq('match: the file is replaced', $bodies['bzImage'], file_get_contents($r['dir'] . '/bzImage'));
+$eq('match: a missing file is created', $bodies['init.xz'], file_get_contents($r['dir'] . '/init.xz'));
+$eq('match: mode 0644', '0644', substr(sprintf('%o', fileperms($r['dir'] . '/bzImage')), -4));
+$eq('match: no temporary file is left', ['bzImage', 'init.xz'], $listing($r['dir']));
+$eq('match: counted as downloaded', 2, $r['counts']['downloaded']);
+$eq('match: downloaded from the main server\'s ipxe path', 'http://10.0.0.1/fog/service/ipxe/bzImage', $r['fetch'][0] ?? '');
+$sorted = $r['say'];
+$eq('match: one line per mirrored file', 2, count($sorted));
+
+// --- A correct file is not downloaded ------------------------------------
+$r = $run(['bzImage' => $bodies['bzImage']], [$row('bzImage')]);
+$eq('correct file: no download', [], $r['fetch']);
+
+// --- A file not listed is never touched ----------------------------------
+$r = $run(['bzImage' => 'old', 'custom.bin' => 'mine', 'refind_x64.efi' => 'signed'], [$row('bzImage')]);
+$eq('unlisted files: untouched', ['mine', 'signed'], [file_get_contents($r['dir'] . '/custom.bin'), file_get_contents($r['dir'] . '/refind_x64.efi')]);
+$eq('unlisted files: no delete', ['bzImage', 'custom.bin', 'refind_x64.efi'], $listing($r['dir']));
+
+// --- Refused names and roles ----------------------------------------------
+$evil = [
+    '../escape',
+    'sub/bzImage',
+    '/etc/passwd',
+    '..',
+    '.',
+    '',
+    "bz\0Image",
+    '.hidden',
+    'a b',
+    str_repeat('a', 300),
+];
+$rows = [];
+foreach ($evil as $n) {
+    $rows[] = ['name' => $n, 'sha' => $sha('x'), 'role' => 'kernel'];
+}
+$serve = [];
+$r = $run([], $rows, $serve);
+$eq('bad names: nothing fetched, nothing counted', [[], 0], [$r['fetch'], $r['counts']['files']]);
+$eq('bad names: nothing written beside or above the directory', [[], false], [$listing($r['dir']), file_exists($r['dir'] . '/../escape')]);
+$r = $run(
+    [],
+    [
+        $row('shimx64.efi', 'payload'),
+        $row('refind_x64.efi', 'unclassified'),
+        $row('memtest.bin', ''),
+        ['name' => 'bzImage', 'sha' => 'nothex', 'role' => 'kernel'],
+        ['name' => 'init.xz', 'sha' => '', 'role' => 'init'],
+    ],
+    ['shimx64.efi' => 'x', 'refind_x64.efi' => 'x', 'memtest.bin' => 'x', 'bzImage' => 'x', 'init.xz' => 'x']
+);
+$eq('other roles and a bad hash: refused, nothing fetched', [[], []], [$r['fetch'], $listing($r['dir'])]);
+
+// --- A symlink at the destination is replaced, never written through -----
+$outside = $root . '/outside-target';
+file_put_contents($outside, 'outside file');
+$dir = $root . '/linkdir';
+mkdir($dir, 0755);
+symlink($outside, $dir . '/bzImage');
+$r = $run(
+    [],
+    [$row('bzImage')],
+    null,
+    [
+        'dir' => function () use ($dir) {
+            return $dir;
+        },
+    ]
+);
+$eq('symlink: the target outside is untouched', 'outside file', file_get_contents($outside));
+$eq('symlink: the destination is now a regular file with the right bytes', [false, $bodies['bzImage']], [is_link($dir . '/bzImage'), file_get_contents($dir . '/bzImage')]);
+
+// --- Failure paths ---------------------------------------------------------
+$r = $run(['bzImage' => 'old'], [$row('bzImage'), $row('init.xz', 'init')], ['init.xz' => $bodies['init.xz']]);
+$eq('a 404 for one file: the old file stays, the next file is still done', ['old', $bodies['init.xz']], [file_get_contents($r['dir'] . '/bzImage'), file_get_contents($r['dir'] . '/init.xz')]);
+$eq('a 404 for one file: no temporary file left', ['bzImage', 'init.xz'], $listing($r['dir']));
+$r = $run([], [$row('bzImage')], null, ['wanted' => function () {
+    throw new \RuntimeException('A database read failed');
+}]);
+$eq('failed read of the wanted list: nothing done, counted failed', [[], 1], [$r['fetch'], $r['counts']['failed']]);
+$r = $run([], [$row('bzImage')], null, ['localNodes' => function () {
+    throw new \RuntimeException('A database read failed');
+}]);
+$eq('failed read of the node records: nothing done', [[], 1], [$r['fetch'], $r['counts']['failed']]);
+$r = $run([], [$row('bzImage')], null, ['localNodes' => function () {
+    return [];
+}]);
+$eq('no node record on this machine: idle, nothing fetched', [[], 0], [$r['fetch'], $r['counts']['files']]);
+$r = $run([], [$row('bzImage')], null, ['dir' => function () use ($root) {
+    return $root . '/does-not-exist';
+}]);
+$eq('a missing directory: an idle reason, nothing fetched', [true, []], ['' !== $r['counts']['idle'], $r['fetch']]);
+
+// --- The SFTP install step -------------------------------------------------
+$r = $run(['bzImage' => 'old kernel'], [$row('bzImage')]);
+$ins = $r['install'][0] ?? [];
+$eq(
+    'install: gets the verified bytes and the final path',
+    [1, $bodies['bzImage'], $r['dir'] . '/bzImage'],
+    [count($r['install']), $ins['body'] ?? null, $ins['dest'] ?? null]
+);
+$eq(
+    'install: the local file is private (0600) and outside the boot directory',
+    ['0600', true],
+    [$ins['mode'] ?? '', ($ins['localDir'] ?? '') !== $r['dir']]
+);
+$eq('install: the session opens once and closes once', [1, 1], [$r['open'], $r['close']]);
+$eq(
+    'install: the local temp file is gone after a good pass',
+    false,
+    file_exists($r['tmps'][0])
+);
+$r = $run(['bzImage' => 'old kernel'], [$row('bzImage')], ['bzImage' => 'tampered bytes']);
+$eq(
+    'hash mismatch: install is never called, the temp file is gone',
+    [[], false],
+    [$r['install'], file_exists($r['tmps'][0])]
+);
+$r = $run(['bzImage' => 'old kernel'], [$row('bzImage')], null, [
+    'install' => function ($local, $dest) {
+        throw new \RuntimeException('sftp put failed');
+    },
+]);
+$eq(
+    'install failure: the old file stays, failed, logged, temp file gone',
+    ['old kernel', 0, 1, true, false],
+    [
+        file_get_contents($r['dir'] . '/bzImage'),
+        $r['counts']['downloaded'],
+        $r['counts']['failed'],
+        false !== strpos(implode("\n", $r['say']), 'sftp put failed'),
+        file_exists($r['tmps'][0]),
+    ]
+);
+$eq('install failure: the session is still closed', 1, $r['close']);
+$r = $run(['bzImage' => 'old kernel'], [$row('bzImage')], null, [
+    'install' => function ($local, $dest) {
+        // Reports success but leaves other bytes in the final file.
+        file_put_contents($dest, 'wrong bytes');
+    },
+]);
+$eq(
+    'post-install hash mismatch: counted failed, not downloaded, temp file gone',
+    [0, 1, false],
+    [$r['counts']['downloaded'], $r['counts']['failed'], file_exists($r['tmps'][0])]
+);
+$r = $run([], [$row('bzImage'), $row('init.xz', 'init')], null, [
+    'open' => function (array $node) {
+        throw new \RuntimeException('Unable to connect to ssh');
+    },
+]);
+$eq(
+    'SSH connect failure: one idle reason, nothing fetched, installed or counted failed',
+    [true, [], [], 0, 0],
+    ['' !== $r['counts']['idle'], $r['fetch'], $r['install'], $r['counts']['failed'], $r['close']]
+);
+$eq(
+    'SSH connect failure: no temp file left, nothing in the directory',
+    [[], false],
+    [$listing($r['dir']), file_exists($r['tmps'][0] ?? '/nonexistent')]
+);
+$r = $run(['bzImage' => $bodies['bzImage']], [$row('bzImage')], null, [
+    'open' => function (array $node) {
+        throw new \RuntimeException('no ssh');
+    },
+]);
+$eq('a correct file needs no SSH session', ['', []], [$r['counts']['idle'], $r['fetch']]);
+
+// --- The real install over a fake SSH session ------------------------------
+// Only the SSH calls are fake: the pass, the default install seam, the verify
+// callback and the default open seam are the real ones.
+$direct = function (array $files, array $rows, $ssh, array $over = []) use ($root, $bodies, $pinSeam) {
+    $dir = $root . '/' . bin2hex(random_bytes(4));
+    mkdir($dir, 0755);
+    foreach ($files as $n => $b) {
+        file_put_contents($dir . '/' . $n, $b);
+    }
+    $log = ['fetch' => [], 'say' => []];
+    $io = $over + [
+        'pin' => $pinSeam,
+        'newSsh' => function () use ($ssh) {
+            return $ssh;
+        },
+        'localNodes' => function () {
+            return [['id' => 11, 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.2', 'port' => 22]];
+        },
+        'wanted' => function () use ($rows) {
+            return $rows;
+        },
+        'dir' => function () use ($dir) {
+            return $dir;
+        },
+        'baseUrl' => function () {
+            return 'https://10.0.0.1/fog/service/ipxe/';
+        },
+        'fetch' => function ($url, $to) use (&$log, $bodies) {
+            $log['fetch'][] = $url;
+            file_put_contents($to, $bodies[rawurldecode(basename($url))] ?? 'x');
+        },
+    ];
+    $log['counts'] = BootFileMirror::mirror(
+        function ($l) use (&$log) {
+            $log['say'][] = $l;
+        },
+        $io
+    );
+    $log['dir'] = $dir;
+    return $log;
+};
+
+$ssh = new BfmFakeSsh();
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], $ssh);
+$eq(
+    'install over a rename that refuses to replace: the old file moves aside, the new moves in, the aside goes',
+    [$bodies['bzImage'], ['bzImage'], 1, 1],
+    [file_get_contents($r['dir'] . '/bzImage'), $listing($r['dir']), $r['counts']['downloaded'], $ssh->disconnects]
+);
+$eq(
+    'install: the new file has mode 0644',
+    '0644',
+    substr(sprintf('%o', fileperms($r['dir'] . '/bzImage')), -4)
+);
+$ssh = new BfmFakeSsh();
+$r = $direct([], [$row('bzImage')], $ssh);
+$eq('install of a new name: a plain rename, no aside', [$bodies['bzImage'], ['bzImage'], 0], [file_get_contents($r['dir'] . '/bzImage'), $listing($r['dir']), (int)in_array('lstat', $ssh->log, true)]);
+
+// The second rename fails: the old file comes back and the temp file goes.
+$ssh = new BfmFakeSsh();
+$ssh->failRenames = [3];
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], $ssh);
+$eq(
+    'second rename fails: the old file is restored, the temp file is gone, failed',
+    ['old kernel', ['bzImage'], 1, 0],
+    [file_get_contents($r['dir'] . '/bzImage'), $listing($r['dir']), $r['counts']['failed'], $r['counts']['downloaded']]
+);
+
+// The put fails with a partial temp file left: it is removed, the final name is untouched.
+$ssh = new BfmFakeSsh();
+$ssh->putFails = true;
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], $ssh);
+$eq(
+    'put fails: the partial temp file is removed, the final file is untouched',
+    ['old kernel', ['bzImage']],
+    [file_get_contents($r['dir'] . '/bzImage'), $listing($r['dir'])]
+);
+
+// chmod fails: handled as a failure, the temp file is removed.
+$ssh = new BfmFakeSsh();
+$ssh->chmodFails = true;
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage'), $row('init.xz', 'init')], $ssh);
+$eq(
+    'chmod fails: that file fails, the next is tried, no temp file stays, the old file is untouched',
+    ['old kernel', 2, 0, ['bzImage']],
+    [
+        file_get_contents($r['dir'] . '/bzImage'),
+        $r['counts']['failed'],
+        $r['counts']['downloaded'],
+        $listing($r['dir']),
+    ]
+);
+
+// D: the installed bytes fail the re-hash.
+$ssh = new BfmFakeSsh();
+$ssh->corruptOnRename = true;
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], $ssh);
+$eq(
+    're-hash mismatch over an old file: the old file is back, nothing else stays',
+    ['old kernel', ['bzImage'], 1, 0],
+    [file_get_contents($r['dir'] . '/bzImage'), $listing($r['dir']), $r['counts']['failed'], $r['counts']['downloaded']]
+);
+$ssh = new BfmFakeSsh();
+$ssh->corruptOnRename = true;
+$r = $direct([], [$row('bzImage')], $ssh);
+$eq(
+    're-hash mismatch with no old file: the wrong file is removed',
+    [[], 1],
+    [$listing($r['dir']), $r['counts']['failed']]
+);
+
+// E: the storage account cannot create files in the directory.
+$ssh = new BfmFakeSsh();
+$ssh->putFails = true;
+$r = $direct([], [$row('bzImage'), $row('init.xz', 'init'), $row('x.bin', 'init')], $ssh, [
+    'wanted' => function () use ($row, $bodies) {
+        $bodies['x.bin'] = 'x';
+        return [$row('bzImage'), $row('init.xz', 'init'), ['name' => 'x.bin', 'sha' => hash('sha256', 'x'), 'role' => 'init']];
+    },
+]);
+$eq(
+    'an unwritable directory for the storage account: the first put idles the pass, one try, no failures counted, nothing logged per file',
+    [true, 1, 0, [], 1],
+    [
+        '' !== $r['counts']['idle'],
+        count(array_filter($ssh->log, function ($l) {
+            return 'put' === $l;
+        })),
+        $r['counts']['failed'],
+        $r['say'],
+        $ssh->disconnects,
+    ]
+);
+
+// A dangling symlink at the destination is replaced.
+$ssh = new BfmFakeSsh();
+$dangling = $root . '/dangle';
+mkdir($dangling, 0755);
+symlink($root . '/nowhere-at-all', $dangling . '/bzImage');
+$r = $direct([], [$row('bzImage')], $ssh, [
+    'dir' => function () use ($dangling) {
+        return $dangling;
+    },
+]);
+$eq(
+    'a dangling symlink at the destination: replaced by the real file, the link is gone, no aside left',
+    [false, $bodies['bzImage'], ['bzImage'], false],
+    [is_link($dangling . '/bzImage'), file_get_contents($dangling . '/bzImage'), $listing($dangling), file_exists($root . '/nowhere-at-all')]
+);
+
+// C: a session that connects and then fails to open SFTP is closed, and the
+// next pass opens a fresh one.
+$made = [];
+$factory = function () use (&$made) {
+    $s = new BfmFakeSsh();
+    $s->sftpFails = 0 === count($made);
+    $made[] = $s;
+    return $s;
+};
+$over = ['newSsh' => $factory];
+$r1 = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], null, $over);
+$eq(
+    'sftp fails after connect: the session is closed, the pass idles, nothing fetched',
+    [1, 1, true, []],
+    [count($made), $made[0]->disconnects, '' !== $r1['counts']['idle'], $r1['fetch']]
+);
+$r2 = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], null, $over);
+$eq(
+    'the next pass opens a fresh session and installs',
+    [2, true, 1, 1, $bodies['bzImage']],
+    [count($made), $made[0] !== $made[1], $r2['counts']['downloaded'], $made[1]->disconnects, file_get_contents($r2['dir'] . '/bzImage')]
+);
+$s = new BfmFakeSsh();
+$s->connectOk = false;
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], $s);
+$eq('connect fails: idle, no disconnect needed, nothing fetched', [true, []], ['' !== $r['counts']['idle'], $r['fetch']]);
+
+// A: the default fetch is https, to the master's own ipxe path, verified
+// against the published root, and follows no redirect.
+// No baseUrl seam: the default builds the URL from FOG_WEB_HOST and FOG_WEB_ROOT.
+$urls = [];
+$dirA = $root . '/urlcheck';
+mkdir($dirA, 0755);
+BootFileMirror::mirror(
+    function () {
+    },
+    [
+        'pin' => $pinSeam,
+        'newSsh' => function () {
+            return new BfmFakeSsh();
+        },
+        'localNodes' => function () {
+            return [['id' => 11, 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.2', 'port' => 22]];
+        },
+        'wanted' => function () use ($row) {
+            return [$row('bzImage') + ['size' => 19]];
+        },
+        'dir' => function () use ($dirA) {
+            return $dirA;
+        },
+        'fetch' => function ($url, $to, $pin = '', $size = 0) use (&$urls, &$fetchArgs, $bodies) {
+            $urls[] = $url;
+            $fetchArgs = [$pin, $size];
+            file_put_contents($to, $bodies['bzImage']);
+        },
+    ]
+);
+$eq('the default download URL is https://<FOG_WEB_HOST>/<root>/service/ipxe/<name>', ['https://10.0.0.1/fog/service/ipxe/bzImage'], $urls);
+$eq('the pin and the expected size reach the download', [$PIN, 19], $fetchArgs);
+$opts = BootFileMirror::curlOptions($PIN, 19);
+$eq(
+    'download options: https only, the key pinned, no CA, no redirect, size limit',
+    [CURLPROTO_HTTPS, 'sha256//' . $PIN, false, 0, false, false, false, 20],
+    [
+        $opts[CURLOPT_PROTOCOLS],
+        $opts[CURLOPT_PINNEDPUBLICKEY],
+        $opts[CURLOPT_SSL_VERIFYPEER],
+        $opts[CURLOPT_SSL_VERIFYHOST],
+        isset($opts[CURLOPT_CAINFO]),
+        isset($opts[CURLOPT_CAPATH]),
+        $opts[CURLOPT_FOLLOWLOCATION],
+        $opts[CURLOPT_MAXFILESIZE],
+    ]
+);
+$eq('no known size: no size limit', false, isset(BootFileMirror::curlOptions($PIN)[CURLOPT_MAXFILESIZE]));
+
+// The pin comes from the storage node rows at the main server's address.
+$nodeRows = function (array $pins) {
+    return ['nodePins' => function () use ($pins) {
+        return $pins;
+    }];
+};
+$seamsFor = function (array $pins) use ($nodeRows) {
+    return $nodeRows($pins) + [
+        'isLocal' => function () {
+            return false;
+        },
+        'localPin' => function () {
+            return '';
+        },
+    ];
+};
+$other = base64_encode(hash('sha256', 'another key', true));
+$eq('one stored pin: that pin', $PIN, BootFileMirror::masterPin('10.0.0.1', $seamsFor([$PIN, $PIN])));
+$eq('two distinct pins: none', '', BootFileMirror::masterPin('10.0.0.1', $seamsFor([$PIN, $other])));
+$eq('no row: none', '', BootFileMirror::masterPin('10.0.0.1', $seamsFor([])));
+$eq('a stored value that is not a pin: none', '', BootFileMirror::masterPin('10.0.0.1', $seamsFor(['not a pin'])));
+$eq('a host name, not an address: none', '', BootFileMirror::masterPin('fog.example.com', $seamsFor([$PIN])));
+
+// No pin: the pass idles once with a reason and downloads nothing.
+$noPin = function () {
+    return '';
+};
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage'), $row('init.xz', 'init')], new BfmFakeSsh(), ['pin' => $noPin]);
+$eq(
+    'no pin for the main server: one idle reason, nothing fetched, nothing changed',
+    [true, [], 'old kernel', 0],
+    ['' !== $r['counts']['idle'], $r['fetch'], file_get_contents($r['dir'] . '/bzImage'), $r['counts']['downloaded']]
+);
+$r = $direct(['bzImage' => 'old kernel'], [$row('bzImage')], new BfmFakeSsh(), [
+    'pin' => function () {
+        return 'not a pin';
+    },
+]);
+$eq('a pin of the wrong shape: idle, nothing fetched', [true, []], ['' !== $r['counts']['idle'], $r['fetch']]);
+
+// --- Two mirrors against one directory ------------------------------------
+// The second mirror runs inside the first one's download, so both are mid-pass
+// on one directory. Each has its own temporary file and renames atomically.
+$dir = $root . '/shared';
+mkdir($dir, 0755);
+$nested = false;
+$ioShared = function ($inner) use ($dir, $bodies, $pinSeam) {
+    return [
+        'pin' => $pinSeam,
+        'open' => function (array $node) {
+        },
+        'close' => function () {
+        },
+        'install' => function ($local, $dest) use ($dir) {
+            $t = $dir . '/.bf-' . bin2hex(random_bytes(4));
+            copy($local, $t);
+            chmod($t, 0644);
+            rename($t, $dest);
+        },
+        'localNodes' => function () {
+            return [['id' => 11]];
+        },
+        'wanted' => function () use ($bodies) {
+            return [
+                ['name' => 'bzImage', 'sha' => hash('sha256', $bodies['bzImage']), 'role' => 'kernel'],
+            ];
+        },
+        'dir' => function () use ($dir) {
+            return $dir;
+        },
+        'baseUrl' => function () {
+            return 'http://10.0.0.1/fog/service/ipxe/';
+        },
+        'fetch' => $inner,
+    ];
+};
+$seenTemps = 0;
+$otherTemps = [];
+$second = function ($url, $to) use ($bodies) {
+    $GLOBALS['otherTemps'][] = $to;
+    file_put_contents($to, $bodies['bzImage']);
+};
+$first = function ($url, $to) use ($ioShared, $second, &$seenTemps, $bodies) {
+    // The other daemon runs to completion while this download is open.
+    BootFileMirror::mirror(function () {
+    }, $ioShared($second));
+    // The other daemon's own temp file is gone; this one's is still here and
+    // is a different path.
+    $seenTemps = (int)(is_file($to) && !in_array($to, $GLOBALS['otherTemps'], true));
+    file_put_contents($to, $bodies['bzImage']);
+};
+BootFileMirror::mirror(function () {
+}, $ioShared($first));
+$eq('two mirrors: this run\'s temp file was never the other\'s', 1, $seenTemps);
+$eq('two mirrors: the file is whole and correct', $bodies['bzImage'], file_get_contents($dir . '/bzImage'));
+$eq('two mirrors: no temporary file left', ['bzImage'], $listing($dir));
+
+// --- Who asks: a node mirrors, the main server never does ------------------
+$seen = [];
+foreach (['main', 'node'] as $case) {
+    $p = proc_open(
+        [PHP_BINARY, __FILE__, $case],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pp
+    );
+    $out = (string)stream_get_contents($pp[1]);
+    stream_get_contents($pp[2]);
+    fclose($pp[1]);
+    fclose($pp[2]);
+    proc_close($p);
+    $lines = array_filter(explode("\n", $out), function ($l) {
+        return 0 === strpos($l, '{');
+    });
+    $seen[$case] = json_decode((string)end($lines), true);
+}
+$eq('node install: the mirror pass ran (it looked up its node records)', true, !empty($seen['node']['nodeLookup']));
+$eq('node install: the main server\'s probe never ran', false, $seen['node']['probeQuery'] ?? true);
+$eq('main install: the mirror pass never ran (no node lookup)', false, $seen['main']['nodeLookup'] ?? true);
+
+$t->finish();

@@ -127,6 +127,10 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (the global setting is stricter)"
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
@@ -2994,6 +2998,22 @@ msgstr "API トークンを失効させました"
 msgid "Boot Payload"
 msgstr "ブートペイロード"
 
+#, fuzzy
+msgid "Boot file check failed"
+msgstr "ブートファイルの処理に失敗しました"
+
+#, fuzzy
+msgid "Boot file mirrored"
+msgstr "ブートファイルの取得元"
+
+#, fuzzy
+msgid "Boot file pull failed"
+msgstr "ブートファイルの処理に失敗しました"
+
+#, fuzzy
+msgid "Boot files"
+msgstr "ブートファイル"
+
 msgid "Boot files from"
 msgstr "ブートファイルの取得元"
 
@@ -3315,6 +3335,10 @@ msgstr "イメージが有効ではないためタスクを作成できません
 #, fuzzy
 msgid "Cannot record the software cache state"
 msgstr "権限を付与した対象を記録できませんでした"
+
+#, fuzzy
+msgid "Cannot remove a boot file row"
+msgstr "インポートしたルート証明書を削除できませんでした"
 
 #, php-format
 msgid "Cannot select %s field(s): %s"
@@ -3840,6 +3864,9 @@ msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "セットアップモードのクライアントは、「Enroll Secure Boot」タスクをスケジュールすることで登録できます。USB メモリ、ライブイメージ、MOK Manager 画面、パスワードは必要ありません"
+
+msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
+msgstr ""
 
 msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
 msgstr ""
@@ -5389,6 +5416,10 @@ msgstr "LDAP の全体設定を編集"
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
 
+#, php-format
+msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
+msgstr ""
+
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "片方だけ、または両方を送信できます。「指定なし」と「空」は異なります。リクエスト本文に \"shares\" キーがなければ共有先一覧は変更されませんが、空のリストを指定すると「誰とも共有しない」ことになり、一覧がクリアされます。共有先は追加ではなく一覧全体が置き換えられます。共有操作自体に権限は不要です。既に指定可能なユーザーの選択肢に名前付き項目を追加するだけだからです。ただし、GLOBAL フィルターの編集には savedfilter.edit 権限が必要です。"
 
@@ -6416,6 +6447,22 @@ msgstr "FOS リリース"
 msgid "Firmware decisions saved."
 msgstr ""
 
+#, fuzzy
+msgid "Firmware policy"
+msgstr "ハードディスクファームウェア"
+
+#, php-format
+msgid "Firmware policy: %1$s (from model %2$s)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (global setting)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
 #, php-format
 msgid "Firmware updates start only between %s and %s (server time)"
 msgstr ""
@@ -6436,6 +6483,13 @@ msgstr "先頭行をヘッダーとして扱う"
 #, fuzzy
 msgid "First seen"
 msgstr "初回検出日時"
+
+msgid "Flash any offered release"
+msgstr ""
+
+#, fuzzy
+msgid "Flash approved releases only"
+msgstr "貸出を行えるのは次の担当者のみ"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -10263,6 +10317,9 @@ msgstr "フィールドが渡されていません"
 msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
 msgstr ""
 
+msgid "No firmware updates (inventory only)"
+msgstr ""
+
 #, fuzzy
 msgid "No free name was found for the copy."
 msgstr "このホストに実行中のタスクが見つかりません"
@@ -10403,6 +10460,9 @@ msgid "No need to sync"
 msgstr "同期は不要です"
 
 msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
+
+msgid "No network scope serves boot files from its site nodes"
 msgstr ""
 
 msgid "No new tasks found"
@@ -10766,6 +10826,14 @@ msgstr "使用可能な MAC アドレスがありません"
 
 msgid "No viable storage groups found"
 msgstr "使用可能なストレージグループが見つかりません"
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
+msgstr "%3$s 上の %2$s の %1$s: %4$s"
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is ready"
+msgstr "%1$s: %2$s（%3$s 上）"
 
 msgid "Node API Signing Key"
 msgstr "ノード API 署名鍵"
@@ -14180,6 +14248,9 @@ msgstr "シリアル番号"
 msgid "Serial Number"
 msgstr "シリアル番号"
 
+msgid "Serve boot files from site nodes"
+msgstr ""
+
 #, fuzzy
 msgid "Serve images over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
@@ -16403,7 +16474,30 @@ msgid "The boot directory cannot be read."
 msgstr "ブートディレクトリを読み取れません。"
 
 #, fuzzy
+msgid "The boot file check could not read its data"
+msgstr "アーカイブを展開できませんでした。"
+
+#, fuzzy
 msgid "The boot file depends on the client architecture."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+#, fuzzy
+msgid "The boot file directory is missing"
+msgstr "ブートディレクトリを読み取れません。"
+
+#, fuzzy
+msgid "The boot file pass cannot reach this node over SSH"
+msgstr "アーカイブを展開できませんでした。"
+
+msgid "The boot file pass cannot write to the boot directory as the storage account"
+msgstr ""
+
+#, fuzzy
+msgid "The boot file pass could not read its data"
+msgstr "アーカイブを展開できませんでした。"
+
+#, fuzzy
+msgid "The boot file pass has no pin for the main server"
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
@@ -16579,6 +16673,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The download does not match its SHA-256 in the manifest"
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
+
+#, fuzzy
+msgid "The download does not match the main server's SHA-256"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
 #, fuzzy
@@ -17010,6 +17108,10 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
+
+#, fuzzy
+msgid "The installed file does not match the main server's SHA-256"
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
@@ -19779,6 +19881,10 @@ msgstr "既定のカーネルを使用"
 msgid "Use the following link to go to the client page."
 msgstr "クライアントページへ移動するには、以下のリンクを使用してください。"
 
+#, fuzzy
+msgid "Use the global setting"
+msgstr "全体設定を更新できません"
+
 msgid "Use the input below to set the name for your new initrd."
 msgstr "以下の入力欄で、新しい Initrd の名前を指定してください。"
 
@@ -20469,6 +20575,10 @@ msgstr "1年"
 msgid "Yes"
 msgstr "はい"
 
+#, fuzzy, php-format
+msgid "Yes (%1$d of %2$d nodes ready)"
+msgstr "完了できませんでした"
+
 #, php-format
 msgid "You are connected from %s. If the new subnet contains this address, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
 msgstr ""
@@ -20918,6 +21028,10 @@ msgstr "完了できませんでした"
 
 msgid "could not be killed"
 msgstr "強制終了できませんでした"
+
+#, fuzzy
+msgid "curl_init failed"
+msgstr "件数の取得に失敗しました"
 
 #. translators: 1: http or https, 2: why that value is in effect
 #, php-format
@@ -24169,9 +24283,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Time Already Exists"
 #~ msgstr "この時刻は既に存在します"
-
-#~ msgid "To be released only by"
-#~ msgstr "貸出を行えるのは次の担当者のみ"
 
 #~ msgid "To perform an imaging task an image must be assigned"
 #~ msgstr "イメージ処理を実行するには、イメージを割り当てる必要があります"

@@ -123,6 +123,7 @@ Each path also picks its source its own way:
 | Agent snapin | The Location plugin's node (`SNAPIN_NODE`), else the master of the snapin's group. Network scopes are not consulted |
 | WinGet cache | A site node of the client's network scope that holds the current manifest (#2874, 5b; off by default), else the main server |
 | Firmware cache | The firmware CAB files only: the lowest-id site node of the client's network scope that serves HTTPS and has a valid pin (#2874, 5c; off by default), else the main server. The metadata is always the main server's |
+| Boot files | The FOS kernel and init: the least-loaded site node of the client's network scope whose bytes the master proved equal to its own, over the scheme of the boot (an https boot needs HTTPS with a valid pin and a FOG-issued certificate), else the main server (#2892, phase 2; off by default; ADR 0058) |
 
 So a remote site that deploys locally still fetches its snapins, installers
 and firmware across the WAN, unless the Location plugin happens to cover the

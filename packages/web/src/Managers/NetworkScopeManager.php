@@ -62,7 +62,7 @@ class NetworkScopeManager extends NetworkRowManager
     const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
         . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
         . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`';
+        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`';
     /**
      * Turns a table row into the shape the page and the daemon read.
      *
@@ -72,8 +72,9 @@ class NetworkScopeManager extends NetworkRowManager
      *               interface, network, prefix, rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
      *               updatedAt (null for none), regProfileID (null for none),
-     *               family (v4 or v6), storageNodeIDs (the explicit site
-     *               storage nodes, ascending; [] for none)
+     *               family (v4 or v6), bootFiles (bool: serve the FOS kernel
+     *               and init from site nodes), storageNodeIDs (the explicit
+     *               site storage nodes, ascending; [] for none)
      */
     protected function _shape(array $r, array $nodeIDs = [])
     {
@@ -103,6 +104,7 @@ class NetworkScopeManager extends NetworkRowManager
                 ? null
                 : (int)$r['nsRegProfileID'],
             'family' => (string)($r['nsFamily'] ?? 'v4'),
+            'bootFiles' => 1 === (int)($r['nsBootFiles'] ?? 0),
             'storageNodeIDs' => $nodeIDs,
         ];
     }
@@ -184,6 +186,25 @@ class NetworkScopeManager extends NetworkRowManager
         ];
     }
     /**
+     * The stored value of the boot files switch.
+     *
+     * Only true or 1 turns it on. A row that says nothing returns $absent.
+     *
+     * @param array $values the row of a write
+     * @param mixed $absent what a row with no bootFiles key gets
+     *
+     * @return int|null 1, 0, or $absent
+     */
+    private function _bootFlag(array $values, $absent)
+    {
+        if (!array_key_exists('bootFiles', $values)) {
+            return $absent;
+        }
+        return true === $values['bootFiles'] || 1 === $values['bootFiles']
+            ? 1
+            : 0;
+    }
+    /**
      * Stores a new scope.
      *
      * A plain INSERT. A name or a subnet that is already used makes the
@@ -210,13 +231,15 @@ class NetworkScopeManager extends NetworkRowManager
                     'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,'
                     . '`nsVLAN`,`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,'
                     . '`nsRangeStart`,`nsRangeEnd`,`nsRouter`,`nsDNS`,'
-                    . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,`nsCreatedBy`,'
-                    . '`nsCreatedAt`,`nsEnabled`) '
-                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                    . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`,'
+                    . '`nsCreatedBy`,`nsCreatedAt`,`nsEnabled`) '
+                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
                 )->execute(
                     array_merge(
                         $this->_bind($values),
                         [
+                            // Not DHCP data. A row that says nothing is off.
+                            $this->_bootFlag($values, 0),
                             (int)$userId > 0 ? (int)$userId : null,
                             $now,
                             // A site-only scope (no DHCP data) is stored
@@ -265,11 +288,15 @@ class NetworkScopeManager extends NetworkRowManager
                     . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
                     . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
                     . '`nsRegProfileID` = ?,`nsFamily` = ?,'
+                    . '`nsBootFiles` = COALESCE(?, `nsBootFiles`),'
                     . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
                     . self::_nextUpdate() . ' WHERE `nsID` = ?'
                 )->execute(
                     array_merge(
                         $this->_bind($values),
+                        // A write that carries no bootFiles (a profile
+                        // import) keeps the stored switch.
+                        [$this->_bootFlag($values, null)],
                         ['pending', '', $now, $now, (int)$id]
                     )
                 );

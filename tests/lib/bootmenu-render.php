@@ -376,6 +376,13 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
  */
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkSettings.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkScopes.php';
+// Both menus ask SiteBootFiles::pick() which site node serves the kernel and
+// init (#2892 phase 2). With no scope switch on it answers null. A caller
+// that wants a fixed answer (tests/lib/bootmenu-sbf-render.php) declares its
+// own class first.
+if (!class_exists('FOG\\Net\\SiteBootFiles', false)) {
+    require_once dirname(__DIR__, 2) . '/packages/web/src/Net/SiteBootFiles.php';
+}
 \FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
 \FOG\NetworkScopeManager::$limits = (array)($scenario['menuLimits'] ?? []);
 \FOG\NetworkScopeManager::$nodes = [];

@@ -38,6 +38,7 @@ use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\DeployPolicy;
@@ -69,6 +70,31 @@ class IpxeBootMenu extends BootMenuBase
      * @var string
      */
     private $_initrd;
+    /**
+     * The imgfetch line that loads the kernel from a site node (#2892 phase
+     * 2), or '' when the kernel comes from this server. Kept apart from
+     * _kernel so a plugin on IPXE_EDIT sees one `kernel ...` line.
+     *
+     * @var string
+     */
+    private $_kernelFetch = '';
+    /**
+     * The two-command init fetch (the node first, this server as the
+     * fallback), or '' when the init comes from this server. Kept apart from
+     * _initrd, which stays the one `imgfetch <name>` line a plugin on
+     * IPXE_EDIT has always seen. _initrdLine() emits it in the place of
+     * _initrd only while _initrd is still that unchanged line.
+     *
+     * @var string
+     */
+    private $_initrdFetch = '';
+    /**
+     * The `imgfetch <name>` line _initrd had when it was built, to tell a
+     * plugin's rewrite from the default.
+     *
+     * @var string
+     */
+    private $_initrdDefault = '';
     /**
      * The boot url string
      *
@@ -978,6 +1004,10 @@ class IpxeBootMenu extends BootMenuBase
         }
         $initrd = $imagefile;
         $hookInitrd = $initrd;
+        // What the hook starts from. A plugin that changes any of these has
+        // chosen where the boot files come from (the Location plugin points
+        // them at its own node), and the scope rule below leaves it alone.
+        $beforeHook = [$bzImage, $imagefile, $initrd, $webserver];
         if (self::$Host->isValid()) {
             self::$HookManager->processEvent(
                 'BOOT_ITEM_NEW_SETTINGS',
@@ -1015,6 +1045,28 @@ class IpxeBootMenu extends BootMenuBase
          */
         if ($initrd === $hookInitrd) {
             $initrd = $imagefile;
+        }
+        /**
+         * Boot files from a site node (#2892 phase 2). A scope with its
+         * Boot files switch on sends the FOS kernel and init to a node the
+         * master has proved holds the same bytes. Only bare file names
+         * qualify: a host override or a plugin that wrote a URL chose its
+         * own source. Any miss leaves the relative names, which iPXE
+         * resolves against this server, exactly as before.
+         */
+        $siteBoot = null;
+        if ([$bzImage, $imagefile, $initrd, $webserver] === $beforeHook
+            && basename($bzImage) === $bzImage
+            && basename($initrd) === $initrd
+        ) {
+            $siteBoot = SiteBootFiles::pick(
+                (string)self::$remoteaddr,
+                SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
+                [$bzImage, $initrd]
+            );
+            if (null !== $siteBoot) {
+                SiteBootFiles::logPick($siteBoot, (string)self::$remoteaddr);
+            }
         }
         $this->_timeout = $timeout;
         $this->_hiddenmenu = ($hiddenmenu && empty(self::requestParam('menuAccess')));
@@ -1093,12 +1145,32 @@ class IpxeBootMenu extends BootMenuBase
         // renders this menu over http gives FOS https and the main server's
         // stored pin for the web host. _web, boot-url and fog-ip stay as is.
         list($kernelWeb, $kernelPin) = FosTlsPin::kernelWeb($this->_web);
+        // On a site node, the kernel is fetched under the name fogkern, from
+        // the node first and then, if the node does not answer, from this
+        // server. `kernel fogkern` then selects the image just fetched. The
+        // timeout is iPXE's no-progress limit, so a node that is down costs
+        // seconds. The init line gets the same fallback below.
+        // The fetch is its own field, emitted before the kernel line by
+        // _kernelLines(): the IPXE_EDIT hook still gets `kernel` as the one
+        // `kernel ...` line it always was.
+        $this->_kernelFetch = '';
+        $kernelTarget = $bzImage;
+        if (null !== $siteBoot) {
+            $this->_kernelFetch = sprintf(
+                "imgfetch --name fogkern --timeout 10000 %s%s"
+                . " || imgfetch --name fogkern %s",
+                $siteBoot['base'],
+                $bzImage,
+                $bzImage
+            );
+            $kernelTarget = 'fogkern';
+        }
         $this->_kernel = sprintf(
             'kernel %s %s initrd=%s root=/dev/ram0 rw '
             . 'ramdisk_size=%s%sweb=%s%s consoleblank=0%s rootfstype=ext4%s%s '
             . '%s nvme_core.default_ps_max_latency_us=0 '
             . 'setmacto=${setmacto}%s',
-            $bzImage,
+            $kernelTarget,
             $this->_loglevel,
             basename($initrd),
             $ramsize,
@@ -1115,7 +1187,20 @@ class IpxeBootMenu extends BootMenuBase
             $this->_storage,
             self::_reachedOverIpv6() ? ' ipv6boot=1' : ''
         );
+        // _initrd is the plain `imgfetch <name>` line in every case. With a
+        // node, the node attempt is its own field that takes the line's place
+        // (see _initrdLine()), so there is exactly one image for the init
+        // and a plugin that rewrites _initrd is not followed by a node fetch.
         $this->_initrd = "imgfetch $initrd";
+        $this->_initrdDefault = $this->_initrd;
+        $this->_initrdFetch = null === $siteBoot
+            ? ''
+            : sprintf(
+                'imgfetch --timeout 10000 %s%s || imgfetch %s',
+                $siteBoot['base'],
+                $initrd,
+                $initrd
+            );
         self::$HookManager
             ->processEvent('BOOT_MENU_ITEM');
         $PXEMenuID = self::maxId(Route::getIds('pxemenuoptions', ['default' => 1]));
@@ -1552,12 +1637,39 @@ class IpxeBootMenu extends BootMenuBase
             self::$Host->isValid() ?
             self::$Host->get('task')->get('typeID') :
             1
-        )] = [
-            "$this->_kernel $kernelArgs",
-            $this->_initrd,
-            'boot',
-        ];
+        )] = array_merge(
+            $this->_kernelLines("$this->_kernel $kernelArgs"),
+            [$this->_initrdLine(), 'boot']
+        );
         $this->_parseMe($Send);
+    }
+    /**
+     * The lines that load the kernel: the site node fetch when there is one,
+     * then the kernel line.
+     *
+     * @param string $kernelLine the `kernel ...` line, with its own suffix
+     *
+     * @return string[]
+     */
+    private function _kernelLines($kernelLine)
+    {
+        return '' === $this->_kernelFetch
+            ? [$kernelLine]
+            : [$this->_kernelFetch, $kernelLine];
+    }
+    /**
+     * The line that loads the init. The node fetch replaces _initrd only
+     * while a plugin has left _initrd as built: a plugin that rewrote it
+     * chose its own source, and its line is emitted alone.
+     *
+     * @return string
+     */
+    private function _initrdLine()
+    {
+        return ('' !== $this->_initrdFetch
+            && $this->_initrd === $this->_initrdDefault)
+            ? $this->_initrdFetch
+            : (string)$this->_initrd;
     }
     /**
      * Allows user to specify a product key at the ipxe menu
@@ -3179,11 +3291,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _debugAccess()
     {
-        $Send['debugaccess'] = [
-            "$this->_kernel isdebug=yes",
-            "$this->_initrd",
-            "boot",
-        ];
+        $Send['debugaccess'] = array_merge(
+            $this->_kernelLines("$this->_kernel isdebug=yes"),
+            [$this->_initrdLine(), "boot"]
+        );
         $this->_parseMe($Send);
     }
     /**
@@ -3842,11 +3953,12 @@ class IpxeBootMenu extends BootMenuBase
                 if (!$params) {
                     $Send = self::fastmerge(
                         $Send,
-                        [
-                            "$this->_kernel $this->_loglevel $type",
-                            $this->_initrd,
-                            'boot || goto MENU'
-                        ]
+                        array_merge(
+                            $this->_kernelLines(
+                                "$this->_kernel $this->_loglevel $type"
+                            ),
+                            [$this->_initrdLine(), 'boot || goto MENU']
+                        )
                     );
                 }
         }

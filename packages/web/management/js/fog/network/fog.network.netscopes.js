@@ -11,7 +11,7 @@
     delModal = $('#scopeDeleteModal'),
     fields = ['name', 'description', 'family', 'vlan', 'kind', 'interface',
       'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
-      'leaseTime', 'regProfileID', 'storageNodeIDs'],
+      'leaseTime', 'regProfileID', 'storageNodeIDs', 'bootFiles'],
     deleteId = 0;
 
   function clearErrors() {
@@ -59,6 +59,12 @@
         // an empty list selects nothing (automatic). The form posts
         // storageNodeIDs[] with serialize().
         $('#scope-' + field).val(row[field] ? row[field].split(',') : []);
+        return;
+      }
+      if (field === 'bootFiles') {
+        // A checkbox: the row holds 1 or 0. An unchecked box is left out of
+        // serialize(), which the server reads as off.
+        $('#scope-bootFiles').prop('checked', row.bootFiles === '1');
         return;
       }
       $('#scope-' + field).val(row[field] || '');

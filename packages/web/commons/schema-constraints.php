@@ -491,6 +491,10 @@ return [
     // is gone. The table is new, so there is nothing to sweep.
     ['child' => 'networkScopeNodes', 'column' => 'nsnScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'networkScopeNodes', 'column' => 'nsnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // What the master proved about a boot file on a site node (#2892 phase
+    // 2). `junction` and CASCADE: a row means nothing once its node is gone.
+    // The table is new, so there is nothing to sweep.
+    ['child' => 'bootFileNodes', 'column' => 'bfnNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways: a row links an entry to a scope, and means
     // nothing once either is gone. The table is new, so there is nothing to
