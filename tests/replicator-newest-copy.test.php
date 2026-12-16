@@ -468,6 +468,34 @@ $t->check(
         && !logHas($handBackLine) && [] === groupPass($rep)
 );
 
+// A landing that never confirmed (#2961): stuckLanding() answers a row, the
+// pass logs the warning once, and still does not hand back. The 15 minute
+// rule is the SQL of image-source-db; a landing inside 15 minutes answers
+// null here and logs nothing.
+$stuckLine = '/img1: the capture into group Group2 never confirmed landing \(since 2026-12-16 10:00:00\)\. Group2 stays the only sender and the image is not copied to the other groups\. Check the image folder on node51, then use Confirm branch copy or Use primary copy/';
+\FOGTest\ImageSource::$landing = [7 => true];
+\FOGTest\ImageSource::$stuck = [7 => ['group' => 2, 'name' => 'Group2', 'node' => 'node51', 'ip' => '10.0.0.51', 'since' => '2026-12-16 10:00:00']];
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8m (*): a stuck landing logs the warning once and still does not hand back',
+    1 === count(preg_grep($stuckLine, \FOGTest\Svc::$out))
+        && !logHas($handBackLine) && [] === groupPass($rep)
+);
+\FOGTest\ImageSource::$stuck = [];
+list($rep, $ftp) = runPass(51, 2);
+$t->check(
+    '8n (*): a fresh landing (not stuck) logs nothing and does not hand back',
+    !logHas('/never confirmed landing/') && !logHas($handBackLine) && [] === groupPass($rep)
+);
+\FOGTest\ImageSource::$stuck = [7 => ['group' => 2, 'name' => 'Group2', 'node' => 'node51', 'ip' => '10.0.0.51', 'since' => '2026-12-16 10:00:00']];
+list($rep, $ftp) = runPass(11, 2);
+$t->check(
+    '8o: the primary master, which is not the stuck group, does not log it',
+    !logHas('/never confirmed landing/')
+);
+\FOGTest\ImageSource::$stuck = [];
+\FOGTest\ImageSource::$landing = [];
+
 file_put_contents("$work/n51/img1/second.bin", 'second');
 list($rep, $ftp) = runPass(51, 2);
 $t->check(

@@ -246,6 +246,11 @@ final class ReplicateItemsHarness
             // handBack() clears only a 1, so it answers false (the SQL runs
             // in tests/image-source-db.test.php).
             . "    public static \$landing = [];\n"
+            // \$stuck[image] is the row stuckLanding() answers (group, name,
+            // node, ip, since). Absent: no stuck landing. The SQL runs in
+            // tests/image-source-db.test.php.
+            . "    public static \$stuck = [];\n"
+            . "    public static function stuckLanding(int \$i) { return self::\$stuck[\$i] ?? null; }\n"
             . "    public static function handBack(int \$i, int \$g, int \$gen) { self::\$handBacks[] = [\$i, \$g, \$gen]; return self::\$handBackResult && empty(self::\$landing[\$i]); }\n"
             . "    public static function pendingCaptureGroupIDs(\$imageID) { return self::\$pending[\$imageID] ?? []; }\n"
             . "    public static function pushAllowed(int \$imageID, int \$target, int \$from) {\n"

@@ -1232,6 +1232,26 @@ abstract class FOGService extends FOGBase
             )
             : 0;
         $generationAtCompare = (int)$Obj->get('generation');
+        // A landing flag (2) that never confirmed stays the source and never
+        // hands back, so the image is not copied to the other groups. Say so
+        // once per cycle, on the master of the stuck group (#2961). This only
+        // logs: the pass still sends to the primary master only.
+        $stuckLanding = $guardPush
+            ? ImageSource::stuckLanding($imageIDForPush)
+            : null;
+        if (null !== $stuckLanding
+            && (int)$stuckLanding['group'] === (int)$myStorageGroupID
+        ) {
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: the capture into group %2$s never confirmed landing (since %3$s). %2$s stays the only sender and the image is not copied to the other groups. Check the image folder on %4$s, then use Confirm branch copy or Use primary copy on the image\'s Storage Groups tab.'),
+                    $shownName,
+                    addcslashes((string)$stuckLanding['name'], "\0..\37\177"),
+                    $stuckLanding['since'],
+                    addcslashes((string)$stuckLanding['node'], "\0..\37\177")
+                )
+            );
+        }
         $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
             if (!$guardPush || ImageSource::pushAllowed(
                 $imageIDForPush,
