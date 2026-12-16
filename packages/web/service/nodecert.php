@@ -353,6 +353,21 @@ if ('web' === $type) {
 }
 
 $root = BASEPATH . 'management' . DS . 'other' . DS . 'ca.cert.pem';
+// The node asks with curl -k, so TLS does not tell it who answered. This mac
+// does (#2916): the node recomputes it with the same shared secret and refuses
+// an answer that does not match, before it writes the leaf and chain or
+// anchors the chain's root. The prefix keeps it distinct from the request's
+// HMAC; the CSR hash binds it to this request, so it cannot be replayed to
+// another one. packages/pki/node-cert-request.sh (_nodeCertResponseOk)
+// computes the same bytes.
+$leaf = (string) $leaf;
+$chain = (string) $chain;
+$responseMac = hash_hmac(
+    'sha256',
+    "nodecert-response\n" . $type . "\n" . hash('sha256', $csrB64)
+    . "\n" . $leaf . "\n" . $chain,
+    $secret
+);
 nodecertRespond(
     200,
     [
@@ -360,5 +375,6 @@ nodecertRespond(
         'chain' => $chain,
         'root' => file_exists($root) ? file_get_contents($root) : '',
         'names' => $names,
+        'mac' => $responseMac,
     ]
 );
