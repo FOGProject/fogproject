@@ -344,6 +344,25 @@ class PDODB extends DatabaseManager
                 $pass,
                 self::$_options + [$buffered => false]
             );
+            // A node database with no view in it (made, but the main
+            // server's view build did not run or could not) is not usable
+            // either: every read would fail. Fall back as for 1049 below.
+            if ($dbexists
+                && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName
+            ) {
+                $st = self::$_link->query(
+                    'SELECT COUNT(*) FROM information_schema.TABLES WHERE `TABLE_SCHEMA` = DATABASE()'
+                );
+                $views = (int)$st->fetchColumn();
+                $st->closeCursor();
+                if ($views < 1) {
+                    $empty = new \PDOException(
+                        'the node database ' . self::$_dbName . ' holds no views'
+                    );
+                    $empty->errorInfo = ['42000', 1049, $empty->getMessage()];
+                    throw $empty;
+                }
+            }
             if (self::$_link && !self::currentDb($this)) {
                 if (preg_match('#schema#', self::$querystring)) {
                     self::redirect('../management/index.php?node=schema');
@@ -382,7 +401,8 @@ class PDODB extends DatabaseManager
             // server's grant lasts. The storage account sees error 1044
             // (access denied) for a database it holds no right on, whether
             // it exists or not, and 1049 (unknown database) only when it has
-            // a right there, so both mean "not usable yet". Once the main
+            // a right there, so both mean "not usable yet"; a node database
+            // with no view is raised as 1049 above. Once the main
             // server revokes `<db>`, the second connect fails with its own
             // error, so nothing is hidden. Any other error (a bad password,
             // the server down) is not about the database, and does not fall

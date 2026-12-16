@@ -13,6 +13,8 @@
  *    has no right on. The link ends on `<db>`.
  *  - denied: `<db>_node` exists and the account has no right on it yet. The
  *    link ends on `<db>`, while that grant lasts.
+ *  - empty: granted, but `<db>_node` holds no view. The link ends on `<db>`.
+ *  - views: `<db>_node` holds a view. The link stays on `<db>_node`.
  *  - revoked: the account holds no right on either database. The link does
  *    not end on `<db>`: the fall back hides nothing once `<db>` is revoked.
  *
@@ -33,7 +35,7 @@
  */
 
 $case = $argv[1] ?? '';
-if (in_array($case, ['missing', 'denied', 'revoked'], true)) {
+if (in_array($case, ['missing', 'denied', 'empty', 'views', 'revoked'], true)) {
     // The child. Its constants name the database, the account and the log.
     $log = (string)getenv('FALLBACK_LOG');
     ini_set('error_log', $log);
@@ -160,6 +162,21 @@ $admin->exec("CREATE DATABASE `{$db}_node`");
 list($out, $log) = $run('denied', $limited, $limitedPass);
 if (false === strpos($out, 'DB=' . $db . "\n")) {
     $fails[] = "denied: an account not yet granted the node database did not fall back:\n$out\n$log";
+}
+
+// empty: granted, but the node database holds no view (the main server's
+// view build did not run). Every read would fail there, so fall back.
+$admin->exec("GRANT SELECT ON `{$db}_node`.* TO '$limited'@'%'");
+list($out, $log) = $run('empty', $limited, $limitedPass);
+if (false === strpos($out, 'DB=' . $db . "\n")) {
+    $fails[] = "empty: a node database with no view did not fall back:\n$out\n$log";
+}
+// views: once a view is there, the node reads the node database.
+$admin->exec("CREATE TABLE `$db`.`t1` (`id` INT)");
+$admin->exec("CREATE VIEW `{$db}_node`.`t1` AS SELECT `id` FROM `$db`.`t1`");
+list($out, $log) = $run('views', $limited, $limitedPass);
+if (false === strpos($out, 'DB=' . $db . "_node\n")) {
+    $fails[] = "views: a node database with views did not stay on it:\n$out\n$log";
 }
 
 // revoked: no right on either database. The fall back must not reach `<db>`.

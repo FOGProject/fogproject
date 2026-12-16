@@ -42,7 +42,8 @@ the scheduler, the status page and `content.php`.
   exist. A node config names `<db>_node` as `DATABASE_NAME`. If the connection
   cannot use `<db>_node` (an old main server: error 1049, or 1044 for an
   account with no right there, since MySQL does not tell such an account
-  whether the database exists), `PDODB` logs a warning and uses `<db>`. That
+  whether the database exists), or `<db>_node` holds no view yet, `PDODB`
+  logs a warning and uses `<db>`. That
   works only while the grant on `<db>` lasts, so it hides nothing after the
   revoke. A main server on an external database whose account may not create
   `<db>_node` logs the refusal and deploys; the installer prints the grants.
