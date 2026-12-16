@@ -63,6 +63,7 @@ $tokens = [
     'fog_scope_none' => ['none', '[]', null],
     'fog_scope_hwm' => ['hwm', '["hardwaremodel.*","savedfilter.*"]', null],
     'fog_scope_hwm_only' => ['hwmonly', '["hardwaremodel.*"]', null],
+    'fog_scope_hosts' => ['hosts', '["host.*"]', null],
     'fog_scope_future' => ['future', '["host.view"]', $future],
     'fog_scope_expired' => ['expired', null, $past],
 ];
@@ -161,6 +162,55 @@ $t->check(
 );
 $r = $as('fog_scope_hwm', 'POST', '/fog/system/savedfilters', $filter);
 $t->check('row 75: with savedfilter.* in the list it saves (got ' . $r['status'] . ')', 200 === $r['status'] || 201 === $r['status']);
+// A handler's own task type check (Authorization::assertTaskType()): host.*
+// covers host.task, but the list does not name tasktype.4. The task type
+// must exist: tasktype.N is in the scope registry only for a known type.
+$pdo->exec(
+    'INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttDescription`, `ttIcon`, `ttKernel`, `ttKernelArgs`, `ttType`, `ttIsAdvanced`, `ttIsAccess`) '
+    . "VALUES (4, 'Memory Test', 'd', 'icon', 'k', 'a', 'fog', 0, 'both')"
+);
+$r = $as('fog_scope_hosts', 'POST', '/fog/host/1/task', '{"taskTypeID":4}');
+$t->check(
+    'row 75: a task start without tasktype.4 names it (got ' . $r['status'] . ' ' . $wwwAuth($r) . ')',
+    403 === $r['status'] && 'Bearer error="insufficient_scope", scope="tasktype.4"' === $wwwAuth($r)
+);
+// A global saved filter's edit and delete name savedfilter.edit and .delete.
+$pdo->exec(
+    "INSERT INTO `savedFilters` (`sfID`, `sfUserID`, `sfCreatorID`, `sfTable`, `sfName`, `sfValue`, `sfModifiedTime`) "
+    . "VALUES (91, NULL, 1, 'host', 'scoped-everyone', 'x', NOW())"
+);
+$r = $as('fog_scope_hwm_only', 'PUT', '/fog/system/savedfilter/91', '{"name":"renamed"}');
+$t->check(
+    'row 75: a global saved filter edit names savedfilter.edit (got ' . $r['status'] . ' ' . $wwwAuth($r) . ')',
+    403 === $r['status'] && 'Bearer error="insufficient_scope", scope="savedfilter.edit"' === $wwwAuth($r)
+);
+$r = $as('fog_scope_hwm_only', 'DELETE', '/fog/system/savedfilter/91');
+$t->check(
+    'row 75: a global saved filter delete names savedfilter.delete (got ' . $r['status'] . ' ' . $wwwAuth($r) . ')',
+    403 === $r['status'] && 'Bearer error="insufficient_scope", scope="savedfilter.delete"' === $wwwAuth($r)
+);
+// The token HOLDS savedfilter.* but its owner does not: the same 403, and a
+// wider token would not help, so no header.
+foreach (['PUT' => '{"name":"renamed"}', 'DELETE' => ''] as $verb => $body) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $verb,
+        '/fog/system/savedfilter/91',
+        $body,
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_scope_hwm', 'SNAP_PERMS' => 'host.view'],
+        false
+    );
+    $t->check(
+        "row 75: $verb a global filter, token holds savedfilter.* but the owner does not: 403, no header (got "
+        . $r['status'] . ' ' . $wwwAuth($r) . ')',
+        403 === $r['status'] && '' === $wwwAuth($r)
+    );
+}
+$t->check(
+    'row 75: the global filter was left alone',
+    'scoped-everyone' === $pdo->query('SELECT `sfName` FROM `savedFilters` WHERE `sfID` = 91')->fetchColumn()
+);
 // The owner does not hold the permission: a wider token would not help, so
 // it is not a scope miss.
 $r = wsafeRequest(

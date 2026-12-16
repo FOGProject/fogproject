@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
+use FOG\Auth\ScopeMissException;
 use FOG\Auth\SiteScope;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
@@ -5562,10 +5563,14 @@ class Route extends FOGBase
         // bytes and keeps the rest of the sentence.
         $body = $e->getMessage();
         $decoded = json_decode($body, true);
-        // Row 75: a handler's own 403 for a scope its token lacks.
-        $scopeMiss = Authorization::takeScopeMiss();
-        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code) {
-            Authorization::sendScopeHeader($scopeMiss);
+        // Row 75: a handler's own 403 for a scope its token lacks. Not
+        // while re-entered (getList/getItem/asValue): sendResponse() then
+        // throws, and the outer caller may answer something else.
+        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code
+            && $e instanceof ScopeMissException
+            && 0 === self::$_rethrowDepth
+        ) {
+            Authorization::sendScopeHeader($e->getScope());
         }
         self::sendResponse(
             $code,
@@ -5895,11 +5900,13 @@ class Route extends FOGBase
      * other people's filters. Only the global case is a true 403, and it is
      * safe to admit because the filter is visible to the caller anyway.
      *
-     * @param string $error the manager's message
+     * @param string   $error  the manager's message
+     * @param int|null $status the manager's status, or null to derive it
+     * @param string   $action create, edit or delete, for the scope header
      *
      * @return void
      */
-    private static function _filterDenied($error, $status = null, $action = '')
+    private static function _filterDenied($error, $status, $action)
     {
         $code = null !== $status ? $status : (false === stripos($error, 'everyone')
             ? HTTPResponseCodes::HTTP_NOT_FOUND
@@ -5917,11 +5924,12 @@ class Route extends FOGBase
      */
     private static function _filterScopeHeader($code, $action)
     {
-        if (HTTPResponseCodes::HTTP_FORBIDDEN !== (int)$code || '' === (string)$action) {
+        if (HTTPResponseCodes::HTTP_FORBIDDEN !== (int)$code) {
             return;
         }
-        Authorization::noteScopeMiss('savedfilter.' . $action);
-        Authorization::sendScopeHeader(Authorization::takeScopeMiss());
+        Authorization::sendScopeHeader(
+            Authorization::scopeMissFor('savedfilter.' . $action)
+        );
     }
     /**
      * The request body, decoded, for the routes that take JSON.

@@ -1722,14 +1722,40 @@ class Authorization extends FOGBase
     public static function assertPermission($perm, $message = '')
     {
         if (self::refuses($perm)) {
-            self::noteScopeMiss($perm);
-            throw new \Exception(
-                '' !== (string)$message
-                    ? (string)$message
-                    : _('You do not have permission to perform this action.'),
-                HTTPResponseCodes::HTTP_FORBIDDEN
+            $text = '' !== (string)$message
+                ? (string)$message
+                : _('You do not have permission to perform this action.');
+            self::_throwForbidden($text, $perm);
+        }
+    }
+    /**
+     * Throws the 403 for a refused permission (scorecard row 75).
+     *
+     * The scope rides on the exception when a token's scope list is the
+     * reason, so a later, unrelated 403 cannot pick it up.
+     * ScopeMissException is an \Exception, so every existing catch still
+     * matches; the message and code are the same either way.
+     *
+     * @param string   $text   the refusal the user reads
+     * @param string   $perm   the permission that was refused
+     * @param int|null $userID the user the check was about; null is the
+     *                         acting user
+     *
+     * @throws \Exception always
+     *
+     * @return void
+     */
+    private static function _throwForbidden($text, $perm, $userID = null)
+    {
+        $scope = self::scopeMissFor($perm, $userID);
+        if (null !== $scope) {
+            throw new ScopeMissException(
+                $text,
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                $scope
             );
         }
+        throw new \Exception($text, HTTPResponseCodes::HTTP_FORBIDDEN);
     }
     /**
      * Does the current user lack a permission? Records the refusal if so.
@@ -2560,7 +2586,11 @@ class Authorization extends FOGBase
                 self::_auditGate($need, Audit::DENIED, 'api', $class, $id);
                 // Scorecard row 75: a scope miss when the owner holds $need
                 // and the token's scope list does not name it. An owner
-                // without it is not: a wider token would not help.
+                // without it is not: a wider token would not help. An agent.*
+                // scope must be named in the token's list (a bare "*" does
+                // not grant it, see _boundTokenHoldsScope()), which can()
+                // does not model, so the owner's list is read directly here,
+                // not through _deniedByScopeList().
                 self::_sendForbidden(
                     self::covers(self::ownerPermissions(TokenScope::boundOwner()), $need)
                         ? $need
@@ -2680,38 +2710,33 @@ class Authorization extends FOGBase
         return !(TokenScope::isClientToken() && APIToken::isScopeExcluded($scope));
     }
     /**
-     * The scope a handler's own 403 missed, for Route to name (row 75).
+     * The scope a refusal of $perm missed, or null when it is not a scope miss.
      *
-     * @var string|null
-     */
-    private static $_scopeMiss = null;
-    /**
-     * Records a refusal a handler is about to answer 403 for itself.
+     * It is a scope miss only when the current request is refused the
+     * permission AND the token's scope list is the reason (see
+     * _deniedByScopeList()). The scope rides on the exception
+     * assertPermission() and assertTaskType() throw, so Route::_sendCaught()
+     * reads it from the exception it caught and never from earlier state.
      *
-     * assertPermission() and assertTaskType() throw, and the router answers
-     * the 403 (Route::_sendCaught()). Neither knows the other, so the scope
-     * is kept here until the router takes it. Only a scope-list refusal is
-     * kept (see _deniedByScopeList()).
-     *
-     * @param string $perm the permission refused
-     *
-     * @return void
-     */
-    public static function noteScopeMiss($perm)
-    {
-        self::$_scopeMiss = self::_deniedByScopeList($perm) ? (string)$perm : null;
-    }
-    /**
-     * Takes, and clears, the scope noteScopeMiss() kept.
+     * @param string   $perm   the permission refused
+     * @param int|null $userID the user the check was for (default: current)
      *
      * @return string|null
      */
-    public static function takeScopeMiss()
+    public static function scopeMissFor($perm, $userID = null)
     {
-        $scope = self::$_scopeMiss;
-        self::$_scopeMiss = null;
+        // The scope list is bound to one owner: a check for another user is
+        // not about the token.
+        if (null !== $userID
+            && (int)$userID !== (int)TokenScope::boundOwner()
+        ) {
+            return null;
+        }
+        if (self::can($perm) || !self::_deniedByScopeList($perm)) {
+            return null;
+        }
 
-        return $scope;
+        return (string)$perm;
     }
     /**
      * Names a missed scope (RFC 6750 section 3.1, scorecard row 75).
@@ -4415,15 +4440,14 @@ class Authorization extends FOGBase
             $subject,
             (int)$id
         );
-        self::noteScopeMiss('tasktype.' . $typeID);
         $names = self::taskTypeNames();
-        throw new \Exception(
-            sprintf(
-                _('You do not have permission to start %s tasks.'),
-                $names[$typeID] ?? sprintf(_('task type %d'), $typeID)
-            ),
-            HTTPResponseCodes::HTTP_FORBIDDEN
+        $text = sprintf(
+            _('You do not have permission to start %s tasks.'),
+            $names[$typeID] ?? sprintf(_('task type %d'), $typeID)
         );
+        // Row 75: the scope only for the token's own owner (see
+        // scopeMissFor()).
+        self::_throwForbidden($text, 'tasktype.' . $typeID, $userID);
     }
     /**
      * Remove every rolePermissions row belonging to a node namespace.
