@@ -1087,7 +1087,7 @@ $fakeDb->responder = function ($sql, $params) use (&$dbLog) {
     }
     return null;
 };
-$wantedSeam = new ReflectionMethod(BootFileMirror::class, '_io');
+$wantedSeam = new \ReflectionMethod(BootFileMirror::class, '_io');
 $wantedSeam->setAccessible(true);
 $rows = $wantedSeam->invoke(null)['wanted']([11]);
 usort($rows, function ($a, $b) {

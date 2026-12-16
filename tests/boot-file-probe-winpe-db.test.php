@@ -101,7 +101,7 @@ $pdo->exec("INSERT INTO `pxeMenu` (`pxeName`) VALUES ('plain')");
 $pdo->exec('INSERT INTO `nfsGroupMembers` (`ngmID`) VALUES (3), (4)');
 
 // --- the wanted set -----------------------------------------------------
-$wantedWinpe = new ReflectionMethod(BootFileProbe::class, '_wantedWinpe');
+$wantedWinpe = new \ReflectionMethod(BootFileProbe::class, '_wantedWinpe');
 $wantedWinpe->setAccessible(true);
 $got = $wantedWinpe->invoke(null);
 $t->check(
