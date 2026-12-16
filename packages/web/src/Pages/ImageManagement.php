@@ -1125,18 +1125,21 @@ class ImageManagement extends FOGPage
         // The two confirmations of a stuck landing (#2961). They ship empty:
         // fog.image.edit.js fills the text and the group from the page's
         // own answer, and shows the buttons only when the landing is stuck.
-        echo $this->_newestCopyModal(
-            'image-newest-confirm-modal',
-            _('Confirm branch copy'),
-            'image-newest-confirm-send',
-            'btn btn-primary float-end'
-        );
-        echo $this->_newestCopyModal(
-            'image-newest-primary-modal',
-            _('Use primary copy'),
-            'image-newest-primary-send',
-            'btn btn-danger float-end'
-        );
+        // Only a user with image.edit gets them.
+        if (Authorization::can('image.edit')) {
+            echo $this->_newestCopyModal(
+                'image-newest-confirm-modal',
+                _('Confirm branch copy'),
+                'image-newest-confirm-send',
+                'btn btn-primary float-end'
+            );
+            echo $this->_newestCopyModal(
+                'image-newest-primary-modal',
+                _('Use primary copy'),
+                'image-newest-primary-send',
+                'btn btn-danger float-end'
+            );
+        }
     }
     /**
      * One confirmation modal of a stuck landing: a title, an empty text and
@@ -2224,32 +2227,12 @@ class ImageManagement extends FOGPage
      */
     public function confirmnewestcopyPost()
     {
-        $this->_generationSub(
+        $this->_newestCopyAction(
             _('Confirm Branch Copy Failed'),
-            function ($Image, $id) {
-                $group = $this->_postedGroupID();
-                if (!ImageSource::confirmLanding($id, $group)) {
-                    throw new \Exception(
-                        _('The landing is not stuck any more. Nothing changed.'),
-                        HTTPResponseCodes::HTTP_CONFLICT
-                    );
-                }
-                Audit::record(
-                    self::_newestCopyAuditRow(
-                        Audit::IMAGE_NEWEST_COPY_CONFIRMED,
-                        $id,
-                        $Image->get('name'),
-                        $group
-                    )
-                );
-                return [
-                    HTTPResponseCodes::HTTP_SUCCESS,
-                    [
-                        'title' => _('Branch Copy Confirmed'),
-                        'msg' => _('The branch copy is the newest copy. It hands back after the primary group has it.')
-                    ]
-                ];
-            }
+            [ImageSource::class, 'confirmLanding'],
+            Audit::IMAGE_NEWEST_COPY_CONFIRMED,
+            _('Branch Copy Confirmed'),
+            _('The branch copy is the newest copy. It hands back after the primary group has it.')
         );
     }
     /**
@@ -2262,11 +2245,39 @@ class ImageManagement extends FOGPage
      */
     public function useprimarycopyPost()
     {
-        $this->_generationSub(
+        $this->_newestCopyAction(
             _('Use Primary Copy Failed'),
-            function ($Image, $id) {
+            [ImageSource::class, 'usePrimaryCopy'],
+            Audit::IMAGE_NEWEST_COPY_PRIMARY_USED,
+            _('Primary Copy Restored'),
+            _('The primary group\'s copy is the newest copy again.')
+        );
+    }
+    /**
+     * One stuck-landing action: the ImageSource call, the audit row, the
+     * answer. The call is conditional: it changes nothing, and answers 409,
+     * once the landing is no longer stuck on the posted group.
+     *
+     * @param string   $failTitle The title of a failure.
+     * @param callable $action    The ImageSource call (image, group): bool.
+     * @param string   $auditType The Audit type of the success.
+     * @param string   $title     The title of the success.
+     * @param string   $msg       The message of the success.
+     *
+     * @return void
+     */
+    private function _newestCopyAction(
+        $failTitle,
+        callable $action,
+        $auditType,
+        $title,
+        $msg
+    ) {
+        $this->_generationSub(
+            $failTitle,
+            function ($Image, $id) use ($action, $auditType, $title, $msg) {
                 $group = $this->_postedGroupID();
-                if (!ImageSource::usePrimaryCopy($id, $group)) {
+                if (!$action($id, $group)) {
                     throw new \Exception(
                         _('The landing is not stuck any more. Nothing changed.'),
                         HTTPResponseCodes::HTTP_CONFLICT
@@ -2274,7 +2285,7 @@ class ImageManagement extends FOGPage
                 }
                 Audit::record(
                     self::_newestCopyAuditRow(
-                        Audit::IMAGE_NEWEST_COPY_PRIMARY_USED,
+                        $auditType,
                         $id,
                         $Image->get('name'),
                         $group
@@ -2282,10 +2293,7 @@ class ImageManagement extends FOGPage
                 );
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    [
-                        'title' => _('Primary Copy Restored'),
-                        'msg' => _('The primary group\'s copy is the newest copy again.')
-                    ]
+                    ['title' => $title, 'msg' => $msg]
                 ];
             }
         );
@@ -3479,7 +3487,9 @@ class ImageManagement extends FOGPage
                     $newest
                 )
         ];
-        if (null !== $stuck) {
+        // The two actions need image.edit, as the sub that does them does.
+        // A viewer gets the marker and nothing to click.
+        if (null !== $stuck && Authorization::can('image.edit')) {
             $answer['stuck'] = [
                 'group' => $stuck['group'],
                 'confirmLabel' => _('Confirm branch copy'),

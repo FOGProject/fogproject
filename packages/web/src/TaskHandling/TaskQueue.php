@@ -1253,8 +1253,7 @@ class TaskQueue extends TaskingElement
             // copy (ImageSource, ADR 0060).
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
-            $promotedFrom = null;
-            $promotedFlag = 0;
+            $promoted = null;
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
@@ -1288,7 +1287,7 @@ class TaskQueue extends TaskingElement
             if (!Outbox::transition(
                 $this->Task,
                 Outbox::TASK_COMPLETED,
-                function () use ($isCapture, $landGroup, &$promotedFrom, &$promotedFlag) {
+                function () use ($isCapture, $landGroup, &$promoted) {
                     $saved = $this->Task->save();
                     // The newest-copy flag is written in the transaction that
                     // completes the capture task, so a task is never Complete
@@ -1296,10 +1295,9 @@ class TaskQueue extends TaskingElement
                     // task that did not complete (#2961). A throw rolls both
                     // back.
                     if ($saved && $isCapture) {
-                        $promotedFrom = ImageSource::promote(
+                        $promoted = ImageSource::promote(
                             (int)$this->Image->get('id'),
-                            $landGroup,
-                            $promotedFlag
+                            $landGroup
                         );
                     }
                     return $saved;
@@ -1321,13 +1319,13 @@ class TaskQueue extends TaskingElement
                     // while it is still what promote() left (#2961). A
                     // failure here is logged and does not stop the task
                     // from being put back.
-                    if (null !== $promotedFrom) {
+                    if (null !== $promoted) {
                         try {
                             ImageSource::revert(
                                 (int)$this->Image->get('id'),
-                                $promotedFrom,
+                                $promoted['group'],
                                 $landGroup,
-                                $promotedFlag
+                                $promoted['flag']
                             );
                         } catch (\Throwable $revertError) {
                             self::logFault(
@@ -1380,7 +1378,7 @@ class TaskQueue extends TaskingElement
                 // flag moved, so replication does not copy it (#2961).
                 // Untranslated, as for the other PARTIAL texts of this file
                 // (ADR 0021).
-                if (null === $promotedFrom) {
+                if (null === $promoted) {
                     Audit::markOutcome(
                         Audit::PARTIAL,
                         sprintf(

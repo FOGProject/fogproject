@@ -247,7 +247,7 @@ final class ReplicateItemsHarness
             // in tests/image-source-db.test.php).
             . "    public static \$landing = [];\n"
             // \$stuck[image] is the row stuckLanding() answers (group, name,
-            // node, ip, since). Absent: no stuck landing. The SQL runs in
+            // node, since). Absent: no stuck landing. The SQL runs in
             // tests/image-source-db.test.php.
             . "    public static \$stuck = [];\n"
             . "    public static function stuckLanding(int \$i) { return self::\$stuck[\$i] ?? null; }\n"

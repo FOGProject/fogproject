@@ -124,7 +124,7 @@ $t->check(
 $t->check('1c: an image with no id: every group is a source', ImageSource::isSource(2, 0));
 $t->check('1d: an image with no group has source 0', 0 === ImageSource::sourceGroupID(99));
 
-$t->check('2: promote(2) returns 0 (nothing was flagged)', 0 === ImageSource::promote(1, 2));
+$t->check('2: promote(2) returns group 0, flag 0 (nothing was flagged)', ['group' => 0, 'flag' => 0] === ImageSource::promote(1, 2));
 $t->check('2b: group 2 is the only flagged row, and it is 2 (landing)', [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(1)));
 $t->check(
     '2c: the source is group 2, and not the primary group',
@@ -134,9 +134,9 @@ $t->check(
     '2d: Image::isReplicationSource() follows it',
     Image::isReplicationSource(2, 1) && !Image::isReplicationSource(1, 1)
 );
-$t->check('3: promote(3) returns the group that held the flag (2)', 2 === ImageSource::promote(1, 3));
+$t->check('3: promote(3) returns the group that held the flag (2), at flag 2', ['group' => 2, 'flag' => 2] === ImageSource::promote(1, 3));
 $t->check('3b: the flag moved: group 3 only', [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1)));
-$t->check('4: promote(primary) returns 3 and clears every flag', 3 === ImageSource::promote(1, 1));
+$t->check('4: promote(primary) returns group 3 and clears every flag', 3 === (ImageSource::promote(1, 1)['group'] ?? null));
 $t->check(
     '4b: the source is the primary group again, with no flag set',
     [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(1)) && 1 === ImageSource::sourceGroupID(1)
@@ -173,7 +173,7 @@ $t->check(
     '7: the primary group changes to 3: the flag stays on group 2 and the source is still 2',
     2 === ImageSource::sourceGroupID(1) && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(1))
 );
-$t->check('7b: promote(3) is now the primary group: it clears the flag', 2 === ImageSource::promote(1, 3)
+$t->check('7b: promote(3) is now the primary group: it clears the flag', 2 === (ImageSource::promote(1, 3)['group'] ?? null)
     && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(1)));
 $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = (`igaStorageGroupID` = 1) WHERE `igaImageID` = 1');
 
@@ -191,43 +191,40 @@ ImageSource::promote(1, 1);
 
 // --- revert ----------------------------------------------------------------
 $prev = ImageSource::promote(1, 2);
-$t->check('10: revert puts back the flag that promote replaced (none)', true === ImageSource::revert(1, (int)$prev, 2)
+$t->check('10: revert puts back the flag that promote replaced (none)', true === ImageSource::revert(1, (int)$prev['group'], 2, (int)$prev['flag'])
     && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(1)));
 ImageSource::promote(1, 3);
 ImageSource::landed(1, 3);
-$flag = 0;
-$prev = ImageSource::promote(1, 2, $flag);
-$t->check('10b: promote returned 3, and its previous flag 1 (landed)', 3 === $prev && 1 === $flag);
-$t->check('10c (*): revert puts a landed flag back on 3 as landed (1)', true === ImageSource::revert(1, 3, 2, $flag)
+$prev = ImageSource::promote(1, 2);
+$t->check('10b: promote returned 3, and its previous flag 1 (landed)', ['group' => 3, 'flag' => 1] === $prev);
+$t->check('10c (*): revert puts a landed flag back on 3 as landed (1)', true === ImageSource::revert(1, 3, 2, $prev['flag'])
     && [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1)));
 $since = $pdo->query('SELECT `igaNewestSince` FROM `imageGroupAssoc` WHERE `igaImageID` = 1 AND `igaStorageGroupID` = 3')->fetchColumn();
 $t->check('10c2: a restored 1 has no igaNewestSince', null === $since || false === $since);
 // A previous 2 stays 2, and its clock restarts.
 ImageSource::promote(1, 3);
-$flag = 0;
-$prev = ImageSource::promote(1, 2, $flag);
-$t->check('10c3: promote reports the previous flag 2 (landing)', 3 === $prev && 2 === $flag);
-$t->check('10c4 (*): revert puts a landing flag back on 3 as landing (2), with a time', true === ImageSource::revert(1, 3, 2, $flag)
+$prev = ImageSource::promote(1, 2);
+$t->check('10c3: promote reports the previous flag 2 (landing)', ['group' => 3, 'flag' => 2] === $prev);
+$t->check('10c4 (*): revert puts a landing flag back on 3 as landing (2), with a time', true === ImageSource::revert(1, 3, 2, $prev['flag'])
     && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1))
     && 1 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaImageID` = 1 AND `igaNewest` = 2 AND `igaNewestSince` IS NOT NULL')->fetchColumn());
-$t->check('10c5: revert with no previous flag given writes 2, the safe side', (function () use ($flags) {
+$t->check('10c5: revert with previous flag 0 writes 2, the safe side', (function () use ($flags) {
     ImageSource::landed(1, 3);
     ImageSource::promote(1, 2);
-    return true === ImageSource::revert(1, 3, 2) && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1));
+    return true === ImageSource::revert(1, 3, 2, 0) && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1));
 })());
 // Another capture landed since: the flag is not ours any more.
 ImageSource::promote(1, 2);
 ImageSource::promote(1, 3);
 $t->check(
     '10d: revert is conditional: a later capture keeps its flag',
-    false === ImageSource::revert(1, 0, 2) && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1))
+    false === ImageSource::revert(1, 0, 2, 0) && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1))
 );
 // A promote into the primary group left no flag. Revert restores the old one.
 ImageSource::landed(1, 3);
-$flag = 0;
-$prev = ImageSource::promote(1, 1, $flag);
-$t->check('10e: promote(primary) returned 3 with flag 1', 3 === $prev && 1 === $flag);
-$t->check('10f (*): revert of a primary promote restores the flag on 3 as landed (1)', true === ImageSource::revert(1, 3, 1, $flag)
+$prev = ImageSource::promote(1, 1);
+$t->check('10e: promote(primary) returned 3 with flag 1', ['group' => 3, 'flag' => 1] === $prev);
+$t->check('10f (*): revert of a primary promote restores the flag on 3 as landed (1)', true === ImageSource::revert(1, 3, 1, $prev['flag'])
     && [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1)));
 ImageSource::promote(1, 1);
 $t->check('10g: promote(primary) clears the time of every row', 0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaImageID` = 1 AND `igaNewestSince` IS NOT NULL')->fetchColumn());
@@ -472,7 +469,7 @@ $stuck = ImageSource::stuckLanding(9);
 $t->check(
     '18d (*): a 2 of 16 minutes with no capture is stuck, with the group, its name and its master',
     is_array($stuck) && 2 === $stuck['group'] && 'group2' === $stuck['name'] && 'node21' === $stuck['node']
-        && '10.0.0.21' === $stuck['ip'] && '' !== $stuck['since'] && [9] === ImageSource::stuckLandingImageIDs()
+        && !array_key_exists('ip', $stuck) && '' !== $stuck['since'] && [9] === ImageSource::stuckLandingImageIDs()
 );
 $newTask(9, 21, TaskType::CAPTURE, $queued, 1);
 $t->check('18e (*): a capture pending for the image lifts it', null === ImageSource::stuckLanding(9) && [] === ImageSource::stuckLandingImageIDs());

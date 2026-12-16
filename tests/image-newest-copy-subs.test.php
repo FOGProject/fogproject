@@ -51,7 +51,7 @@ $page = (string)file_get_contents(
  */
 function methodBody($page, $name)
 {
-    $start = strpos($page, 'public function ' . $name . '(');
+    $start = strpos($page, 'function ' . $name . '(');
     if (false === $start) {
         return '';
     }
@@ -76,16 +76,43 @@ foreach (['confirmnewestcopy' => 'confirmLanding', 'useprimarycopy' => 'usePrima
     );
     $post = methodBody($page, $sub . 'Post');
     $t->check(
-        "{$sub}Post runs in _generationSub (auth, CSRF, scope)",
-        false !== strpos($post, '$this->_generationSub(')
-    );
-    $t->check(
-        "{$sub}Post calls ImageSource::$work, answers 409 when nothing changed, and records an audit row",
-        false !== strpos($post, "ImageSource::$work(")
-        && false !== strpos($post, 'HTTP_CONFLICT')
-        && false !== strpos($post, 'Audit::record(')
+        "{$sub}Post hands ImageSource::$work to the one shared action",
+        false !== strpos($post, "[ImageSource::class, '$work']")
+        && false !== strpos($post, '$this->_newestCopyAction(')
     );
 }
+$action = methodBody($page, '_newestCopyAction');
+$t->check(
+    'the shared action runs in _generationSub (auth, CSRF, scope)',
+    false !== strpos($action, '$this->_generationSub(')
+);
+$t->check(
+    'the shared action calls the ImageSource method, answers 409 when nothing changed, and records an audit row',
+    false !== strpos($action, '$action($id, $group)')
+    && false !== strpos($action, 'HTTP_CONFLICT')
+    && false !== strpos($action, 'Audit::record(')
+);
+
+// 5. The actions are shown only to a user with image.edit. The page's
+// answer is built under image.view, so the check sits where the answer and
+// the modals are built, not only on the sub.
+$answerSrc = methodBody($page, 'getImagePrimaryStoragegroups');
+$t->check(
+    "the page's answer carries `stuck` only for image.edit, and the badge text for every viewer",
+    1 === preg_match(
+        "/if \(null !== \\\$stuck && Authorization::can\('image\.edit'\)\) \{\s*\\\$answer\['stuck'\]/",
+        $answerSrc
+    )
+    && false !== strpos($answerSrc, "_('Newest copy: %s (landing not confirmed)')")
+);
+$modals = substr($page, (int)strpos($page, "// The two confirmations of a stuck landing"), 1100);
+$t->check(
+    'both confirmation modals are echoed only under image.edit',
+    1 === preg_match(
+        "/Authorization::can\('image\.edit'\)\) \{\s*echo \\\$this->_newestCopyModal\(\s*'image-newest-confirm-modal'.*'image-newest-primary-modal'/s",
+        $modals
+    )
+);
 $t->check(
     '_generationSub checks auth and CSRF first',
     1 === preg_match(

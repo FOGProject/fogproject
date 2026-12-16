@@ -381,20 +381,17 @@ class ImageSource extends FOGBase
      * moved and the generation is saved. Runs in the transaction that
      * completes the capture task.
      *
-     * @param int $imageID      The image.
-     * @param int $groupID      The group the capture landed in.
-     * @param int $previousFlag Out: the flag value (1 or 2) the previous
-     *                          group had, 0 when none. revert() takes it.
+     * @param int $imageID The image.
+     * @param int $groupID The group the capture landed in.
      *
-     * @return int|null The group that held the flag before (0 for none), or
-     *                  null when the image is not in that group. In that case
-     *                  nothing changed.
+     * @return array|null group (the group that held the flag before, 0 for
+     *                    none) and flag (the value, 1 or 2, that group had,
+     *                    0 when none). revert() takes both. Null when the
+     *                    image is not in that group. In that case nothing
+     *                    changed.
      */
-    public static function promote(
-        int $imageID,
-        int $groupID,
-        int &$previousFlag = 0
-    ): ?int {
+    public static function promote(int $imageID, int $groupID): ?array
+    {
         $previousFlag = 0;
         $rows = self::_rows($imageID);
         $found = false;
@@ -421,7 +418,7 @@ class ImageSource extends FOGBase
                 [],
                 [':image' => $imageID]
             );
-            return $previous;
+            return ['group' => $previous, 'flag' => $previousFlag];
         }
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = '
@@ -435,7 +432,7 @@ class ImageSource extends FOGBase
                 ':image' => $imageID
             ]
         );
-        return $previous;
+        return ['group' => $previous, 'flag' => $previousFlag];
     }
     /**
      * The capture has landed: turn the landing flag into a landed one.
@@ -473,9 +470,9 @@ class ImageSource extends FOGBase
      * left. A capture of the same image that landed since keeps its flag.
      *
      * @param int $imageID      The image.
-     * @param int $previous     What promote() returned.
+     * @param int $previous     The group promote() returned.
      * @param int $promoted     The group promote() was given.
-     * @param int $previousFlag The flag value promote() reported for the
+     * @param int $previousFlag The flag value promote() returned for the
      *                          previous group. Any value but 1 is written
      *                          as 2, the safe side.
      *
@@ -485,7 +482,7 @@ class ImageSource extends FOGBase
         int $imageID,
         int $previous,
         int $promoted,
-        int $previousFlag = 2
+        int $previousFlag
     ): bool {
         $rows = self::_rows($imageID);
         $expected = $promoted === self::_primary($rows) ? 0 : $promoted;
@@ -580,9 +577,9 @@ class ImageSource extends FOGBase
      * @param int $imageID The image.
      *
      * @return array|null group (id), name (group name), node (the name of
-     *                    the group's master node), ip (its address) and
-     *                    since (database time of the 2), null when the image
-     *                    has no stuck landing.
+     *                    the group's master node) and since (database time
+     *                    of the 2), null when the image has no stuck
+     *                    landing.
      */
     public static function stuckLanding(int $imageID): ?array
     {
@@ -594,11 +591,7 @@ class ImageSource extends FOGBase
             . '(SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE '
             . '`ngmGroupID` = `imageGroupAssoc`.`igaStorageGroupID` '
             . 'AND `ngmIsMasterNode` = \'1\' ORDER BY `ngmID` LIMIT 1) '
-            . 'AS `node`, '
-            . '(SELECT `ngmHostname` FROM `nfsGroupMembers` WHERE '
-            . '`ngmGroupID` = `imageGroupAssoc`.`igaStorageGroupID` '
-            . 'AND `ngmIsMasterNode` = \'1\' ORDER BY `ngmID` LIMIT 1) '
-            . 'AS `ip` '
+            . 'AS `node` '
             . 'FROM `imageGroupAssoc` WHERE `imageGroupAssoc`.`igaImageID` = '
             . ':image AND ' . self::_stuckCondition() . ' LIMIT 1',
             [],
@@ -611,7 +604,6 @@ class ImageSource extends FOGBase
             'group' => (int)$rows[0]['gid'],
             'name' => (string)$rows[0]['gname'],
             'node' => (string)$rows[0]['node'],
-            'ip' => (string)$rows[0]['ip'],
             'since' => (string)$rows[0]['since']
         ];
     }
