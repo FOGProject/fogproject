@@ -168,13 +168,42 @@ fi
 # The master's chain counts on a storage node only. A normal server whose leaf
 # chains only to some .nodeChain.pem is still not using its own CA.
 node_env; FOG_install_type=N
-out=$(_detectExternalCertManagement) && ok "N2: a normal server does not read .nodeChain.pem" \
-    || bad "N2: a normal server accepted a leaf through .nodeChain.pem"
+out=$(_detectExternalCertManagement) && [[ $out == *"does not chain"* ]] \
+    && ok "N2: a normal server does not read .nodeChain.pem" \
+    || bad "N2: a normal server accepted a leaf through .nodeChain.pem (got '$out')"
 # A foreign leaf on a storage node is still foreign.
 node_env; FOG_install_type=S
 PKI_web_vhost_cert="$WORK/ssl/leaf-foreign.pem"
-out=$(_detectExternalCertManagement) && ok "N3: fires on a foreign leaf on a storage node" \
-    || bad "N3: missed a foreign leaf on a storage node"
+out=$(_detectExternalCertManagement) && [[ $out == *"does not chain"* ]] \
+    && ok "N3: fires on a foreign leaf on a storage node" \
+    || bad "N3: missed a foreign leaf on a storage node (got '$out')"
+
+# N4/D5: an EXPIRED FOG-issued leaf is still FOG's. It is the one FOG most
+# needs to re-issue, so calling it foreign would stop that. openssl x509
+# -not_before/-not_after are needed to make one; an older openssl skips these.
+if openssl x509 -req -in "$WORK/master/leaf.csr" -CA "$WORK/master/int.pem" -CAkey "$WORK/master/int.key" \
+        -not_before 20200101000000Z -not_after 20200201000000Z \
+        -out "$WORK/ssl/nodeleaf-expired.pem" >/dev/null 2>&1 \
+    && openssl x509 -req -in "$WORK/ssl/leaf.csr" -CA "$WORK/ssl/ca.pem" -CAkey "$WORK/ssl/ca.key" \
+        -not_before 20200101000000Z -not_after 20200201000000Z \
+        -out "$WORK/ssl/leaf-expired.pem" >/dev/null 2>&1; then
+    node_env; FOG_install_type=S
+    PKI_web_vhost_cert="$WORK/ssl/nodeleaf-expired.pem"
+    if out=$(_detectExternalCertManagement); then
+        bad "N4: fired on a storage node's EXPIRED master-issued leaf ($out)"
+    else
+        ok "N4: stays quiet on a storage node's expired master-issued leaf"
+    fi
+    reset_env; unset FOG_install_type
+    PKI_web_vhost_cert="$WORK/ssl/leaf-expired.pem"
+    if out=$(_detectExternalCertManagement); then
+        bad "D5: fired on an EXPIRED FOG-issued leaf ($out)"
+    else
+        ok "D5: stays quiet on an expired FOG-issued leaf"
+    fi
+else
+    echo "  skip  N4/D5: this openssl cannot back-date a certificate"
+fi
 unset FOG_install_type
 
 # E. Already pointed elsewhere -- the caller skips detection entirely, so an
