@@ -178,6 +178,39 @@ class BfmFakeSsh
     }
 }
 
+/**
+ * A session for the WinPE path: lstat reports the real mode (a symlink is a
+ * link), mkdir makes a real directory, and the unlink can be made to fail.
+ */
+class BfmWinpeSsh extends BfmFakeSsh
+{
+    public $unlinkFails = false;
+    public $mkdirs = [];
+
+    public function sftp_lstat($path)
+    {
+        $this->log[] = 'lstat';
+        clearstatcache(true, $path);
+        $s = @lstat($path);
+        return false === $s ? false : ['size' => $s['size'], 'mode' => $s['mode']];
+    }
+
+    public function sftp_mkdir($dir, $mode = 0777, $recursive = false)
+    {
+        $this->log[] = 'mkdir';
+        $this->mkdirs[] = $dir;
+        $ok = @mkdir($dir);
+        $ok && chmod($dir, $mode);
+        return $ok;
+    }
+
+    public function unlinkFile($path)
+    {
+        $this->log[] = 'unlink';
+        return !$this->unlinkFails && @unlink($path);
+    }
+}
+
 $t = new FogChecks();
 $eq = function ($label, $want, $got) use ($t) {
     return $t->check(
@@ -796,6 +829,282 @@ BootFileMirror::mirror(function () {
 $eq('two mirrors: this run\'s temp file was never the other\'s', 1, $seenTemps);
 $eq('two mirrors: the file is whole and correct', $bodies['bzImage'], file_get_contents($dir . '/bzImage'));
 $eq('two mirrors: no temporary file left', ['bzImage'], $listing($dir));
+
+// --- WinPE media on a node (#2914, E2) -----------------------------------------
+// Only the SSH session, the download, the free space and the database are fake.
+// The pass, swapIn(), the directory checks and WinpeStore::path() are real.
+use FOG\Util\WinpeStore;
+
+$wpBodies = ['bcd' => 'regf-bcd-bytes', 'sdi' => '$SDI0001-bytes', 'wim' => "MSWIM\0\0\0-wim-bytes"];
+$wpRow = function (int $id, string $key, ?string $body = null, string $role = 'winpe') use ($wpBodies, $sha) {
+    return [
+        'name' => 'winpe/' . $id . '/' . WinpeStore::FILENAMES[$key],
+        'sha' => $sha($body ?? $wpBodies[$key]),
+        'role' => $role,
+        'size' => strlen($body ?? $wpBodies[$key]),
+    ];
+};
+$wpAll = function (int $id) use ($wpRow) {
+    return [$wpRow($id, 'bcd'), $wpRow($id, 'sdi'), $wpRow($id, 'wim')];
+};
+/**
+ * $prep($base) builds the node's folder; $serve maps a URL path to bytes.
+ */
+$wp = function (callable $prep, array $rows, $ssh = null, array $serve = null, array $over = []) use ($root, $wpBodies, $pinSeam) {
+    $base = $root . '/wp' . bin2hex(random_bytes(4));
+    mkdir($base, 0755);
+    $prep($base);
+    $ssh = $ssh ?? new BfmWinpeSsh();
+    $serve = $serve ?? [
+        'winpe/1/bcd' => $wpBodies['bcd'],
+        'winpe/1/boot.sdi' => $wpBodies['sdi'],
+        'winpe/1/boot.wim' => $wpBodies['wim'],
+    ];
+    $log = ['fetch' => [], 'to' => [], 'say' => [], 'ssh' => $ssh, 'base' => $base];
+    $io = $over + [
+        'pin' => $pinSeam,
+        'newSsh' => function () use ($ssh) {
+            return $ssh;
+        },
+        'localNodes' => function () {
+            return [['id' => 11, 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.2', 'port' => 22]];
+        },
+        'wanted' => function () use ($rows) {
+            return $rows;
+        },
+        'dir' => function () use ($base) {
+            return $base;
+        },
+        'winpeBase' => function () use ($base) {
+            return $base;
+        },
+        'baseUrl' => function () {
+            return 'https://10.0.0.1/fog/service/ipxe/';
+        },
+        'stageUrl' => function ($s, $path) {
+            return $path;
+        },
+        'freeSpace' => function () {
+            return 1.0e15;
+        },
+        'fetch' => function ($url, $to) use (&$log, $serve) {
+            $log['fetch'][] = $url;
+            $log['to'][] = $to;
+            $key = substr($url, strlen('https://10.0.0.1/fog/service/ipxe/'));
+            if (!array_key_exists($key, $serve)) {
+                throw new \RuntimeException('HTTP 404');
+            }
+            file_put_contents($to, $serve[$key]);
+        },
+    ];
+    $log['counts'] = BootFileMirror::mirror(
+        function ($l) use (&$log) {
+            $log['say'][] = $l;
+        },
+        $io
+    );
+    return $log;
+};
+$mkWinpe = function ($base) {
+    mkdir($base . '/winpe', 0755);
+};
+$sayAll = function ($r) {
+    return implode("\n", $r['say']);
+};
+
+// A new media: the folder is made 0755, each file goes to WinpeStore::path().
+$r = $wp($mkWinpe, $wpAll(1));
+$b = $r['base'];
+$eq(
+    'winpe: the three files land exactly at WinpeStore::path()',
+    [$wpBodies['bcd'], $wpBodies['sdi'], $wpBodies['wim']],
+    [
+        file_get_contents(WinpeStore::path($b, 1, 'bcd')),
+        file_get_contents(WinpeStore::path($b, 1, 'sdi')),
+        file_get_contents(WinpeStore::path($b, 1, 'wim')),
+    ]
+);
+$eq('winpe: nothing else is in the media folder', ['bcd', 'boot.sdi', 'boot.wim'], $listing($b . '/winpe/1'));
+$eq('winpe: the missing <id> folder was made once, mode 0755', [[$b . '/winpe/1'], '0755'], [$r['ssh']->mkdirs, substr(sprintf('%o', fileperms($b . '/winpe/1')), -4)]);
+$eq('winpe: the files are mode 0644', '0644', substr(sprintf('%o', fileperms(WinpeStore::path($b, 1, 'wim'))), -4));
+$eq('winpe: the slash in the URL is kept, not %2F', 'https://10.0.0.1/fog/service/ipxe/winpe/1/boot.wim', $r['fetch'][2] ?? '');
+$eq('winpe: counted as downloaded', [3, 0], [$r['counts']['downloaded'], $r['counts']['failed']]);
+$stageOk = true;
+foreach ($r['to'] as $to) {
+    $stageOk = $stageOk && 0 === strpos($to, $b . '/winpe/1/') && 1 === preg_match('/\.fogupload-[0-9a-f]{12}$/', $to);
+}
+$eq('winpe: the download is staged in the target folder as <file>.fogupload-<12 hex>, not /tmp', true, $stageOk);
+
+// A correct copy is not downloaded again; the rehash is the proof.
+$r = $wp(function ($base) use ($wpBodies) {
+    mkdir($base . '/winpe/1', 0755, true);
+    file_put_contents($base . '/winpe/1/bcd', $wpBodies['bcd']);
+}, [$wpRow(1, 'bcd')]);
+$eq('winpe: a correct copy needs no download', [], $r['fetch']);
+
+// A stale copy after a media edit is replaced; no aside file stays.
+$r = $wp(function ($base) {
+    mkdir($base . '/winpe/1', 0755, true);
+    file_put_contents($base . '/winpe/1/boot.wim', 'old wim');
+}, [$wpRow(1, 'wim', 'new wim bytes')], null, ['winpe/1/boot.wim' => 'new wim bytes']);
+$eq(
+    'winpe: a stale node copy is replaced, nothing else left',
+    ['new wim bytes', ['boot.wim'], 1],
+    [file_get_contents($r['base'] . '/winpe/1/boot.wim'), $listing($r['base'] . '/winpe/1'), $r['counts']['downloaded']]
+);
+
+// Role and name must agree, both ways.
+$bad = [
+    ['name' => 'bzImage', 'sha' => $sha('x'), 'role' => 'winpe'],
+    ['name' => 'winpe/../bcd', 'sha' => $sha('x'), 'role' => 'winpe'],
+    ['name' => 'winpe/01/bcd', 'sha' => $sha('x'), 'role' => 'winpe'],
+    ['name' => 'winpe/1/other', 'sha' => $sha('x'), 'role' => 'winpe'],
+    ['name' => 'winpe/1/bcd', 'sha' => $sha('x'), 'role' => 'kernel'],
+    ['name' => 'winpe/1/boot.wim', 'sha' => $sha('x'), 'role' => 'init'],
+];
+$r = $wp($mkWinpe, $bad);
+$eq(
+    'winpe: a role/name mismatch either way is skipped and logged, nothing fetched or written',
+    [[], 0, [], 6],
+    [$r['fetch'], $r['counts']['files'], $listing($r['base'] . '/winpe'), substr_count($sayAll($r), 'does not fit its role')]
+);
+
+// A symlinked winpe/ folder: nothing is written through it.
+$outDir = $root . '/wp-outside-' . bin2hex(random_bytes(3));
+mkdir($outDir, 0755);
+mkdir($outDir . '/1', 0755);
+$r = $wp(function ($base) use ($outDir) {
+    symlink($outDir, $base . '/winpe');
+}, $wpAll(1));
+$eq(
+    'winpe: a symlinked winpe folder is refused, nothing written beside or through it',
+    [[], [], 0, 3],
+    [$listing($outDir . '/1'), $r['fetch'], $r['counts']['downloaded'], $r['counts']['failed']]
+);
+// A symlinked winpe/<id> folder.
+$r = $wp(function ($base) use ($outDir) {
+    mkdir($base . '/winpe', 0755);
+    symlink($outDir . '/1', $base . '/winpe/1');
+}, $wpAll(1));
+$eq(
+    'winpe: a symlinked <id> folder is refused, nothing written through it',
+    [[], [], 0, 3],
+    [$listing($outDir . '/1'), $r['fetch'], $r['counts']['downloaded'], $r['counts']['failed']]
+);
+// An <id> that is a file.
+$r = $wp(function ($base) {
+    mkdir($base . '/winpe', 0755);
+    file_put_contents($base . '/winpe/1', 'a file');
+}, $wpAll(1));
+$eq(
+    'winpe: an <id> that is a file is refused, left alone',
+    ['a file', [], 0],
+    [file_get_contents($r['base'] . '/winpe/1'), $r['fetch'], $r['counts']['downloaded']]
+);
+// A missing winpe/ folder is not made.
+$r = $wp(function ($base) {
+}, $wpAll(1));
+$eq(
+    'winpe: a missing winpe folder skips the files, it is not made',
+    [[], [], [], 3],
+    [$listing($r['base']), $r['fetch'], $r['ssh']->mkdirs, $r['counts']['failed']]
+);
+
+// A hash mismatch after the download: nothing renamed, temp file removed.
+$r = $wp(function ($base) {
+    mkdir($base . '/winpe/1', 0755, true);
+    file_put_contents($base . '/winpe/1/boot.wim', 'old wim');
+}, [$wpRow(1, 'wim')], null, ['winpe/1/boot.wim' => 'tampered bytes']);
+$eq(
+    'winpe: a hash mismatch after the download keeps the old file and removes the temp file',
+    ['old wim', ['boot.wim'], 0, 1],
+    [file_get_contents($r['base'] . '/winpe/1/boot.wim'), $listing($r['base'] . '/winpe/1'), $r['counts']['downloaded'], $r['counts']['failed']]
+);
+$eq('winpe: that mismatch was never renamed', 0, $r['ssh']->renames);
+
+// Low free space: skipped before the download.
+$seen = [];
+$r = $wp($mkWinpe, [$wpRow(1, 'wim')], null, null, [
+    'freeSpace' => function ($path) use (&$seen) {
+        $seen[] = $path;
+        return 10.0;
+    },
+]);
+$eq(
+    'winpe: low space skips the file, nothing fetched, the folder is checked',
+    [[], 1, [$r['base'] . '/winpe/1']],
+    [$r['fetch'], $r['counts']['failed'], $seen]
+);
+$r = $wp($mkWinpe, [$wpRow(1, 'wim')], null, null, [
+    'freeSpace' => function () {
+        return false;
+    },
+]);
+$eq('winpe: an unknown free space skips the file', [[], 1], [$r['fetch'], $r['counts']['failed']]);
+
+// A temp file that cannot be removed is logged with its path.
+$ssh = new BfmWinpeSsh();
+$ssh->unlinkFails = true;
+$r = $wp(function ($base) {
+    mkdir($base . '/winpe/1', 0755, true);
+}, [$wpRow(1, 'wim')], $ssh, ['winpe/1/boot.wim' => 'tampered bytes']);
+$left = glob($r['base'] . '/winpe/1/*.fogupload-*');
+$eq(
+    'winpe: a temp file that stays is logged with its path',
+    [1, true],
+    [count($left), false !== strpos($sayAll($r), 'could not remove the leftover file: ' . ($left[0] ?? '?'))]
+);
+
+// An incomplete media is never wanted: the default reader lists only a
+// complete media, only a name winpeName() accepts, with winpeMedia's hashes.
+$dbLog = [];
+$fakeDb->responder = function ($sql, $params) use (&$dbLog) {
+    if (false !== strpos($sql, 'globalSettings')) {
+        return [
+            ['settingKey' => 'FOG_WEB_HOST', 'settingValue' => '10.0.0.1'],
+            ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => '/fog'],
+        ];
+    }
+    if (false !== strpos($sql, 'INNER JOIN `bootFile`')) {
+        return [['name' => 'bzImage', 'sha' => str_repeat('a', 64), 'role' => 'kernel', 'size' => 5]];
+    }
+    if (false !== strpos($sql, 'LIKE :wp')) {
+        $dbLog[] = $params;
+        return [
+            ['name' => 'winpe/3/bcd'], ['name' => 'winpe/3/boot.wim'], ['name' => 'winpe/4/bcd'],
+            ['name' => 'winpe/9/bcd'], ['name' => 'winpe/03/bcd'], ['name' => 'winpe/3/evil'],
+        ];
+    }
+    if (false !== strpos($sql, 'FROM `winpeMedia`')) {
+        $dbLog[] = $params;
+        $h = str_repeat('b', 64);
+        return [
+            ['wpmID' => 3, 'wpmBcdSHA256' => $h, 'wpmBcdSize' => 10, 'wpmSdiSHA256' => $h, 'wpmSdiSize' => 20,
+                'wpmWimSHA256' => str_repeat('c', 64), 'wpmWimSize' => 30],
+            ['wpmID' => 4, 'wpmBcdSHA256' => $h, 'wpmBcdSize' => 10, 'wpmSdiSHA256' => '', 'wpmSdiSize' => 0,
+                'wpmWimSHA256' => $h, 'wpmWimSize' => 30],
+        ];
+    }
+    return null;
+};
+$wantedSeam = new ReflectionMethod(BootFileMirror::class, '_io');
+$wantedSeam->setAccessible(true);
+$rows = $wantedSeam->invoke(null)['wanted']([11]);
+usort($rows, function ($a, $b) {
+    return strcmp($a['name'], $b['name']);
+});
+$eq(
+    'winpe wanted: the kernel row plus only the complete media\'s named files, with winpeMedia hashes and sizes',
+    [
+        ['bzImage', 'kernel', 5],
+        ['winpe/3/bcd', 'winpe', 10],
+        ['winpe/3/boot.wim', 'winpe', 30],
+    ],
+    array_map(function ($x) {
+        return [$x['name'], $x['role'], $x['size']];
+    }, $rows)
+);
+$eq('winpe wanted: the sha is the media\'s own', [str_repeat('b', 64), str_repeat('c', 64)], [$rows[1]['sha'], $rows[2]['sha']]);
 
 // --- Who asks: a node mirrors, the main server never does ------------------
 $seen = [];

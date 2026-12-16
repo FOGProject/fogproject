@@ -16,9 +16,11 @@ namespace FOG\Service;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
+use FOG\Items\WinpeMedia;
 use FOG\Net\ContentToken;
 use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
+use FOG\Util\WinpeStore;
 
 /**
  * Pulls the FOS kernel and init files that the main server wants this node to
@@ -48,6 +50,16 @@ use FOG\Router\Route;
  * symlink at the destination (dangling or not) is replaced by the SFTP
  * rename, never written through.
  *
+ * WinPE media (#2914) is the one other kind. The node's own bootFileNodes
+ * rows named winpe/<id>/<file> are matched to winpeMedia for the current
+ * SHA-256 and size, and only a complete media is mirrored. A file goes only to
+ * WinpeStore::path(), under <FOG_BASE_DIR>/winpe/<id>/, and only when winpe/
+ * and winpe/<id> are real directories (checked by SFTP lstat). A missing <id>
+ * folder is made, mode 0755; a missing winpe/ folder is not. The download
+ * streams into that folder under a temporary name, never into /tmp, after a
+ * free space check. Its SHA-256 is checked before the rename. The node never
+ * removes a WinPE copy it no longer wants.
+ *
  * @category BootFileMirror
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
@@ -61,7 +73,13 @@ class BootFileMirror extends FOGBase
      *
      * @var string[]
      */
-    const ROLES = ['kernel', 'init'];
+    const ROLES = ['kernel', 'init', 'winpe'];
+    /**
+     * The room a WinPE download needs beyond the file itself, in bytes.
+     *
+     * @var int
+     */
+    const WINPE_MARGIN = 67108864;
     /**
      * A request slower than this many bytes per second for LOW_SPEED_TIME
      * seconds is aborted.
@@ -143,7 +161,23 @@ class BootFileMirror extends FOGBase
                 if (!is_array($rows) || !empty(self::$DB->error)) {
                     throw new \RuntimeException(_('A database read failed'));
                 }
-                return $rows;
+                return array_merge($rows, self::_wantedWinpe($marks, $params));
+            },
+            // The base directory of the WinPE media (<base>/winpe/<id>/).
+            'winpeBase' => function (): string {
+                return WinpeStore::baseDir();
+            },
+            // The stream URL of a remote path on the open session.
+            'stageUrl' => function ($ssh, string $path): string {
+                return $ssh->sftpUrl($path);
+            },
+            // The SHA-256 of a file by path or stream URL, or false.
+            'hash' => function (string $path) {
+                return @hash_file('sha256', $path);
+            },
+            // The free bytes on the file system of a directory, or false.
+            'freeSpace' => function (string $path) {
+                return @disk_free_space($path);
             },
             'dir' => function (): string {
                 return BASEPATH . '/service/ipxe';
@@ -212,6 +246,84 @@ class BootFileMirror extends FOGBase
                 }
             },
         ];
+    }
+
+    /**
+     * The WinPE media files the main server wants these nodes to serve
+     * (#2914): the node's own bootFileNodes rows named winpe/<id>/<file>,
+     * each with the SHA-256 and size that winpeMedia holds now. Only a file
+     * of a complete media is listed, and only a name that
+     * SiteBootFiles::winpeName() accepts.
+     *
+     * @param string[] $marks  the node id placeholders
+     * @param array    $params their values
+     *
+     * @throws \RuntimeException when a read failed
+     *
+     * @return array each: name, sha, role (winpe), size
+     */
+    private static function _wantedWinpe(array $marks, array $params): array
+    {
+        $names = self::$DB->query(
+            'SELECT DISTINCT `bfnName` AS name FROM `bootFileNodes` '
+            . 'WHERE `bfnNodeID` IN (' . implode(',', $marks) . ') '
+            . 'AND `bfnName` LIKE :wp',
+            [],
+            $params + [':wp' => 'winpe/%']
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($names) || !empty(self::$DB->error)) {
+            throw new \RuntimeException(_('A database read failed'));
+        }
+        $wanted = [];
+        foreach ($names as $row) {
+            $parsed = SiteBootFiles::winpeName($row['name'] ?? null);
+            if (null !== $parsed) {
+                $wanted[(string)$row['name']] = $parsed;
+            }
+        }
+        if ([] === $wanted) {
+            return [];
+        }
+        $idMarks = [];
+        $idParams = [];
+        foreach (array_values(array_unique(array_column($wanted, 0))) as $i => $id) {
+            $idMarks[] = ':m' . $i;
+            $idParams[':m' . $i] = (int)$id;
+        }
+        $media = self::$DB->query(
+            'SELECT `wpmID`, `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, '
+            . '`wpmSdiSize`, `wpmWimSHA256`, `wpmWimSize` FROM `winpeMedia` '
+            . 'WHERE `wpmID` IN (' . implode(',', $idMarks) . ')',
+            [],
+            $idParams
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($media) || !empty(self::$DB->error)) {
+            throw new \RuntimeException(_('A database read failed'));
+        }
+        $byId = [];
+        foreach ($media as $m) {
+            $values = [];
+            foreach (WinpeStore::KEYS as $key) {
+                $col = 'wpm' . ucfirst($key);
+                $values[$key] = [(string)$m[$col . 'SHA256'], (int)$m[$col . 'Size']];
+            }
+            if (WinpeMedia::valuesComplete($values)) {
+                $byId[(int)$m['wpmID']] = $values;
+            }
+        }
+        $rows = [];
+        foreach ($wanted as $name => $parsed) {
+            if (!isset($byId[$parsed[0]])) {
+                continue;
+            }
+            $rows[] = [
+                'name' => $name,
+                'sha' => $byId[$parsed[0]][$parsed[1]][0],
+                'role' => 'winpe',
+                'size' => $byId[$parsed[0]][$parsed[1]][1],
+            ];
+        }
+        return $rows;
     }
 
     /**
@@ -340,7 +452,6 @@ class BootFileMirror extends FOGBase
     public static function installFile(object $ssh, string $local, string $dest, callable $verify): void
     {
         $tmp = dirname($dest) . '/.bf-' . bin2hex(random_bytes(8));
-        $fail = new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $dest));
         try {
             try {
                 $ssh->put($local, $tmp);
@@ -353,48 +464,71 @@ class BootFileMirror extends FOGBase
                     self::E_DENIED
                 );
             }
-            if (!$ssh->sftp_chmod($tmp, 0644)) {
-                throw $fail;
-            }
-            $aside = null;
-            if (!$ssh->sftp_rename($tmp, $dest)) {
-                // The server's rename will not replace a name that is there.
-                if (false !== @$ssh->sftp_lstat($dest)) {
-                    $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
-                    if (!$ssh->sftp_rename($dest, $aside)) {
-                        throw $fail;
-                    }
-                }
-                if (!$ssh->sftp_rename($tmp, $dest)) {
-                    if (null !== $aside) {
-                        $ssh->sftp_rename($aside, $dest);
-                    }
-                    throw $fail;
-                }
-            }
-            if (!$verify()) {
-                // Put the previous file back, or remove the wrong one.
-                $ssh->unlinkFile($dest);
-                if (null !== $aside) {
-                    $ssh->sftp_rename($aside, $dest);
-                }
-                throw new \RuntimeException(
-                    sprintf(
-                        '%s: %s',
-                        _('The installed file does not match the main server\'s SHA-256'),
-                        basename($dest)
-                    )
-                );
-            }
-            if (null !== $aside) {
-                $ssh->unlinkFile($aside);
-            }
+            self::swapIn($ssh, $tmp, $dest, $verify);
         } catch (\Throwable $e) {
             // Whatever failed, no half-written temporary name stays behind.
             $ssh->unlinkFile($tmp);
             throw $e instanceof \RuntimeException
                 ? $e
                 : new \RuntimeException($e->getMessage());
+        }
+    }
+
+    /**
+     * Moves a file that is already on the node to its final name.
+     *
+     * Sets mode 0644, then renames over $dest. The rest is the rename rule of
+     * installFile(): a server that will not replace a name moves the old file
+     * aside, the old one goes only after $verify passes, and it comes back
+     * when $verify fails. The caller removes $tmp when this throws.
+     *
+     * @param object   $ssh    the open session
+     * @param string   $tmp    the file on the node
+     * @param string   $dest   the final path on the node
+     * @param callable $verify returns whether the installed file is right
+     *
+     * @throws \RuntimeException on any failure
+     *
+     * @return void
+     */
+    public static function swapIn(object $ssh, string $tmp, string $dest, callable $verify): void
+    {
+        $fail = new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $dest));
+        if (!$ssh->sftp_chmod($tmp, 0644)) {
+            throw $fail;
+        }
+        $aside = null;
+        if (!$ssh->sftp_rename($tmp, $dest)) {
+            // The server's rename will not replace a name that is there.
+            if (false !== @$ssh->sftp_lstat($dest)) {
+                $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
+                if (!$ssh->sftp_rename($dest, $aside)) {
+                    throw $fail;
+                }
+            }
+            if (!$ssh->sftp_rename($tmp, $dest)) {
+                if (null !== $aside) {
+                    $ssh->sftp_rename($aside, $dest);
+                }
+                throw $fail;
+            }
+        }
+        if (!$verify()) {
+            // Put the previous file back, or remove the wrong one.
+            $ssh->unlinkFile($dest);
+            if (null !== $aside) {
+                $ssh->sftp_rename($aside, $dest);
+            }
+            throw new \RuntimeException(
+                sprintf(
+                    '%s: %s',
+                    _('The installed file does not match the main server\'s SHA-256'),
+                    basename($dest)
+                )
+            );
+        }
+        if (null !== $aside) {
+            $ssh->unlinkFile($aside);
         }
     }
 
@@ -480,17 +614,39 @@ class BootFileMirror extends FOGBase
         foreach ($rows as $row) {
             $name = $row['name'] ?? null;
             $sha = strtolower((string)($row['sha'] ?? ''));
-            // A name that is not one plain segment, a role other than kernel
-            // or init (a signed loader, rEFInd, anything else), or a hash that
-            // is not a SHA-256 is never touched.
-            if (!SiteBootFiles::validName($name)
-                || !in_array((string)($row['role'] ?? ''), self::ROLES, true)
+            $role = (string)($row['role'] ?? '');
+            // A role other than kernel, init or winpe (a signed loader,
+            // rEFInd, anything else), or a hash that is not a SHA-256 is never
+            // touched.
+            if (!in_array($role, self::ROLES, true)
                 || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
             ) {
                 continue;
             }
+            // The name must fit its role: winpe takes the winpe/<id>/<file>
+            // name and no other; kernel and init take one plain segment.
+            $winpe = null;
+            if ('winpe' === $role) {
+                $winpe = SiteBootFiles::winpeName($name);
+                $fits = null !== $winpe;
+            } else {
+                $fits = SiteBootFiles::validName($name);
+            }
+            if (!$fits) {
+                $say(sprintf(
+                    '%s: %s',
+                    _('The boot file pass skipped a name that does not fit its role'),
+                    is_string($name) ? addcslashes($name, "\0..\37\177") : ''
+                ));
+                continue;
+            }
             $counts['files']++;
-            $dest = $dir . '/' . $name;
+            if (null !== $winpe) {
+                // The only write target: WinpeStore::path(), never the name.
+                $dest = WinpeStore::path($io['winpeBase'](), $winpe[0], $winpe[1]);
+            } else {
+                $dest = $dir . '/' . $name;
+            }
             // hash_file() reads through a symlink. A link whose target
             // already holds the right bytes is left alone.
             if (is_file($dest)
@@ -499,14 +655,19 @@ class BootFileMirror extends FOGBase
                 continue;
             }
             $tmp = '';
+            $stage = '';
             try {
                 // Not in the boot directory: this process cannot write there.
                 // tempnam() makes the file 0600, private to this process.
-                $tmp = (string)tempnam(sys_get_temp_dir(), '.bf');
-                if ('' === $tmp || !is_file($tmp)) {
-                    throw new \RuntimeException(
-                        sprintf('%s: %s', _('Cannot write'), sys_get_temp_dir())
-                    );
+                // A WinPE file is staged on the node beside its final name
+                // instead: it is up to 1 GB, and /tmp can be RAM.
+                if (null === $winpe) {
+                    $tmp = (string)tempnam(sys_get_temp_dir(), '.bf');
+                    if ('' === $tmp || !is_file($tmp)) {
+                        throw new \RuntimeException(
+                            sprintf('%s: %s', _('Cannot write'), sys_get_temp_dir())
+                        );
+                    }
                 }
                 if (!$sess['opened']) {
                     try {
@@ -531,6 +692,12 @@ class BootFileMirror extends FOGBase
                         $counts['files']--;
                         return $counts;
                     }
+                }
+                if (null !== $winpe) {
+                    self::_mirrorWinpe($io, $sess['ssh'], $sess['pin'], $base, $row, $name, $sha, $dest, $stage);
+                    $counts['downloaded']++;
+                    $say(sprintf('%s %s', _('Boot file mirrored'), $name));
+                    continue;
                 }
                 $io['fetch'](
                     $base . rawurlencode($name),
@@ -576,8 +743,118 @@ class BootFileMirror extends FOGBase
                 if ('' !== $tmp) {
                     @unlink($tmp);
                 }
+                // A staged WinPE file that did not reach its final name goes.
+                // A failed removal is logged with the path, as WinpeStore does.
+                if ('' !== $stage && is_object($sess['ssh'])) {
+                    $ssh = $sess['ssh'];
+                    if (!$ssh->unlinkFile($stage) && false !== @$ssh->sftp_lstat($stage)) {
+                        $say(sprintf(
+                            '%s: %s',
+                            _('WinPE media: could not remove the leftover file'),
+                            $stage
+                        ));
+                    }
+                }
             }
         }
         return $counts;
+    }
+
+    /**
+     * Mirrors one WinPE media file onto this node.
+     *
+     * Checks over SFTP that <base>/winpe and <base>/winpe/<id> are real
+     * directories (a symlink or a file is refused; a missing <id> folder is
+     * made, mode 0755; a missing <base>/winpe is not made: the installer owns
+     * it). Checks the free space. Streams the download into the target folder
+     * under a temporary name, checks its SHA-256 there, and only then renames
+     * it over the old file. $stage is set before the download starts and is
+     * cleared once the rename is done, so the caller can remove a leftover.
+     *
+     * @param array  $io    the seams
+     * @param object $ssh   the open session
+     * @param string $pin   the main server's key pin
+     * @param string $base  the base URL
+     * @param array  $row   the wanted row (size)
+     * @param string $name  the winpe/<id>/<file> name
+     * @param string $sha   the SHA-256 winpeMedia holds now
+     * @param string $dest  the final path, from WinpeStore::path()
+     * @param string $stage the temporary path (out)
+     *
+     * @throws \RuntimeException on any refusal or failure
+     *
+     * @return void
+     */
+    private static function _mirrorWinpe(
+        array $io,
+        object $ssh,
+        string $pin,
+        string $base,
+        array $row,
+        string $name,
+        string $sha,
+        string $dest,
+        string &$stage
+    ): void {
+        $mediaDir = dirname($dest);
+        $winpeDir = dirname($mediaDir);
+        if (!self::_isRealDir($ssh, $winpeDir)) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('Not a folder (or missing); the installer makes it'), $winpeDir)
+            );
+        }
+        $st = @$ssh->sftp_lstat($mediaDir);
+        if (false === $st) {
+            if (!$ssh->sftp_mkdir($mediaDir, 0755)) {
+                throw new \RuntimeException(
+                    sprintf('%s: %s', _('Cannot create the folder'), $mediaDir)
+                );
+            }
+        }
+        // Whatever was there or was just made must be a real directory.
+        if (!self::_isRealDir($ssh, $mediaDir)) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('Not a real folder'), $mediaDir)
+            );
+        }
+        $size = max(0, (int)($row['size'] ?? 0));
+        $free = $io['freeSpace']($mediaDir);
+        if (false === $free || (float)$free < (float)$size + self::WINPE_MARGIN) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('Not enough free space for the download'), $mediaDir)
+            );
+        }
+        $stage = $dest . '.fogupload-' . bin2hex(random_bytes(6));
+        $url = SiteBootFiles::urlPath($name);
+        if (null === $url) {
+            throw new \RuntimeException(_('Not a boot file name'));
+        }
+        $to = (string)$io['stageUrl']($ssh, $stage);
+        $io['fetch']($base . $url, $to, $pin, $size);
+        if (!hash_equals($sha, strtolower((string)$io['hash']($to)))) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('The download does not match the main server\'s SHA-256'), $name)
+            );
+        }
+        // The bytes are proven above, before the rename.
+        self::swapIn($ssh, $stage, $dest, function (): bool {
+            return true;
+        });
+        $stage = '';
+    }
+
+    /**
+     * Whether a node path is a real directory, by lstat: a symlink to one is
+     * not.
+     *
+     * @param object $ssh  the open session
+     * @param string $path the node path
+     *
+     * @return bool
+     */
+    private static function _isRealDir(object $ssh, string $path): bool
+    {
+        $st = @$ssh->sftp_lstat($path);
+        return is_array($st) && 0040000 === ((int)($st['mode'] ?? 0) & 0170000);
     }
 }
