@@ -24,8 +24,7 @@
  *
  * Land below it and DatabaseManager::establish() goes on redirecting every
  * request to ?node=schema, while the updater reports "Update not required" --
- * an HTTP 204 that jQuery hands to $.notifyFromAPI as statusText "nocontent",
- * so the page loops a Generic Error toast forever. There is no way out from the
+ * so the page loops on that answer forever. There is no way out from the
  * browser: the page that would fix the server is the page that is stuck.
  *
  * THE BUG THIS WOULD HAVE CAUGHT. #1338 appended seven UPDATE statements before
@@ -133,7 +132,7 @@ if ($count !== $fogSchema) {
             ? "    FOG_SCHEMA is ABOVE the element count, so the updater runs\n"
                 . "    out of steps before the version reaches the gate. Every\n"
                 . "    existing server is redirected to ?node=schema, the update\n"
-                . "    answers 204 'Update not required', and the page loops.\n"
+                . "    answers 'Update not required', and the page loops.\n"
                 . "    Fresh installs are unaffected, which is why this shape\n"
                 . "    passes every other check. The usual cause is statements\n"
                 . "    appended INSIDE the previous step's array rather than as\n"
@@ -200,9 +199,8 @@ if ($stuck) {
         "  %d of the %d reachable starting version(s) can never leave"
         . " ?node=schema:\n%s\n%s"
         . "    Those servers are redirected to the updater on every request,\n"
-        . "    and the updater answers 204 with 'Update not required'. jQuery\n"
-        . "    reports that as statusText 'nocontent', which \$.notifyFromAPI\n"
-        . "    renders as a Generic Error toast, on a loop. Nothing is logged\n"
+        . "    and the updater answers 'Update not required', on a loop.\n"
+        . "    Nothing is logged\n"
         . "    and nothing errors -- and the page that would repair the server\n"
         . "    is the page that is stuck.\n",
         count($stuck),
