@@ -106,6 +106,16 @@ if (!preg_match(
         . ' would reach the root password prompt';
 }
 
+// The probe checks each right word, not only that the table has a grant
+// line (#2964): a server holding INSERT,UPDATE must still be re-granted
+// DELETE or a column-level UPDATE.
+if (false === strpos($block, "tr '(),' '   '")
+    || false === strpos($block, 'grep -qiw "$word"')
+) {
+    $fails[] = 'the probe no longer checks each right word on the table\'s'
+        . ' grant, so a table missing one right reads as granted';
+}
+
 if (count($fails) > 0) {
     fwrite(STDERR, 'FAIL: ' . count($fails) . " problem(s):\n");
     foreach ($fails as $f) {
