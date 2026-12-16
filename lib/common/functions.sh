@@ -16168,9 +16168,23 @@ _leafChainsToFogRoot() {
     for webca in "${PKI_web_ca_cert}" "${webzone}/ca/.fogWebCA.pem" "${webzone}/.fogWebCA.pem"; do
         [[ -n $webca && -s $webca ]] && webcas+=(-untrusted "$webca")
     done
-    openssl verify -trusted "${PKI_root_ca_cert}" \
+    # -no_check_time: the question is who issued the leaf, not whether it is
+    # still valid. An expired FOG-issued leaf is exactly the one FOG must
+    # re-issue, and calling it foreign stopped that (#2925).
+    openssl verify -no_check_time -trusted "${PKI_root_ca_cert}" \
         ${PKI_web_trust_chain:+-untrusted "${PKI_web_trust_chain}"} "${webcas[@]}" \
         -untrusted "$leaf" "$leaf" >/dev/null 2>&1 && return 0
+    # A storage node's web leaf is issued by the MASTER's Web CA (#2592), so it
+    # never chains to the node's own root. The master's Web CA and root are in
+    # .nodeChain.pem, which _requestNodeCert writes only from an answer the
+    # master signed (#2916). Without this, every node re-install called its own
+    # master-issued leaf "managed outside FOG" and relinked the canonical paths
+    # (#2925). Storage nodes only, as in _webChainCandidates.
+    local nodechain="${webzone}/ca/.nodeChain.pem"
+    if [[ ${FOG_install_type} == [Ss] && -s $nodechain ]]; then
+        openssl verify -no_check_time -trusted "$nodechain" -untrusted "$nodechain" \
+            -untrusted "$leaf" "$leaf" >/dev/null 2>&1 && return 0
+    fi
     return 1
 }
 _detectExternalCertManagement() {
