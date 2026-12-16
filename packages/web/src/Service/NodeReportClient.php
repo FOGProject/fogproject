@@ -20,7 +20,7 @@ use FOG\Net\NodeIdentity;
 /**
  * Posts a list of operations, signed with the node's own key, to
  * service/nodereport.php on the main server (FOG\Net\NodeReportEndpoint;
- * ADR 0059, ADR 0061).
+ * ADR 0059, ADR 0062).
  *
  * The transport is the one BootFileMirror uses: https only, the main server's
  * key pinned, no redirect. ApiArchiveWrites and every node-side database

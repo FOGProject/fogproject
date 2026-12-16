@@ -1607,7 +1607,7 @@ class MulticastTask extends FOGService
         if ($running) {
             $fields['senderstart'] = self::niceDate()->format('Y-m-d H:i:s');
         }
-        // A storage node asks the main server to write (#2988, ADR 0061).
+        // A storage node asks the main server to write (#2988, ADR 0062).
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
     }

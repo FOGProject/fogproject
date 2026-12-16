@@ -39,7 +39,7 @@ use FOG\Util\ImageIntegrity;
 
 /**
  * The operations of NodeReportEndpoint that replace a storage node's own
- * database writes (ADR 0061). The account of a node holds SELECT only. Each
+ * database writes (ADR 0062). The account of a node holds SELECT only. Each
  * operation is accepted only for rows that the signing key may write; N is the
  * set of node records the key is bound to.
  *

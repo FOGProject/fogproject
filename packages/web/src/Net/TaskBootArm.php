@@ -86,7 +86,7 @@ class TaskBootArm extends FOGBase
         if ($taskId < 1 || '' === $ip) {
             return 'skipped';
         }
-        // A storage node writes nothing (#2988, ADR 0061). It sends the task,
+        // A storage node writes nothing (#2988, ADR 0062). It sends the task,
         // the booting address, the new-boot flag and the host name for the
         // log. The main server runs this method and answers the result word.
         // A refusal or no answer is 'skipped', so the task stays unarmed and

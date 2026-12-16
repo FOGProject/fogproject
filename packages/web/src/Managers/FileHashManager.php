@@ -99,7 +99,7 @@ class FileHashManager extends FOGManagerController
      */
     public function forget($nodeID, $pathHash)
     {
-        // A storage node writes nothing (#2988, ADR 0061). Rows held back go
+        // A storage node writes nothing (#2988, ADR 0062). Rows held back go
         // first, so a forget is never overtaken by the store it follows.
         $this->flushStores();
         if (!NodeWrites::route(
@@ -139,7 +139,7 @@ class FileHashManager extends FOGManagerController
     ) {
         $now = null === $now ? self::storageNow() : (string)$now;
         // A storage node holds the row back, and reports the rows of one
-        // image together (flushStores(), #2988, ADR 0061). The time it
+        // image together (flushStores(), #2988, ADR 0062). The time it
         // returns is its own clock; the main server writes its own.
         if (NodeWrites::active()) {
             $this->_held[] = [

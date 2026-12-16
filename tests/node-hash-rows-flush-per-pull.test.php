@@ -1,7 +1,7 @@
 <?php
 /**
  * The hash rows of a storage node reach the main server within the pass
- * (#2988, ADR 0061).
+ * (#2988, ADR 0062).
  *
  * The replicator and the image pull run for hours in one process. A row held
  * in a manager that nobody flushes would wait for the shutdown of that

@@ -1,7 +1,7 @@
 <?php
 /**
  * The fogstorage account holds SELECT only, and the installer revokes every
- * write right an earlier install granted (#2988, ADR 0061; #2974 for the five
+ * write right an earlier install granted (#2988, ADR 0062; #2974 for the five
  * archive tables).
  *
  * A storage node writes nothing to the database: it reports each result to the

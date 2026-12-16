@@ -309,7 +309,7 @@ class IpxeBootMenu extends BootMenuBase
         if ($archID === (int)self::$Host->get('archID')) {
             return;
         }
-        // A storage node writes nothing (#2988, ADR 0061): it sends the
+        // A storage node writes nothing (#2988, ADR 0062): it sends the
         // checked name and the main server resolves the row.
         if (NodeWrites::route(
             ['op' => 'hostBoot', 'host' => (int)self::$Host->get('id'), 'arch' => $raw]
@@ -375,7 +375,7 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $now = self::niceDate()->format('Y-m-d H:i:s');
-        // A storage node writes nothing (#2988, ADR 0061): the main server
+        // A storage node writes nothing (#2988, ADR 0062): the main server
         // stamps the time itself.
         if (NodeWrites::route(
             ['op' => 'hostBoot', 'host' => (int)self::$Host->get('id'), 'sbstate' => $state]
@@ -1559,7 +1559,7 @@ class IpxeBootMenu extends BootMenuBase
             ),
         ];
         $version = self::hasRequestParam('ipxever') ? trim(self::requestParam('ipxever')) : '';
-        // A storage node writes nothing (#2988, ADR 0061). The main server
+        // A storage node writes nothing (#2988, ADR 0062). The main server
         // takes the MAC from the host.
         if (!NodeWrites::route(
             [
@@ -4317,7 +4317,7 @@ class IpxeBootMenu extends BootMenuBase
         ) {
             return;
         }
-        // A storage node writes nothing (#2988, ADR 0061): it sends the
+        // A storage node writes nothing (#2988, ADR 0062): it sends the
         // fingerprint it served, and the main server stamps the time.
         if (!NodeWrites::route(
             ['op' => 'hostMok', 'host' => (int)self::$Host->get('id'), 'cert' => $served]
@@ -5967,7 +5967,7 @@ class IpxeBootMenu extends BootMenuBase
                     $values[$field] = $value;
                 }
             }
-            // A storage node writes nothing (#2988, ADR 0061).
+            // A storage node writes nothing (#2988, ADR 0062).
             if (!NodeWrites::route(
                 ['op' => 'hostIdentity', 'host' => $hostID, 'create' => true, 'values' => $values]
             )) {
@@ -6055,7 +6055,7 @@ class IpxeBootMenu extends BootMenuBase
                 );
             }
         }
-        // A storage node writes nothing (#2988, ADR 0061).
+        // A storage node writes nothing (#2988, ADR 0062).
         if (!empty($write) && NodeWrites::route(
             ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write]
         )) {

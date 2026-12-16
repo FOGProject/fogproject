@@ -532,7 +532,7 @@ class ImagePull extends FOGBase
             return $this->_pullImage($target, $src, $imageID);
         } finally {
             // A storage node reports the hash rows of one image together
-            // (#2988, ADR 0061). Nothing to send on the main server.
+            // (#2988, ADR 0062). Nothing to send on the main server.
             $this->flushHashes();
         }
     }

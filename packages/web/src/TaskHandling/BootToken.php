@@ -87,7 +87,7 @@ class BootToken extends FOGBase
     ) {
         try {
             $mac = strtolower(trim((string)$mac));
-            // A storage node writes nothing (#2988, ADR 0061). It sends the
+            // A storage node writes nothing (#2988, ADR 0062). It sends the
             // type, the image, the node, the MAC, the menu user, the session
             // and the booting address. The main server saves the task, mints
             // the token and answers the raw token once. A refusal or no

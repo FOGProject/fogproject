@@ -1174,7 +1174,7 @@ abstract class BootMenuBase extends FOGBase
      */
     protected static function _saveTaskNode($Task)
     {
-        // A storage node writes nothing (#2988, ADR 0061). It asks the main
+        // A storage node writes nothing (#2988, ADR 0062). It asks the main
         // server to bind the task to the node it chose; the main server
         // derives the group from that node, and refuses a node that is not
         // this key's or not enabled in a group of the task's image. The

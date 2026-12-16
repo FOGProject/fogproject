@@ -104,7 +104,7 @@ class SyncStateManager extends FOGManagerController
             . ' `ssState` = VALUES(`ssState`),'
             . ' `ssLastCheck` = NOW(),'
             . ' `ssMessage` = VALUES(`ssMessage`)';
-        // A storage node writes nothing (#2988, ADR 0061).
+        // A storage node writes nothing (#2988, ADR 0062).
         if (!NodeWrites::route(
             [
                 'op' => 'syncState',

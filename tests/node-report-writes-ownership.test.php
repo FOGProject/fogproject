@@ -1,6 +1,6 @@
 <?php
 /**
- * What a signed node report may write to the database (#2988, ADR 0061).
+ * What a signed node report may write to the database (#2988, ADR 0062).
  *
  * Runs the real FOG\Net\NodeReportEndpoint::handle() and NodeReportOps against
  * a scratch database, with two keys. Key A is bound to node 1, the master of

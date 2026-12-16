@@ -1511,7 +1511,7 @@ class SoftwareCache extends FOGBase
             },
             // The time is the database server's UTC_TIMESTAMP(), the clock the
             // holder query compares with.
-            // A storage node writes nothing (#2988, ADR 0061): it reports
+            // A storage node writes nothing (#2988, ADR 0062): it reports
             // the row, and the main server writes it (recordNode()).
             'record' => function (int $id, int $nodeID, string $sha, string $state, string $message) {
                 if (NodeWrites::route(

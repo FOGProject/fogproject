@@ -1,7 +1,7 @@
 <?php
 /**
  * On a storage node install every database write goes to the main server, and
- * a 404 alone falls back to the direct write (#2988, ADR 0061).
+ * a 404 alone falls back to the direct write (#2988, ADR 0062).
  *
  * The test sets NodeWrites to "this is a storage node" with a NodeReportClient
  * whose post seam records each request and answers as the test says. The

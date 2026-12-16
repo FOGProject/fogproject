@@ -381,7 +381,7 @@ abstract class FOGReplicator extends FOGService
         } finally {
             // The hash rows a storage node held back through the pass go
             // to the main server with the end of the cycle (#2988, ADR
-            // 0061). Nothing to send on the main server.
+            // 0062). Nothing to send on the main server.
             try {
                 FileHashCache::flush();
             } catch (\Throwable $e) {
@@ -412,7 +412,7 @@ abstract class FOGReplicator extends FOGService
             return;
         }
         try {
-            // A storage node writes nothing (#2988, ADR 0061): the main
+            // A storage node writes nothing (#2988, ADR 0062): the main
             // server stamps its own clock, for the nodes the key is bound to.
             if (!NodeWrites::route(['op' => 'syncCycle', 'column' => (string)$column, 'nodeIDs' => $ids])) {
                 return;

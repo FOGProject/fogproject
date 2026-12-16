@@ -193,7 +193,7 @@ class ImageVerificationManager extends FOGManagerController
         array $values,
         $unlessRepairedAfter = null
     ) {
-        // A storage node writes nothing (#2988, ADR 0061): the main server
+        // A storage node writes nothing (#2988, ADR 0062): the main server
         // writes the row, after it checks that the key may write this one.
         if (!NodeWrites::route(
             [

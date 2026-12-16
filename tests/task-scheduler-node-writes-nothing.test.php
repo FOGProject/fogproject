@@ -1,6 +1,6 @@
 <?php
 /**
- * The task scheduler of a storage node writes nothing (#2988, ADR 0061).
+ * The task scheduler of a storage node writes nothing (#2988, ADR 0062).
  *
  * Runs the real TaskScheduler::_commonOutput() against a scratch database.
  * A subclass answers "this is a storage node install" or "this is the main

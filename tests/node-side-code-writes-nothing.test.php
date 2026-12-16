@@ -1,6 +1,6 @@
 <?php
 /**
- * No node-side code path writes to the database (#2988, ADR 0061; it widens
+ * No node-side code path writes to the database (#2988, ADR 0062; it widens
  * the nfsGroupMembers gate of #2987).
  *
  * A storage node runs the service classes under packages/web/src/Service/,
@@ -62,7 +62,7 @@ const MASTER_ONLY = [
  * on a node's SELECT-only account. No entry is a GAP now.
  */
 const WIDENED = [
-    // Routed in this round (ADR 0061).
+    // Routed in this round (ADR 0062).
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
