@@ -48,7 +48,7 @@ $GLOBALS['node'] = 'home';
 $nodeOrder = [
     'home',
     'host', 'group', 'task', 'regprofile', 'hardwaremodel',
-    'image', 'postdownload', 'fossecret', 'ipxe',
+    'image', 'postdownload', 'fossecret', 'ipxe', 'winpe',
     'storagegroup', 'storagenode', 'syncpath', 'remoteserver', 'network',
     'service', 'module', 'bundle', 'software', 'snapin', 'printer', 'client',
     'report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity',

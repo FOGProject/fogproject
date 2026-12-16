@@ -1,0 +1,218 @@
+<?php
+/**
+ * A set of WinPE boot media (#2914).
+ *
+ * PHP version 7.4+
+ *
+ * @category WinpeMedia
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Items;
+
+use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Util\WinpeStore;
+
+/**
+ * One set of three boot files: a BCD store, boot.sdi and boot.wim. The files
+ * live on the storage host at <FOG_BASE_DIR>/winpe/<id>/ under fixed names
+ * (WinpeStore). The row holds the SHA-256 and the size of each file.
+ *
+ * A row whose hashes are empty is incomplete. The upload writes the hashes
+ * only after all files are in place, so an incomplete row is never usable.
+ *
+ * @category WinpeMedia
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class WinpeMedia extends FOGController
+{
+    /**
+     * The media table.
+     *
+     * @var string
+     */
+    protected $databaseTable = 'winpeMedia';
+    /**
+     * The table fields and common names.
+     *
+     * @var array
+     */
+    protected $databaseFields = [
+        'id' => 'wpmID',
+        'name' => 'wpmName',
+        'description' => 'wpmDescription',
+        'bcdSHA256' => 'wpmBcdSHA256',
+        'bcdSize' => 'wpmBcdSize',
+        'sdiSHA256' => 'wpmSdiSHA256',
+        'sdiSize' => 'wpmSdiSize',
+        'wimSHA256' => 'wpmWimSHA256',
+        'wimSize' => 'wpmWimSize',
+        'createdTime' => 'wpmCreatedTime',
+        'createdBy' => 'wpmCreatedBy'
+    ];
+    /**
+     * The required fields.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequired = [
+        'name'
+    ];
+    /**
+     * Stores the media row.
+     *
+     * The name is trimmed and must not be empty or longer than the column.
+     *
+     * @throws \InvalidArgumentException with code 400
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $name = trim((string)$this->get('name'));
+        if ('' === $name) {
+            throw new \InvalidArgumentException(
+                _('The name is empty.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if (mb_strlen($name) > 250) {
+            throw new \InvalidArgumentException(
+                _('The name is longer than 250 characters.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ($name !== (string)$this->get('name')) {
+            $this->set('name', $name);
+        }
+        return parent::save();
+    }
+    /**
+     * Whether all three files are stored and recorded.
+     *
+     * A row is complete only when each file has a SHA-256 and a size. A
+     * menu entry must never use a row that is not.
+     *
+     * @return bool
+     */
+    public function isComplete(): bool
+    {
+        foreach (WinpeStore::KEYS as $key) {
+            $hash = (string)$this->get($key . 'SHA256');
+            if (1 !== preg_match('/^[0-9a-f]{64}$/', $hash)
+                || (int)$this->get($key . 'Size') < 1
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * Records the hashes and sizes of stored files.
+     *
+     * Call it only after WinpeStore::install() returned. Setting the values
+     * does not save the row.
+     *
+     * @param array $described key => [sha256, size], from WinpeStore::describe
+     *
+     * @return static
+     */
+    public function recordFiles(array $described)
+    {
+        foreach (WinpeStore::KEYS as $key) {
+            if (!isset($described[$key])) {
+                continue;
+            }
+            $this->set($key . 'SHA256', (string)$described[$key][0]);
+            $this->set($key . 'Size', (int)$described[$key][1]);
+        }
+        return $this;
+    }
+    /**
+     * Empties every hash and size, which makes the row incomplete.
+     *
+     * @return static
+     */
+    public function clearFiles()
+    {
+        foreach (WinpeStore::KEYS as $key) {
+            $this->set($key . 'SHA256', '');
+            $this->set($key . 'Size', 0);
+        }
+        return $this;
+    }
+    /**
+     * Writes the six hash and size values to the row.
+     *
+     * A direct UPDATE of those columns only, so it does not touch the name
+     * or the description and does not run the edit baseline a second time.
+     *
+     * @return bool
+     */
+    public function writeFiles(): bool
+    {
+        $q = self::$DB->link()->prepare(
+            'UPDATE `winpeMedia` SET `wpmBcdSHA256` = ?, `wpmBcdSize` = ?, '
+            . '`wpmSdiSHA256` = ?, `wpmSdiSize` = ?, '
+            . '`wpmWimSHA256` = ?, `wpmWimSize` = ? WHERE `wpmID` = ?'
+        );
+        $ok = $q->execute(
+            [
+                (string)$this->get('bcdSHA256'),
+                (int)$this->get('bcdSize'),
+                (string)$this->get('sdiSHA256'),
+                (int)$this->get('sdiSize'),
+                (string)$this->get('wimSHA256'),
+                (int)$this->get('wimSize'),
+                (int)$this->get('id')
+            ]
+        );
+        $q->closeCursor();
+        return (bool)$ok;
+    }
+    /**
+     * Removes the media folder from the storage host, then the row.
+     *
+     * The folder goes first, over the SFTP session the upload uses. If the
+     * folder cannot be removed, the row stays, so the files are never left
+     * with no row to name them.
+     *
+     * @param string $key the key to match on
+     *
+     * @return object|bool
+     */
+    public function destroy($key = 'id')
+    {
+        $id = (int)$this->get('id');
+        if ($id >= 1) {
+            $gone = false;
+            $session = null;
+            try {
+                $session = WinpeStore::transport();
+                $gone = WinpeStore::remove(
+                    $session,
+                    WinpeStore::baseDir(),
+                    $id
+                );
+            } catch (\Throwable $e) {
+                self::error('WinPE media delete: ' . $e->getMessage());
+            }
+            if (null !== $session) {
+                $session->close();
+            }
+            if (!$gone) {
+                return false;
+            }
+        }
+        return parent::destroy($key);
+    }
+}

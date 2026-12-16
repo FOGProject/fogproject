@@ -198,6 +198,7 @@ abstract class FOGPage extends FOGBase
         'image',
         'module',
         'ipxe',
+        'winpe',
         'storagenode',
         'storagegroup',
         'syncpath',
@@ -506,6 +507,10 @@ abstract class FOGPage extends FOGBase
         if ($this->node == 'ipxe') {
             $this->childClass = 'PXEMenuOptions';
         }
+        // The node is winpe, the model is WinpeMedia (#2914).
+        if ($this->node == 'winpe') {
+            $this->childClass = 'WinpeMedia';
+        }
         if (!empty($name)) {
             $this->name = $name;
         }
@@ -698,6 +703,12 @@ abstract class FOGPage extends FOGBase
             'ipxe' => [
                 _('iPXE Menu'),
                 'fas fa-list-ol'
+            ],
+            // The boot media a WinPE menu entry boots (#2914). Beside the
+            // iPXE menu, which will name it.
+            'winpe' => [
+                _('WinPE Boot Media'),
+                'fab fa-windows'
             ],
             // The post-download and post-init script editor (#2322).
             'postdownload' => [
@@ -1028,7 +1039,7 @@ abstract class FOGPage extends FOGBase
             ],
             [
                 'label' => _('Imaging'),
-                'nodes' => ['image', 'postdownload', 'fossecret', 'ipxe'],
+                'nodes' => ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe'],
             ],
             [
                 'label' => _('Infrastructure'),
@@ -1327,6 +1338,9 @@ abstract class FOGPage extends FOGBase
             case 'ipxe':
                 return ['list' => _('List All Ipxe Menus'),
                         'add' => _('Create New Ipxe Menu')];
+            case 'winpe':
+                return ['list' => _('List All WinPE Boot Media'),
+                        'add' => _('Create New WinPE Boot Media')];
             case 'module':
                 return ['list' => _('List All Modules'),
                         'add' => _('Create New Module')];
@@ -3576,24 +3590,7 @@ abstract class FOGPage extends FOGBase
                         $destfile,
                         self::formatTime('now', 'Ymd_His')
                     );
-                    $keys = [
-                        'FOG_TFTP_FTP_PASSWORD',
-                        'FOG_TFTP_FTP_USERNAME',
-                        'FOG_TFTP_HOST'
-                    ];
-                    list(
-                        $tftpPass,
-                        $tftpUser,
-                        $tftpHost
-                    ) = self::getSetting($keys);
-                    self::$FOGSSH->username = $tftpUser;
-                    self::$FOGSSH->password = $tftpPass;
-                    self::$FOGSSH->host = $tftpHost;
-                    // The TFTP host is not a storage node: it has no per-node
-                    // port, so this stays on the global FOG_SSH_PORT.
-                    if (!self::$FOGSSH->connect()) {
-                        throw new \Exception(_('Unable to connect to ssh'));
-                    }
+                    self::tftpSession();
                     if (!self::$FOGSSH->exists($backuppath)) {
                         self::$FOGSSH->sftp_mkdir($backuppath);
                     }
@@ -3679,6 +3676,39 @@ abstract class FOGPage extends FOGBase
                 ]
             ));
         }
+    }
+    /**
+     * Opens the SFTP session to the TFTP host, as the storage account.
+     *
+     * The Kernel Update path and the WinPE media upload write boot files
+     * through it: FOG_TFTP_FTP_USERNAME and FOG_TFTP_FTP_PASSWORD, to
+     * FOG_TFTP_HOST. The shared self::$FOGSSH is left connected.
+     *
+     * @throws \Exception when the session cannot open
+     *
+     * @return \FOG\Net\FOGSSH the connected session
+     */
+    public static function tftpSession()
+    {
+        $keys = [
+            'FOG_TFTP_FTP_PASSWORD',
+            'FOG_TFTP_FTP_USERNAME',
+            'FOG_TFTP_HOST'
+        ];
+        list(
+            $tftpPass,
+            $tftpUser,
+            $tftpHost
+        ) = self::getSetting($keys);
+        self::$FOGSSH->username = $tftpUser;
+        self::$FOGSSH->password = $tftpPass;
+        self::$FOGSSH->host = $tftpHost;
+        // The TFTP host is not a storage node: it has no per-node
+        // port, so this stays on the global FOG_SSH_PORT.
+        if (!self::$FOGSSH->connect()) {
+            throw new \Exception(_('Unable to connect to ssh'));
+        }
+        return self::$FOGSSH;
     }
     /**
      * Reads the first $len bytes of a file, for magic-number checks.

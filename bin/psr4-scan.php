@@ -178,6 +178,12 @@ const TABLE = [
     // No RULES ancestry rule places either. Util: no entity, no page.
     'HardwareModelMatcher' => 'Util',
     'HardwareModelAssignment' => 'Util',
+    // WinPE boot media (#2914). The store is static and extends nothing; the
+    // transport is its SFTP boundary (an interface and its one adapter). No
+    // RULES ancestry rule places any of them. Util: no entity, no page.
+    'WinpeStore' => 'Util',
+    'WinpeTransport' => 'Util',
+    'WinpeSshTransport' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.

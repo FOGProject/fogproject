@@ -26,6 +26,8 @@ use FOG\Base\FOGCore;
  *
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
+ * @method bool sftp_mkdir(string $dirname, int $mode = 0777, bool $recursive = false) ssh2_sftp_mkdir(), via __call
+ * @method bool sftp_rename(string $from, string $to) ssh2_sftp_rename(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
  */
 class FOGSSH

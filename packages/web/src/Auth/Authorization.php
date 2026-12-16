@@ -303,6 +303,21 @@ class Authorization extends FOGBase
             'deletemanufacturer' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
+        // The WinPE Boot Media page (#2914). Uploading a file is create (a
+        // new set) or edit (a replaced file), so the subs that write take
+        // the same verb a REST class would. Every sub the page adds is
+        // listed, so the sub map decides.
+        'winpe' => [
+            '' => 'winpe.view',
+            'list' => 'winpe.view',
+            'getwinpelist' => 'winpe.view',
+            'add' => 'winpe.create',
+            'edit' => [
+                'GET' => 'winpe.view',
+                'POST' => 'winpe.edit'
+            ],
+            'delete' => 'winpe.delete'
+        ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
             // group.create: adding existing hosts to existing groups is an
@@ -788,6 +803,10 @@ class Authorization extends FOGBase
         'hardwaremodel' => 'hardwaremodel',
         'hardwaremodelrule' => 'hardwaremodel',
         'history' => 'report',
+        // WinPE boot media (#2914). Not a routed class: the upload page is
+        // the only writer. The line keeps the class on its own node if a
+        // route ever names it.
+        'winpemedia' => 'winpe',
         'hookevent' => 'settings',
         'host' => 'host',
         'hostautologout' => 'host',
@@ -964,6 +983,7 @@ class Authorization extends FOGBase
             'bundle' => _('Bundles (named lists of software, snapins and printers)'),
             'regprofile' => _('Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)'),
             'hardwaremodel' => _('Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)'),
+            'winpe' => _('WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)'),
             'printer' => _('Printers'),
             'module' => _('Modules'),
             'user' => _('Users'),
@@ -1128,6 +1148,11 @@ class Authorization extends FOGBase
             // a holder of '*' has it until an administrator grants it. Setting
             // the model of one host needs host.edit, not this node.
             'hardwaremodel' => ['view', 'create', 'edit', 'delete'],
+            // WinPE boot media (#2914). A holder uploads files that a client
+            // boots without a login. No schema step seeds it, as for
+            // `software`: only a holder of '*' has it until an administrator
+            // grants it. No role gains it on upgrade.
+            'winpe' => ['view', 'create', 'edit', 'delete'],
             'printer' => ['view', 'create', 'edit', 'delete'],
             'module' => ['view', 'create', 'edit', 'delete'],
             // `export` is the password-hash column of the user export

@@ -323,5 +323,38 @@ return [
                 ];
             },
         ],
+        [
+            // WinPE boot media (#2914). One row names one set of three
+            // files: a BCD store, boot.sdi and boot.wim. The files live
+            // outside the database, under <FOG_BASE_DIR>/winpe/<wpmID>/ with
+            // fixed names (WinpeStore). For each file the row holds the
+            // SHA-256 and the size of the bytes the upload stored. Both stay
+            // empty (and 0) until all three files are in place, so a row
+            // with an empty hash is incomplete and never usable
+            // (WinpeMedia::isComplete()). The name is unique. The table has
+            // no foreign key: the menu entry that points at it comes in a
+            // later step. CREATE TABLE IF NOT EXISTS makes a second run
+            // change nothing.
+            'id' => 'gh2914-winpe-media',
+            'run' => function (): array {
+                return [
+                    "CREATE TABLE IF NOT EXISTS `winpeMedia` ( "
+                    . "`wpmID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`wpmName` varchar(250) NOT NULL, "
+                    . "`wpmDescription` longtext NOT NULL DEFAULT '', "
+                    . "`wpmBcdSHA256` char(64) NOT NULL DEFAULT '', "
+                    . "`wpmBcdSize` bigint(20) NOT NULL DEFAULT 0, "
+                    . "`wpmSdiSHA256` char(64) NOT NULL DEFAULT '', "
+                    . "`wpmSdiSize` bigint(20) NOT NULL DEFAULT 0, "
+                    . "`wpmWimSHA256` char(64) NOT NULL DEFAULT '', "
+                    . "`wpmWimSize` bigint(20) NOT NULL DEFAULT 0, "
+                    . "`wpmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+                    . "`wpmCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+                    . "PRIMARY KEY (`wpmID`), "
+                    . "UNIQUE KEY `wpmName` (`wpmName`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                ];
+            },
+        ],
     ],
 ];

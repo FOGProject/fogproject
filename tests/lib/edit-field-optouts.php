@@ -142,6 +142,13 @@ const RATCHET_OPTOUTS = [
         'action' => ['the radios set two columns, reboot and shutdown', 'columns: reboot, shutdown'],
         'snapincmd' => ['a read-only display of the built command', 'none']
     ],
+    // The WinPE Boot Media page (#2914). Each upload is a file the server
+    // stores on the storage host; the row records its hash and size.
+    'Winpe' => [
+        'winpebcd' => ['a file upload: the post stores the file and records its hash and size', 'columns: bcdSHA256, bcdSize'],
+        'winpesdi' => ['a file upload: the post stores the file and records its hash and size', 'columns: sdiSHA256, sdiSize'],
+        'winpewim' => ['a file upload: the post stores the file and records its hash and size', 'columns: wimSHA256, wimSize']
+    ],
     // Slice 3b. The names are per page, not per form: StorageNode `interface`
     // is declared on the General tab and opted out on the Addresses tab, so
     // the render check requires a declared `interface` too.
