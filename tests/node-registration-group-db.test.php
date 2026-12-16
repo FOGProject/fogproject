@@ -293,4 +293,35 @@ $t->check(
     1 === (int) $pdo->query("SELECT COUNT(*) FROM `nfsGroupMembers` WHERE `ngmHostname`='192.0.2.20'")->fetchColumn()
 );
 
+// H. #2928: a node whose NAME is the IP the installer falls back to. The old
+// node moved to another address and kept the name; a new node at that IP, with
+// no usable name of its own, would register under the same name. The upsert
+// overwrote the old node's address, paths, user and password. A plain INSERT
+// refuses it and the old row is byte-identical.
+[$status] = $registerNewNode(
+    ['ip' => '192.0.2.50', 'name' => '', 'user' => 'olduser', 'pass' => 'old-not-a-secret'] + $fields
+);
+[$moved] = $moveNodeAddress('192.0.2.50', '192.0.2.99', '', '192.0.2.99');
+$t->check(
+    'setup: a node named 192.0.2.50 now lives at 192.0.2.99',
+    200 === $status && 200 === $moved
+    && 1 === (int) $pdo->query(
+        "SELECT COUNT(*) FROM `nfsGroupMembers` WHERE `ngmMemberName`='192.0.2.50' AND `ngmHostname`='192.0.2.99'"
+    )->fetchColumn()
+);
+$dumpNodes = function () use ($pdo) {
+    return json_encode($pdo->query('SELECT * FROM `nfsGroupMembers` ORDER BY `ngmID`')->fetchAll());
+};
+$nodesBefore = $dumpNodes();
+[$status, $reason] = $registerNewNode(
+    ['ip' => '192.0.2.50', 'name' => '', 'user' => 'newuser', 'pass' => 'new-not-a-secret'] + $fields
+);
+$t->check("an IP-named clash answers 409 (got $status)", 409 === $status);
+$t->check(
+    "the clash reason says refused (got '$reason')",
+    0 === strpos($reason, 'refused: another storage node already has the name')
+);
+$t->check('the clash reason carries no markup and no posted value', false === strpos($reason, '<') && false === strpos($reason, '192.0.2.50'));
+$t->check('the clash leaves every node row byte-identical', $nodesBefore === $dumpNodes());
+
 $t->finish();

@@ -8928,10 +8928,13 @@ class HostManagement extends FOGPage
                 $New = (new Group())
                     ->set('name', $group)
                     ->addHost($hosts);
-                if (!$New->save()) {
-                    throw new \Exception(
-                        sprintf(_('Could not create the group "%s"'), $group)
-                    );
+                // A plain INSERT (#2928): a group made between the lookup
+                // above and here is refused, not merged into, which would
+                // have dropped its other members. The refusal starts with
+                // this text and answers 400 below.
+                $failText = sprintf(_('Could not create the group "%s"'), $group);
+                if (!self::savePlainInsert($New, $failText)) {
+                    throw new \Exception($failText);
                 }
                 $touched[] = $group;
             }

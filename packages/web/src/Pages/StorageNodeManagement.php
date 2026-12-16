@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -2021,8 +2022,16 @@ class StorageNodeManagement extends FOGPage
         $NodeAddress = (new NodeAddress())
             ->set('storagenodeID', $nodeID)
             ->set('address', $address)
-            ->set('interface', trim((string)filter_input(INPUT_POST, 'interface')));
-        if (!$NodeAddress->save()) {
+            ->set('interface', trim((string)filter_input(INPUT_POST, 'interface')))
+            ->plainInsert();
+        try {
+            $addressSaved = $NodeAddress->save();
+        } catch (DuplicateKey $e) {
+            // The address was added after save()'s own check (#2928):
+            // refuse it rather than overwrite that row's interface.
+            throw new \Exception(_('This storage node already has that address'));
+        }
+        if (!$addressSaved) {
             throw new \Exception(_('Failed to add the address'));
         }
     }

@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
@@ -696,8 +697,15 @@ class Enrollment extends FOGBase
             ->set('enforce', 0)
             // No module rows: Resolver::resolveModules() follows
             // `modules`.`default` for a host with none (GH-1972).
-            ->addPriMAC(array_shift($macs));
-        $Host->save();
+            ->addPriMAC(array_shift($macs))
+            ->plainInsert();
+        try {
+            $Host->save();
+        } catch (DuplicateKey $e) {
+            // A host took the name after the loop above (#2928). Nothing is
+            // written yet, so the agent's next poll picks a free name.
+            throw new \RuntimeException('enrollment_host_name_taken', 409);
+        }
         $hostID = (int)$Host->get('id');
         // After save, not before: addMAC() writes the hostMAC rows
         // immediately with whatever id the object holds, and an unsaved
