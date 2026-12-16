@@ -80,6 +80,21 @@ $t->check(
     false === waitingSession(storeTime(time()))->isJoinable()
 );
 
+// The window is read in the storage zone, not PHP's. With PHP's zone west
+// of the storage zone, a strtotime() read puts the sender's start hours in
+// the future, and a closed window reads as open.
+$phpZone = date_default_timezone_get();
+date_default_timezone_set(
+    'Pacific/Pago_Pago' === \FOG\Base\FOGBase::storageTimeZone()->getName()
+        ? 'Pacific/Honolulu'
+        : 'Pacific/Pago_Pago'
+);
+$t->check(
+    'a sender started past its max wait cannot be joined, whatever PHP\'s zone is',
+    false === waitingSession('')->set('senderstart', storeTime(time() - 700))->isJoinable()
+);
+date_default_timezone_set($phpZone);
+
 // --- recordTransferStart() ------------------------------------------------
 // udp-sender.c: "Udp-sender %s\n"; udps-negotiate.c: "%sUDP sender for %s
 // at ", "Starting transfer: %08x\n"; participants.c: "New connection from
