@@ -61,9 +61,11 @@ body.
   once: the master keeps it until the request could no longer pass the time
   check. A body that changed, a stale time, a repeated nonce, an unknown key and
   a pending key are all refused with 401.
-- **D6. The acting set is the records bound to the approved key.** A request
-  that names a node record the key is not bound to is refused whole, with 403.
-  Every operation is then checked against the master's own rows, in the
+- **D6. The acting set is the records bound to the approved key.** The set is
+  the node records the request names, cut to the ones the key is bound to. A
+  request whose set is empty is refused with 403. A named record the key is not
+  bound to is dropped from the set, so an operation on a row of that record is
+  refused. Every operation is then checked against the master's own rows, in the
   states below, and each gets its own result. A repeated operation answers ok
   with no change.
 
@@ -97,6 +99,18 @@ body.
   `INSERT, UPDATE` on `nfsGroupMembers`) and enroll its own key first. #2987
   closes it, with a registration endpoint and a narrower `nfsGroupMembers`
   grant.
+- **The baseline gate trusts a column the node can write.** The `baseline`
+  check reads `ngmIsMasterNode` and `ngmGroupID`, and `fogstorage` can still
+  update both. Until #2987 narrows that grant, a stolen enrolled node can make
+  itself the master of a group and then write a first baseline for an image of
+  that group.
+- **One source address, one set of records.** The key binds to every node
+  record at the source address of the request. Two machines behind one address
+  share those records, and the first key to arrive binds to all of them.
+- **A re-created node record is trusted on first use again.** A key row has a
+  foreign key to the node record with `ON DELETE CASCADE`. When an admin
+  deletes a node record and creates it again, the key row is gone, and the
+  next key to arrive from that address is approved at once.
 - **Other node writes.** `imageVerifications`, `fileHashes`, `syncStates`,
   `softwareCacheNodes`, `hosts`, `inventory`, `tasks`, `taskStates`,
   `taskLog`, `snapinTasks`, `snapinJobs`, `multicastSessions`,

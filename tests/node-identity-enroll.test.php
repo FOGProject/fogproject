@@ -41,8 +41,9 @@ use FOG\Net\NodeIdentity;
 $pdo = nodeReportRigOpen('enroll');
 $t = new FogChecks();
 
-$dir = sys_get_temp_dir() . '/fog-nodeid-' . getmypid() . '-' . bin2hex(random_bytes(4));
-mkdir($dir, 0700, true);
+$dir = (string)tempnam(sys_get_temp_dir(), 'fog-nodeid-');
+unlink($dir);
+mkdir($dir, 0700);
 register_shutdown_function(static function () use ($dir) {
     foreach ((array)glob($dir . '/*') as $f) {
         @unlink($f);

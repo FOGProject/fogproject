@@ -553,8 +553,10 @@ class ImageVerify extends FOGService
                 ];
             }
             $manifests->replace($imageID, $generation, $actual);
-            $has = true;
-            $built = true;
+            // A node's report can be refused: then nothing was written, and
+            // there is no manifest to compare against.
+            $has = $manifests->hasGeneration($imageID, $generation);
+            $built = $has;
         }
         if (!$has) {
             return [
@@ -1351,7 +1353,7 @@ class ImageVerify extends FOGService
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
                 if (null === $this->chunkIndexProc) {
-                    $this->_restoreSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                    $this->_restoreSettle($ftppath, $serverDir, $paths[$ftppath]);
                 }
                 if (null === $this->chunkIndexProc
                     && $this->_archiveStart($archives, $ftppath, $serverDir, $uuid, $paths[$ftppath])
@@ -1748,14 +1750,13 @@ class ImageVerify extends FOGService
      *   `failed`. With no placed list it stays, and _restoreStart() starts
      *   the place again.
      *
-     * @param ImageArchiveManager $archives  The rows.
-     * @param string              $ftppath   The ftppath.
-     * @param string              $serverDir The per-server archive folder.
-     * @param int[]               $nodeIDs   Its nodes on this machine.
+     * @param string $ftppath   The ftppath.
+     * @param string $serverDir The per-server archive folder.
+     * @param int[]  $nodeIDs   Its nodes on this machine.
      *
      * @return void
      */
-    private function _restoreSettle($archives, $ftppath, $serverDir, array $nodeIDs)
+    private function _restoreSettle($ftppath, $serverDir, array $nodeIDs)
     {
         $restores = new ImageRestoreManager();
         $writes = static::archiveWrites($nodeIDs);
@@ -2069,7 +2070,7 @@ class ImageVerify extends FOGService
                 && null === ImageArchiveStore::claimedBy($ftppath, $serverDir, static::_archiveMachineId())
             ) {
                 $archives = new ImageArchiveManager();
-                $this->_restoreSettle($archives, $ftppath, $serverDir, $nodeIDs);
+                $this->_restoreSettle($ftppath, $serverDir, $nodeIDs);
                 if (null === $this->chunkIndexProc) {
                     $this->_restoreStart($archives, $ftppath, $serverDir, $uuid, $nodeIDs);
                 }

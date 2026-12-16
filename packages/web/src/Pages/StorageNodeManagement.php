@@ -2342,7 +2342,7 @@ class StorageNodeManagement extends FOGPage
         header('Content-type: application/json');
         try {
             $posted = (string)self::rawRequestParam('fingerprint', '');
-            if (1 !== preg_match('/^[0-9a-f]{64}$/', $posted)
+            if (!NodeIdentity::isFingerprint($posted)
                 || !NodeIdentity::approvePending((int)$this->obj->get('id'), $posted)
             ) {
                 throw new \Exception(

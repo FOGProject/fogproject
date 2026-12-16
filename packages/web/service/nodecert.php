@@ -153,17 +153,17 @@ if ('identity' === $type) {
     if ('' === $state) {
         nodecertRespond(400, ['error' => 'the key is not an EC P-256 public key']);
     }
+    $fingerprint = NodeIdentity::fingerprint($pem);
     error_log(
         sprintf(
             'FOG nodecert: report key of storage node %s is %s (%s)',
             $remoteIP,
             $state,
-            substr(NodeIdentity::fingerprint($pem), 0, 16)
+            substr($fingerprint, 0, 16)
         )
     );
     // Signed like the certificate answers, so a node that ignores TLS can
     // tell who answered. The state and the key it is about are in the mac.
-    $fingerprint = NodeIdentity::fingerprint($pem);
     nodecertRespond(
         200,
         [

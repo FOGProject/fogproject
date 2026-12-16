@@ -392,10 +392,11 @@ class ApiArchiveWrites implements ArchiveWrites
             foreach ($files as $path => $info) {
                 $list[(string)$path] = ['size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
             }
-            $result = $this->_now(['op' => 'baseline', 'image' => $image, 'gen' => $gen, 'files' => $list]);
-            if (empty($result['ok'])) {
-                throw new \RuntimeException((string)($result['error'] ?? 'refused'));
-            }
+            // A refusal is logged once by _send(). Nothing is written, and
+            // the caller sees that through hasGeneration(). It is no error:
+            // the pass goes on to the archive tier. Only an unreachable
+            // main server throws (E_UNAVAILABLE, from _now()).
+            $this->_now(['op' => 'baseline', 'image' => $image, 'gen' => $gen, 'files' => $list]);
         };
         // Reads are the database's, as ever. A first manifest is reported.
         return new class(new ImageManifestFileManager(), $send) {

@@ -46,8 +46,9 @@ use FOG\Net\NodeReportEndpoint;
 $pdo = nodeReportRigOpen('auth');
 $t = new FogChecks();
 
-$dir = sys_get_temp_dir() . '/fog-nodereport-auth-' . getmypid() . '-' . bin2hex(random_bytes(4));
-mkdir($dir, 0700, true);
+$dir = (string)tempnam(sys_get_temp_dir(), 'fog-nodereport-auth-');
+unlink($dir);
+mkdir($dir, 0700);
 register_shutdown_function(static function () use ($dir) {
     foreach ((array)glob($dir . '/*') as $f) {
         @unlink($f);
@@ -174,10 +175,16 @@ $t->check('the replaced key no longer works', 401 === $code && 33 === authChunks
 // The key of node 2 (B) on node 1's row.
 list($h, $b) = nodeReportRigRequest($fileB, $fpB, PATH, ['nodeIDs' => [1], 'ops' => [authStats([1], 40)]], $now);
 list($code) = authCall($h, $b, $now);
-$t->check('a key that names a node record it is not bound to is refused whole (403)', 403 === $code && 33 === authChunks($pdo, 1));
-list($h, $b) = nodeReportRigRequest($fileB, $fpB, PATH, ['nodeIDs' => [1, 2], 'ops' => [authStats([2], 41)]], $now);
-list($code) = authCall($h, $b, $now);
-$t->check('one foreign node record in nodeIDs refuses the request, even beside its own (403)', 403 === $code && null === authChunks($pdo, 2));
+$t->check('a key that names only node records it is not bound to is refused (403)', 403 === $code && 33 === authChunks($pdo, 1));
+// One unbound record beside a bound one: the request is accepted, the acting
+// set is the bound record, and an operation on the other row is refused.
+list($h, $b) = nodeReportRigRequest($fileB, $fpB, PATH, ['nodeIDs' => [1, 2], 'ops' => [authStats([1], 40), authStats([2], 41)]], $now);
+list($code, $out) = authCall($h, $b, $now);
+$t->check(
+    'one unbound node record in nodeIDs beside a bound one is accepted',
+    200 === $code && false === $out['results'][0]['ok'] && true === $out['results'][1]['ok']
+);
+$t->check('the operation on the unbound record is refused, the one on its own runs', 33 === authChunks($pdo, 1) && 41 === authChunks($pdo, 2));
 list($h, $b) = nodeReportRigRequest($fileB, $fpB, PATH, ['ops' => [authStats([1], 42), authStats([2], 43)]], $now);
 list($code, $out) = authCall($h, $b, $now);
 $t->check(

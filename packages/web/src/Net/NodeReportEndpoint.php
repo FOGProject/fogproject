@@ -114,8 +114,8 @@ class NodeReportEndpoint extends FOGBase
         $time = (string)($headers['x-fog-node-time'] ?? '');
         $nonce = (string)($headers['x-fog-node-nonce'] ?? '');
         $sig = (string)($headers['x-fog-node-sig'] ?? '');
-        if (1 !== preg_match('/^[0-9a-f]{64}$/', $fp)
-            || 1 !== preg_match('/^[0-9a-f]{64}$/', $nonce)
+        if (!NodeIdentity::isFingerprint($fp)
+            || !NodeIdentity::isFingerprint($nonce)
             || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
             || '' === $sig
             || abs((int)$now - (int)$time) > NodeIdentity::TIME_WINDOW
@@ -143,11 +143,13 @@ class NodeReportEndpoint extends FOGBase
         $claimed = isset($doc['nodeIDs']) && is_array($doc['nodeIDs'])
             ? array_map('intval', $doc['nodeIDs'])
             : $bound;
-        // One node record the key is not bound to refuses the whole request.
-        if (count(array_diff($claimed, $bound)) > 0) {
+        // The acting set is the requested records the key is bound to. A
+        // record the key is not bound to is dropped, so a row it owns is
+        // still refused per operation. No bound record at all is a 403.
+        $nodes = array_values(array_intersect(array_unique($claimed), $bound));
+        if (count($nodes) < 1) {
             return [403, ['error' => 'forbidden']];
         }
-        $nodes = count($claimed) > 0 ? array_values(array_unique($claimed)) : $bound;
         $writes = $writes ?? new DbArchiveWrites();
         $results = [];
         foreach ($doc['ops'] as $op) {

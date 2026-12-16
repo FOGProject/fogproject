@@ -48,8 +48,9 @@ use FOG\Net\NodeReportEndpoint;
 $pdo = nodeReportRigOpen('own');
 $t = new FogChecks();
 
-$dir = sys_get_temp_dir() . '/fog-nodereport-own-' . getmypid() . '-' . bin2hex(random_bytes(4));
-mkdir($dir, 0700, true);
+$dir = (string)tempnam(sys_get_temp_dir(), 'fog-nodereport-own-');
+unlink($dir);
+mkdir($dir, 0700);
 register_shutdown_function(static function () use ($dir) {
     foreach ((array)glob($dir . '/*') as $f) {
         @unlink($f);

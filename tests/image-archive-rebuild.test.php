@@ -155,7 +155,10 @@ eval(
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
     . "    protected function _myNodes() { return self::\$nodes; }\n"
-    . "    private function _verifyNode(\$n) {}\n"
+    . "    public static \$verifyHook = null;\n"
+    // The real _verifyNode() is out of reach here; a test puts the one thing
+    // it does that matters to the pass (a report to the main server) here.
+    . "    private function _verifyNode(\$n) { if (null !== self::\$verifyHook) { (self::\$verifyHook)(); } }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
     // What waitUntilDue() does after its reap.
     . "    public function follow() { \$this->_restoreFollow(); }\n"
@@ -1059,6 +1062,36 @@ if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
     (new \FOG\Service\DbArchiveWrites())->failOrphans('The archived generation is gone');
 }
 $t->check('a queued restore of a generation with no archive row is failed', 'failed' === (arbRestoreRow($pdo, $goneID)[0] ?? ''));
+
+if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
+    // A refused baseline must not end the pass (#2974): the master refuses a
+    // first manifest of an image that is not the node's, the node logs it and
+    // carries on, and the archive tier of the same pass still runs.
+    $baselines = 0;
+    \FOGTestRebuild\Svc::$verifyHook = static function () use (&$baselines) {
+        $writes = (\FOGTestRebuild\Svc::$writesFactory)([3]);
+        $writes->manifests(3)->replace(99999, 1, ['a.img' => ['size' => 1, 'sha256' => str_repeat('a', 64)]]);
+        $baselines++;
+    };
+    $postsBefore = count(\FOGTestRebuild\Svc::$posts);
+    $archiveGen(25, $mk('g25'), true);
+    \FOGTestRebuild\Svc::$verifyHook = null;
+    $baselineOps = 0;
+    foreach (array_slice(\FOGTestRebuild\Svc::$posts, $postsBefore) as $post) {
+        foreach ((array)($post['ops'] ?? []) as $op) {
+            $baselineOps += 'baseline' === ($op['op'] ?? '') ? 1 : 0;
+        }
+    }
+    $t->check(
+        'node mode: the baseline of a foreign image was sent and refused, got ' . $baselineOps . ' sent',
+        $baselines > 0 && $baselineOps > 0
+        && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = 99999')->fetchColumn()
+    );
+    $t->check(
+        'node mode: with every baseline refused the archive pass still archives, got ' . var_export(arbGenState($pdo, 7, 25), true),
+        'archived' === arbGenState($pdo, 7, 25)
+    );
+}
 
 // ---------------------------------------------------------------------------
 // 5. A new path that is a link, holds "..", or exists already is refused.

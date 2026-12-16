@@ -142,6 +142,18 @@ class NodeIdentity extends FOGBase
     }
 
     /**
+     * Is a string 64 lowercase hex characters, the shape of a fingerprint?
+     *
+     * @param string $value The string.
+     *
+     * @return bool
+     */
+    public static function isFingerprint(string $value): bool
+    {
+        return 1 === preg_match('/^[0-9a-f]{64}$/', $value);
+    }
+
+    /**
      * Is a PEM public key an EC P-256 key?
      *
      * @param string $pem The key.
@@ -354,7 +366,7 @@ class NodeIdentity extends FOGBase
      */
     public static function lookup($fingerprint)
     {
-        if (1 !== preg_match('/^[0-9a-f]{64}$/', (string)$fingerprint)) {
+        if (!self::isFingerprint((string)$fingerprint)) {
             return null;
         }
         $st = self::$DB->link()->prepare(

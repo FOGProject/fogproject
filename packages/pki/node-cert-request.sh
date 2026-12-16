@@ -71,8 +71,9 @@ _nodeCertResponseOk() {
 # Check the master's answer to an identity request (#2974) before it is believed.
 # The master signs it with the same shared secret: HMAC-SHA256 over
 #   "nodecert-response\nidentity\n" sha256hex(<base64 key>) "\n" <state> "\n" <fingerprint>
-# $1 the base64 public key, $2 the response JSON (on stdin to php). Returns 0
-# when the mac verifies and the fingerprint is the one of the key just sent.
+# $1 the base64 public key, $2 the response JSON (on stdin to php), $3 the
+# fingerprint of the key just sent (the answer must carry the same one). Returns
+# 0 when the mac verifies and the fingerprint is the one of the key just sent.
 # The secret goes in the environment of this one php child, never in argv.
 _nodeIdentityResponseOk() {
     printf '%s' "$2" | K="${DB_password}" C="$1" F="$3" php -r '
@@ -104,7 +105,7 @@ _nodeIdentityResponseOk() {
 # archive results then wait (nothing is lost). The next installer run retries.
 _enrollNodeIdentity() {
     # The same path NodeIdentity::keyFile() reads: the PKI root, custom or not.
-    local keyfile="${FOG_node_identity_key:-${PKI_root_dir:-/etc/fog/pki}/node/identity.key}"
+    local keyfile="${PKI_root_dir:-/etc/fog/pki}/node/identity.key"
     local errlog="${error_log:-/dev/null}"
     local tmpdir pub b64 mac resp body b64enc fp state bind=()
 
