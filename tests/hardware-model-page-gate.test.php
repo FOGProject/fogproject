@@ -251,9 +251,13 @@ foreach ($reads as $sub) {
     $r = hmgRun($sub, HMG_VIEW, 'GET');
     if (in_array($sub, ['getModelHosts', 'unassigned', 'getUnassignedList'], true)) {
         // These list hosts, so they also need host.view.
+        // The data subs answer 403. The page itself sends the browser home
+        // (a redirect with no page body), as the dispatcher does for a page.
         $t->check(
-            "view alone: GET '$sub' is 403, it lists hosts (" . json_encode($r) . ')',
-            403 === ($r['code'] ?? 0)
+            "view alone: GET '$sub' is refused, it lists hosts (" . json_encode($r) . ')',
+            'unassigned' === $sub
+                ? (308 === ($r['code'] ?? 0) && '' === ($r['body'] ?? null))
+                : 403 === ($r['code'] ?? 0)
         );
         $r = hmgRun($sub, HMG_VIEWHOST, 'GET');
         $t->check(
