@@ -1366,6 +1366,14 @@ class UserManagement extends FOGPage
                     . 'stores only a hash of it. If you lose it, rotate the '
                     . 'secret.')
                 . '</p>'
+                // The third value a client needs (#2942). Same source as
+                // the card intro, so it holds for a webroot other than
+                // /fog/. Rendered here, not by the JS: it never changes.
+                . '<label for="oauthclient-fresh-url">' . _('Token URL')
+                . '</label>'
+                . '<input type="text" class="form-control mb-2" readonly '
+                . 'id="oauthclient-fresh-url" value="'
+                . \Initiator::e(OpenAPI::tokenUrl()) . '"/>'
                 . '<label for="oauthclient-fresh-id">' . _('Client ID')
                 . '</label>'
                 . '<input type="text" class="form-control mb-2" readonly '

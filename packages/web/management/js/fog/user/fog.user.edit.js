@@ -516,7 +516,7 @@
     oauthFreshModal.on('shown.bs.modal', function() {
         $('#oauthclient-fresh-secret').trigger('focus').trigger('select');
     });
-    $('#oauthclient-fresh-id, #oauthclient-fresh-secret').on('click', function() {
+    $('#oauthclient-fresh-url, #oauthclient-fresh-id, #oauthclient-fresh-secret').on('click', function() {
         this.select();
     });
     // Emptied on close, and the grid reloads then, as the token card does.
