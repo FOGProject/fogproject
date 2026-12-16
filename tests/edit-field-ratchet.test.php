@@ -126,6 +126,9 @@ const RECORD = [
     // UserGroup 3 -> 2 and User 10 -> 9 (#2748 slice 2): renderSiteTab() opts out.
     'UserGroup' => [0, 'edit', []],
     'User' => [0, 'edit', []],
+    // The WinPE Boot Media page declares its name and description, and opts
+    // out its three file uploads (#2914).
+    'Winpe' => [0, 'edit', []],
 ];
 
 // The pinned opt-out allowlist, RATCHET_OPTOUTS: per page class, each input

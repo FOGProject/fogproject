@@ -17244,6 +17244,8 @@ createSSLCA() {
                     echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
                     emitApacheSendFile "$etcconf"
                     echo "    KeepAlive Off" >> "$etcconf"
+                    # Apache 2.4.54+ caps a request body at 1 GiB; a WinPE boot.wim can be larger. 3000 MiB matches nginx and PHP.
+                    echo "    LimitRequestBody 3145728000" >> "$etcconf"
                     echo "    ServerName $vhostname" >> "$etcconf"
                     [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
                     # maintenance/ holds installer-only command-line scripts.
@@ -17343,6 +17345,8 @@ createSSLCA() {
                         echo "</VirtualHost>" >> "$etcconf"
                         echo "<VirtualHost *:443>" >> "$etcconf"
                         echo "    KeepAlive Off" >> "$etcconf"
+                        # Apache 2.4.54+ caps a request body at 1 GiB; a WinPE boot.wim can be larger. 3000 MiB matches nginx and PHP.
+                        echo "    LimitRequestBody 3145728000" >> "$etcconf"
                         echo "    <FilesMatch \"\.php\$\">" >> "$etcconf"
                         if [[ ${FOG_os_id} -eq 1 && $OSVersion -lt 7 ]]; then
                             echo "        SetHandler application/x-httpd-php" >> "$etcconf"
@@ -17513,6 +17517,8 @@ createSSLCA() {
                         echo "</VirtualHost>" >> "$etcconf"
                         echo "<VirtualHost *:443>" >> "$etcconf"
                         echo "    KeepAlive Off" >> "$etcconf"
+                        # Apache 2.4.54+ caps a request body at 1 GiB; a WinPE boot.wim can be larger. 3000 MiB matches nginx and PHP.
+                        echo "    LimitRequestBody 3145728000" >> "$etcconf"
                         echo "    <FilesMatch \"\.php\$\">" >> "$etcconf"
                         if [[ ${FOG_os_id} -eq 1 && $OSVersion -lt 7 ]]; then
                             echo "        SetHandler application/x-httpd-php" >> "$etcconf"
