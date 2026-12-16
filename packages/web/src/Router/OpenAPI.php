@@ -3888,11 +3888,15 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse('422', self::_idempotencyKeyReused())
                     + self::_errorResponse(
                         '503',
-                        self::_idempotencyStoreUnavailable() . ' '
-                        // MulticastSession::withPortLock() (#2892).
-                        . _('A multicast task also answers 503 when another '
-                            . 'multicast session held the port lock for 5 '
-                            . 'seconds. Nothing was queued; try again.')
+                        self::_idempotencyStoreUnavailable()
+                        // MulticastSession::withPortLock() (#2892): only a
+                        // host or a group can start a multicast.
+                        . (in_array($class, ['host', 'group'], true)
+                            ? ' ' . _('A multicast task also answers 503 '
+                                . 'with Retry-After when another multicast '
+                                . 'session held the port lock for 5 '
+                                . 'seconds. Nothing was queued; try again.')
+                            : '')
                     ),
                     [['$ref' => '#/components/parameters/IdempotencyKey']],
                     [

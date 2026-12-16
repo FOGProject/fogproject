@@ -14,7 +14,7 @@
  * It runs the real method on a real database, with a real UDP socket on the
  * sender's port + 1 for the message, and a sender log the test writes.
  *
- * Also pinned: cancelling an empty parent leaves its children alone, and a
+ * Also pinned: canceling an empty parent leaves its children alone, and a
  * session that is not a child keeps the rule of #2258.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP.
@@ -270,7 +270,7 @@ $parent->cancel();
 $states = $pdo->query('SELECT `msID`, `msState` FROM `multicastSessions` ORDER BY `msID`')
     ->fetchAll(\PDO::FETCH_KEY_PAIR);
 $t->check(
-    'cancelling an empty parent cancels it',
+    'canceling an empty parent cancels it',
     (int)MulticastSession::getCancelledState() === (int)$states[1]
 );
 $t->check(

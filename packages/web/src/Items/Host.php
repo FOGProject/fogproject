@@ -2279,6 +2279,12 @@ class Host extends FOGController
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }
+            // The multicast port lock stayed busy (#2892): nothing was
+            // created, and the same request can succeed in a moment.
+            $busy = MulticastSession::PORT_LOCK_BUSY === $e->getCode();
+            if ($busy) {
+                $errcode = HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+            }
             self::error(sprintf(
                 '%s: %s, %s: %s, %s: %s',
                 _('Title'),
@@ -2295,6 +2301,9 @@ class Host extends FOGController
                 || PHP_SAPI === 'cli'
             ) {
                 throw new \Exception($message);
+            }
+            if ($busy && !headers_sent()) {
+                header('Retry-After: 1');
             }
             http_response_code($errcode);
             echo json_encode(

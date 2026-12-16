@@ -359,7 +359,7 @@ $pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `tID` = 777');
 
 // A1: with the lock bypassed, a second insert for a pair that has a child
 // must return the FIRST child, unchanged: same id, same port.
-$insert = new ReflectionMethod(MulticastSession::class, '_childInsert');
+$insert = new \ReflectionMethod(MulticastSession::class, '_childInsert');
 $insert->setAccessible(true);
 $before = $pdo->query(
     'SELECT `msID`, `msBasePort`, `msName` FROM `multicastSessions` WHERE `msID` = ' . $childID

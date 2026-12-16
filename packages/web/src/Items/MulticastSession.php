@@ -65,10 +65,6 @@ class MulticastSession extends FOGController
         'maxwait' => 'msMaxwait',
         'senderpid' => 'msSenderPID',
         'sendernode' => 'msSenderNode',
-        // The site node that sends the session, and the session it was split
-        // from. NULL for an ordinary session (#2892).
-        'nodeID' => 'msNodeID',
-        'parentID' => 'msParentID',
         'senderstart' => 'msSenderStart',
         'anon5' => 'msAnon5',
         'transferstart' => 'msTransferStart',
@@ -77,7 +73,12 @@ class MulticastSession extends FOGController
         // The predicted time of the session in seconds, from
         // HostImagingRate::predictSeconds() when a group deploy created it
         // (#2469). NULL otherwise.
-        'predictedSecs' => 'msPredictedSecs'
+        'predictedSecs' => 'msPredictedSecs',
+        // The site node that sends the session, and the session it was split
+        // from. NULL for an ordinary session (#2892). Last, so the grid
+        // column positions of the fields above do not move.
+        'nodeID' => 'msNodeID',
+        'parentID' => 'msParentID'
     ];
     /**
      * Additional Fields

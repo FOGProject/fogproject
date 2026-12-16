@@ -128,8 +128,8 @@ $GLOBALS['mcSessions'] = [
     uncSession(12, ['msParentID' => 10, 'msNodeID' => 7, 'msSenderNode' => 7]),
     uncSession(13, ['msParentID' => 10]),
 ];
-$manager = (new ReflectionClass(MulticastManager::class))->newInstanceWithoutConstructor();
-$note = new ReflectionMethod(MulticastManager::class, '_noteUnclaimed');
+$manager = (new \ReflectionClass(MulticastManager::class))->newInstanceWithoutConstructor();
+$note = new \ReflectionMethod(MulticastManager::class, '_noteUnclaimed');
 if (PHP_VERSION_ID < 80100) {
     $note->setAccessible(true);
 }
