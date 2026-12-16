@@ -45,6 +45,8 @@ trap 'kill %1 2>/dev/null; rm -rf "$tmp"' EXIT
     body dots
     body validip
     body mask2network
+    body _dhcpSuggestRoute
+    body _dhcpSuggestDns
     body askDhcpRouter
     body askDhcpDns
     body _offerDhcpRefresh
@@ -200,7 +202,7 @@ expect "a router the administrator declined stays declined" "$out" \
 # The resolv.conf the fallback reads has only an IPv6 nameserver, so the DNS
 # question has nothing usable either.
 echo "nameserver fe80::1" > "$tmp/resolv.conf"
-out=$(timeout 10 bash -c "$(declare -f run_check); tmp='$tmp'; run_check '' \"autoaccept=yes; sDHCP_update_subnet=1; $DHCP; GW=; DHCP_dns_server_ip=; resolvconf='$tmp/resolv.conf'; NET_fog_server_ip=10.0.0.5; NET_interface=eth0\"")
+out=$(timeout 10 bash -c "$(declare -f run_check); tmp='$tmp'; run_check '' \"autoaccept=yes; sDHCP_update_subnet=1; $DHCP; GW=; DHCP_dns_server_ip=; resolvconf='$tmp/resolv.conf'; resolvedconf='$tmp/none'; nmconnections='$tmp/none'; NET_fog_server_ip=10.0.0.5; NET_interface=eth0\"")
 expect "under -y, nothing usable means no router and no DNS, not a hang" "$out" \
     "ip=10.0.1.9" "router=#   No router address added" "dns=#   No dns added"
 

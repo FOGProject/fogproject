@@ -1617,6 +1617,33 @@ moveAddressSettings() {
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='${NET_fog_server_ip}' WHERE settingKey IN ('FOG_TFTP_HOST','FOG_WEB_HOST') AND settingValue='${serverIpWas}'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
+# The router DHCP should offer, for the server address $2 and mask $3 on
+# interface $1. It is the default gateway of THAT interface, and only when the
+# gateway is in the same subnet as the server. Another NIC's default route, or a
+# gateway off the subnet, is no router a PXE client can use (GH-3017). Prints
+# nothing when there is none, and askDhcpRouter then writes "no router".
+_dhcpSuggestRoute() {
+    local gw
+    gw=$(ip -4 route show default dev "$1" 2>/dev/null | awk '{print $3; exit}')
+    [[ $(validip "$gw") -eq 0 && $(validip "$2") -eq 0 ]] || return 0
+    [[ $(mask2network "$gw" "$3") == "$(mask2network "$2" "$3")" ]] && echo "$gw"
+    return 0
+}
+# The DNS server DHCP should offer, from the first usable IPv4 nameserver.
+# Loopback (127.0.0.0/8, such as the systemd-resolved stub 127.0.0.53) is not
+# usable by a client, so it is skipped. When resolv.conf holds only the stub, the
+# real upstream is in resolved's own file (GH-3017). Prints nothing when none is
+# usable. ${resolvconf}, ${resolvedconf} and ${nmconnections} are seams for
+# tests/installer-dhcp-suggestions.test.sh.
+_dhcpSuggestDns() {
+    local f dns
+    for f in "${resolvconf:-/etc/resolv.conf}" "${resolvedconf:-/run/systemd/resolve/resolv.conf}"; do
+        dns=$(awk '/^nameserver/ && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $2 !~ /^127\./ {print $2; exit}' "$f" 2>/dev/null)
+        [[ -n $dns ]] && { echo "$dns"; return 0; }
+    done
+    cat "${nmconnections:-/etc/NetworkManager/system-connections}"/* 2>/dev/null | awk -F'[=;]' '/^dns=/ && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $2 !~ /^127\./ {print $2; exit}'
+    return 0
+}
 # The DHCP router and DNS questions. Moved out of lib/common/input.sh, which
 # asks them on a fresh install, so _offerDhcpRefresh can ask them again on an
 # upgrade. Each asks only while its value is empty. With -y each takes
@@ -1760,13 +1787,13 @@ _offerDhcpRefresh() {
     fi
     DHCP_range_start=${sDHCP_range_start}
     DHCP_range_end=${sDHCP_range_end}
-    strSuggestedRoute=$(ip -4 route show default dev "${NET_interface}" 2>/dev/null | awk '{print $3; exit}')
+    strSuggestedRoute=$(_dhcpSuggestRoute "${NET_interface}" "${NET_fog_server_ip}" "${NET_subnet_mask}")
     # The saved DNS may be a list. The question takes one address, so it
     # suggests the first.
     strSuggestedDNS=${DHCP_dns_server_ip%%,*}
     # ${resolvconf} is a seam for tests/server-address-moves.test.sh, whose
     # host resolv.conf would otherwise always supply an answer.
-    [[ $(validip "$strSuggestedDNS") -eq 0 ]] || strSuggestedDNS=$(awk '/^nameserver/ && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $2; exit}' "${resolvconf:-/etc/resolv.conf}" 2>/dev/null)
+    [[ $(validip "$strSuggestedDNS") -eq 0 ]] || strSuggestedDNS=$(_dhcpSuggestDns)
     # A router or DNS the administrator declined is saved as a comment. A
     # subnet move does not make that answer wrong, so it stays declined.
     [[ ${DHCP_router} == '#'* ]] || DHCP_router=""

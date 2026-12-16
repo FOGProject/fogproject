@@ -41,22 +41,8 @@ if [[ $guessdefaults == 1 ]]; then
         echo "ERROR: Not able to find a network interface that is up on your system"
         exit 1
     fi
-    strSuggestedRoute=$(ip route | grep -E "default.*${strSuggestedInterface}|${strSuggestedInterface}.*default" | head -n1 | cut -d' ' -f3 | tr -d [:blank:])
-    if [[ -z $strSuggestedRoute ]]; then
-        strSuggestedRoute=$(route -n 2>/dev/null | grep -E "^.*UG.*${strSuggestedInterface}$" | head -n1 | awk '{print $2}' | tr -d [:blank:])
-    fi
-    strSuggestedDNS=""
-    [[ -f /etc/resolv.conf ]] && strSuggestedDNS=$(cat /etc/resolv.conf | grep -E "^nameserver" | head -n 1 | tr -d "nameserver" | tr -d [:blank:] | grep "^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*$")
-    [[ -z $strSuggestedDNS && -d /etc/NetworkManager/system-connections ]] && strSuggestedDNS=$(cat /etc/NetworkManager/system-connections/* | grep "dns" | head -n 1 | tr -d "dns=" | tr -d ";" | tr -d [:blank:] | grep "^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*$")
-    if [[ -z $strSuggestedDNS ]]; then #If the suggested DNS is still empty, take further steps to get the addresses.
-        mkdir -p /tmp > /dev/null 2>&1 #Make sure /tmp exists, this will be the working directory.
-        cat /etc/resolv.conf | grep "nameserver" > /tmp/nameservers.txt #Get all lines from reslov.conf that have "nameserver" in them.
-        sed -i 's:#.*$::g' /tmp/nameservers.txt #Remove all comments from new file.
-        sed -i -- 's/nameserver //g' /tmp/nameservers.txt #Change "nameserver " to "tmpDns="
-        sed -i '/^$/d' /tmp/nameservers.txt #Delete blank lines from temp file.
-        strSuggestedDNS=$(head -n 1 /tmp/nameservers.txt) #Get first DNS Address from the file.
-	rm -f /tmp/nameservers.txt #Cleanup after ourselves.
-    fi
+    # The router and DNS suggestions are made after the interface is chosen,
+    # below: they depend on it (GH-3017).
     strSuggestedHostname=$(hostname -f)
 fi
 displayOSChoices
@@ -160,6 +146,12 @@ done
 # prefix length in the mask, and ifconfig is not installed before the package
 # step. An empty mask is derived again in configureDHCP.
 NET_subnet_mask=$(cidr2mask $(getCidr ${NET_interface} ${NET_fog_server_ip%%[[:space:]]*}))
+# GH-3017: for the CHOSEN interface. The router is its own default gateway, and
+# only when that is on its subnet; the DNS is never a loopback stub.
+if [[ $guessdefaults == 1 ]]; then
+    strSuggestedRoute=$(_dhcpSuggestRoute "${NET_interface}" "${NET_fog_server_ip%%[[:space:]]*}" "${NET_subnet_mask}")
+    strSuggestedDNS=$(_dhcpSuggestDns)
+fi
 if [[ $strSuggestedHostname == ${NET_fog_server_ip} ]]; then
     strSuggestedHostname=$(hostnamectl --static)
 fi
