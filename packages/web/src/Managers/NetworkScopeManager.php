@@ -413,7 +413,7 @@ class NetworkScopeManager extends NetworkRowManager
             return null;
         }
         $nodes = $this->_nodesOf([(int)$r['nsID']]);
-        $group = (int)$r['nsStorageGroupID'];
+        $group = (int)($r['nsStorageGroupID'] ?? 0);
         $groupNodes = $this->_groupNodesOf([$group]);
         return $this->_shape(
             $r,

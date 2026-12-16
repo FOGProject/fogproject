@@ -4508,7 +4508,7 @@ class NetworkManagement extends FOGPage
             $postedNodes,
             $postedGroup,
             array_keys($this->_storageNodes()),
-            array_keys((new NetworkScopeManager())->storageGroups())
+            array_keys($manager->storageGroups())
         );
         $errors = $result['errors'];
         if ('' !== $reg['error']) {
