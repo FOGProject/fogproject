@@ -948,25 +948,33 @@ class Snapin extends FOGController
      * once, used for every transfer, then closed in a finally so
      * the connection doesn't leak on a partial failure.
      *
-     * Collision policy: overwrite. Matches existing UI/createwithfile
-     * behavior. Caller is responsible for whatever protection it
-     * wants on top.
+     * Collision policy (scorecard row 62): a file that a snapin row names
+     * at this place is refused with DuplicateKey, by the same rule as
+     * uploadAndCreate() (row 22, _fileNamedAtLocation()). Every name is
+     * checked before the node is called, so one refused file means nothing
+     * is written. A file at that name that no snapin row names is
+     * overwritten.
      *
      * @param StorageNode $StorageNode The destination node
      * @param array       $filesArray  $_FILES['snapinfiles']
      *                                 (multi-file form with 'name',
      *                                 'tmp_name', 'error' as arrays)
+     * @param int         $storagegroup The group the upload goes to; 0
+     *                                  means the node's own group
      *
      * @return void
      *
      * @throws \InvalidArgumentException Bad/missing filename, reserved
      *                                   filename, upload error
+     * @throws DuplicateKey              a snapin row names one of the
+     *                                   files at this place
      * @throws \RuntimeException         SSH connect / mkdir / delete /
      *                                   put failure
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
-        array $filesArray
+        array $filesArray,
+        int $storagegroup = 0
     ): void {
         $names = $filesArray['name'] ?? [];
         $tmpNames = $filesArray['tmp_name'] ?? [];
@@ -998,6 +1006,16 @@ class Snapin extends FOGController
                 );
             }
             $transfers[] = ['src' => $tmp, 'basename' => $sanitized];
+        }
+        // Scorecard row 62: the rule createwithfile uses (row 22), before
+        // any node call. A caller that names no group gets the node's own.
+        if ($storagegroup < 1) {
+            $storagegroup = (int)$StorageNode->get('storagegroupID');
+        }
+        foreach ($transfers as $t) {
+            if (self::_fileNamedAtLocation($t['basename'], $storagegroup, $StorageNode)) {
+                throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['snapinfiles']);
+            }
         }
         set_time_limit(0);
         self::$FOGSSH->username = $StorageNode->get('user');
