@@ -7029,8 +7029,8 @@ class FOGConfigurationPage extends FOGPage
     {
         if ('FOG_API_ALLOW_HTTP' === $key) {
             $lines = [
-                _('Turning this on lets a Bearer token cross the network in clear text.'),
-                _('Anyone on the path can read it and use it until it expires or you revoke it.'),
+                _('Turning this on lets an API credential cross the network in clear text: a Bearer token, a Basic auth password, or the fog-api-token and fog-user-token headers.'),
+                _('Anyone on the path can read it and use it until it expires or you change or revoke it.'),
                 _('The token endpoint (oauth/token) refuses plain HTTP whatever this setting says.'),
             ];
         } elseif ('FOG_API_TRUSTED_PROXIES' === $key) {
