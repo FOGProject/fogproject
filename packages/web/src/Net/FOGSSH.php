@@ -439,6 +439,20 @@ class FOGSSH
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
     }
     /**
+     * The stream URL of a remote path over the open sftp session, the same
+     * ssh2.sftp:// form exists() and put() use. A caller that streams a
+     * download straight into a remote file (BootFileMirror, #2914) opens it.
+     *
+     * @params string $path The remote path
+     *
+     * @return string
+     */
+    public function sftpUrl($path)
+    {
+        $this->sftp();
+        return "ssh2.sftp://{$this->_sftp}{$path}";
+    }
+    /**
      * Sets the chmod permissions of the file
      *
      * @params string $path The path/file to set mode
