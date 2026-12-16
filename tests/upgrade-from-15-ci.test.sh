@@ -135,6 +135,9 @@ render_config() {
     # 1.5's installer names these one way and 1.6's another; both are set.
     local snmysqlhost="$HOST" mysqldbname="$DB" snmysqluser="$DBUSER"
     local DB_host="$HOST" DB_name="$DB" DB_user="$DBUSER"
+    # writeFogConfig() derives this before the template body (#2998): the
+    # database a main server names is DB_name; only a node's is DB_name_node.
+    local confignodedb="$DB"
     local phpescsnmysqlpass="${DBPASS//\\/\\\\}"
     phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"
     local installToken="$TOKEN" confighostip=127.0.0.1 snapindir=/opt/fog/snapins

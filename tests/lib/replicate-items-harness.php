@@ -284,6 +284,8 @@ final class ReplicateItemsHarness
             . "    public static \$FOGFTP;\n"
             . "    public static \$FOGURLRequests;\n"
             . "    public static \$out = [];\n"
+            // A main server: replicateItems() reads the node row for the login (#2998).
+            . "    public static function onStorageNodeInstall() { return false; }\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).

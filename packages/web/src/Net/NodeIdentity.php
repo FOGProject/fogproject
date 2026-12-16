@@ -245,6 +245,47 @@ class NodeIdentity extends FOGBase
     }
 
     /**
+     * Signs a text with the node key (a node's pull of an image, #2998). The
+     * text starts with "content", never "nodereport", so a pull signature is
+     * no report signature.
+     *
+     * @param string $file The key file.
+     * @param string $text The text.
+     *
+     * @return string|null base64 signature, or null when it cannot sign
+     */
+    public static function signText($file, $text)
+    {
+        if (!is_readable($file)) {
+            return null;
+        }
+        $key = openssl_pkey_get_private((string)file_get_contents($file));
+        if (false === $key || !openssl_sign((string)$text, $sig, $key, OPENSSL_ALGO_SHA256)) {
+            return null;
+        }
+        return base64_encode($sig);
+    }
+
+    /**
+     * Checks a signature of signText() against a PEM public key.
+     *
+     * @param string $pem    The public key.
+     * @param string $text   The text.
+     * @param string $b64sig The signature, base64.
+     *
+     * @return bool
+     */
+    public static function verifyText($pem, $text, $b64sig)
+    {
+        $sig = base64_decode((string)$b64sig, true);
+        $key = @openssl_pkey_get_public((string)$pem);
+        if (false === $sig || '' === $sig || false === $key || !self::isValidPublicKey($pem)) {
+            return false;
+        }
+        return 1 === openssl_verify((string)$text, $sig, $key, OPENSSL_ALGO_SHA256);
+    }
+
+    /**
      * A fresh nonce: 64 hex characters.
      *
      * @return string

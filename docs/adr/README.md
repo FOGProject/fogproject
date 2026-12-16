@@ -79,3 +79,4 @@ Status is summarized here and stated in full in each file.
 | 0060 | [The newest copy is the replication source](0060-the-newest-copy-is-the-replication-source.md) | accepted |
 | 0061 | [A storage node changes its record only through the master](0061-a-storage-node-changes-its-record-only-through-the-master.md) | accepted |
 | 0062 | [A storage node writes nothing to the database](0062-a-storage-node-writes-nothing-to-the-database.md) | accepted |
+| 0063 | [A storage node reads the database through views without secrets](0063-a-storage-node-reads-the-database-through-views-without-secrets.md) | accepted |

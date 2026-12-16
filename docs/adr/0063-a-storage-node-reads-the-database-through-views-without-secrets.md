@@ -1,0 +1,114 @@
+# A storage node reads the database through views without secrets
+
+## Status
+
+accepted, 2026-12-16, on the maintainer's approval of the plan for #2998. It
+closes the "read the whole database" gap of ADR 0062 and the master-only
+services issue #2999.
+
+## Context
+
+After ADR 0062 the `fogstorage` database user holds `SELECT` on the whole main
+database and nothing else. One stolen node can still read every table. That
+includes the FTP password and signing key of every other node (`ngmPass`,
+`ngmKey`), the hash of every user password, the API tokens, and the settings
+that hold secrets (the storage password, the snapin content secret, the shared
+node signing key). The password of `fogstorage` is the same on every node.
+
+A node needs the read for its daemons: replication, multicast, image verify,
+the scheduler, the status page and `content.php`.
+
+## Decision
+
+- **D1. A shadow database `<db>_node` holds views.** There is one view for each
+  table a node reads, with the same name and the same columns. A view is
+  `ALGORITHM=MERGE`, `SQL SECURITY DEFINER`, and the definer is the master
+  account. The node account needs no right on the main database.
+- **D2. Secret columns read as an empty string.** `NodeReadSchema::MASK` lists
+  them by table and column. `NodeReadSchema::SECRET_PATTERN` also masks any new
+  column whose name looks like a secret, until someone exempts it with a reason
+  (`EXEMPT`). The views of `globalSettings` keep only the rows in
+  `NodeReadSchema::SETTINGS`. A setting that a node reads and must not hold is in
+  `HELD` with a reason. Tables that hold credentials (`users`, `apiTokens`,
+  `roles`) have no view.
+- **D3. The master builds the views.** `NodeReadSchema::rebuild()` runs at the
+  end of every schema deploy and after a plugin install or uninstall. It
+  creates the database, creates or replaces each view from
+  `information_schema`, and drops a view that is not in the list. A new column
+  reaches the views on the next deploy.
+- **D4. The installer grants and revokes.** The installer creates `<db>_node`,
+  gives the master account all rights on it, and gives `fogstorage` `SELECT` on
+  it. It revokes `SELECT` on `<db>` from `fogstorage` only after the views
+  exist. A node config names `<db>_node` as `DATABASE_NAME`. If the connection
+  cannot use `<db>_node` (an old main server: error 1049, or 1044 for an
+  account with no right there, since MySQL does not tell such an account
+  whether the database exists), or `<db>_node` holds no view yet, `PDODB`
+  logs a warning and uses `<db>`. That
+  works only while the grant on `<db>` lasts, so it hides nothing after the
+  revoke. A main server on an external database whose account may not create
+  `<db>_node` logs the refusal and deploys; the installer prints the grants.
+- **D5. A node gets its few secrets from the main server.** The signed
+  operation `nodeCreds` returns the signing key of the signing record (the main
+  server makes it when the column is empty), its own snapin content key, and the
+  FTP login of its push targets. It never returns the key or the content key of
+  another record. The node caches the reply in
+  `FOG_PKI_DIR/node-creds/creds.json`, mode 0600. Replication uses the cached
+  target login. `BootFileMirror` uses `TFTP_FTP_USERNAME` and
+  `TFTP_FTP_PASSWORD` for its own account. A 404 from an old main server leaves
+  the node on the old reads.
+- **D6. A node trusts its own key only.** On a node install
+  `_nodeVerificationKeys()` returns the cached own keys, so a status call signed
+  with the shared key or with another node's key fails.
+- **D7. A node pull is signed with the puller key.** `ImagePullNodeSource`
+  signs the request with the node EC identity (`X-FOG-Node-Sig`). The serving
+  server reads the puller public key from `nodeIdentities`. A puller with an
+  enrolled key can no longer be impersonated with the shared storage password.
+  The old HMAC stays on the main server for a puller with no enrolled key, for
+  one release.
+- **D8. A snapin token is minted with a per-node key.**
+  `Snapins::nodeContentKey()` derives it from the content secret and the record
+  id. A token for node A fails on node B. The secret itself is held back from
+  the views.
+- **D9. Master-only services idle on a node.** The webhook sender, plugin
+  runner, retention runner, network service runner, file deleter, image size
+  scanner, snapin hash scanner and ping hosts set `FOGService::$masterOnly`. On
+  a node install `run()` holds them idle with no database connection. The boot
+  file probe and the remote image pass check `FOGService::isMainServer()`.
+- **D10. A node asks the main server about a transfer grant.** The views hold
+  no token, user or role table, so a node cannot run the check of an image
+  transfer (ADR 0055). It sends the signed operation `transferCheck{token,
+  image}`. The main server finds the unexpired grant, requires that its serving
+  node is a record of the signing key, runs the check, and answers `allowed`.
+  No answer is a denial. The installer fetches `nodeCreds` right after the
+  report key is enrolled, so a new node holds its own key before its first
+  daemon pass.
+
+## Gaps
+
+A stolen node can still:
+
+- read what the views hold: image, host, task and group rows, the settings in
+  the allowlist, and its own `nodeCreds` reply (the FTP login of its push
+  targets, which the replication needs);
+- use the shared `fogstorage` password to read those views from another machine
+  (the password is still the same on every node; the rights it holds are
+  smaller);
+- learn the key of its own record and the push target logins.
+
+A node that never calls `nodeCreds` (an old main server) keeps the old reads.
+On a first install the views do not exist when the grants run. The installer
+leaves `SELECT` on `<db>` and prints the next step. After the first schema
+deploy, run the installer again to revoke it.
+
+## Consequences
+
+- **Preconditions and their defaults.** The views exist only after the schema
+  deploy of a main server that carries this change. The master account needs
+  rights to create `<db>_node`; the installer grants them, and an external
+  database admin runs the printed `CREATE DATABASE` and `GRANT` lines. Without
+  them the views are missing, the node falls back to `<db>` with a warning, and
+  `SELECT` on `<db>` stays.
+- **Tests.** `node-read-views-db.test.php` (a node account reads every path),
+  `node-read-allowlist.test.php` (allowlist and masks),
+  `node-creds-ownership-db.test.php`, `node-creds-cache.test.php`,
+  `master-only-services.test.php`, `installer-node-views.test.php`.

@@ -98,6 +98,12 @@ class RetentionRunner extends FOGService
      */
     public static $sleeptime = 'RETENTIONRUNNERSLEEPTIME';
     /**
+     * Runs on the main server only: it deletes rows (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
+    /**
      * Fallback sleep when the globalSetting above is unset.
      *
      * @var int

@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
+use FOG\Db\NodeReadSchema;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -654,6 +655,29 @@ class SchemaUpdaterPage extends FOGPage
                 );
                 error_log(sprintf('%s: %s', _('Schema row seed'), $seeded));
                 $seeded = 0;
+            }
+            // The views a storage node reads through (#2998, ADR 0063), made
+            // after every schema deploy so a new column appears in its view.
+            // A rebuild that fails fails the deploy, as a failed step does:
+            // the admin sees the error text, and the next deploy tries again.
+            if (!NodeReadSchema::rebuildQuietly(self::$DB->link())) {
+                $viewError = sprintf(
+                    "%s: %s\n",
+                    _('Storage node views'),
+                    NodeReadSchema::lastError()
+                );
+                $errors[] = $viewError;
+                self::_updateLog($viewError);
+            } elseif (NodeReadSchema::skipped()) {
+                // An external database whose account may not create the
+                // node database: logged, not a failure (rebuildQuietly()).
+                self::_updateLog(
+                    sprintf(
+                        "%s: %s\n",
+                        _('Storage node views skipped; grant the account CREATE on the node database'),
+                        NodeReadSchema::lastError()
+                    )
+                );
             }
             if (!$newSchema->save()
                 || count($errors) > 0

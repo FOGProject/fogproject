@@ -22,6 +22,9 @@ use FOG\Items\Host;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Service\FOGService;
+use FOG\Service\NodeCredsCache;
+use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 use FOG\Util\ImageChunker;
 
@@ -162,16 +165,18 @@ class ContentEndpoint extends FOGBase
      * Answer one snapin download (ADR 0046, step 5a): kind=snapin&task=N.
      *
      * The token is Snapins::contentToken(): an HMAC of the snapin task, its
-     * host and its snapin. It is valid while that task is queued or in
-     * progress, so canceling or finishing the task revokes it. The order of
-     * the answers, first match wins:
+     * host and its snapin, keyed with the content key of the node that serves
+     * it (Snapins::nodeContentKey(), #2998). It is valid while that task is
+     * queued or in progress, so canceling or finishing the task revokes it.
+     * The order of the answers, first match wins:
      *
      *  - 401 a token of the wrong shape, a task id of the wrong shape, no such
-     *    task or job, a task that is not open, no secret on this node, or a
-     *    token that does not match. One answer for all, so the task id space
-     *    is not an oracle, and a failed lookup fails closed;
-     *  - 503 this machine holds no node of the snapin's storage groups, or the
-     *    file is not a readable regular file inside that node's snapin path;
+     *    task or job, a task that is not open, no key on this node, a machine
+     *    that holds no node of the snapin's storage groups, or a token that
+     *    no node record of this machine accepts. One answer for all, so the
+     *    task id space is not an oracle, and a failed lookup fails closed;
+     *  - 503 (only after a key verified the token) the file is not a readable
+     *    regular file inside that node's snapin path;
      *  - 200 the file, streamed by PHP. The task is marked in progress first,
      *    as a fetch through the main server marks it.
      *
@@ -202,16 +207,8 @@ class ContentEndpoint extends FOGBase
         ) {
             return $unauthorized;
         }
-        $secret = (string)$io['snapinSecret']();
-        if ('' === $secret) {
-            return $unauthorized;
-        }
         $hostID = (int)$row['sjHostID'];
         $snapinID = (int)$row['stSnapinID'];
-        $expect = Snapins::contentToken((int)$taskID, $hostID, $snapinID, $secret);
-        if (!hash_equals($expect, $token)) {
-            return $unauthorized;
-        }
         $who = sprintf('snapin task %d', (int)$taskID);
         $snapin = $io['rows'](
             'SELECT `sFilePath` FROM `snapins` WHERE `sID` = :id',
@@ -229,26 +226,38 @@ class ContentEndpoint extends FOGBase
             )
         );
         $name = null === $snapin ? '' : basename((string)$snapin['sFilePath']);
-        if ([] === $groups || '' === $name || '.' === $name || '..' === $name) {
-            return self::_text(503, 'unavailable');
-        }
+        $unavailable = [] === $groups || '' === $name || '.' === $name || '..' === $name;
         $binds = [];
         $marks = [];
         foreach (array_values(array_unique($groups)) as $i => $group) {
             $marks[] = ':g' . $i;
             $binds[':g' . $i] = $group;
         }
-        $nodes = $io['rows'](
+        $nodes = $unavailable ? [] : $io['rows'](
             'SELECT `ngmID`, `ngmHostname`, `ngmSnapinPath` '
             . 'FROM `nfsGroupMembers` WHERE `ngmGroupID` IN ('
             . implode(',', $marks) . ') ORDER BY `ngmID`',
             $binds
         );
+        // The token is made with the key of the node that serves it (#2998,
+        // ADR 0063), so a node checks it with its own key: the token of node
+        // A matches no key of node B. The node that matches serves the file.
         $abs = null;
+        $matched = false;
         foreach ($nodes as $node) {
             if (!$io['isLocal'](trim((string)$node['ngmHostname']))) {
                 continue;
             }
+            $key = (string)$io['snapinSecret']((int)$node['ngmID']);
+            if ('' === $key
+                || !hash_equals(
+                    Snapins::contentToken((int)$taskID, $hostID, $snapinID, $key),
+                    $token
+                )
+            ) {
+                continue;
+            }
+            $matched = true;
             // The real file must sit inside the real snapin root, so a
             // symlink that leaves it is refused.
             // realpath('') is the working directory, so an empty path is
@@ -268,6 +277,14 @@ class ContentEndpoint extends FOGBase
             }
             $abs = $real;
             break;
+        }
+        // No record of this machine holds a key the token matches: one answer
+        // for every cause, as above. That includes a machine that holds no
+        // node of the snapin's groups: it has no key to check the token with,
+        // and a 503 here would tell a caller without a valid token which task
+        // ids are open. A 503 comes only after a key verified the token.
+        if (!$matched) {
+            return $unauthorized;
         }
         if (null === $abs) {
             return self::_text(503, 'unavailable');
@@ -442,7 +459,8 @@ class ContentEndpoint extends FOGBase
             // The minting token is checked again on every request.
             if (!$io['transferAllowed'](
                 (int)$row['ctAPITokenID'],
-                (int)$row['ctImageID']
+                (int)$row['ctImageID'],
+                $token
             )) {
                 return null;
             }
@@ -454,15 +472,16 @@ class ContentEndpoint extends FOGBase
      * Answer one node request: a storage node pulls an image of its group
      * from the group's master (ADR 0046, step 2).
      *
-     * The credential follows nodecert.php: an HMAC keyed with
-     * FOG_STORAGENODE_MYSQLPASS, and a source address that must be the named
-     * node's registered address. nodecert.php signs "type\ncsr" and carries
-     * no time. This endpoint signs the request (op, imageid, nodeid, path,
-     * node id) and adds the time to the MAC, which limits replay to
-     * MAX_SKEW seconds (see nodeMac()). The order of the answers, first
-     * match wins:
+     * The credential is an EC signature of the puller (X-FOG-Node-Sig, ADR
+     * 0063), checked with the public key in nodeIdentities, and a source
+     * address that must be the named node's registered address. The signed
+     * text holds the request (op, imageid, nodeid, path, node id) and the
+     * time, which limits replay to MAX_SKEW seconds (see nodeText()). A
+     * puller with no enrolled key can still use the old HMAC keyed with
+     * FOG_STORAGENODE_MYSQLPASS, on the main server only; a node install
+     * holds no such secret. The order of the answers, first match wins:
      *
-     *  - 503 no FOG_STORAGENODE_MYSQLPASS;
+     *  - 503 no signature, and no FOG_STORAGENODE_MYSQLPASS to check a MAC;
      *  - 401 a node header is missing, the time is more than MAX_SKEW
      *    seconds off, or the MAC does not match;
      *  - 403 the node record is missing or disabled, its address is not an
@@ -487,13 +506,17 @@ class ContentEndpoint extends FOGBase
     private static function _nodeRequest(array $query, array $io, array $peer): array
     {
         $secret = (string)$io['secret']();
-        if ('' === $secret) {
-            return self::_text(503, 'unavailable');
-        }
         $id = (string)($peer['id'] ?? '');
         $time = (string)($peer['time'] ?? '');
         $mac = (string)($peer['mac'] ?? '');
-        if ('' === $id || '' === $mac
+        $sig = (string)($peer['sig'] ?? '');
+        // A node signs the pull with its own report key (X-FOG-Node-Sig,
+        // #2998). The main server alone still takes the old shared-secret MAC,
+        // for a node that has no enrolled key (one release, ADR 0063).
+        if ('' === $sig && '' === $secret) {
+            return self::_text(503, 'unavailable');
+        }
+        if ('' === $id || ('' === $mac && '' === $sig)
             || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
             || abs((int)$io['now']() - (int)$time) > self::MAX_SKEW
         ) {
@@ -503,9 +526,29 @@ class ContentEndpoint extends FOGBase
         $imageID = (string)($query['imageid'] ?? '');
         $nodeID = (string)($query['nodeid'] ?? '');
         $path = (string)($query['path'] ?? '');
-        $expect = self::nodeMac($secret, $op, $imageID, $nodeID, $path, $id, $time);
-        if (!hash_equals($expect, $mac)) {
-            return self::_text(401, 'unauthorized');
+        // The approved key of the requesting record, if it has one. A record
+        // with a key is never taken on the shared secret.
+        $pem = 1 === preg_match(self::ID_PATTERN, $id)
+            ? (string)(($io['rows'](
+                'SELECT `niPublicKey` FROM `nodeIdentities` WHERE `niNodeID` = :id',
+                [':id' => (int)$id]
+            )[0] ?? [])['niPublicKey'] ?? '')
+            : '';
+        if ('' !== $pem) {
+            if ('' === $sig
+                || !NodeIdentity::verifyText(
+                    $pem,
+                    self::nodeText($op, $imageID, $nodeID, $path, $id, $time),
+                    $sig
+                )
+            ) {
+                return self::_text(401, 'unauthorized');
+            }
+        } else {
+            $expect = self::nodeMac($secret, $op, $imageID, $nodeID, $path, $id, $time);
+            if ('' === $secret || '' === $mac || !hash_equals($expect, $mac)) {
+                return self::_text(401, 'unauthorized');
+            }
         }
         // Who is calling: the registered address of the named record must
         // be the source address. No DNS lookup.
@@ -625,10 +668,33 @@ class ContentEndpoint extends FOGBase
     ): string {
         return hash_hmac(
             'sha256',
-            "content\n" . $op . "\n" . $imageID . "\n" . $nodeID . "\n"
-            . $path . "\n" . $id . "\n" . $time,
+            self::nodeText($op, $imageID, $nodeID, $path, $id, $time),
             $secret
         );
+    }
+    /**
+     * The text of a node request that is signed, with the node key
+     * (X-FOG-Node-Sig, #2998) or with the old shared secret (nodeMac()).
+     *
+     * @param string $op      manifest, file or index
+     * @param string $imageID the image id
+     * @param string $nodeID  the master's record id (the nodeid parameter)
+     * @param string $path    the file path, URL-decoded
+     * @param string $id      the requesting node's record id
+     * @param string $time    Unix seconds
+     *
+     * @return string
+     */
+    public static function nodeText(
+        string $op,
+        string $imageID,
+        string $nodeID,
+        string $path,
+        string $id,
+        string $time
+    ): string {
+        return "content\n" . $op . "\n" . $imageID . "\n" . $nodeID . "\n"
+            . $path . "\n" . $id . "\n" . $time;
     }
     /**
      * The default seams: the FOG database, this machine's addresses, and the
@@ -655,8 +721,17 @@ class ContentEndpoint extends FOGBase
                     [TaskState::getProgressState()]
                 );
             },
-            'snapinSecret' => function (): string {
-                return Snapins::contentSecret(false);
+            // The content key of one node record of this machine (#2998). A
+            // storage node holds its own key only, from nodeCreds; the main
+            // server derives it. An old main server mints with the root
+            // secret, which a node with no cached key still reads.
+            'snapinSecret' => function (int $nodeID = 0): string {
+                if (FOGService::onStorageNodeInstall()) {
+                    $key = NodeCredsCache::contentKey($nodeID);
+                    return '' !== $key ? $key : Snapins::contentSecret(false);
+                }
+                $root = Snapins::contentSecret(false);
+                return '' === $root ? '' : Snapins::nodeContentKey($nodeID, $root);
             },
             'markSnapin' => function (int $hostID, int $taskID): void {
                 // A storage node writes nothing (#2988, ADR 0062): the main
@@ -685,10 +760,15 @@ class ContentEndpoint extends FOGBase
             'log' => function (string $line): void {
                 FOGBase::logFault($line);
             },
-            // A node request (ADR 0046, step 2): the shared secret, the
-            // clock, and whether the node pulls the image.
+            // A node request (ADR 0046, step 2): the clock, and whether the
+            // node pulls the image, follow this seam.
+            // The old shared secret: the main server only. A storage node
+            // install has no such setting in its views and takes a node pull
+            // by the puller's key alone (#2998, ADR 0063).
             'secret' => function (): string {
-                return (string)FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS');
+                return FOGService::onStorageNodeInstall()
+                    ? ''
+                    : (string)FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS');
             },
             'now' => function (): int {
                 return time();
@@ -705,61 +785,126 @@ class ContentEndpoint extends FOGBase
             'storageNow' => function (): string {
                 return FOGBase::storageNow();
             },
-            // Whether the API token that minted a transfer still passes: it
-            // resolves (enabled, not expired, owner present, and for a token
-            // an OAuth client issued, the client still enabled: the one
-            // check APIToken::lookup() uses), its owner's permissions
-            // narrowed by its scope list still cover imagetransfer.pull, and
-            // the image is still in the owner's scope. Any error is false.
-            // It does not touch() the token: content.php is not a use of
-            // the API.
-            'transferAllowed' => function (int $apiTokenID, int $imageID): bool {
-                try {
-                    $row = new APIToken($apiTokenID);
-                    // refusal() also answers 'invalid' for a row that did not load.
-                    if (null !== $row->refusal()) {
-                        return false;
-                    }
-                    $ownerID = (int)$row->get('userID');
-                    $owner = Authorization::ownerPermissions($ownerID);
-                    $scopes = $row->scopes();
-                    $effective = null === $scopes
-                        ? $owner
-                        : Authorization::narrow($owner, $scopes);
-                    if (!Authorization::covers($effective, 'imagetransfer.pull')) {
-                        return false;
-                    }
-                    // The image's Allow remote pull box, read on every request
-                    // so unticking it stops a running pull at its next one.
-                    $ticked = ContentToken::rows(
-                        'SELECT `imageID` FROM `images` WHERE `imageID` = :id '
-                        . 'AND `imageAllowRemotePull` = 1',
-                        [':id' => $imageID]
-                    );
-                    if (count($ticked) < 1) {
-                        return false;
-                    }
-                    // Bind the token's scope for the object-scope check, as
-                    // an API request does. Without it a '*' owner is
-                    // unrestricted and skips the plugin's scope, though the
-                    // token is narrowed to imagetransfer.pull. Nothing else
-                    // binds a token in a content.php request, so clearing in
-                    // finally restores the request's own state.
-                    TokenScope::bind($ownerID, $scopes);
-                    try {
-                        return Authorization::objectInScope(
-                            'image',
-                            $imageID,
-                            $ownerID
-                        );
-                    } finally {
-                        TokenScope::clear();
-                    }
-                } catch (\Throwable $e) {
-                    return false;
+            // Whether the API token that minted a transfer still passes (see
+            // transferPasses()). Any error is false. It does not touch() the
+            // token: content.php is not a use of the API.
+            //
+            // A storage node holds no token, user or role table in its views
+            // (#2998), so it asks the main server over the signed channel
+            // (operation transferCheck) and denies when no answer comes.
+            'transferAllowed' => function (int $apiTokenID, int $imageID, string $token = ''): bool {
+                if (FOGService::onStorageNodeInstall()) {
+                    return self::askMainTransfer($token, $imageID);
                 }
+                return self::transferPasses($apiTokenID, $imageID);
             },
         ];
+    }
+    /**
+     * The transport a test set for askMainTransfer(); null makes a real one.
+     *
+     * @var NodeReportClient|null
+     */
+    private static $_client = null;
+    /**
+     * Sets the transport of askMainTransfer() for a test. Call with no
+     * argument to put it back.
+     *
+     * @param NodeReportClient|null $client the transport
+     *
+     * @return void
+     */
+    public static function useClientForTest(?NodeReportClient $client = null): void
+    {
+        self::$_client = $client;
+    }
+    /**
+     * A storage node asks the main server whether a transfer still passes.
+     * The node sends the Bearer token and the image; the main server finds
+     * the grant, checks that it names a record of the node's key, and runs
+     * transferPasses(). Anything but an explicit yes is a no.
+     *
+     * @param string $token   the Bearer token
+     * @param int    $imageID the image the request reads
+     *
+     * @return bool
+     */
+    public static function askMainTransfer(string $token, int $imageID): bool
+    {
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
+            return false;
+        }
+        try {
+            $answer = (self::$_client ?? new NodeReportClient([]))->send(
+                [['op' => 'transferCheck', 'token' => $token, 'image' => $imageID]]
+            );
+        } catch (\Throwable $e) {
+            return false;
+        }
+        $result = (array)($answer[0] ?? []);
+        return true === ($result['ok'] ?? false) && true === ($result['allowed'] ?? false);
+    }
+    /**
+     * Whether the API token that minted a transfer still passes: it
+     * resolves (enabled, not expired, owner present, and for a token
+     * an OAuth client issued, the client still enabled: the one
+     * check APIToken::lookup() uses), its owner's permissions
+     * narrowed by its scope list still cover imagetransfer.pull, and
+     * the image is still in the owner's scope. Any error is false. It is the
+     * check of the transferAllowed seam on the main server, and of the signed
+     * operation transferCheck for a node.
+     *
+     * @param int $apiTokenID the minting API token
+     * @param int $imageID    the image
+     *
+     * @return bool
+     */
+    public static function transferPasses(int $apiTokenID, int $imageID): bool
+    {
+        try {
+            $row = new APIToken($apiTokenID);
+            // refusal() also answers 'invalid' for a row that did not load.
+            if (null !== $row->refusal()) {
+                return false;
+            }
+            $ownerID = (int)$row->get('userID');
+            $owner = Authorization::ownerPermissions($ownerID);
+            $scopes = $row->scopes();
+            $effective = null === $scopes
+                ? $owner
+                : Authorization::narrow($owner, $scopes);
+            if (!Authorization::covers($effective, 'imagetransfer.pull')) {
+                return false;
+            }
+            // The image's Allow remote pull box, read on every request
+            // so unticking it stops a running pull at its next one.
+            $ticked = ContentToken::rows(
+                'SELECT `imageID` FROM `images` WHERE `imageID` = :id '
+                . 'AND `imageAllowRemotePull` = 1',
+                [':id' => $imageID]
+            );
+            if (count($ticked) < 1) {
+                return false;
+            }
+            // Bind the token's scope for the object-scope check, as
+            // an API request does. Without it a '*' owner is
+            // unrestricted and skips the plugin's scope, though the
+            // token is narrowed to imagetransfer.pull. Nothing else
+            // binds a token in a content.php request, so clearing in
+            // finally restores the request's own state.
+            TokenScope::bind($ownerID, $scopes);
+            try {
+                return Authorization::objectInScope(
+                    'image',
+                    $imageID,
+                    $ownerID
+                );
+            } finally {
+                TokenScope::clear();
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
     /**
      * The live task that holds this token, or null.

@@ -187,12 +187,13 @@ if ($cmd === 'makeconfig') {
         // Defined for every caller, as the installer's template does
         // (forum 18350): the services run as this account (#2366).
         . "        define('STORAGE_FTP_USERNAME', 'fogproject');\n"
+        // BootFileMirror reads these in a service on a storage node (#2998).
+        . "        define('TFTP_FTP_USERNAME', 'fogproject');\n"
+        . $d('TFTP_FTP_' . $pw, "'rehearsal'")
         . "    }\n"
         . "    private static function _initSetting()\n"
         . "    {\n"
         . "        define('TFTP_HOST', '127.0.0.1');\n"
-        . "        define('TFTP_FTP_USERNAME', 'fogproject');\n"
-        . $d('TFTP_FTP_' . $pw, "'rehearsal'")
         . "        define('TFTP_PXE_KERNEL_DIR', '/tftpboot/');\n"
         . "        define('PXE_KERNEL', 'bzImage');\n"
         . "        define('PXE_KERNEL_RAMDISK', 275000);\n"

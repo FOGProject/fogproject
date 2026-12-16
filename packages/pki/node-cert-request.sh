@@ -204,6 +204,24 @@ _enrollNodeIdentity() {
     return 0
 }
 
+# Fetch the node's own credentials from the master (#2998, ADR 0063): its
+# signing key and its snapin content key, signed with the report key that
+# _enrollNodeIdentity just enrolled. A node reads the database through views
+# with no secret, so without this a new node has no key of its own until a
+# daemon makes its first pass, and the master's signed calls to it (getfiles,
+# freespace, hw) fail until then. Runs maintenance/node_creds.php as root: the
+# report key is root-only, as it is for a daemon.
+#
+# Returns non-zero on any failure, and the caller carries on: the first daemon
+# pass asks again.
+_fetchNodeCreds() {
+    local errlog="${error_log:-/dev/null}"
+    local script="${webdirdest%/}/maintenance/node_creds.php"
+    command -v php >/dev/null 2>&1 || return 1
+    [[ -f $script ]] || return 1
+    php "$script" >>"$errlog" 2>&1
+}
+
 # Ask the master for a certificate, as a storage node.
 #
 # Returns non-zero on any failure, and every installer caller treats that as

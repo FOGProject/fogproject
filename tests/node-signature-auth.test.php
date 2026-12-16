@@ -150,6 +150,15 @@ class NodeSigFakeDb
     }
 }
 
+// _nodeVerificationKeys() asks whether this is a storage node install and what
+// keys nodeCreds cached (#2998). A main server holds none.
+eval(
+    'namespace FOG\Service;'
+    . ' class FOGService { public static $node = false;'
+    . ' public static function onStorageNodeInstall() { return self::$node; } }'
+    . ' class NodeCredsCache { public static $own = [];'
+    . ' public static function ownKeys() { return self::$own; } }'
+);
 eval(
     'class NodeSigProbe {'
     . ' const NODE_API_KEY_SETTING = ' . $consts['NODE_API_KEY_SETTING'] . ';'

@@ -6049,6 +6049,17 @@ abstract class FOGBase
      */
     private static function _nodeVerificationKeys()
     {
+        // A storage node reads the database through views with no key in
+        // them (#2998, ADR 0063). The main server signs a request to a node
+        // with that node's own ngmKey, which the node cached with nodeCreds,
+        // so the node accepts that key and no other. With no cached key (an
+        // old main server) the old reads below run.
+        if (\FOG\Service\FOGService::onStorageNodeInstall()) {
+            $own = \FOG\Service\NodeCredsCache::ownKeys();
+            if (count($own) > 0) {
+                return $own;
+            }
+        }
         $keys = [];
         $global = trim((string) self::getSetting(self::NODE_API_KEY_SETTING));
         if ($global !== '') {

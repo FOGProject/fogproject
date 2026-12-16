@@ -42,6 +42,12 @@ class FileDeleter extends FOGService
      */
     public static $sleeptime = 'FILEDELETEQUEUESLEEPTIME';
     /**
+     * Runs on the main server only: it writes the delete queue (#2999).
+     *
+     * @var bool
+     */
+    protected static $masterOnly = true;
+    /**
      * Fallback sleep when the globalSetting above is unset.
      *
      * @var int

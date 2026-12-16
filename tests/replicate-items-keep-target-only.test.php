@@ -97,6 +97,8 @@ $harness = "namespace FOGTest;\n"
     . "    public static \$FOGFTP;\n"
     . "    public static \$FOGURLRequests;\n"
     . "    public static \$out = [];\n"
+    // A main server: replicateItems() reads the node row for the login (#2998).
+    . "    public static function onStorageNodeInstall() { return false; }\n"
     . "    public \$procRef = [];\n"
     . "    public \$started = [];\n"
     . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"

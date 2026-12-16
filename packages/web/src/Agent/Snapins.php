@@ -279,6 +279,22 @@ class Snapins extends FOGBase
     }
 
     /**
+     * The key one storage node checks snapin tokens with (#2998, ADR 0063).
+     * It is derived from the root secret and the node record, so a node holds
+     * its own key and cannot mint a token for another node. The main server
+     * mints each token with the key of the node that serves it.
+     *
+     * @param int    $nodeID the node record
+     * @param string $root   contentSecret()
+     *
+     * @return string 64 lowercase hex characters
+     */
+    public static function nodeContentKey(int $nodeID, string $root): string
+    {
+        return hash_hmac('sha256', 'snapin-node|' . $nodeID, $root);
+    }
+
+    /**
      * The storage node that serves one snapin task over HTTPS, or null.
      *
      * Candidates: the SNAPIN_NODE hook's node alone, else the site nodes of
@@ -344,7 +360,8 @@ class Snapins extends FOGBase
                 $taskID,
                 (int)$Host->get('id'),
                 (int)$Snapin->get('id'),
-                $secret
+                // The key of the node that serves it, not the root secret.
+                self::nodeContentKey((int)$pick->get('id'), $secret)
             ),
         ];
     }

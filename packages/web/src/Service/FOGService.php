@@ -257,6 +257,25 @@ abstract class FOGService extends FOGBase
         return defined('DATABASE_USERNAME') && static::isStorageNodeInstall();
     }
     /**
+     * Does a daemon of this class run on the main server only (#2998, #2999)?
+     * Its writes and its reads (webhook secrets, plugin and retention state,
+     * remote server tokens) are not the node account's. A class that sets it
+     * does nothing on a storage node install: run() holds it idle.
+     *
+     * @var bool
+     */
+    protected static $masterOnly = false;
+    /**
+     * The one guard of the master-only daemons and passes: true when the
+     * work runs on this machine, false on a storage node install.
+     *
+     * @return bool
+     */
+    public static function isMainServer()
+    {
+        return !static::onStorageNodeInstall();
+    }
+    /**
      * Is this storage node the machine running the daemon?
      *
      * The node's address is resolved and matched against this machine's
@@ -617,6 +636,17 @@ abstract class FOGService extends FOGBase
         $this->getBanner();
         $this->waitInterfaceReady();
         $this->waitDbReady();
+        // A master-only daemon does nothing on a storage node install, and
+        // holds no database connection while it waits (#2998, #2999).
+        if (static::$masterOnly && !static::isMainServer()) {
+            self::outall(
+                ' * ' . _('This service runs on the main server only. This storage node install holds it idle.')
+            );
+            PDODB::disconnect();
+            for (;;) {
+                sleep(3600);
+            }
+        }
         $this->serviceStart();
         $nextrun = null;
         // for(;;) rather than while(true), matching Service_persist()'s own
@@ -626,6 +656,9 @@ abstract class FOGService extends FOGBase
                 static::$zzz = static::$sleepdefault;
             }
             if (null === $nextrun) {
+                // A storage node keeps its own secrets from the main server
+                // (#2998); this is a no-op on the main server.
+                NodeCredsCache::refreshIfStale(time());
                 $this->serviceRun();
                 $nextrun = $this->nextRunAfterPass($this->scheduleNextRun());
                 $this->releaseDbWhileIdle();
@@ -638,6 +671,7 @@ abstract class FOGService extends FOGBase
             // the parent, which is where waitDbReady() otherwise runs.
             $this->waitDbReady();
             $nextrun = $this->scheduleNextRun();
+            NodeCredsCache::refreshIfStale(time());
             $this->serviceRun();
             $nextrun = $this->nextRunAfterPass($nextrun);
             $this->releaseDbWhileIdle();
@@ -1313,6 +1347,16 @@ abstract class FOGService extends FOGBase
             // the only thing that removes secrets.
             $nodeUser = $StorageNode->user;
             $nodePass = $StorageNode->pass;
+            // A storage node reads no password from the database (#2998, ADR
+            // 0063): the main server hands it the login of its push targets
+            // only. An old main server answers nothing, and the row is read.
+            if (static::onStorageNodeInstall()) {
+                $cached = NodeCredsCache::target((int)$StorageNode->id);
+                if (null !== $cached) {
+                    $nodeUser = $cached['user'];
+                    $nodePass = $cached['pass'];
+                }
+            }
             // getItem(), not indiv(): a node that vanished between the list
             // and the fetch used to exit the daemon child here. Refs #907.
             // Still the right call -- `online` is computed by getter() and is

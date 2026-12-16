@@ -1,0 +1,423 @@
+<?php
+/**
+ * The secret-free views a storage node reads the database through (#2998).
+ *
+ * PHP version 7.4+
+ *
+ * @category NodeReadSchema
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Db;
+
+/**
+ * A storage node connects as `fogstorage` and holds SELECT on one database,
+ * `<db>_node`, and nothing on `<db>` (ADR 0063). That database holds one view
+ * for each table in TABLES. A view has the table's name and every column of
+ * it, so the node's queries run unchanged. A secret column is returned as an
+ * empty string (MASK, and any column that SECRET_PATTERN matches). The
+ * `globalSettings` view lists the keys in SETTINGS only.
+ *
+ * The views are SQL SECURITY DEFINER, so they read with the rights of the
+ * account that made them: the main server's account. rebuild() makes them. It
+ * runs at the end of every schema deploy and after a plugin install or
+ * uninstall, and it reads the columns from information_schema, so a column a
+ * step adds appears in its view with no edit here.
+ *
+ * @category NodeReadSchema
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class NodeReadSchema
+{
+    /**
+     * The end of the node database name.
+     *
+     * @var string
+     */
+    const SUFFIX = '_node';
+    /**
+     * A column name that holds a credential, token, key or hash. A listed
+     * table's column that matches is masked unless EXEMPT names it.
+     *
+     * @var string
+     */
+    const SECRET_PATTERN = '/pass|secret|token|cipher|key|cert|hash|salt|credential/i';
+    /**
+     * The tables a storage node reads, and why. A table of the node's web
+     * endpoints and services (service/content.php, status/*.php, the
+     * boot-file endpoints, and the daemons a node runs: multicast, image
+     * verify, sync replicator, task scheduler, agent release sync) and of the
+     * ORM objects they load.
+     *
+     * @var array
+     */
+    const TABLES = [
+        'globalSettings' => 'Settings the node services read (SETTINGS only)',
+        'nfsGroupMembers' => 'The node records: replication targets, the group master, content.php',
+        'nfsGroups' => 'The storage groups',
+        'nodeAddresses' => 'The addresses of a node record',
+        'nodeIdentities' => 'The public keys of the nodes: a node checks a node pull against the puller key',
+        'networkScopes' => 'The site scope of a site node (multicast, boot files)',
+        'networkScopeNodes' => 'The nodes of a site scope',
+        'images' => 'Image folders and generations: replication, verify, content.php',
+        'imageGroupAssoc' => 'The groups an image belongs to',
+        'imageManifestFiles' => 'The manifest content.php serves and verify checks',
+        'imageVerifications' => 'The verify rows of an image on a node',
+        'imageArchive' => 'The archive generations a node holds',
+        'imageArchiveStats' => 'The archive sizes the verify pass reads',
+        'imageRestore' => 'The restores of an archive',
+        'imageTypes' => 'The image type of an image (multicast, replication)',
+        'imagePartitionTypes' => 'The partition type of an image',
+        'os' => 'The operating system of an image',
+        'fileHashes' => 'The file hashes the replicator compares',
+        'syncStates' => 'The replication state of an item on a node',
+        'syncPaths' => 'The sync paths the replicator copies',
+        'syncPathGroupAssoc' => 'The groups of a sync path',
+        'snapins' => 'The snapin files the replicator copies and content.php serves',
+        'snapinGroupAssoc' => 'The groups of a snapin',
+        'snapinJobs' => 'The job of a snapin task (content.php checks it)',
+        'snapinTasks' => 'The snapin tasks content.php serves a file for',
+        'tasks' => 'The tasks: content.php read tokens, multicast, the scheduler',
+        'taskStates' => 'The task states',
+        'taskTypes' => 'The task types',
+        'taskLog' => 'The task log the multicast loop reads',
+        'hosts' => 'The hosts of a multicast session and a scheduled task',
+        'hostMAC' => 'The addresses of a host (wake-on-LAN)',
+        'groups' => 'The host groups of a scheduled task',
+        'groupMembers' => 'The members of a host group',
+        'scheduledTasks' => 'The scheduled tasks the scheduler runs',
+        'multicastSessions' => 'The multicast sessions of a node',
+        'multicastSessionsAssoc' => 'The members of a multicast session',
+        'softwareCache' => 'The software cache a node mirrors',
+        'softwareCacheNodes' => 'The cache state of a node',
+        'software' => 'The software of a cache entry',
+        'bootFile' => 'The boot files a node mirrors',
+        'bootFileNodes' => 'The boot files wanted on a node',
+        'winpeMedia' => 'The WinPE media a node mirrors',
+        'contentTransfers' => 'The transfer grants content.php looks up (fails closed on a node)',
+        'agentReleaseArtifacts' => 'The agent installers a node mirrors',
+        'storageEpoch' => 'The storage time zone epoch every database read checks',
+        'schemaNamedSteps' => 'The named schema steps: the router reads whether the schema is current',
+        'schemaSteps' => 'The schema step hashes: the router reads whether the schema is current',
+        'schemaVersion' => 'The schema version: the router reads whether the schema is current',
+        'hostAutoLogOut' => 'The host record load joins it',
+        'inventory' => 'The host record load joins it',
+        'powerManagement' => 'The power tasks the scheduler sends',
+        'groupPowerManagement' => 'The group power tasks the scheduler sends',
+        'sites' => 'The site scope the router reads for every list',
+        'siteUserMembers' => 'The site scope of the router (user ids only)',
+        'siteUserGroupMembers' => 'The site scope of the router (user group ids only)',
+        'siteHostMembers' => 'The site scope of the router (host ids only)',
+        'siteGroupMembers' => 'The site scope of the router (group ids only)',
+        'hookEvents' => 'The hook event names the router reads',
+        'architectures' => 'The architecture of an image (joined by the image load)',
+    ];
+    /**
+     * The columns returned as '', by table. SECRET_PATTERN adds to these.
+     *
+     * @var array
+     */
+    const MASK = [
+        'nfsGroupMembers' => ['ngmPass', 'ngmKey'],
+        // Arguments an admin types: they can hold a secret (a license key, a
+        // password for an installer). Only the host agent endpoints on the
+        // main server read them (Snapins::queue(), SoftwareSet::desired());
+        // no node-side code does.
+        'snapins' => ['sArgs', 'sRunWithArgs'],
+        'software' => ['swArgs'],
+        'hosts' => [
+            'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
+            'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
+        ],
+    ];
+    /**
+     * A column SECRET_PATTERN matches that the node needs as it is, and why.
+     * A column in a table of TABLES that matches the pattern is in MASK, or
+     * here with its reason.
+     *
+     * @var array
+     */
+    const EXEMPT = [
+        'nodeIdentities.niPublicKey' => 'A public key. The serving node checks a node pull against it',
+        'tasks.taskReadTokenHash' => 'The SHA-256 of a random 256-bit token. content.php finds the task by it',
+        'contentTransfers.ctTokenHash' => 'The SHA-256 of a random 256-bit token. content.php finds the grant by it',
+        'fileHashes.fhPathHash' => 'The hash of a path, not of a secret',
+        'fileHashes.fhHashedAt' => 'A time, not a hash',
+        'contentTransfers.ctAPITokenID' => 'The id of a token, not the token',
+        'snapins.sHash' => 'The checksum of the snapin file. The replicator compares it',
+        'schemaSteps.ssHash' => 'The hash of a schema step source. The router compares it',
+        'globalSettings.settingKey' => 'The name of the setting, not a key',
+        'tasks.taskPassreset' => 'A flag of the task, not a password',
+        'tasks.taskBypassBitlocker' => 'A flag of the task, not a password',
+    ];
+    /**
+     * The keys of globalSettings a node sees. A key that holds a secret is
+     * never here (a test refuses KEY, CIPHER, PASS, SECRET and TOKEN).
+     *
+     * @var string[]
+     */
+    const SETTINGS = [
+        'FOG_WEB_HOST', 'FOG_WEB_ROOT', 'FOG_UUID', 'FOG_USED_TASKS', 'FOG_DEFAULT_LOCALE',
+        'FOG_TZ_INFO', 'FOG_FTP_PORT', 'FOG_SSH_PORT', 'FOG_SEND_HEADER', 'FOG_SEND_ROOT',
+        'FOG_CHUNK_PARENT', 'FOG_MACHINE_REQUEST', 'FOG_SOFTWARECACHE_NODES',
+        'FOG_STORAGENODE_MYSQLUSER', 'FOG_UDPCAST_MAXWAIT', 'FOG_UDPCAST_STARTINGPORT',
+        'FOG_MULTICAST_MAX_SESSIONS', 'FOG_MULTICAST_PORT_OVERRIDE', 'FOG_MULTICAST_ADDRESS',
+        'FOG_MULTICAST_DUPLEX', 'FOG_MULTICAST_RENDEZVOUS', 'FOG_MULTICAST_BUDGET_ADMISSION',
+        'FOG_TFTP_PXE_KERNEL', 'FOG_TFTP_PXE_KERNEL_32', 'FOG_TFTP_PXE_KERNEL_ARM',
+        'FOG_TFTP_PXE_KERNEL_DIR',
+        'SERVICESLEEPTIME', 'SERVICEMASTERLOGFILENAME', 'SERVICE_LOG_SIZE', 'SERVICE_LOG_PATH',
+        'MULTICASTGLOBALENABLED', 'MULTICASTSLEEPTIME', 'MULTICASTDEVICEOUTPUT', 'MULTICASTLOGFILENAME',
+        'SCHEDULERGLOBALENABLED', 'SCHEDULERSLEEPTIME', 'SCHEDULERDEVICEOUTPUT', 'SCHEDULERLOGFILENAME',
+        'IMAGEVERIFYGLOBALENABLED', 'IMAGEVERIFYSLEEPTIME', 'IMAGEVERIFYSCHEDULE', 'IMAGEVERIFYREPAIR',
+        'IMAGEVERIFYREADLIMIT', 'IMAGEVERIFYMAXJOBS', 'IMAGEVERIFYVALIDDAYS',
+        'IMAGEVERIFYDEVICEOUTPUT', 'IMAGEVERIFYLOGFILENAME',
+        'IMAGECHUNKINDEX', 'IMAGEARCHIVEGENERATIONS',
+        'SYNCREPLICATORIMAGESENABLED', 'SYNCREPSLEEPTIME', 'SYNCREPDEVICEOUTPUT', 'SYNCREPLOGFILENAME',
+        'AGENTRELEASESYNCGLOBALENABLED', 'AGENTRELEASESYNCSLEEPTIME',
+        'AGENTRELEASESYNCDEVICEOUTPUT', 'AGENTRELEASESYNCLOGFILENAME',
+    ];
+    /**
+     * Settings a node must not have, though node code names them, and why.
+     * The node gets them another way (nodeCreds), or does not use them.
+     *
+     * @var array
+     */
+    const HELD = [
+        'FOG_STORAGENODE_MYSQLPASS' => 'The storage password. A node pull is signed with the puller key (ADR 0063)',
+        'FOG_AGENT_CONTENT_SECRET' => 'The root of the snapin content keys. A node gets its own derived key (nodeCreds)',
+        'FOG_NODE_API_KEY' => 'The shared signing key. A node checks a signature with its own key (nodeCreds)',
+    ];
+
+    /**
+     * The error text of the last failed rebuildQuietly().
+     *
+     * @var string
+     */
+    private static $_lastError = '';
+
+    /**
+     * Whether the last rebuildQuietly() skipped the views (skipped()).
+     *
+     * @var bool
+     */
+    private static $_skipped = false;
+
+    /**
+     * The name of the node database for a database.
+     *
+     * @param string $db The main database.
+     *
+     * @return string
+     */
+    public static function nodeDb(string $db): string
+    {
+        return $db . self::SUFFIX;
+    }
+
+    /**
+     * The main database for a node database name, or the name as it is.
+     *
+     * @param string $db The database name.
+     *
+     * @return string
+     */
+    public static function mainDb(string $db): string
+    {
+        $n = strlen(self::SUFFIX);
+        return strlen($db) > $n && self::SUFFIX === substr($db, -$n) ? substr($db, 0, -$n) : $db;
+    }
+
+    /**
+     * Is a column masked in a view?
+     *
+     * @param string $table  The table.
+     * @param string $column The column.
+     *
+     * @return bool
+     */
+    public static function masked(string $table, string $column): bool
+    {
+        if (in_array($column, self::MASK[$table] ?? [], true)) {
+            return true;
+        }
+        return 1 === preg_match(self::SECRET_PATTERN, $column)
+            && !isset(self::EXEMPT[$table . '.' . $column]);
+    }
+
+    /**
+     * The SELECT of one view.
+     *
+     * @param string $db      The main database.
+     * @param string $table   The table.
+     * @param array  $columns Rows of COLUMN_NAME and DATA_TYPE.
+     *
+     * @return string
+     */
+    public static function viewSelect(string $db, string $table, array $columns): string
+    {
+        $list = [];
+        foreach ($columns as $c) {
+            $name = (string)$c['COLUMN_NAME'];
+            if (self::masked($table, $name)) {
+                $text = in_array(
+                    strtolower((string)$c['DATA_TYPE']),
+                    ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext',
+                        'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob'],
+                    true
+                );
+                $list[] = ($text ? "''" : 'NULL') . ' AS `' . $name . '`';
+            } else {
+                $list[] = '`' . $name . '`';
+            }
+        }
+        $sql = 'SELECT ' . implode(', ', $list) . ' FROM `' . $db . '`.`' . $table . '`';
+        if ('globalSettings' === $table) {
+            $keys = array_map(
+                static function ($k) {
+                    return "'" . $k . "'";
+                },
+                self::SETTINGS
+            );
+            $sql .= ' WHERE `settingKey` IN (' . implode(',', $keys) . ')';
+        }
+        return $sql;
+    }
+
+    /**
+     * Makes the node database and its views, and drops a view that is no
+     * longer listed. Safe to run again. Run it as the main server's account.
+     *
+     * @param \PDO        $pdo The connection of the main server's account.
+     * @param string|null $db  The main database; the connection's own when null.
+     *
+     * @throws \PDOException When a statement fails.
+     *
+     * @return int The number of views made
+     */
+    public static function rebuild(\PDO $pdo, ?string $db = null): int
+    {
+        if (null === $db) {
+            $db = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+        }
+        $node = self::nodeDb($db);
+        $pdo->exec('CREATE DATABASE IF NOT EXISTS `' . $node . '`');
+        $made = 0;
+        foreach (array_keys(self::TABLES) as $table) {
+            $st = $pdo->prepare(
+                'SELECT `COLUMN_NAME`, `DATA_TYPE` FROM information_schema.COLUMNS'
+                . ' WHERE `TABLE_SCHEMA` = ? AND `TABLE_NAME` = ? ORDER BY `ORDINAL_POSITION`'
+            );
+            $st->execute([$db, $table]);
+            $columns = $st->fetchAll(\PDO::FETCH_ASSOC);
+            $st->closeCursor();
+            if (count($columns) < 1) {
+                // A table this release does not have yet: no view.
+                continue;
+            }
+            $pdo->exec(
+                'CREATE OR REPLACE ALGORITHM=MERGE SQL SECURITY DEFINER VIEW `' . $node . '`.`' . $table
+                . '` AS ' . self::viewSelect($db, $table, $columns)
+            );
+            ++$made;
+        }
+        $st = $pdo->prepare(
+            'SELECT `TABLE_NAME` FROM information_schema.TABLES WHERE `TABLE_SCHEMA` = ?'
+        );
+        $st->execute([$node]);
+        $have = $st->fetchAll(\PDO::FETCH_COLUMN);
+        $st->closeCursor();
+        foreach ($have as $name) {
+            if (!isset(self::TABLES[$name])) {
+                $pdo->exec('DROP VIEW IF EXISTS `' . $node . '`.`' . $name . '`');
+            }
+        }
+        return $made;
+    }
+
+    /**
+     * rebuild() for a caller that must not fail on it: a schema deploy, a
+     * plugin install. A server whose account cannot create the database
+     * logs one line, and the node installer's note says what to grant.
+     *
+     * @param \PDO|null $pdo The connection; null does nothing.
+     *
+     * @return bool true when the views were made
+     */
+    public static function rebuildQuietly(?\PDO $pdo): bool
+    {
+        self::$_lastError = '';
+        self::$_skipped = false;
+        if (null === $pdo) {
+            return false;
+        }
+        try {
+            self::rebuild($pdo);
+            return true;
+        } catch (\Throwable $e) {
+            self::$_lastError = $e->getMessage();
+            error_log('FOG node views: ' . $e->getMessage());
+            // A server whose account may not create `<db>_node` (an external
+            // database the installer does not manage) and that has none: no
+            // node there reads through views yet, and the installer printed
+            // the grants to run. Not a failed deploy. Once the database
+            // exists, any failure is one.
+            $code = (int)(($e instanceof \PDOException ? ($e->errorInfo[1] ?? null) : null) ?? $e->getCode());
+            if (1044 === $code && !self::_nodeDbExists($pdo)) {
+                self::$_skipped = true;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Whether the last rebuildQuietly() skipped the views because the
+     * account may not create the node database and it does not exist.
+     * lastError() then holds the refusal, for the deploy log.
+     *
+     * @return bool
+     */
+    public static function skipped(): bool
+    {
+        return self::$_skipped;
+    }
+
+    /**
+     * Whether `<db>_node` exists for the connection's database.
+     *
+     * @param \PDO $pdo The connection.
+     *
+     * @return bool true also when the check itself fails, so a failure is
+     *              never taken for a skip
+     */
+    private static function _nodeDbExists(\PDO $pdo): bool
+    {
+        try {
+            $db = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+            $st = $pdo->prepare(
+                'SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE `SCHEMA_NAME` = ?'
+            );
+            $st->execute([self::nodeDb($db)]);
+            return (int)$st->fetchColumn() > 0;
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    /**
+     * The error text of the last rebuildQuietly() that failed, so a caller
+     * that must show it (the schema deploy) can. '' when it did not fail.
+     *
+     * @return string
+     */
+    public static function lastError(): string
+    {
+        return self::$_lastError;
+    }
+}

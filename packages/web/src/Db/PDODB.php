@@ -137,6 +137,25 @@ class PDODB extends DatabaseManager
     private static $_connectError = '';
 
     /**
+     * Has the fall back from `<db>_node` to `<db>` been logged? It is logged
+     * once for the process.
+     *
+     * @var bool
+     */
+    private static $_nodeFallbackLogged = false;
+
+    /**
+     * Has the fall back from `<db>_node` to `<db>` been logged in this
+     * process?
+     *
+     * @return bool
+     */
+    public static function nodeFallbackLogged(): bool
+    {
+        return self::$_nodeFallbackLogged;
+    }
+
+    /**
      * Options for the connection
      *
      * @var array
@@ -325,6 +344,25 @@ class PDODB extends DatabaseManager
                 $pass,
                 self::$_options + [$buffered => false]
             );
+            // A node database with no view in it (made, but the main
+            // server's view build did not run or could not) is not usable
+            // either: every read would fail. Fall back as for 1049 below.
+            if ($dbexists
+                && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName
+            ) {
+                $st = self::$_link->query(
+                    'SELECT COUNT(*) FROM information_schema.TABLES WHERE `TABLE_SCHEMA` = DATABASE()'
+                );
+                $views = (int)$st->fetchColumn();
+                $st->closeCursor();
+                if ($views < 1) {
+                    $empty = new \PDOException(
+                        'the node database ' . self::$_dbName . ' holds no views'
+                    );
+                    $empty->errorInfo = ['42000', 1049, $empty->getMessage()];
+                    throw $empty;
+                }
+            }
             if (self::$_link && !self::currentDb($this)) {
                 if (preg_match('#schema#', self::$querystring)) {
                     self::redirect('../management/index.php?node=schema');
@@ -357,6 +395,37 @@ class PDODB extends DatabaseManager
              */
             self::_pinSessionZone();
         } catch (\PDOException $e) {
+            // A storage node asks for `<db>_node` (ADR 0063). A main server
+            // older than the node has no such database, or has not granted it
+            // yet: connect to `<db>` and say so once, for as long as that
+            // server's grant lasts. The storage account sees error 1044
+            // (access denied) for a database it holds no right on, whether
+            // it exists or not, and 1049 (unknown database) only when it has
+            // a right there, so both mean "not usable yet"; a node database
+            // with no view is raised as 1049 above. Once the main
+            // server revokes `<db>`, the second connect fails with its own
+            // error, so nothing is hidden. Any other error (a bad password,
+            // the server down) is not about the database, and does not fall
+            // back.
+            $code = (int)($e->errorInfo[1] ?? $e->getCode());
+            if ($dbexists
+                && (1049 === $code || 1044 === $code)
+                && NodeReadSchema::mainDb((string)self::$_dbName) !== (string)self::$_dbName
+            ) {
+                self::$_link = false;
+                self::$_dbName = NodeReadSchema::mainDb((string)self::$_dbName);
+                if (false === self::$_nodeFallbackLogged) {
+                    self::$_nodeFallbackLogged = true;
+                    self::error(
+                        sprintf(
+                            'The node database was not found (%s). Reading %s: update the main server.',
+                            $e->getMessage(),
+                            self::$_dbName
+                        )
+                    );
+                }
+                return $this->_connect(true);
+            }
             if ($dbexists) {
                 self::$_link = false;
                 $this->_connect(false);
