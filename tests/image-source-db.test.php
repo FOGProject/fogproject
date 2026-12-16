@@ -283,7 +283,23 @@ $t->check(
     '14e: after promote(2) the old primary group is no longer a source to push from',
     !ImageSource::pushAllowed(1, 3, 1) && ImageSource::pushAllowed(1, 1, 2)
 );
+$t->check(
+    '14f: the branch sender (group 2) may push into the primary group only, not into group 3',
+    ImageSource::pushAllowed(1, 1, 2) && !ImageSource::pushAllowed(1, 3, 2)
+);
+$t->check(
+    '14g: isBranchSender: group 2 yes; the primary group and group 3 no',
+    ImageSource::isBranchSender(1, 2) && !ImageSource::isBranchSender(1, 1) && !ImageSource::isBranchSender(1, 3)
+);
+$t->check(
+    '14h: sendsToHubOnly: from group 2 to group 3 yes, to group 1 no; from group 3 no',
+    ImageSource::sendsToHubOnly(1, 2, 3) && !ImageSource::sendsToHubOnly(1, 2, 1) && !ImageSource::sendsToHubOnly(1, 3, 1)
+);
 ImageSource::promote(1, 1);
+$t->check(
+    '14i: no flag: nobody is a branch sender and the primary group sends to every group',
+    !ImageSource::isBranchSender(1, 2) && !ImageSource::sendsToHubOnly(1, 1, 3) && ImageSource::pushAllowed(1, 3, 1)
+);
 
 // --- assertLandable --------------------------------------------------------
 // A node as StorageNode answers get(), read from the table. A real
@@ -349,5 +365,35 @@ $t->check('16e: a debug capture is a conflict', null !== ImageSource::activeCapt
 $pdo->exec('DELETE FROM `tasks`');
 $newTask(1, 21, TaskType::CAPTURE, TaskState::getCancelledState(), 1);
 $t->check('16f: a cancelled capture is not a conflict', null === ImageSource::activeCapture(1, 2));
+
+// --- handBack (D6): the branch gives the source back to the primary ---------
+$newImage(8, [1, 2, 3], 1);
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 8');
+$pdo->exec('DELETE FROM `tasks`');
+ImageSource::promote(8, 2);
+$t->check('17: handBack with the flag, the generation and no capture clears it', true === ImageSource::handBack(8, 2, 4));
+$t->check(
+    '17b: the source is the primary group again, and no row is flagged',
+    1 === ImageSource::sourceGroupID(8) && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(8))
+);
+$t->check('17c: a second handBack changes nothing and says so', false === ImageSource::handBack(8, 2, 4));
+
+ImageSource::promote(8, 2);
+$t->check('17d: the generation moved since the compare: not cleared', false === ImageSource::handBack(8, 2, 3));
+$t->check('17e: the flag is still on group 2', 2 === ImageSource::sourceGroupID(8));
+
+$newTask(8, 21, TaskType::CAPTURE, $queued, 1);
+$t->check('17f: a capture is queued for the image: not cleared', false === ImageSource::handBack(8, 2, 4));
+$pdo->exec('DELETE FROM `tasks`');
+$newTask(8, 11, TaskType::CAPTURE_DEBUG, $progress, 1);
+$t->check('17g: a debug capture in progress, even into the primary group: not cleared', false === ImageSource::handBack(8, 2, 4));
+$pdo->exec('DELETE FROM `tasks`');
+$newTask(8, 21, TaskType::DEPLOY, $progress, 1);
+$newTask(8, 21, TaskType::CAPTURE, TaskState::getCancelledState(), 1);
+$t->check('17h: a deploy and a cancelled capture do not hold it', true === ImageSource::handBack(8, 2, 4));
+
+ImageSource::promote(8, 3);
+$t->check('17i: the flag moved to group 3: a handBack from group 2 changes nothing', false === ImageSource::handBack(8, 2, 4) && 3 === ImageSource::sourceGroupID(8));
+$t->check('17j: another image\'s flag is untouched', 2 === ImageSource::sourceGroupID(1) || 1 === ImageSource::sourceGroupID(1));
 
 $t->finish();

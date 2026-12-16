@@ -189,6 +189,52 @@ class ImageSource extends FOGBase
         );
     }
     /**
+     * Is a group a temporary sender of an image?
+     *
+     * True when the group holds the newest copy and is not the primary
+     * group. It sends to the primary group's master only, until the primary
+     * group's copy is confirmed equal and handBack() clears the flag.
+     *
+     * @param int $imageID The image.
+     * @param int $groupID The storage group.
+     *
+     * @return bool
+     */
+    public static function isBranchSender(int $imageID, int $groupID): bool
+    {
+        $rows = self::_rows($imageID);
+        $flagged = self::_flagged($rows);
+        return $flagged > 0
+            && $flagged === $groupID
+            && $flagged !== self::_primary($rows);
+    }
+    /**
+     * Must a group pass from this group skip the target group?
+     *
+     * True when the sending group is a branch sender (isBranchSender()) and
+     * the target group is not the primary group. The other groups get the
+     * image from the primary group after the hand-back.
+     *
+     * @param int $imageID     The image.
+     * @param int $fromGroupID The group that sends.
+     * @param int $targetGroup The group the files would go into.
+     *
+     * @return bool
+     */
+    public static function sendsToHubOnly(
+        int $imageID,
+        int $fromGroupID,
+        int $targetGroup
+    ): bool {
+        $rows = self::_rows($imageID);
+        $flagged = self::_flagged($rows);
+        $primary = self::_primary($rows);
+        return $flagged > 0
+            && $flagged === $fromGroupID
+            && $flagged !== $primary
+            && $targetGroup !== $primary;
+    }
+    /**
      * May the replicator write an image into a group right now?
      *
      * False when a capture is pending into the target group. With $fromGroupID
@@ -209,6 +255,12 @@ class ImageSource extends FOGBase
         ?int $fromGroupID = null
     ): bool {
         if (null !== $fromGroupID && !self::isSource($fromGroupID, $imageID)) {
+            return false;
+        }
+        // A branch sender writes only into the primary group.
+        if (null !== $fromGroupID
+            && self::sendsToHubOnly($imageID, $fromGroupID, $targetGroup)
+        ) {
             return false;
         }
         return !in_array(
@@ -316,6 +368,51 @@ class ImageSource extends FOGBase
             [':group' => $previous, ':image' => $imageID]
         );
         return true;
+    }
+    /**
+     * Give the source back to the primary group after a branch sent it.
+     *
+     * A non-primary group that holds the newest copy is a temporary sender:
+     * its master pushes the image to the primary group's master only. When
+     * the replicator has confirmed the primary master's copy equal, file by
+     * file, it calls this. ONE conditional UPDATE clears the flag only when
+     * the flag is still on the sending group, the image generation is still
+     * the one the compare saw, and no capture is pending for the image. Any
+     * other state leaves the branch as the source, which is the safe side.
+     *
+     * @param int $imageID       The image.
+     * @param int $sourceGroupID The group that sent, and holds the flag.
+     * @param int $generation    The image generation when the compare began.
+     *
+     * @return bool Whether the flag was cleared.
+     */
+    public static function handBack(
+        int $imageID,
+        int $sourceGroupID,
+        int $generation
+    ): bool {
+        $states = implode(',', self::_pendingStates());
+        $types = implode(',', [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG]);
+        self::$DB->query(
+            'UPDATE `imageGroupAssoc` SET `igaNewest` = 0 '
+            . 'WHERE `igaImageID` = :image AND `igaNewest` = 1 '
+            . 'AND `igaStorageGroupID` = :group '
+            . 'AND (SELECT `imageGeneration` FROM `images` '
+            . 'WHERE `imageID` = :imagegen) = :generation '
+            . 'AND NOT EXISTS (SELECT 1 FROM `tasks` '
+            . 'WHERE `tasks`.`taskImageID` = :imagecap '
+            . 'AND `tasks`.`taskTypeID` IN (' . $types . ') '
+            . 'AND `tasks`.`taskStateID` IN (' . $states . '))',
+            [],
+            [
+                ':image' => $imageID,
+                ':group' => $sourceGroupID,
+                ':imagegen' => $imageID,
+                ':generation' => $generation,
+                ':imagecap' => $imageID
+            ]
+        );
+        return 1 === (int)self::$DB->affectedRows();
     }
     /**
      * Another host's capture of an image that is queued or running.
