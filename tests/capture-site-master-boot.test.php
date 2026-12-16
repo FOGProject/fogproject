@@ -1,22 +1,25 @@
 <?php
 /**
- * A capture goes to the master of the image's primary group (#2961).
+ * A capture goes to the master of the host's site (#2961).
  *
  * A site node can be the master of a group that is not the image's primary
- * group. A capture must not go there: only the primary group's master
- * replicates group to group (FOGReplicator::_replicateGroup), and the
- * replicator overwrites files that differ on the other groups, so a capture on
- * another group's master is lost. To capture at a site, the admin makes the
- * site's group the image's primary group.
+ * group. A capture goes there when that group is one of the image's groups:
+ * the task records that group, and when the capture lands, replication copies
+ * from it (ImageSource, ADR 0059). With no site master that qualifies, the
+ * capture goes to the master of the image's primary group, as before.
  *
  * Each case renders the real IpxeBootMenu through the boot menu harness:
  *
- *  - a site master of a non-primary group does not get the capture;
- *  - the same with an image that has only the primary group;
+ *  - a site master of a non-primary group of the image gets the capture, and
+ *    the task records its group;
+ *  - the same with an image that lacks that group: the primary group's master;
  *  - a site master of the primary group gets it;
- *  - a scope with only a non-master site node, and no scope, take the master;
+ *  - a scope with only a non-master site node, and no scope, take the primary
+ *    group's master;
  *  - a host pinned to the site's scope follows the same rule;
  *  - a debug capture follows the same rule;
+ *  - a master that is offline or disabled is skipped; two masters: the lowest
+ *    id wins;
  *  - a plugin's node from the first hook still wins;
  *  - a deploy in the same scenario still takes the site node (control);
  *  - service/hostinfo.php records the same node.
@@ -130,12 +133,13 @@ $base = [
     'nodeLoads' => [4 => 0.5, 5 => 0.5],
 ];
 
-// --- the capture stays on the primary group's master ----------------------
+// --- the capture goes to the site master ----------------------------------
 $out = capRender($base + ['host' => capHost($capture)]);
 $t->check(
-    '1: a site master of a non-primary group does not get the capture',
-    $has($out, 'storage=10.0.0.1:/images/dev/') && !$has($out, '10.0.0.5')
-        && $has($out, '#harness-task-node 1') && $has($out, '#harness-task-group 1')
+    '1: a site master of a non-primary group of the image gets the capture (node 5, group 2)',
+    $has($out, 'storage=10.0.0.5:/images/dev/') && !$has($out, 'storage=10.0.0.1')
+        && $has($out, '#harness-task-node 5') && $has($out, '#harness-task-group 2')
+        && $has($out, 'fosscripts=2')
 );
 $out = capRender($base + ['host' => capHost($capture, null, 1, [1])]);
 $t->check(
@@ -173,9 +177,9 @@ $out = capRender(
     ['remoteaddr' => '192.168.9.9'] + $base + ['host' => capHost($capture, 2, 1)]
 );
 $t->check(
-    '5a: a host pinned to the site scope, primary group 1: node 1',
-    $has($out, 'storage=10.0.0.1:/images/dev/') && $has($out, '#harness-task-node 1')
-        && !$has($out, '10.0.0.5')
+    '5a: a host pinned to the site scope, primary group 1: the site master, node 5',
+    $has($out, 'storage=10.0.0.5:/images/dev/') && $has($out, '#harness-task-node 5')
+        && $has($out, '#harness-task-group 2') && $has($out, 'fosscripts=2')
 );
 $out = capRender(
     ['remoteaddr' => '192.168.9.9'] + $base + ['host' => capHost($capture, 2, 2)]
@@ -187,9 +191,9 @@ $t->check(
 );
 $out = capRender($base + ['host' => capHost($debugCapture, null, 1)]);
 $t->check(
-    '6a: a debug capture, primary group 1: node 1, never the site master',
-    $has($out, 'storage=10.0.0.1:/images/dev/') && !$has($out, '10.0.0.5')
-        && $has($out, '#harness-task-node 1') && $has($out, '#harness-task-group 1')
+    '6a: a debug capture, primary group 1: the site master, node 5',
+    $has($out, 'storage=10.0.0.5:/images/dev/') && $has($out, '#harness-task-node 5')
+        && $has($out, '#harness-task-group 2') && $has($out, 'fosscripts=2')
 );
 $out = capRender($base + ['host' => capHost($debugCapture, null, 2)]);
 $t->check(
@@ -215,6 +219,55 @@ $out = capRender($base + ['host' => capHost($deploy, null, 1)]);
 $t->check(
     '8: control, a deploy takes the site node (node 5)',
     $has($out, 'storage=10.0.0.5:/images/') && $has($out, '#harness-task-node 5')
+);
+
+// --- the site master must qualify -------------------------------------------
+$offline = ['extraStorageNodes' => [$node(3, 0, 1), $node(4, 0, 2), $node(5, 1, 2) + ['online' => 0]]];
+$out = capRender($offline + $base + ['host' => capHost($capture)]);
+$t->check(
+    '10: the site master is offline: the primary group\'s master (node 1)',
+    $has($out, 'storage=10.0.0.1:/images/dev/') && $has($out, '#harness-task-node 1')
+        && $has($out, '#harness-task-group 1') && !$has($out, '10.0.0.5')
+);
+$disabled = ['extraStorageNodes' => [$node(3, 0, 1), $node(4, 0, 2), array_merge($node(5, 1, 2), ['isEnabled' => 0])]];
+$out = capRender($disabled + $base + ['host' => capHost($capture)]);
+$t->check(
+    '10b: the site master is disabled: the primary group\'s master (node 1)',
+    $has($out, 'storage=10.0.0.1:/images/dev/') && $has($out, '#harness-task-node 1')
+        && $has($out, '#harness-task-group 1') && !$has($out, '10.0.0.5')
+);
+// A scope that names two masters of the image's groups.
+$twoScopes = $scopes;
+$twoScopes[] = ['id' => 4, 'network' => '172.16.5.0', 'prefix' => 24, 'family' => 'v4', 'storageNodeIDs' => [6, 5]];
+$two = [
+    'scopes' => $twoScopes,
+    'siteNodes' => $base['siteNodes'] + [6 => '172.16.5.6'],
+    'remoteaddr' => '172.16.5.40',
+    'extraStorageNodes' => [$node(3, 0, 1), $node(4, 0, 2), $node(5, 1, 2), $node(6, 1, 2)],
+];
+$out = capRender($two + $base + ['host' => capHost($capture)]);
+$t->check(
+    '11: two masters in the scope: the lowest id (node 5)',
+    $has($out, 'storage=10.0.0.5:/images/dev/') && $has($out, '#harness-task-node 5')
+);
+$two['extraStorageNodes'] = [$node(3, 0, 1), $node(4, 0, 2), $node(5, 1, 2) + ['online' => 0], $node(6, 1, 2)];
+$out = capRender($two + $base + ['host' => capHost($capture)]);
+$t->check(
+    '11b: the lowest master is offline: the next one (node 6)',
+    $has($out, 'storage=10.0.0.6:/images/dev/') && $has($out, '#harness-task-node 6')
+);
+$out = capRender($base + ['host' => capHost($capture, null, 1, [1, 3])]);
+$t->check(
+    '13: the scope\'s only master is in a group the image lacks: the primary group (node 1)',
+    $has($out, 'storage=10.0.0.1:/images/dev/') && $has($out, '#harness-task-node 1')
+        && $has($out, '#harness-task-group 1') && !$has($out, '10.0.0.5')
+);
+// The task records the site's group, so check-out finds the same node.
+$out = capRender($base + ['host' => capHost($capture)]);
+$t->check(
+    '12: the task records group 2, the site master\'s group, with its node',
+    $has($out, '#harness-task-group 2') && $has($out, '#harness-task-node 5')
+        && !$has($out, '#harness-task-group 1')
 );
 
 // --- service/hostinfo.php -------------------------------------------------
