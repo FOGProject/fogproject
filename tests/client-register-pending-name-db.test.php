@@ -265,5 +265,23 @@ namespace {
         [['host.pendingmac', 'anonymous', $F, 'failed', 1]] === $rows
     );
 
+    // G. The new host's primary MAC fails to store (#2968): not complete,
+    // and the audit row says the save failed.
+    $pdo->exec(
+        'CREATE TRIGGER `fog_test_refuse_primary` BEFORE INSERT ON `hostMAC` FOR EACH ROW '
+        . "BEGIN IF NEW.`hmPrimary` = 1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+    );
+    $payload = $register('nomacpc', ['02:00:00:00:49:e1']);
+    $pdo->exec('DROP TRIGGER `fog_test_refuse_primary`');
+    $rows = $audit();
+    $t->check(
+        '[G] a host with no primary MAC is not answered complete (got ' . json_encode($payload) . ')',
+        ['error' => 'db'] === $payload
+    );
+    $t->check(
+        '[G] its audit row is marked failed (got ' . json_encode($rows) . ')',
+        1 === count($rows) && 'host.register' === $rows[0][0] && 'failed' === $rows[0][3]
+    );
+
     $t->finish();
 }

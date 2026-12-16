@@ -106,7 +106,7 @@ class RegisterClient extends FOGClient
                     ->addPriMAC($PriMAC)
                     ->plainInsert();
                 try {
-                    self::$Host->save();
+                    $hostSaved = self::$Host->save();
                 } catch (DuplicateKey $e) {
                     // A host took the name between the lookup and the
                     // insert: the answer the client already gets for a
@@ -115,7 +115,9 @@ class RegisterClient extends FOGClient
                     Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
                     return ['error' => 'db'];
                 }
-                if (!self::$Host->isValid()) {
+                // The result, not isValid(): a host whose primary MAC did not
+                // store has an id but cannot be found by its MAC (#2968).
+                if (!$hostSaved || !self::$Host->isValid()) {
                     Audit::markOutcome(Audit::FAILED, 'host save failed');
                     return ['error' => 'db'];
                 }
