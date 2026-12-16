@@ -6667,8 +6667,7 @@ abstract class FOGPage extends FOGBase
                         )
                     ) {
                         throw new \Exception(
-                            _('No password in this row. An export leaves it out; '
-                                . 'add the node password in the pass column.')
+                            _('No password in this row. An export leaves it out; add the node password in the pass column.')
                         );
                     }
                     if ($isHost) {
