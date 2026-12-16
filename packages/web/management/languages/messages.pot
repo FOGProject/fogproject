@@ -2165,6 +2165,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr ""
 
+msgid "An `ip` that another storage node already uses (compared without case or surrounding spaces) answers `resource.duplicate`, with `ip` in `errors`. A node keeps its own address on update."
+msgstr ""
+
 msgid "An absent snapin entry needs an uninstall snapin."
 msgstr ""
 
@@ -2299,6 +2302,9 @@ msgid "Another schema update is running on this database. Wait for it to finish.
 msgstr ""
 
 msgid "Another snapin entry already uses this package id."
+msgstr ""
+
+msgid "Another storage node already uses this address."
 msgstr ""
 
 #, php-format
@@ -14490,6 +14496,10 @@ msgid "Storage group"
 msgstr ""
 
 msgid "Storage group:"
+msgstr ""
+
+#, php-format
+msgid "Storage node %s already uses this address."
 msgstr ""
 
 msgid "Storage nodes"
