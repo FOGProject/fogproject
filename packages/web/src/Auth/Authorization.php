@@ -2586,11 +2586,7 @@ class Authorization extends FOGBase
                 self::_auditGate($need, Audit::DENIED, 'api', $class, $id);
                 // Scorecard row 75: a scope miss when the owner holds $need
                 // and the token's scope list does not name it. An owner
-                // without it is not: a wider token would not help. An agent.*
-                // scope must be named in the token's list (a bare "*" does
-                // not grant it, see _boundTokenHoldsScope()), which can()
-                // does not model, so the owner's list is read directly here,
-                // not through _deniedByScopeList().
+                // without it is not: a wider token would not help.
                 self::_sendForbidden(
                     self::covers(self::ownerPermissions(TokenScope::boundOwner()), $need)
                         ? $need
