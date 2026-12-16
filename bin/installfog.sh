@@ -1913,6 +1913,13 @@ while [[ -z $blGo ]]; do
                     # already knows, and this is the first point on a node's
                     # first run where that is true.
                     _installNodeWebCert
+                    # #2974: the node's own report key, for the same reason
+                    # (the master only enrolls a node it knows). A failure
+                    # carries on: archive results wait on disk, and the next
+                    # installer run retries.
+                    if . ../packages/pki/node-cert-request.sh; then
+                        _enrollNodeIdentity || echo " * The archive report key is not enrolled yet; the next installer run retries."
+                    fi
                     # After it, not before: on a node the anchor is pulled out
                     # of the chain that call is what fetches.
                     _installCATrustAnchor

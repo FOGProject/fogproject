@@ -1,7 +1,7 @@
 <?php
 /**
  * A capture that completes marks the group of its node as the newest copy
- * (#2961, ADR 0059).
+ * (#2961, ADR 0060).
  *
  * THE RISK. The replicator copies an image from the group that holds the
  * newest copy. If checkout() flags the wrong group, or flags it outside the

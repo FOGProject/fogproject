@@ -176,6 +176,26 @@
     });
 
     // ----------------------------------------------------
+    // REPORT KEY (#2974)
+    // The key the node signs its archive reports with. A different key waits
+    // for an admin. The button posts the fingerprint that the page shows, and
+    // the server approves only that key.
+    var keyApprove = $('#approve-report-key');
+
+    keyApprove.on('click', function() {
+        keyApprove.prop('disabled', true);
+        $.apiCall('POST', pinBase + 'approvekey&id=' + Common.id, {fingerprint: keyApprove.data('fingerprint')}, function(err) {
+            keyApprove.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $('#reportKeyState').attr('data-state', 'enrolled').text(keyApprove.data('enrolled') || 'Enrolled');
+            $('#reportKeyPending').addClass('d-none').text('');
+            keyApprove.addClass('d-none');
+        });
+    });
+
+    // ----------------------------------------------------
     // ADDRESSES TAB (#2152)
     // One form, two actions: the hidden addressaction field says which.
     // The page reloads on success so the list shows the stored rows.

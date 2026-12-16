@@ -68,6 +68,115 @@ _nodeCertResponseOk() {
     '
 }
 
+# Check the master's answer to an identity request (#2974) before it is believed.
+# The master signs it with the same shared secret: HMAC-SHA256 over
+#   "nodecert-response\nidentity\n" sha256hex(<base64 key>) "\n" <state> "\n" <fingerprint>
+# $1 the base64 public key, $2 the response JSON (on stdin to php), $3 the
+# fingerprint of the key just sent (the answer must carry the same one). Returns
+# 0 when the mac verifies and the fingerprint is the one of the key just sent.
+# The secret goes in the environment of this one php child, never in argv.
+_nodeIdentityResponseOk() {
+    printf '%s' "$2" | K="${DB_password}" C="$1" F="$3" php -r '
+        $r = json_decode(stream_get_contents(STDIN), true);
+        if (!is_array($r) || !is_string($r["mac"] ?? null) || !is_string($r["identity"] ?? null)
+            || !is_string($r["fingerprint"] ?? null) || $r["fingerprint"] !== getenv("F")) { exit(1); }
+        $want = hash_hmac(
+            "sha256",
+            "nodecert-response\nidentity\n" . hash("sha256", (string) getenv("C"))
+            . "\n" . $r["identity"] . "\n" . $r["fingerprint"],
+            (string) getenv("K")
+        );
+        exit(hash_equals($want, $r["mac"]) ? 0 : 1);
+    '
+}
+
+# Make this node's report key and tell the master about it (#2974, ADR 0059).
+#
+# A storage node signs its archive and restore reports with an EC P-256 key.
+# The key is made once, root-only (0600), at /etc/fog/pki/node/identity.key, and
+# a key that is there is kept. The public half goes to nodecert.php as
+# type=identity, with the same HMAC and the same source address as a certificate
+# request. The master trusts the first key of a node record. A different key
+# waits as "pending" until an admin approves it on the storage node page.
+#
+# Idempotent: a second run sends the same key, and the master answers ok with no
+# change. Returns non-zero on any failure, and every installer caller treats that
+# as "carry on": a master that has not been updated answers 400, and the node's
+# archive results then wait (nothing is lost). The next installer run retries.
+_enrollNodeIdentity() {
+    # The same path NodeIdentity::keyFile() reads: the PKI root, custom or not.
+    local keyfile="${PKI_root_dir:-/etc/fog/pki}/node/identity.key"
+    local errlog="${error_log:-/dev/null}"
+    local tmpdir pub b64 mac resp body b64enc fp state bind=()
+
+    [[ -z ${DB_host:-} || -z ${DB_password:-} ]] && return 1
+    [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
+    command -v curl >/dev/null 2>&1 || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    command -v php >/dev/null 2>&1 || return 1
+    command -v openssl >/dev/null 2>&1 || return 1
+
+    if [[ ! -s $keyfile ]]; then
+        mkdir -p "$(dirname "$keyfile")" >>"$errlog" 2>&1 || return 1
+        chmod 0700 "$(dirname "$keyfile")" >>"$errlog" 2>&1
+        local newkey
+        newkey=$(mktemp "$(dirname "$keyfile")/.identity.key.XXXXXX" 2>>"$errlog") || return 1
+        if ! openssl ecparam -name prime256v1 -genkey -noout -out "$newkey" >>"$errlog" 2>&1 \
+            || ! chmod 0600 "$newkey" >>"$errlog" 2>&1 \
+            || ! mv -f "$newkey" "$keyfile" >>"$errlog" 2>&1; then
+            rm -f "$newkey" >>"$errlog" 2>&1
+            return 1
+        fi
+    fi
+    pub=$(openssl pkey -in "$keyfile" -pubout 2>>"$errlog") || return 1
+    [[ -n $pub ]] || return 1
+    # The fingerprint the master will answer with: SHA-256 of the DER key, hex.
+    fp=$(openssl pkey -in "$keyfile" -pubout -outform DER 2>>"$errlog" | openssl dgst -sha256 -r 2>>"$errlog" | cut -d' ' -f1)
+    [[ -n $fp ]] || return 1
+    b64=$(printf '%s\n' "$pub" | openssl base64 -A 2>>"$errlog")
+    mac=$(_nodeCertHmac identity "$b64" 2>>"$errlog")
+    [[ -n $mac && -n $b64 ]] || return 1
+    tmpdir=$(mktemp -d) || return 1
+    body="${tmpdir}/body"
+    b64enc=$(printf '%s' "$b64" | jq -sRr '@uri' 2>>"$errlog")
+    printf 'type=identity&hmac=%s&csr=%s' "$mac" "$b64enc" > "$body" 2>>"$errlog" || {
+        rm -rf "$tmpdir" >>"$errlog" 2>&1
+        return 1
+    }
+    # -k for the reason _requestNodeCert gives: this is the node<->master
+    # bootstrap. The control is the HMAC above and the master's HMAC over its
+    # answer, checked below, not TLS. The request carries no secret.
+    [[ -n ${NET_fog_server_ip:-} ]] && bind=(--interface "${NET_fog_server_ip}")
+    # -w appends the HTTP code on its own last line; it is split off below, so
+    # the body the HMAC check reads is the body alone.
+    local out code
+    out=$(curl -sS --noproxy '*' -k ${bind[@]+"${bind[@]}"} -X POST \
+        --data-binary "@${body}" -w $'\n%{http_code}' \
+        "${WEB_url_proto:-http}://${DB_host}${WEB_root:-/fog/}service/nodecert.php" 2>>"$errlog")
+    rm -rf "$tmpdir" >>"$errlog" 2>&1
+    code=${out##*$'\n'}
+    resp=${out%$'\n'*}
+    if [[ $code =~ ^[0-9]+$ && ( $code -lt 200 || $code -gt 299 ) ]]; then
+        echo " * The master answered HTTP ${code} to the report key request."
+    fi
+    state=$(echo "$resp" | jq -r '.identity // empty' 2>/dev/null)
+    if [[ -z $state ]]; then
+        local why
+        why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
+        [[ -n $why ]] && echo " * The master declined the report key: ${why}"
+        return 1
+    fi
+    if ! _nodeIdentityResponseOk "$b64" "$resp" "$fp" 2>>"$errlog"; then
+        echo " * The master's answer to the report key did not verify, so it was not used."
+        return 1
+    fi
+    case $state in
+        approved) echo " * The master accepted this node's report key." ;;
+        pending) echo " * This node's report key is new to the master. An admin must approve it on the storage node page." ;;
+    esac
+    return 0
+}
+
 # Ask the master for a certificate, as a storage node.
 #
 # Returns non-zero on any failure, and every installer caller treats that as

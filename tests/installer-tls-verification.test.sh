@@ -157,10 +157,14 @@ fi
 # group list) are command-line runs as the web user now, so no unverified HTTP
 # call to them is left. What remains is nodecert.php, nodesshkey.php and the
 # liveness retry.
-if [[ $found -eq 3 ]]; then
-    ok "exactly 3 unverified calls remain (nodecert + nodesshkey + the liveness retry)"
+# 4, not 3, since #2974: _enrollNodeIdentity() sends the node's report key to
+# nodecert.php (type=identity), the second call to that endpoint. It is the
+# same bootstrap: the HMAC over the request and the master's HMAC over its
+# answer, not TLS, are the controls, and the request carries no secret.
+if [[ $found -eq 4 ]]; then
+    ok "exactly 4 unverified calls remain (nodecert x2 + nodesshkey + the liveness retry)"
 else
-    bad "expected exactly 3 unverified calls, found $found -- if this is deliberate, say why here"
+    bad "expected exactly 4 unverified calls, found $found -- if this is deliberate, say why here"
 fi
 
 # And each must actually be the one it claims to be, not copies of one. A
@@ -169,10 +173,10 @@ fi
 for ep in check_node_exists.php create_update_node.php nodecert.php nodesshkey.php; do
     n=$( { unverified "$FUNCS"; unverified "$NODECERT"; } | grep -c -- "$ep")
     case "$ep:$n" in
-        create_update_node.php:0|check_node_exists.php:0|nodecert.php:1|nodesshkey.php:1)
+        create_update_node.php:0|check_node_exists.php:0|nodecert.php:2|nodesshkey.php:1)
             ok "$ep: $n unverified call(s), as expected" ;;
         *)
-            bad "$ep: $n unverified call(s), expected 1 (0 for the maintenance/ scripts)" ;;
+            bad "$ep: $n unverified call(s), expected 2 for nodecert.php, 1 for nodesshkey.php (0 for the maintenance/ scripts)" ;;
     esac
 done
 

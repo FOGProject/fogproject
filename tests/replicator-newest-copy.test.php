@@ -1,7 +1,7 @@
 <?php
 /**
  * Replication copies an image from the group that holds the newest copy
- * (#2961, ADR 0059).
+ * (#2961, ADR 0060).
  *
  * THE RISK. A capture can land on the master of a group that is not the
  * image's primary group. If the primary group's master keeps copying out, it

@@ -244,7 +244,7 @@ abstract class BootMenuBase extends FOGBase
                     // (#2961). The task records the site's group, so check-out
                     // finds the same node. When the capture lands, that group
                     // holds the newest copy and replication copies from it
-                    // (ImageSource, ADR 0059). A node a plugin set in the
+                    // (ImageSource, ADR 0060). A node a plugin set in the
                     // first hook wins, as for a deploy.
                     $captureHit = null;
                     if (!$StorageNode || !$StorageNode->isValid()) {

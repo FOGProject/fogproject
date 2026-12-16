@@ -1,6 +1,6 @@
 <?php
 /**
- * The group that holds the newest copy of an image (#2961, ADR 0059).
+ * The group that holds the newest copy of an image (#2961, ADR 0060).
  *
  * PHP version 7.4+
  *

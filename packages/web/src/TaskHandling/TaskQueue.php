@@ -1092,7 +1092,7 @@ class TaskQueue extends TaskingElement
         // The upload is in the image folder and the new generation is saved:
         // the newest-copy flag the Complete save wrote as 2 (landing) is now
         // 1 (landed), and only then may the replicator hand the source back
-        // (#2961, ADR 0059). A capture into the primary group wrote no flag,
+        // (#2961, ADR 0060). A capture into the primary group wrote no flag,
         // and the conditional UPDATE changes nothing. A throw above leaves
         // the 2 for the revert in checkout(). A failure of this write is not
         // fatal: the move cannot be run twice, and a 2 left in place only
@@ -1250,7 +1250,7 @@ class TaskQueue extends TaskingElement
             // A capture lands on a node that can take it, or FOS retries and
             // the upload stays in dev/<mac> (#2961). Nothing is written yet.
             // The group of that node is the group that will hold the newest
-            // copy (ImageSource, ADR 0059).
+            // copy (ImageSource, ADR 0060).
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
             $promotedFrom = null;

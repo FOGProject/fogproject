@@ -1,6 +1,6 @@
 <?php
 /**
- * One capture task for an image at a time (#2961, ADR 0059).
+ * One capture task for an image at a time (#2961, ADR 0060).
  *
  * THE RISK. Two captures of one image write one folder. Both finish by
  * renaming their upload into it, so the second overwrites the first, and the

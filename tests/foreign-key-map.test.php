@@ -501,6 +501,9 @@ $expected = [
     // What the master proved about a boot file on a site node (#2892 phase
     // 2). `junction` and CASCADE.
     'bootFileNodes.bfnNodeID',
+    // The key a storage node signs its reports with (#2974). `junction` and
+    // CASCADE.
+    'nodeIdentities.niNodeID',
     // The WinPE media a menu entry boots (#2914). `config` and RESTRICT: media
     // that an entry boots cannot be deleted.
     'pxeMenu.pxeWinpeID',

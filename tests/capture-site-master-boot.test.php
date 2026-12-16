@@ -5,7 +5,7 @@
  * A site node can be the master of a group that is not the image's primary
  * group. A capture goes there when that group is one of the image's groups:
  * the task records that group, and when the capture lands, replication copies
- * from it (ImageSource, ADR 0059). With no site master that qualifies, the
+ * from it (ImageSource, ADR 0060). With no site master that qualifies, the
  * capture goes to the master of the image's primary group, as before.
  *
  * Each case renders the real IpxeBootMenu through the boot menu harness:

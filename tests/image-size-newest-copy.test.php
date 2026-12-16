@@ -1,7 +1,7 @@
 <?php
 /**
  * The image size scanner sizes an image on the group that holds its newest
- * copy (#2961, ADR 0059).
+ * copy (#2961, ADR 0060).
  *
  * THE RISK. A capture can land on a group that is not the image's primary
  * group. The scanner used to look at the images a group is PRIMARY for. After

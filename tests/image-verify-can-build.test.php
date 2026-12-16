@@ -1,7 +1,7 @@
 <?php
 /**
  * The master of the group that holds the newest copy builds the manifest
- * (#2961, ADR 0059).
+ * (#2961, ADR 0060).
  *
  * THE RISK. After a capture lands on a group that is not the image's primary
  * group, the primary group's master still held the right to record the

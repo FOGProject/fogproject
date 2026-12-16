@@ -15,6 +15,7 @@ use FOG\Base\FOGCore;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
 use FOG\Net\NodeCertIssuer;
+use FOG\Net\NodeIdentity;
 use FOG\Router\Route;
 
 /**
@@ -86,7 +87,10 @@ $type = filter_input(INPUT_POST, 'type');
 $csrB64 = filter_input(INPUT_POST, 'csr');
 $mac = filter_input(INPUT_POST, 'hmac');
 
-if (!in_array($type, ['web', 'signing'], true)) {
+// 'identity' (#2974) is not a certificate. The request carries a node's
+// public key in the csr field (base64 of the PEM), and the master records it
+// as the key the node signs its archive reports with (service/nodereport.php).
+if (!in_array($type, ['web', 'signing', 'identity'], true)) {
     nodecertRespond(400, ['error' => 'unknown certificate type']);
 }
 if (!$csrB64 || !$mac || !$remoteIP) {
@@ -133,6 +137,44 @@ if (!$node || !$node->isValid()) {
                 'no storage node is registered at %s -- register the node first',
                 $remoteIP
             )
+        ]
+    );
+}
+
+// A node's report key (#2974). It rides on the authorization above and adds
+// none: the storage password and the source address. The first key of a
+// record is approved (trust on first use). A different key waits as pending
+// until an admin approves it on the storage node page. The same key again
+// changes nothing. Every record at this address gets the key, as it gets the
+// web pin: one machine, one key.
+if ('identity' === $type) {
+    $pem = base64_decode($csrB64, true);
+    $state = false === $pem ? '' : NodeIdentity::enroll($allNodeIds, $pem);
+    if ('' === $state) {
+        nodecertRespond(400, ['error' => 'the key is not an EC P-256 public key']);
+    }
+    $fingerprint = NodeIdentity::fingerprint($pem);
+    error_log(
+        sprintf(
+            'FOG nodecert: report key of storage node %s is %s (%s)',
+            $remoteIP,
+            $state,
+            substr($fingerprint, 0, 16)
+        )
+    );
+    // Signed like the certificate answers, so a node that ignores TLS can
+    // tell who answered. The state and the key it is about are in the mac.
+    nodecertRespond(
+        200,
+        [
+            'identity' => $state,
+            'fingerprint' => $fingerprint,
+            'mac' => hash_hmac(
+                'sha256',
+                "nodecert-response\nidentity\n" . hash('sha256', $csrB64)
+                . "\n" . $state . "\n" . $fingerprint,
+                $secret
+            ),
         ]
     );
 }

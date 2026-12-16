@@ -1208,7 +1208,7 @@ abstract class FOGService extends FOGBase
         }
         // A group to group push of an image must not write into a group a
         // capture is pending into, and must come from the group that holds
-        // the newest copy (#2961, ADR 0059). The pending set is read once
+        // the newest copy (#2961, ADR 0060). The pending set is read once
         // for the pass, and pushAllowed() asks again right before a file is
         // deleted or lftp starts: a capture or a flag change can land during
         // the compare, which takes minutes for a large image. Snapins and

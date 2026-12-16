@@ -25,6 +25,7 @@ use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
+use FOG\Net\NodeIdentity;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
@@ -1253,6 +1254,15 @@ class StorageNodeManagement extends FOGPage
                 'type="button"'
             )
             . '</div>',
+            // The key the node signs its archive reports with (#2974). The
+            // node enrolls it through service/nodecert.php. The first key is
+            // trusted. A different key waits here until an admin approves it.
+            // Shown, never posted: only approvekeyPost() writes it.
+            self::makeLabel(
+                $labelClass,
+                'reportKeyState',
+                _('Report Key')
+            ) => $this->_reportKeyHtml(),
             self::makeLabel(
                 $labelClass,
                 'graphcolor',
@@ -2263,6 +2273,98 @@ class StorageNodeManagement extends FOGPage
                     'msg' => _('Pin confirmed.'),
                     'title' => _('Pin Confirm Success'),
                     'pin' => $live
+                ]
+            )
+        );
+    }
+
+    /**
+     * The Report Key row of the edit form: the state, the fingerprint of the
+     * waiting key, and the Approve button (#2974, ADR 0059).
+     *
+     * The button shows only for a pending key, and it posts the fingerprint
+     * shown, so a key that arrives after the page was drawn is not approved
+     * by mistake.
+     *
+     * @return string
+     */
+    private function _reportKeyHtml(): string
+    {
+        try {
+            $key = NodeIdentity::stateOf((int)$this->obj->get('id'));
+        } catch (\Throwable $e) {
+            // A key table that cannot be read must not blank the whole tab.
+            $key = ['state' => 'none', 'fingerprint' => '', 'pending' => ''];
+        }
+        $text = [
+            'none' => _('Not enrolled'),
+            'enrolled' => _('Enrolled'),
+            'pending' => _('A different key is waiting for approval')
+        ][$key['state']];
+        return '<span id="reportKeyState" data-state="'
+            . \Initiator::e($key['state']) . '">' . \Initiator::e($text) . '</span>'
+            . '<div class="d-flex align-items-center gap-2 mt-1">'
+            . '<code class="text-break' . ('pending' === $key['state'] ? '' : ' d-none')
+            . '" id="reportKeyPending">' . \Initiator::e($key['pending']) . '</code>'
+            . self::makeButton(
+                'approve-report-key',
+                _('Approve pending key'),
+                'btn btn-primary' . ('pending' === $key['state'] ? '' : ' d-none'),
+                'type="button" data-fingerprint="' . \Initiator::e($key['pending'])
+                . '" data-enrolled="' . \Initiator::e(_('Enrolled')) . '"'
+            )
+            . '</div>';
+    }
+
+    /**
+     * Dispatch anchor for sub=approvekey. A GET never does the work.
+     *
+     * @return void
+     */
+    public function approvekey()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Approves the report key that waits for this node, only when the posted
+     * fingerprint is the one that waits now.
+     *
+     * The sub takes storagenode.edit on a POST (Authorization::_subToAction).
+     *
+     * @return void
+     */
+    public function approvekeyPost()
+    {
+        // See readpinPost(): a GET must not reach the handler.
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $posted = (string)self::rawRequestParam('fingerprint', '');
+            if (!NodeIdentity::isFingerprint($posted)
+                || !NodeIdentity::approvePending((int)$this->obj->get('id'), $posted)
+            ) {
+                throw new \Exception(
+                    _('No such key is waiting for approval. Nothing was changed.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            Audit::identify(
+                'storagenode',
+                (int)$this->obj->get('id'),
+                (string)$this->obj->get('name')
+            );
+            Audit::markOutcome(Audit::ALLOWED, 'approved the report key ' . substr($posted, 0, 16));
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Report Key Approve Fail'));
+        }
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            (string)json_encode(
+                [
+                    'msg' => _('The report key is approved.'),
+                    'title' => _('Report Key Approve Success')
                 ]
             )
         );

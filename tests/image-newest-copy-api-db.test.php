@@ -1,6 +1,6 @@
 <?php
 /**
- * The newest-copy flag is read-only over the API (#2961, ADR 0059).
+ * The newest-copy flag is read-only over the API (#2961, ADR 0060).
  *
  * THE RISK. imageGroupAssoc.igaNewest names the group replication copies an
  * image from. Only a capture landing (ImageSource::promote()) sets it. A

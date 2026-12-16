@@ -220,7 +220,7 @@ final class ReplicateItemsHarness
             . "        return self::\$owners[\$ip] ?? null;\n"
             . "    }\n"
             . "}\n"
-            // The newest-copy rules of an image (#2961, ADR 0059): which
+            // The newest-copy rules of an image (#2961, ADR 0060): which
             // groups a capture is pending into, and which group is the
             // source. The SQL runs in tests/image-source-db.test.php. A test
             // sets $pending['<imageID>'] to group ids and $source['<imageID>']
