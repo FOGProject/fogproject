@@ -47,7 +47,7 @@ class MasterPin extends FOGBase
      * Writes the live pin to each master record that qualifies.
      *
      * @param array $nodes the master records (id, name, ip, webroot, tlsPin)
-     * @param array $io    seams: isLocal, livePin, write, log
+     * @param array $io    seams: isLocal, livePin, write (returns bool), log
      *
      * @return int how many records were written
      */
@@ -73,22 +73,26 @@ class MasterPin extends FOGBase
             if ($pin === $old) {
                 continue;
             }
-            $io['write']((int)$node->id, $pin);
+            $name = addcslashes((string)($node->name ?? ''), "\0..\37\177");
+            if (!$io['write']((int)$node->id, $pin)) {
+                // A node whose report the main server refused or did not
+                // get. The next cycle derives the pin again.
+                $io['log'](sprintf(_('Pin of %s not updated'), $name));
+                continue;
+            }
             $written++;
             if ('' !== $old) {
-                $io['log'](
-                    sprintf(
-                        _('Pin of %s updated'),
-                        addcslashes((string)($node->name ?? ''), "\0..\37\177")
-                    )
-                );
+                $io['log'](sprintf(_('Pin of %s updated'), $name));
             }
         }
         return $written;
     }
     /**
      * The default seams: this machine's addresses, the served key, a
-     * narrow UPDATE of the pin column and the replicator log.
+     * narrow UPDATE of the pin column and the replicator log. The write
+     * seam returns true when the pin was stored. On the main server it
+     * updates the column; on a storage node it posts the pin to the main
+     * server, which may refuse it or be out of reach.
      *
      * @return array
      */
@@ -102,9 +106,14 @@ class MasterPin extends FOGBase
                 return FosTlsPin::localPin($url);
             },
             // One column, not a StorageNode save(): the record's other
-            // fields are the admin's.
-            'write' => function (int $id, string $pin): void {
-                self::$DB->link()->prepare(
+            // fields are the admin's. A storage node has no right to write
+            // the table (#2987, ADR 0061), so it reports the pin to the main
+            // server, which checks that the record is one of its own.
+            'write' => function (int $id, string $pin): bool {
+                if (FOGService::onStorageNodeInstall()) {
+                    return (new ApiArchiveWrites([$id]))->pin($id, $pin);
+                }
+                return self::$DB->link()->prepare(
                     'UPDATE `nfsGroupMembers` SET `ngmTlsPin` = ? WHERE `ngmID` = ?'
                 )->execute([$pin, $id]);
             },

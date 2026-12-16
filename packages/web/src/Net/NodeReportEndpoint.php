@@ -14,6 +14,7 @@
 namespace FOG\Net;
 
 use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
@@ -47,6 +48,8 @@ use FOG\Util\ImageIntegrity;
  *  - baseline(image, gen, files): the generation is the image's current one,
  *    no capture runs, a node of N is the master of a primary group of the
  *    image, and the generation has no manifest yet. It never replaces one.
+ *  - pin(id, pin): the record is in N, and the pin has the shape of a pin. It
+ *    writes the one column ngmTlsPin (#2987).
  *
  * Every answer is a list with one result per operation: ok, changed (the row
  * moved), and an error text. A repeated operation answers ok with no change.
@@ -114,23 +117,8 @@ class NodeReportEndpoint extends FOGBase
         $time = (string)($headers['x-fog-node-time'] ?? '');
         $nonce = (string)($headers['x-fog-node-nonce'] ?? '');
         $sig = (string)($headers['x-fog-node-sig'] ?? '');
-        if (!NodeIdentity::isFingerprint($fp)
-            || !NodeIdentity::isFingerprint($nonce)
-            || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
-            || '' === $sig
-            || abs((int)$now - (int)$time) > NodeIdentity::TIME_WINDOW
-        ) {
-            return [401, ['error' => 'unauthorized']];
-        }
-        // Only an approved key is found. A pending key signs nothing.
-        $known = NodeIdentity::lookup($fp);
-        if (null === $known
-            || !NodeIdentity::verify($known['key'], $path, (int)$time, $nonce, $body, $sig)
-        ) {
-            return [401, ['error' => 'unauthorized']];
-        }
-        // After the signature, so a stranger cannot fill the table.
-        if (!NodeIdentity::useNonce($nonce, $fp, (int)$time, (int)$now)) {
+        $known = NodeIdentity::authenticate($fp, $time, $nonce, $sig, $path, $body, $now);
+        if (null === $known) {
             return [401, ['error' => 'unauthorized']];
         }
         $doc = json_decode((string)$body, true);
@@ -218,8 +206,34 @@ class NodeReportEndpoint extends FOGBase
                 return self::_finishPlace($op, $nodes, $writes);
             case 'baseline':
                 return self::_baseline($op, $nodes);
+            case 'pin':
+                return self::_pin($op, $nodes);
         }
         return self::_no('unknown operation');
+    }
+
+    /**
+     * Operation pin (#2987): the node writes the pin of its own web key to
+     * one of its records. Only a record of N, and only a value that has the
+     * shape of a pin. A repeat answers ok with no change.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _pin(array $op, array $nodes)
+    {
+        $id = self::_int($op['id'] ?? null, 1);
+        $pin = (string)($op['pin'] ?? '');
+        if (null === $id || !self::_owns($id, $nodes) || !FosTlsPin::isPin($pin)) {
+            return self::_no('refused');
+        }
+        $st = self::$DB->link()->prepare(
+            'UPDATE `nfsGroupMembers` SET `ngmTlsPin` = ? WHERE `ngmID` = ? AND `ngmTlsPin` <> ?'
+        );
+        $st->execute([$pin, $id, $pin]);
+        return self::_yes($st->rowCount() > 0);
     }
 
     /**

@@ -389,10 +389,13 @@ const TABLE = [
     'ArchiveWrites' => 'Service',
     'DbArchiveWrites' => 'Service',
     'ApiArchiveWrites' => 'Service',
+    'NodeRegisterClient' => 'Service',
     // The report key of a storage node and the endpoint that takes its
     // reports (#2974): both extend FOGBase for the database handle, which no
     // RULES ancestry rule places. Net, beside NodeCertIssuer.
     'NodeIdentity' => 'Net',
+    'NodeRecordRules' => 'Net',
+    'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
