@@ -16,7 +16,12 @@
         schemaUpdateBtn.prop('disabled', true);
         schemaUpdateForm.processForm(function(err) {
             schemaUpdateBtn.prop('disabled', false);
-            if (err && err.status > 499) {
+            // Any error keeps the panels as they were; $.apiCall() already
+            // showed the message. This used to return only for a status
+            // above 499, so a 403, a 409 (another update is running), a 400
+            // (a step failed) or a failed form check showed "completed"
+            // (#2979).
+            if (err) {
                 return;
             }
             dbrunningShow.addClass('d-none');
