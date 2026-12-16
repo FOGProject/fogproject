@@ -18043,12 +18043,12 @@ writeFogConfig() {
     local dest="$1" installToken="$2"
     local confighostip phpescsnmysqlpass storageDefaultCidr
     local storageTrustPrefix storageTrustMask storageTrustNetwork
-    # Same multi-IP input as GH-650: on a multi-homed interface ${NET_fog_server_ip} is a
-    # list, and these four constants each want one host. Interpolating the list
-    # is valid PHP -- it just yields a two-line string -- so the install reports
-    # success and then every TFTP/FTP/storage/WOL connection targets a hostname
-    # that cannot resolve. Use the same first address the certificate's CN uses,
-    # so the host FOG advertises and the host its cert is issued for agree.
+    # The caller has already run normalizeIpAddress (GH-650), which reduces
+    # ${NET_fog_server_ip} to its first address, the one the certificate's CN
+    # uses. So these four constants (TFTP, storage, web, WOL host) each get one
+    # host and agree with the certificate. Passing an unnormalized list here
+    # would interpolate a two-line string into the PHP, which is valid PHP but
+    # names a host that cannot resolve.
     confighostip="${NET_fog_server_ip}"
     phpescsnmysqlpass="${DB_password//\\/\\\\}";   # Replace every \ with \\ ...
     phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"   # and then every ' with \' for full PHP escaping
