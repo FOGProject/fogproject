@@ -820,6 +820,11 @@ register_shutdown_function(
             echo '#harness-node-reads ',
                 \FOG\NetworkScopeManager::$nodeReads, "\n";
         }
+        // The task saves and boot arms a render made (#2991). Opt-in.
+        if (!empty($scenario['printTaskWrites'])) {
+            echo '#harness-task-saves ', \FOG\StubTask::$saves, "\n";
+            echo '#harness-arms ', count(\FOG\TaskBootArm::$calls), "\n";
+        }
         // The site child calls of a multicast session (#2892): each childFor()
         // and moveTask() call. Only a scenario that asks prints them.
         if (!empty($scenario['printSiteChild'])) {
@@ -885,6 +890,15 @@ if (!empty($scenario['advancedGate'])) {
  * so the leading menu here is scaffolding rather than what the wire carries;
  * the subject of these two scenarios is the `kernel ... mac=` line at the end.
  */
+/*
+ * A TFTP file render (#2991): UbootBootMenu::buildForHost() in render-only
+ * mode, the call UbootTftpSync makes. Opt-in; prints the file and stops, and
+ * the shutdown handler prints what the task recorded.
+ */
+if (!empty($scenario['renderOnly'])) {
+    echo $menuClass::buildForHost(FOGBase::$Host, true, true)['content'];
+    exit(0);
+}
 $menu = new $menuClass(true, !empty($scenario['tftp']));
 $falseTasking = (array)($scenario['falseTasking'] ?? []);
 if ($falseTasking) {

@@ -68,6 +68,17 @@ abstract class BootMenuBase extends FOGBase
         'diskselect', 'fwfirst',
     ];
     /**
+     * True while a file is rendered for TFTP, with no client behind it (#2991).
+     *
+     * Set by UbootBootMenu::buildForHost() for UbootTftpSync. Only a live
+     * boot request from the client chooses or changes the task's node: a
+     * render-only pass reads the recorded node, writes nothing to the task
+     * and arms nothing.
+     *
+     * @var bool
+     */
+    protected static $renderOnly = false;
+    /**
      * The kernel string
      *
      * @var string
@@ -177,10 +188,29 @@ abstract class BootMenuBase extends FOGBase
                 // from the first hook wins, so this runs only when that hook
                 // left none. On a hit the node, the group and the session are
                 // the child's, and the master pick below is skipped.
+                // #2991: only a live boot request from the client chooses or
+                // changes the task's node. A render-only pass (a TFTP file)
+                // keeps the recorded node and group, never moves the task into
+                // a child, never saves, and never arms the boot token.
+                $renderOnly = self::$renderOnly;
+                if ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
+                    $Recorded = new StorageNode($Task->get('storagenodeID'));
+                    if ($Recorded->isValid()
+                        && '1' === (string)$Recorded->get('isEnabled')
+                        && (int)$Task->get('storagegroupID') > 0
+                        && (int)$Recorded->get('storagegroupID')
+                            === (int)$Task->get('storagegroupID')
+                    ) {
+                        $StorageNode = $Recorded;
+                        $StorageGroup = new StorageGroup(
+                            $Task->get('storagegroupID')
+                        );
+                    }
+                }
                 if ($TaskType->isMulticast()
                     && (!$StorageNode || !$StorageNode->isValid())
                 ) {
-                    $childHit = self::multicastSiteChild(
+                    $childHit = $renderOnly ? null : self::multicastSiteChild(
                         $Task,
                         $TaskType,
                         $Image,
@@ -235,11 +265,17 @@ abstract class BootMenuBase extends FOGBase
                 if ((!$StorageNode || !$StorageNode->isValid())
                     && 'getOptimalStorageNode' === $getter
                 ) {
+                    // A render has no client address: the host's pin wins, else
+                    // the address the task booted from (#2991). This only
+                    // shapes the file's storage= line when the recorded node
+                    // is unusable; nothing is saved.
                     $scopeHit = self::scopeNodeFor(
                         $Task,
                         $TaskType,
                         $Image,
-                        (string)self::$remoteaddr,
+                        $renderOnly
+                            ? (string)$Task->get('bootIP')
+                            : (string)self::$remoteaddr,
                         self::$Host
                     );
                     if ($scopeHit) {
@@ -259,13 +295,15 @@ abstract class BootMenuBase extends FOGBase
                         return;
                     }
                 }
-                if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
-                    $Task->set('storagenodeID', $StorageNode->get('id'));
+                if (!$renderOnly) {
+                    if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
+                        $Task->set('storagenodeID', $StorageNode->get('id'));
+                    }
+                    if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
+                        $Task->set('storagegroupID', $StorageGroup->get('id'));
+                    }
+                    $Task->save();
                 }
-                if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
-                    $Task->set('storagegroupID', $StorageGroup->get('id'));
-                }
-                $Task->save();
                 self::$HookManager->processEvent(
                     'BOOT_TASK_NEW_SETTINGS',
                     [
@@ -288,7 +326,8 @@ abstract class BootMenuBase extends FOGBase
                 // Overflow picks any node in the group, which can be another
                 // site across the WAN. A plugin that sets another node in
                 // either hook gets the overflow step as before.
-                if ('getOptimalStorageNode' === $getter
+                if (!$renderOnly
+                    && 'getOptimalStorageNode' === $getter
                     && $imagingTasks
                     && !($scopeNodeID
                         && (int)$StorageNode->get('id') === $scopeNodeID)
@@ -304,7 +343,9 @@ abstract class BootMenuBase extends FOGBase
                 }
                 // The task records the node the client will actually use,
                 // so slot counts and the task list match the real load.
-                if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
+                if (!$renderOnly
+                    && $Task->get('storagenodeID') != $StorageNode->get('id')
+                ) {
                     $Task->set('storagenodeID', $StorageNode->get('id'))->save();
                 }
                 // The hand-off (#2429): the node is final, and the kernel
@@ -332,12 +373,15 @@ abstract class BootMenuBase extends FOGBase
             // same IP (the capsule reboot of a firmware-first deploy) gets
             // the secrets again, and a boot from another IP is logged and
             // changes nothing. A raw UPDATE, not $Task->save().
-            TaskBootArm::arm(
-                (int)$Task->get('id'),
-                (string)self::$remoteaddr,
-                true,
-                (string)self::$Host->get('name')
-            );
+            // A TFTP render is not a boot of the task: it arms nothing (#2991).
+            if (!self::$renderOnly) {
+                TaskBootArm::arm(
+                    (int)$Task->get('id'),
+                    (string)self::$remoteaddr,
+                    true,
+                    (string)self::$Host->get('name')
+                );
+            }
             // Read-only: the node, group, hooks and task saves are above.
             $kernelArgsArray = self::taskKernelArgs(
                 $Task,

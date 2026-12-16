@@ -277,7 +277,8 @@ class UbootTftpSync extends FOGBase
             return;
         }
         if ($Host->isValid() && $Host->get('task')->isValid()) {
-            $built = UbootBootMenu::buildForHost($Host, true);
+            // Render-only: the task keeps its recorded node (#2991).
+            $built = UbootBootMenu::buildForHost($Host, true, true);
             self::_stageBootFiles(dirname($dir), $built['files']);
             foreach ($names as $name) {
                 self::_write($dir . '/' . $name, $built['content']);
@@ -412,7 +413,8 @@ class UbootTftpSync extends FOGBase
                 if (!$names) {
                     continue;
                 }
-                $built = UbootBootMenu::buildForHost($Host, true);
+                // Render-only: the task keeps its recorded node (#2991).
+                $built = UbootBootMenu::buildForHost($Host, true, true);
                 self::_stageBootFiles(dirname($dir), $built['files']);
                 foreach ($names as $name) {
                     $keep[$name] = true;
