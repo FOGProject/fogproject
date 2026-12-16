@@ -28,7 +28,10 @@
     return $.escapeHtml(value === null || value === undefined ? '' : String(value));
   }
 
-  var table = $('#hardwaremodel-unassigned-table').DataTable({
+  // The shared grid setup, like every other list: Refresh, infinite scroll,
+  // column visibility and a saved layout. No selection: the row action is
+  // the Create rule button.
+  var table = $('#hardwaremodel-unassigned-table').registerTable(null, {
     columns: [
       {
         data: 'name',
@@ -47,6 +50,9 @@
       {
         data: 'id',
         orderable: false,
+        // Responsive folds the other columns first, so the action stays in
+        // the row.
+        responsivePriority: 1,
         render: function(d) {
           return '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremodel-create-rule" data-id="' + (parseInt(d, 10) || 0)
@@ -55,6 +61,8 @@
       }
     ],
     order: [[0, 'asc']],
+    rowId: 'id',
+    select: false,
     processing: true,
     serverSide: false,
     ajax: {
@@ -65,7 +73,9 @@
 
   // The dialog is filled from the row the button sits in.
   $('#hardwaremodel-unassigned-table').on('click', '.hardwaremodel-create-rule', function() {
-    row = table.row($(this).closest('tr')).data();
+    // By row id, not by the <tr>: a button Responsive moved into a child
+    // row sits in a <tr> that is not a data row.
+    row = table.row('#' + (parseInt($(this).attr('data-id'), 10) || 0)).data();
     if (!row) {
       return;
     }

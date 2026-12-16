@@ -30,7 +30,10 @@
     return $.escapeHtml(value === null || value === undefined ? '' : String(value));
   }
 
-  var table = $('#hardwaremanufacturer-table').DataTable({
+  // The shared grid setup, like every other list: Refresh, infinite scroll,
+  // column visibility and a saved layout. No selection: each row carries its
+  // own action buttons.
+  var table = $('#hardwaremanufacturer-table').registerTable(null, {
     columns: [
       {data: 'name', render: function(d) { return e(d); }},
       {
@@ -52,6 +55,9 @@
       {
         data: 'id',
         orderable: false,
+        // Responsive folds the other columns first, so the actions stay in
+        // the row.
+        responsivePriority: 1,
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
           return '<button type="button" class="btn btn-sm btn-danger me-1 '
@@ -67,6 +73,8 @@
       }
     ],
     order: [[0, 'asc']],
+    rowId: 'id',
+    select: false,
     processing: true,
     serverSide: false,
     ajax: {
