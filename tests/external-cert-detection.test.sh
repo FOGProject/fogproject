@@ -179,14 +179,21 @@ out=$(_detectExternalCertManagement) && [[ $out == *"does not chain"* ]] \
     || bad "N3: missed a foreign leaf on a storage node (got '$out')"
 
 # N4/D5: an EXPIRED FOG-issued leaf is still FOG's. It is the one FOG most
-# needs to re-issue, so calling it foreign would stop that. openssl x509
-# -not_before/-not_after are needed to make one; an older openssl skips these.
-if openssl x509 -req -in "$WORK/master/leaf.csr" -CA "$WORK/master/int.pem" -CAkey "$WORK/master/int.key" \
-        -not_before 20200101000000Z -not_after 20200201000000Z \
-        -out "$WORK/ssl/nodeleaf-expired.pem" >/dev/null 2>&1 \
-    && openssl x509 -req -in "$WORK/ssl/leaf.csr" -CA "$WORK/ssl/ca.pem" -CAkey "$WORK/ssl/ca.key" \
-        -not_before 20200101000000Z -not_after 20200201000000Z \
-        -out "$WORK/ssl/leaf-expired.pem" >/dev/null 2>&1; then
+# needs to re-issue, so calling it foreign would stop that. The back-dated
+# leaves come from `openssl ca -startdate/-enddate`, which OpenSSL 1.1 and 3.0
+# accept (x509 -not_before needs 3.4, which CI's runner does not have).
+# backdate <csr> <ca cert> <ca key> <out>
+backdate() {
+    local d
+    d=$(mktemp -d "$WORK/ca.XXXXXX") || return 1
+    : > "$d/index.txt"; echo 01 > "$d/serial"
+    printf '[ca]\ndefault_ca=c\n[c]\ndir=%s\ndatabase=$dir/index.txt\nserial=$dir/serial\nnew_certs_dir=$dir\ndefault_md=sha256\npolicy=p\n[p]\ncommonName=supplied\n' \
+        "$d" > "$d/ca.cnf"
+    openssl ca -batch -notext -config "$d/ca.cnf" -cert "$2" -keyfile "$3" -in "$1" \
+        -startdate 20200101000000Z -enddate 20200201000000Z -out "$4" >/dev/null 2>&1
+}
+if backdate "$WORK/master/leaf.csr" "$WORK/master/int.pem" "$WORK/master/int.key" "$WORK/ssl/nodeleaf-expired.pem" \
+    && backdate "$WORK/ssl/leaf.csr" "$WORK/ssl/ca.pem" "$WORK/ssl/ca.key" "$WORK/ssl/leaf-expired.pem"; then
     node_env; FOG_install_type=S
     PKI_web_vhost_cert="$WORK/ssl/nodeleaf-expired.pem"
     if out=$(_detectExternalCertManagement); then
