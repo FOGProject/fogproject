@@ -200,6 +200,7 @@ abstract class FOGPage extends FOGBase
         'software',
         'bundle',
         'regprofile',
+        'hardwaremodel',
         'plugin',
         'printer',
         'task',
@@ -628,6 +629,12 @@ abstract class FOGPage extends FOGBase
                 _('Registration Profiles'),
                 'fas fa-clipboard-check'
             ],
+            // Names a kind of machine from its inventory (#2651). Beside
+            // Registration Profiles, which also act on a host by what it is.
+            'hardwaremodel' => [
+                _('Hardware Models'),
+                'fas fa-laptop'
+            ],
             'storagegroup' => [
                 _('Storage Groups'),
                 'far fa-object-group'
@@ -1001,7 +1008,7 @@ abstract class FOGPage extends FOGBase
             ['label' => '', 'nodes' => ['home']],
             [
                 'label' => _('Inventory'),
-                'nodes' => ['host', 'group', 'task', 'regprofile'],
+                'nodes' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
             ],
             [
                 'label' => _('Imaging'),
@@ -1314,6 +1321,14 @@ abstract class FOGPage extends FOGBase
             case 'regprofile':
                 return ['list' => _('List All Registration Profiles'),
                         'add' => _('Create New Registration Profile')];
+            case 'hardwaremodel':
+                // Manufacturers and the unassigned hosts are pages of the
+                // catalog too (#2651). Every key resolves in
+                // Authorization::SUB_OVERRIDES.
+                return ['list' => _('List All Hardware Models'),
+                        'add' => _('Create New Hardware Model'),
+                        'manufacturers' => _('Manufacturers and Aliases'),
+                        'unassigned' => _('Hosts With No Model')];
             case 'role':
                 return ['list' => _('List All Roles'),
                         'add' => _('Create New Role')];
@@ -1764,6 +1779,12 @@ abstract class FOGPage extends FOGBase
             if (!Authorization::can($perm)) {
                 unset($menu[$subKey]);
             }
+        }
+
+        // The unassigned view lists hosts, so it also needs host.view
+        // (HardwareModelManagement::canSeeHosts()).
+        if ('hardwaremodel' === $node && !Authorization::can('host.view')) {
+            unset($menu['unassigned']);
         }
 
         $menu = self::pruneEmptyMenuSections($menu);

@@ -45,7 +45,26 @@ final class HardwareModelAssignment extends FOGBase
     const UNCHANGED = 'unchanged';
     const AMBIGUOUS = 'ambiguous';
     const SKIPPED = 'skipped';
+    // A count of applyAll(), not an answer of forHost().
+    const NOMATCH = 'nomatch';
 
+    /**
+     * Reads every row of one statement that takes no value.
+     *
+     * Through prepare(), the call every other reader of the handle makes.
+     *
+     * @param string $sql the SELECT
+     *
+     * @return array
+     */
+    private static function _all(string $sql): array
+    {
+        $q = self::$DB->link()->prepare($sql);
+        $q->execute();
+        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $q->closeCursor();
+        return is_array($rows) ? $rows : [];
+    }
     /**
      * Loads the catalog the matcher reads: the manufacturers with their
      * aliases, the rules, and the model names.
@@ -57,29 +76,29 @@ final class HardwareModelAssignment extends FOGBase
     public static function catalog(): array
     {
         $catalog = ['manufacturers' => [], 'rules' => [], 'models' => []];
-        $rows = self::$DB->link()->query(
+        $rows = self::_all(
             'SELECT `hwfID`, `hwfName` FROM `hardwareManufacturers`'
-        )->fetchAll(\PDO::FETCH_ASSOC);
+        );
         foreach ($rows as $row) {
             $catalog['manufacturers'][(int)$row['hwfID']] = [
                 'name' => (string)$row['hwfName'],
                 'aliases' => [],
             ];
         }
-        $rows = self::$DB->link()->query(
+        $rows = self::_all(
             'SELECT `hwaManufacturerID`, `hwaAlias` '
             . 'FROM `hardwareManufacturerAliases`'
-        )->fetchAll(\PDO::FETCH_ASSOC);
+        );
         foreach ($rows as $row) {
             $id = (int)$row['hwaManufacturerID'];
             if (isset($catalog['manufacturers'][$id])) {
                 $catalog['manufacturers'][$id]['aliases'][] = (string)$row['hwaAlias'];
             }
         }
-        $rows = self::$DB->link()->query(
+        $rows = self::_all(
             'SELECT `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, '
             . '`hwrPattern` FROM `hardwareModelRules`'
-        )->fetchAll(\PDO::FETCH_ASSOC);
+        );
         foreach ($rows as $row) {
             $catalog['rules'][] = [
                 'model' => (int)$row['hwrModelID'],
@@ -89,9 +108,9 @@ final class HardwareModelAssignment extends FOGBase
                 'pattern' => (string)$row['hwrPattern'],
             ];
         }
-        $rows = self::$DB->link()->query(
+        $rows = self::_all(
             'SELECT `hwmID`, `hwmName` FROM `hardwareModels`'
-        )->fetchAll(\PDO::FETCH_ASSOC);
+        );
         foreach ($rows as $row) {
             $catalog['models'][(int)$row['hwmID']] = (string)$row['hwmName'];
         }
@@ -124,13 +143,16 @@ final class HardwareModelAssignment extends FOGBase
      * @param array  $fields the inventory strings: sysman, sysproduct,
      *                       sysversion and mbproductname
      * @param string $source the Audit auth source of the caller
+     * @param array  $loaded a catalog applyAll() already read, so a run over
+     *                       many hosts reads the tables once; empty reads it
      *
      * @return string CHANGED, UNCHANGED, AMBIGUOUS or SKIPPED
      */
     public static function forHost(
         int $hostID,
         array $fields,
-        string $source
+        string $source,
+        array $loaded = []
     ): string {
         try {
             if ($hostID < 1) {
@@ -140,7 +162,7 @@ final class HardwareModelAssignment extends FOGBase
             foreach (HardwareModelMatcher::SOURCES as $name) {
                 $sources[$name] = (string)($fields[$name] ?? '');
             }
-            $catalog = self::catalog();
+            $catalog = count($loaded) ? $loaded : self::catalog();
             if (!count($catalog['rules'])) {
                 return self::SKIPPED;
             }
@@ -209,5 +231,80 @@ final class HardwareModelAssignment extends FOGBase
             );
             return self::SKIPPED;
         }
+    }
+    /**
+     * Runs the rules over every automatic host that has an inventory row.
+     *
+     * This is "Apply rules now" (ADR 0056 D7): editing a rule changes no
+     * host, so an administrator runs this to bring the hosts in line. A host
+     * a person chose a model for (hostHardwareModelManual = 1) is never read.
+     * The catalog is read once and every host goes through forHost(), so the
+     * guarded write, the audit row and the never-throws rule are the same as
+     * for an inventory post. A host whose rules no longer match loses its
+     * model, as it would at its next inventory.
+     *
+     * @param array|null $scopeHostIDs the host ids the caller may reach
+     *                                 (Authorization::scopedObjectIDs()), or
+     *                                 null for every host; an empty list
+     *                                 reaches none
+     * @param string     $source       the Audit auth source of the caller
+     *
+     * @return array the counts: changed, unchanged, nomatch, ambiguous
+     */
+    public static function applyAll(?array $scopeHostIDs, string $source): array
+    {
+        $counts = [
+            self::CHANGED => 0,
+            self::UNCHANGED => 0,
+            self::NOMATCH => 0,
+            self::AMBIGUOUS => 0
+        ];
+        if (null !== $scopeHostIDs && !count($scopeHostIDs)) {
+            return $counts;
+        }
+        $allowed = null === $scopeHostIDs
+            ? null
+            : array_flip(array_map('intval', $scopeHostIDs));
+        $catalog = self::catalog();
+        $rows = self::_all(
+            'SELECT `hostID`, `iSysman`, `iSysproduct`, `iSysversion`, '
+            . '`iMbproductname` FROM `hosts` INNER JOIN `inventory` '
+            . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
+            . 'WHERE `hosts`.`hostHardwareModelManual` = 0'
+        );
+        $seen = [];
+        foreach ($rows as $row) {
+            $hostID = (int)$row['hostID'];
+            if (isset($seen[$hostID])
+                || (null !== $allowed && !isset($allowed[$hostID]))
+            ) {
+                continue;
+            }
+            $seen[$hostID] = true;
+            $fields = [
+                'sysman' => (string)$row['iSysman'],
+                'sysproduct' => (string)$row['iSysproduct'],
+                'sysversion' => (string)$row['iSysversion'],
+                'mbproductname' => (string)$row['iMbproductname']
+            ];
+            // forHost() answers UNCHANGED for a host that matched its own
+            // model and for one that matched none; the match tells them apart.
+            $found = HardwareModelMatcher::match(
+                $fields['sysman'],
+                $fields,
+                $catalog
+            );
+            $answer = self::forHost($hostID, $fields, $source, $catalog);
+            if (self::CHANGED === $answer) {
+                ++$counts[self::CHANGED];
+            } elseif (self::AMBIGUOUS === $answer) {
+                ++$counts[self::AMBIGUOUS];
+            } elseif (null === $found['modelID']) {
+                ++$counts[self::NOMATCH];
+            } else {
+                ++$counts[self::UNCHANGED];
+            }
+        }
+        return $counts;
     }
 }

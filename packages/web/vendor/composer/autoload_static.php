@@ -461,6 +461,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Pages\\FirmwareManagement' => __DIR__ . '/../..' . '/src/Pages/FirmwareManagement.php',
         'FOG\\Pages\\FosSecretManagement' => __DIR__ . '/../..' . '/src/Pages/FosSecretManagement.php',
         'FOG\\Pages\\GroupManagement' => __DIR__ . '/../..' . '/src/Pages/GroupManagement.php',
+        'FOG\\Pages\\HardwareModelManagement' => __DIR__ . '/../..' . '/src/Pages/HardwareModelManagement.php',
         'FOG\\Pages\\HostManagement' => __DIR__ . '/../..' . '/src/Pages/HostManagement.php',
         'FOG\\Pages\\ImageManagement' => __DIR__ . '/../..' . '/src/Pages/ImageManagement.php',
         'FOG\\Pages\\ImpersonateManagement' => __DIR__ . '/../..' . '/src/Pages/ImpersonateManagement.php',

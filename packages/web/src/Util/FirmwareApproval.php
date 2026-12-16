@@ -334,20 +334,23 @@ class FirmwareApproval extends FOGBase
      *                           Authorization::scopedObjectWhere(), or null
      *                           for no limit
      *
-     * @return array rows: hostID, host, manufacturer, model, device, vendor,
-     *               installed, offered, decision, date
+     * @return array rows: hostID, host, manufacturer, model, hardwareModel,
+     *               device, vendor, installed, offered, decision, date
      */
     public static function hostDeviceRows(?string $scope = null): array
     {
         $rows = self::$DB->query(
             'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
+            . '`hardwareModels`.`hwmName`, '
             . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
             . 'FROM `hostFirmware` '
             . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
             . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+            . '`hosts`.`hostHardwareModelID` '
             . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
             . '`hostFirmware`.`hfHostID` '
             . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
@@ -370,6 +373,9 @@ class FirmwareApproval extends FOGBase
                 'manufacturer' => '' === $manufacturer ?
                     _('(blank)') : $manufacturer,
                 'model' => '' === $model ? _('(blank)') : $model,
+                // The hardware model of the host (#2651), blank for a host
+                // with none.
+                'hardwareModel' => (string)($row['hwmName'] ?? ''),
                 'device' => (string)$row['hfName'],
                 'vendor' => (string)$row['hfVendor'],
                 'installed' => (string)$row['hfVersion'],
