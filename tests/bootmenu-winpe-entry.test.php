@@ -188,6 +188,41 @@ $check(
     && false === strpos($arm, 'wimboot')
     && in_array('plain.entry', $itemsOf($arm), true)
 );
+// 4b. 32-bit UEFI never lists a WinPE entry (#2969). The cpuid upgrade makes
+// the arch x86_64 on a 64-bit CPU, so the iPXE binary's buildarch decides.
+$efi32 = $render(
+    ['arch' => 'x86_64', 'platform' => 'efi', 'buildarch' => 'i386'],
+    ['menuRows' => $rows]
+);
+$check(
+    '32-bit UEFI (efi + buildarch i386, arch upgraded to x86_64): no WinPE entry, no wimboot line',
+    !in_array('winpe.ready', $itemsOf($efi32), true)
+    && false === strpos($efi32, 'wimboot')
+    && in_array('plain.entry', $itemsOf($efi32), true)
+);
+$efi64 = $render(
+    ['arch' => 'x86_64', 'platform' => 'efi', 'buildarch' => 'x86_64'],
+    ['menuRows' => $rows]
+);
+$check(
+    '64-bit UEFI with buildarch x86_64: the WinPE entry is listed',
+    in_array('winpe.ready', $itemsOf($efi64), true)
+);
+$bios32 = $render(
+    ['arch' => 'x86_64', 'platform' => 'pcbios', 'buildarch' => 'i386'],
+    ['menuRows' => $rows]
+);
+$check(
+    'BIOS with buildarch i386 (the 32-bit BIOS binary): the WinPE entry is listed',
+    in_array('winpe.ready', $itemsOf($bios32), true)
+);
+$check(
+    'an iPXE that posts no buildarch: unknown, so the WinPE entry is listed (today)',
+    in_array('winpe.ready', $itemsOf($render(
+        ['arch' => 'x86_64', 'platform' => 'efi'],
+        ['menuRows' => $rows]
+    )), true)
+);
 $efi = $render(['arch' => 'x86_64', 'platform' => 'efi'], ['menuRows' => $rows]);
 $check(
     'x86_64 EFI: the WinPE entry is listed',

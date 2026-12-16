@@ -1193,7 +1193,10 @@ list($answer, $rec) = $adv([], [11 => 'pw11']);
 $t->check('advanced.php: no password is refused, audited, not counted; the '
     . 'script forgets the password and returns to the top menu',
     ['#!ipxe', 'echo Enter the password.', 'clear mp11', 'sleep 3',
-        'chain -ar ${boot-url}/service/ipxe/boot.php'] === $answer['refusal']
+        // The re-chain carries the client type, so the redrawn menu still
+        // hides Secure Boot and 32-bit UEFI entries (#2969).
+        'chain -ar ${boot-url}/service/ipxe/boot.php'
+        . '?arch=${arch}&platform=${platform}&buildarch=${buildarch}'] === $answer['refusal']
     && 1 === count($rec['audits']) && 0 === $rec['failures']);
 list($answer, $rec) = $adv(['menupass11' => 'no'], [11 => 'pw11']);
 $t->check('advanced.php: a wrong password is refused and counted once',
