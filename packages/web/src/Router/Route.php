@@ -13224,6 +13224,10 @@ class Route extends FOGBase
             (int)$class->get('id')
         );
         if (null !== $error) {
+            // The API never names the other node: addressRefusal() searches
+            // every node, and a caller may not be allowed to read them all.
+            // The UI message, for an admin on the storage pages, keeps it.
+            $error = _('Another storage node already uses this address.');
             // The errors[] entry in the shape _sendDuplicate() uses, so a
             // client that reads errors[].field on resource.duplicate finds
             // `ip` here too.

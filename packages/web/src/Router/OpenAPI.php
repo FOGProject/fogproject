@@ -3694,6 +3694,7 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
+                        . ltrim(self::_nodeAddressTaken($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -5308,9 +5309,8 @@ class OpenAPI extends FOGBase
         }
         return ' ' . _('An `ip` that another storage node already uses '
             . '(compared without case or surrounding spaces) answers '
-            . '`resource.duplicate`, with `ip` in `errors`; the message '
-            . 'names that node. Nothing is written. A node keeps its own '
-            . 'address on update.');
+            . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
+            . 'its own address on update.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no

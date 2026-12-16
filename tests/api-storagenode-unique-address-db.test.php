@@ -8,8 +8,8 @@
  * the real router (a php-cgi child) against a real scratch database
  * (tests/lib/api-write-safety-db.php):
  *
- *  - POST with an address another node holds: 409, the message names that
- *    node, and no row is added. The match ignores case and surrounding space;
+ *  - POST with an address another node holds: 409, a message that names no
+ *    node (a caller may not read every node), and no row is added. The match ignores case and surrounding space;
  *  - PUT that moves a node onto another node's address: 409, row unchanged;
  *  - controls: a free address, the node's own address sent again, and a node
  *    that is already a duplicate saving another field, all answer 2xx.
@@ -53,7 +53,7 @@ $addNode = static function ($name, $ip) use ($pdo) {
 
     return (int)$pdo->lastInsertId();
 };
-$message = 'Storage node first already uses this address.';
+$message = 'Another storage node already uses this address.';
 
 foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $label = $v1 ? 'v1' : 'unversioned';
@@ -73,7 +73,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         $r = $req('POST', $prefix . '/storagenode', $newBody('third', $ip));
         $out = json_decode($r['body'], true) ?: [];
         $t->check("$label: create with '$ip' answers 409 (got {$r['status']})", 409 === $r['status']);
-        $t->check("$label: create with '$ip' names the other node", $message === ($out['error'] ?? null));
+        $t->check("$label: create with '$ip' answers the generic message", $message === ($out['error'] ?? null));
         $t->check(
             "$label: create with '$ip' puts ip in errors as resource.duplicate",
             'ip' === ($out['errors'][0]['field'] ?? null)
@@ -92,7 +92,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $r = $req('PUT', $prefix . '/storagenode/' . $second, json_encode(['ip' => 'NODE.example.test', 'pass' => 'pw']));
     $out = json_decode($r['body'], true) ?: [];
     $t->check("$label: edit onto another node's address answers 409 (got {$r['status']})", 409 === $r['status']);
-    $t->check("$label: edit names the other node", $message === ($out['error'] ?? null));
+    $t->check("$label: edit answers the generic message", $message === ($out['error'] ?? null));
     $t->check("$label: edit leaves the node unchanged", $before === $row($second));
     // Controls: the node's own address, and a free address.
     $r = $req('PUT', $prefix . '/storagenode/' . $second, json_encode(['ip' => '192.0.2.2', 'maxClients' => 3]));
