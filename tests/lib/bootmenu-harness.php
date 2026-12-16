@@ -191,6 +191,22 @@ class StubMac extends StubModel
 class StubTask extends StubModel
 {
     /**
+     * How many times a render saved a task (#2991).
+     *
+     * @var int
+     */
+    public static $saves = 0;
+    /**
+     * Counts the save; there is still no database.
+     *
+     * @return bool
+     */
+    public function save()
+    {
+        self::$saves++;
+        return true;
+    }
+    /**
      * Whether this is a snapin-only tasking.
      *
      * @return bool
