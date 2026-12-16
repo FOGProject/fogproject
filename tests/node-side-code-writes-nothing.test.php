@@ -220,8 +220,10 @@ foreach ([
         if ('write' === $name) {
             continue;
         }
-        // forgetUnder() is called only by FileDeleter (#3007), a
-        // MASTER_ONLY service, so it never runs on a node.
+        // forgetUnder() is called only by FileDeleter (#3007), listed in
+        // MASTER_ONLY: its rows are the main server's to clear. FileDeleter
+        // still starts on a node until #2998 stops it there; this DELETE then
+        // fails on the SELECT-only account and returns 0, changing nothing.
         if ('forgetUnder' === $name
             && 'web/src/Managers/FileHashManager.php' === $short
         ) {
@@ -315,7 +317,8 @@ foreach ($mainOnly + ['sesscheck' => []] as $name => $callers) {
     }
 }
 // The redirect itself: the chain helper, the login-item label and the callers.
-if (1 !== preg_match('/function _bootChain\(.*?NodeWrites::active\(\).*?\$\{boot-url\}\/service/s', $menuCode)
+if (1 !== preg_match('/function _bootChain\(.*?_loginToMain\(\).*?\$\{boot-url\}\/service/s', $menuCode)
+    || 1 !== preg_match('/function _loginToMain\(\)\s*\{\s*return NodeWrites::active\(\)/', $menuCode)
     || false === strpos($menuCode, "'goto bootlogin'")
     || false === strpos($menuCode, ':bootlogin')
     || substr_count($menuCode, '$this->_bootChain(true)') < 4

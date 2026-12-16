@@ -183,6 +183,12 @@ $bc->setAccessible(true);
 $t->check('main, hook moved the web server: a login chain goes to ${boot-url}', MAIN === $bc->invoke($moved, true));
 $t->check('main, hook moved the web server: a plain chain stays where the hook put it', false !== strpos($bc->invoke($moved, false), NODE_URL));
 $t->check('main, no hook: a login chain is unchanged', LOCAL === $bc->invoke(newNodeMenu(), true));
+// The login menu items and :bootlogin follow the same flag.
+$cr->setValue($moved, []);
+$lg = implode("\n", $sc->invoke($moved, item($loginItem), '', [':fog.custom']));
+$t->check('main, hook moved the web server: a login item goes to :bootlogin', false !== strpos($lg, 'goto bootlogin') && false === strpos($lg, 'goto bootme'));
+$tail = implode("\n", $mb->invoke($moved));
+$t->check('main, hook moved the web server: :bootlogin chains to ${boot-url}', false !== strpos($tail, ":bootlogin\n" . MAIN . ' ||'));
 
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');

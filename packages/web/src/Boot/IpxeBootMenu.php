@@ -1527,10 +1527,23 @@ class IpxeBootMenu extends BootMenuBase
         // a host to its node) makes _booturl a node even on the main server,
         // so the second hop of a login flow would land on the node: send it
         // to ${boot-url} there too.
-        $base = ($toMain && (NodeWrites::active() || $this->_hookMovedWeb))
+        $base = ($toMain && $this->_loginToMain())
             ? '${boot-url}/service'
             : $this->_booturl;
         return "chain -ar $base/ipxe/boot.php##params";
+    }
+    /**
+     * Whether a chain that carries a login goes to ${boot-url}, the main
+     * server, instead of _booturl (#2988): on a storage node, or when a
+     * plugin hook moved the web server to a node. One test for the menu
+     * items, the :bootlogin label and the other login chains, so they
+     * cannot drift.
+     *
+     * @return bool
+     */
+    private function _loginToMain()
+    {
+        return NodeWrites::active() || $this->_hookMovedWeb;
     }
     /**
      * Sets the default menu item
@@ -4028,7 +4041,7 @@ class IpxeBootMenu extends BootMenuBase
             // checked and the tasking is made there (#2988).
             // Match the command anywhere on a line (`login || goto MENU`)
             // and an item that reads or passes the account or PIN itself.
-            $toMain = NodeWrites::active()
+            $toMain = $this->_loginToMain()
                 && (bool)preg_grep(
                     '/(^|[\s;|&])login(\s|$)|\bread\s+bootpin\b'
                     . '|\bparam\s+(username|password|bootpin)\b/',
@@ -5379,8 +5392,9 @@ class IpxeBootMenu extends BootMenuBase
             'goto MENU',
         ];
         // The label of an item that asks for a login: the chain goes to the
-        // main server on a storage node (#2988, _bootChain()).
-        if (NodeWrites::active()) {
+        // main server on a storage node, or when a plugin moved the web
+        // server (#2988, _loginToMain()).
+        if ($this->_loginToMain()) {
             $lines = array_merge(
                 $lines,
                 [
