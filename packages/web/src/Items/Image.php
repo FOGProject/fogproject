@@ -19,6 +19,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -695,6 +696,24 @@ class Image extends FOGController
         $assocID = self::minId($assocID);
 
         return (new ImageAssociation($assocID))->isPrimary();
+    }
+    /**
+     * Is a group the one replication copies this image from? (#2961)
+     *
+     * The group that holds the newest copy, else the primary group. The
+     * replicator asks this where it used to ask getPrimaryGroup(). It runs
+     * getPrimaryGroup() first, which repairs an image with no primary group,
+     * as the replicator always did.
+     *
+     * @param int $groupID the group id to check
+     * @param int $imageID the image id to check
+     *
+     * @return bool
+     */
+    public static function isReplicationSource($groupID, $imageID)
+    {
+        self::getPrimaryGroup($groupID, $imageID);
+        return ImageSource::isSource((int)$groupID, (int)$imageID);
     }
     /**
      * Gets the primary storage group.
