@@ -220,6 +220,13 @@ foreach ([
         if ('write' === $name) {
             continue;
         }
+        // forgetUnder() is called only by FileDeleter (#3007), a
+        // MASTER_ONLY service, so it never runs on a node.
+        if ('forgetUnder' === $name
+            && 'web/src/Managers/FileHashManager.php' === $short
+        ) {
+            continue;
+        }
         if (false === strpos($part, 'NodeWrites::route') && false === strpos($part, 'NodeWrites::active')) {
             $fail[] = "$short::$name writes without asking NodeWrites first";
         }
