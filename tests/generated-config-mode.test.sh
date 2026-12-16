@@ -42,7 +42,7 @@ note() { echo "FAIL: $*"; failures=$((failures + 1)); }
 # rather than named here. The path differs by branch -- commons/ on the PSR-4
 # line, lib/fog/ on 1.5 -- and a hardcoded path would make this test silently
 # measure nothing on the branch it did not expect.
-dest=$(grep -oE '^\}" > "\$\{webdirdest\}/?[a-z/]*config\.class\.php"' "$fn" \
+dest=$(grep -oE '^ *writeFogConfig "\$\{webdirdest\}/?[a-z/]*config\.class\.php"' "$fn" \
     | head -1 | sed -e 's/^.*\${webdirdest}\/*//' -e 's/"$//')
 [[ -n $dest ]] || { echo "FAIL: could not find the config write in $fn"; exit 1; }
 

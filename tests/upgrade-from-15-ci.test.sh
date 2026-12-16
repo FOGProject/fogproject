@@ -125,7 +125,8 @@ sql "DROP DATABASE IF EXISTS \`$DB\`" || fail "cannot reach the database server 
 # redirect replaced by our target.
 render_config() {
     local functions=$1 target=$2 end start body
-    end=$(grep -n -E '^\}" > "\$\{webdirdest\}/(lib/fog|commons)/config\.class\.php"$' "$functions" | head -1 | cut -d: -f1)
+    # 1.5 and older 1.6 redirect to the path; writeFogConfig() redirects to "$dest".
+    end=$(grep -n -E '^\}" > ("\$\{webdirdest\}/(lib/fog|commons)/config\.class\.php"|"\$dest")$' "$functions" | head -1 | cut -d: -f1)
     [[ -n $end ]] || fail "no config template end marker in $functions"
     start=$(head -n "$end" "$functions" | grep -n -E '^    echo "<\?php$' | tail -1 | cut -d: -f1)
     [[ -n $start ]] || fail "no config template start marker in $functions"
