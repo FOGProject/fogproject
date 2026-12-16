@@ -32,7 +32,9 @@ $fails = [];
 // The tables a storage node's services write that joined the grant list
 // after the taskLog probe: Image Verify, Storage Sync and the software cache
 // (softwareCacheNodes, schema 569).
-// The archive and restore tables (#2964) carry column-level rights.
+// The archive and restore tables (#2964) are no longer here: a node reports
+// those results to the main server (#2974), and the installer revokes the
+// old grants (tests/fogstorage-node-writes-granted.test.php).
 // multicastSessionsAssoc (#2892) needs DELETE: a site node that sends
 // multicast deletes the task links of a finished or canceled session.
 $nodeTables = [
@@ -41,11 +43,6 @@ $nodeTables = [
     'syncStates' => 'INSERT,UPDATE',
     'softwareCacheNodes' => 'INSERT,UPDATE',
     'multicastSessionsAssoc' => 'INSERT,UPDATE,DELETE',
-    'imageRestore' => 'UPDATE(irState,irMessage,irChecked)',
-    'imageArchive' => 'UPDATE(iaState,iaBytes,iaPendingPath),DELETE',
-    'imageArchiveStats' => 'INSERT,DELETE',
-    'imageManifestFiles' => 'INSERT,DELETE',
-    'images' => 'UPDATE(imageEnabled)',
 ];
 
 // 1. The grant list names each of them, with its rights.
@@ -102,7 +99,7 @@ if (false === $grantRead || array_diff($wanted, $probed)) {
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
     . '(?:[^\n]*\n){1,12}?[^\n]*GRANT \$\{spec\#\*:\} ON \$\{DB_name\}\.\$\{spec%%:\*\}'
-    . '[^\n]*\n\s*done\s*\n\s*return#',
+    . '[^\n]*\n\s*done\s*\n\s*fi\s*\n(?:[^\n]*\n){0,12}?\s*return#',
     $block
 )) {
     $fails[] = 'a server missing only these grants, whose root probe fails,'
@@ -126,6 +123,15 @@ if (false === strpos($block, "tr '(),' '   '")
 ) {
     $fails[] = 'the probe no longer checks each right word on the table\'s'
         . ' grant, so a table missing one right reads as granted';
+}
+
+// 6. The skip also waits for the stale #2964 rights (#2974): a server whose
+//    probe passes and holds none of the missing grants still has to revoke.
+if (false === strpos($block, 'fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants"')
+    || !preg_match('#-z \$missingGrants && -z \$staleRevokes#', $block)
+) {
+    $fails[] = 'the probe skips before it checks for the rights to revoke,'
+        . ' so an upgraded server keeps the #2964 grants';
 }
 
 if (count($fails) > 0) {
