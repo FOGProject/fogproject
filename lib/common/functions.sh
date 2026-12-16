@@ -8478,10 +8478,18 @@ _installNodeWebCert() {
         # old leaf beside the new key. renewal-helper does the same after its
         # own _requestNodeCert. Only when the returned chain verifies the leaf:
         # a rebuild that finds no issuer removes .webChain.pem, which the
-        # vhost still names, and the reload below would then fail.
-        openssl verify -no_check_time -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1 \
-            && _writeWebChainFiles
-        echo "Done"
+        # vhost still names, and the reload below would then fail. The same
+        # check the walk makes, time included, so the two cannot disagree.
+        if openssl verify -CAfile "$chain" "${PKI_web_vhost_cert}" >>$error_log 2>&1; then
+            _writeWebChainFiles
+            echo "Done"
+        else
+            echo "Failed"
+            echo " * The chain the master returned does not verify the new web"
+            echo "   certificate, so the files the web server serves were not rebuilt."
+            echo "   Check that this node's clock matches the master's, then re-run"
+            echo "   the installer."
+        fi
         # The vhost already points at these paths, so a reload is all that is
         # needed -- and is needed, or the node keeps serving the old
         # certificate from memory until something else restarts it.

@@ -141,9 +141,11 @@ _writeWebChainFiles >/dev/null 2>&1
 _requestNodeCert() {
     cp "$fx/issued.key" "$2" && cp "$fx/issued.pem" "$3" && cp "$fx/node-chain.pem" "$4"
 }
-_installNodeWebCert >/dev/null 2>&1
+out=$(_installNodeWebCert 2>&1)
 [[ -s $leafdir/.webChain.pem ]] && ok "a chain that does not verify the leaf keeps .webChain.pem" \
     || bad "a chain that does not verify the leaf keeps .webChain.pem"
+[[ $out == *"does not verify the new web"* ]] && ok "and the installer says why" \
+    || bad "and the installer says why (got: $out)"
 # Back to the good answer for the cases below.
 _requestNodeCert() {
     cp "$fx/issued.key" "$2" && cp "$fx/issued.pem" "$3" && cp "$fx/master-chain.pem" "$4"
