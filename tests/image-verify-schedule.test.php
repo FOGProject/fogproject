@@ -77,6 +77,11 @@ class SchedFakeStatement
         return true;
     }
 
+    public function rowCount()
+    {
+        return 1;
+    }
+
     public function fetchAll($mode = null)
     {
         return [];

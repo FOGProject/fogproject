@@ -1,7 +1,7 @@
 <?php
 /**
  * Who may register a storage node, change its credentials or move its address
- * through service/noderegister.php (#2987, ADR 0060).
+ * through service/noderegister.php (#2987, ADR 0061).
  *
  * Runs the real FOG\Net\NodeRegisterEndpoint::handle() against a scratch
  * database. The test checks that:

@@ -160,6 +160,29 @@ class FileHashCache
         );
     }
     /**
+     * Stores the hash of one file of a node through the shared manager, which
+     * holds the row back on a storage node until flush() (#2988).
+     *
+     * @param int    $nodeID The storage node.
+     * @param string $key    The path text, remoteKey().
+     * @param array  $stat   size, mtime, ctime, sha256.
+     *
+     * @return void
+     */
+    public static function store($nodeID, $key, array $stat)
+    {
+        $key = self::normalizePath($key);
+        self::_manager()->store(
+            (int)$nodeID,
+            $key,
+            hash('sha256', $key),
+            (int)$stat['size'],
+            (int)$stat['mtime'],
+            (int)$stat['ctime'],
+            (string)$stat['sha256']
+        );
+    }
+    /**
      * Sends the hashes a storage node held back (#2988). A no-op elsewhere.
      *
      * @return void
@@ -167,6 +190,23 @@ class FileHashCache
     public static function flush()
     {
         self::_manager()->flushStores();
+    }
+    /**
+     * Drops the stored hashes of a path and everything below it on a node.
+     *
+     * FileDeleter calls this after it removes a file or an image directory.
+     *
+     * @param int    $nodeID The storage node.
+     * @param string $path   The path text on that node.
+     *
+     * @return int The number of rows deleted.
+     */
+    public static function forgetUnder($nodeID, $path)
+    {
+        return self::_manager()->forgetUnder(
+            (int)$nodeID,
+            self::normalizePath($path)
+        );
     }
     /**
      * The sha256 of a file on this machine, from the cache when it is current.

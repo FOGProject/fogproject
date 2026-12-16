@@ -25,6 +25,7 @@ use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1250,6 +1251,69 @@ abstract class FOGService extends FOGBase
                 return;
             }
         }
+        // A group to group push of an image must not write into a group a
+        // capture is pending into, and must come from the group that holds
+        // the newest copy (#2961, ADR 0060). The pending set is read once
+        // for the pass, and pushAllowed() asks again right before a file is
+        // deleted or lftp starts: a capture or a flag change can land during
+        // the compare, which takes minutes for a large image. Snapins and
+        // sync items never ask. $pushBlocked answers true, and logs it, when
+        // the push into $StorageNode must stop now.
+        $guardPush = 'Image' === $objType && $master;
+        $imageIDForPush = (int)$Obj->get('id');
+        $pendingGroups = $guardPush
+            ? ImageSource::pendingCaptureGroupIDs($imageIDForPush)
+            : [];
+        // A non-primary group that holds the newest copy is a temporary
+        // sender: it pushes to the primary group's master only, and gives
+        // the source back (handBack()) once that copy is confirmed equal.
+        // $branchHubGroupID is the primary group in that case, else 0.
+        // The generation is read before any compare, so a recapture during
+        // the compare stops the hand-back.
+        $branchHubGroupID = $guardPush
+            ? ImageSource::branchHubGroupID(
+                $imageIDForPush,
+                (int)$myStorageGroupID
+            )
+            : 0;
+        $generationAtCompare = (int)$Obj->get('generation');
+        // A landing flag (2) that never confirmed stays the source and never
+        // hands back, so the image is not copied to the other groups. Say so
+        // once per cycle, on the master of the stuck group (#2961). This only
+        // logs: the pass still sends to the primary master only.
+        $stuckLanding = $guardPush
+            ? ImageSource::stuckLanding($imageIDForPush)
+            : null;
+        if (null !== $stuckLanding
+            && (int)$stuckLanding['group'] === (int)$myStorageGroupID
+        ) {
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: the capture into group %2$s never confirmed landing (since %3$s). %2$s stays the only sender and the image is not copied to the other groups. Check the image folder on %4$s, then use Confirm branch copy or Use primary copy on the image\'s Storage Groups tab.'),
+                    $shownName,
+                    addcslashes((string)$stuckLanding['name'], "\0..\37\177"),
+                    $stuckLanding['since'],
+                    addcslashes((string)$stuckLanding['node'], "\0..\37\177")
+                )
+            );
+        }
+        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
+            if (!$guardPush || ImageSource::pushAllowed(
+                $imageIDForPush,
+                (int)$StorageNode->storagegroupID,
+                (int)$myStorageGroupID
+            )) {
+                return false;
+            }
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: the source or a pending capture changed; not copying to %2$s now'),
+                    $shownName,
+                    $nodename
+                )
+            );
+            return true;
+        };
         $myAddItem = false;
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
@@ -1304,6 +1368,22 @@ abstract class FOGService extends FOGBase
             if ($master && $StorageNode->storagegroupID == $myStorageGroupID) {
                 continue;
             }
+            // The branch sender copies to the primary group's master only
+            // (#2961). The other groups get the image from the primary
+            // group after the hand-back, so the branch uplink carries one
+            // copy.
+            if ($branchHubGroupID > 0
+                && (int)$StorageNode->storagegroupID !== $branchHubGroupID
+            ) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: the newest copy goes to the primary group first; not copying to %2$s'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177")
+                    )
+                );
+                continue;
+            }
             if (!$StorageNode->online) {
                 self::outall(
                     ' | ' . $StorageNode->name . ' '
@@ -1313,6 +1393,25 @@ abstract class FOGService extends FOGBase
                     $StorageNode->id,
                     'offline',
                     _('server does not appear to be online')
+                );
+                continue;
+            }
+            // A capture of this image is pending into the target's group:
+            // its files are about to be the newest copy, so nothing copies
+            // into that group now, and a transfer already running into it
+            // stops (#2961). This runs before the running-transfer skip
+            // below, which would otherwise leave the old copy writing.
+            if ($guardPush
+                && in_array((int)$StorageNode->storagegroupID, $pendingGroups, true)
+            ) {
+                $this->stopTransfers($itemType, $procKey, $i);
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: a capture into storage group %2$s is pending; not copying to %3$s'),
+                        $shownName,
+                        (int)$StorageNode->storagegroupID,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177")
+                    )
                 );
                 continue;
             }
@@ -1824,6 +1923,11 @@ abstract class FOGService extends FOGBase
                     // Mark before the delete (IMAGEVERIFYREPAIR): between the
                     // delete and a later mark the row would still say
                     // Verified while the file is gone.
+                    // The source or a pending capture may have changed since
+                    // the compare began (#2961): stop before the delete.
+                    if ($pushBlocked($StorageNode, $nodename)) {
+                        continue 2;
+                    }
                     if ($repairOn) {
                         self::_markImageRepairing(
                             $Obj,
@@ -1837,6 +1941,12 @@ abstract class FOGService extends FOGBase
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
                     FileHashCache::forget($StorageNode->id, $remoteKey);
+                    // The target is not in sync this cycle (#2961): an extra
+                    // file was there. There is nothing local to compare, so
+                    // the compare below must not run on the missing file: it
+                    // reads two missing sizes and two missing hashes as equal.
+                    $allsynced = false;
+                    continue;
                 }
                 $localsize = self::getFilesize($localfilename);
                 $remotesize = null;
@@ -1975,7 +2085,13 @@ abstract class FOGService extends FOGBase
                             $unconfirmed = true;
                         }
                     }
-                    if ($localhash == $remotehash && !$unconfirmed) {
+                    // Strict: a hash that is missing ('' or false) never equals
+                    // another missing hash, and two numeric-looking strings
+                    // are not compared as numbers (#2961).
+                    if (is_string($localhash) && '' !== $localhash
+                        && $localhash === $remotehash
+                        && !$unconfirmed
+                    ) {
                         // A whole-file hash decided it, or the partial hash
                         // covers the whole file. Otherwise only a part of the
                         // file matched.
@@ -2040,6 +2156,11 @@ abstract class FOGService extends FOGBase
                 // full pass hashes it again. That wait is accepted. The mark
                 // comes before the delete (IMAGEVERIFYREPAIR): the row must
                 // not say Verified while the file is gone.
+                // The source or a pending capture may have changed since the
+                // compare began (#2961): stop before the delete.
+                if ($pushBlocked($StorageNode, $nodename)) {
+                    continue 2;
+                }
                 if ($repairOn) {
                     self::_markImageRepairing(
                         $Obj,
@@ -2081,6 +2202,26 @@ abstract class FOGService extends FOGBase
                         ' * ' . _('All files synced for this item')
                     );
                     $recordState($StorageNode->id, 'insync');
+                    // Every file of the primary master's copy is confirmed
+                    // equal by a whole-file hash, nothing is missing or
+                    // extra, and no transfer runs or started: the branch
+                    // gives the source back (#2961). One conditional
+                    // UPDATE; a moved generation or a pending capture
+                    // keeps the branch as the source.
+                    if ($branchHubGroupID > 0
+                        && ImageSource::handBack(
+                            $imageIDForPush,
+                            (int)$myStorageGroupID,
+                            $generationAtCompare
+                        )
+                    ) {
+                        self::outall(
+                            ' * ' . sprintf(
+                                _('%1$s: the primary group holds the newest copy again'),
+                                $shownName
+                            )
+                        );
+                    }
                 } else {
                     // Only an unconfirmed file gets here with no transfer:
                     // the sizes match and the full hash is not known yet.
@@ -2245,6 +2386,12 @@ abstract class FOGService extends FOGBase
                 . " open -u $username,[redacted] -p $ftpPort $ip;"
                 . " $script)"
             );
+            // The last look before lftp starts (#2961): the compare above can
+            // take minutes, and a capture may be pending into the target's
+            // group, or the source may have moved, since it began.
+            if ($pushBlocked($StorageNode, $nodename)) {
+                continue;
+            }
             unset($includeFile, $remItem, $myAddItem);
             $started = $this->startTasking(
                 $cmd,
@@ -3310,6 +3457,32 @@ abstract class FOGService extends FOGBase
         // expecting a live resource with matching pipes still beside it.
         unset($this->procRef[$itemType][$filename][$index]);
         return $this->_terminateProc($procRef);
+    }
+    /**
+     * Stops the running transfers of one item (#2961).
+     *
+     * The replicator calls this when an image is no longer the one a group
+     * copies from, or when a capture is pending into a target's group: a
+     * transfer that began before either was true would write old files into
+     * the folder of the new capture.
+     *
+     * @param string   $itemType the item type, as startTasking() was given it
+     * @param string   $procKey  the item's key in the process table
+     * @param int|null $index    one transfer's index, null for every one
+     *
+     * @return void
+     */
+    protected function stopTransfers($itemType, $procKey, ?int $index = null)
+    {
+        if (!isset($this->procRef[$itemType][$procKey])) {
+            return;
+        }
+        $indexes = null === $index
+            ? array_keys((array)$this->procRef[$itemType][$procKey])
+            : [$index];
+        foreach ($indexes as $each) {
+            $this->killTasking($each, $itemType, $procKey);
+        }
     }
     /**
      * Gets the pid of the running reference

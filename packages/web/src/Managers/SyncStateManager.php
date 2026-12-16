@@ -72,7 +72,9 @@ class SyncStateManager extends FOGManagerController
      * @param string $state   One of STATES.
      * @param string $message The reason, as the log line carries it.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
+     *                   0 on a storage node, which hands the write to the
+     *                   main server.
      */
     public function record(
         string $kind,
@@ -102,7 +104,7 @@ class SyncStateManager extends FOGManagerController
             . ' `ssState` = VALUES(`ssState`),'
             . ' `ssLastCheck` = NOW(),'
             . ' `ssMessage` = VALUES(`ssMessage`)';
-        // A storage node writes nothing (#2988, ADR 0061).
+        // A storage node writes nothing (#2988, ADR 0062).
         if (!NodeWrites::route(
             [
                 'op' => 'syncState',
@@ -113,12 +115,13 @@ class SyncStateManager extends FOGManagerController
                 'message' => mb_substr($message, 0, 1024),
             ]
         )) {
-            return;
+            return 0;
         }
         // ssMessage is varchar(1024): a longer reason would refuse the write
         // in strict mode.
-        self::$DB->link()->prepare($sql)->execute(
+        $st = self::$DB->link()->prepare($sql);
+        return $st->execute(
             [$kind, $itemID, $nodeID, $state, mb_substr($message, 0, 1024)]
-        );
+        ) ? $st->rowCount() : false;
     }
 }

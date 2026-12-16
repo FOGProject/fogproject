@@ -1,6 +1,6 @@
 <?php
 /**
- * The `pin` operation of service/nodereport.php (#2987, ADR 0060).
+ * The `pin` operation of service/nodereport.php (#2987, ADR 0061).
  *
  * Runs the real FOG\Net\NodeReportEndpoint::handle() against a scratch
  * database. A storage node reports the pin of its web key for a record of its

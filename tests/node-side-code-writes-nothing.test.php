@@ -1,17 +1,21 @@
 <?php
 /**
- * No node-side code path writes to the database (#2988, ADR 0061; it widens
+ * No node-side code path writes to the database (#2988, ADR 0062; it widens
  * the nfsGroupMembers gate of #2987).
  *
- * A storage node runs the service classes under packages/web/src/Service/ and
- * the daemons under packages/service/. Its database account holds SELECT
- * only. The check reads the source and refuses:
+ * A storage node runs the service classes under packages/web/src/Service/,
+ * the daemons under packages/service/, the web entry points under
+ * packages/web/service/, and the classes they load from packages/web/src/Net,
+ * Agent, Boot and TaskHandling. Its database account holds SELECT only. The
+ * check reads the source and refuses:
  *  - an INSERT, UPDATE, DELETE or REPLACE statement, or an ORM write (save(),
- *    destroy(), a manager's update()/add()), in those trees, unless it is in
- *    ROUTED (the direct write that follows NodeWrites::route(), the answer for
- *    the main server and for an older main server) or in MASTER_ONLY (a
- *    daemon that runs on the main server, with the reason);
- *  - a ROUTED file with fewer NodeWrites::route() calls than it has writes;
+ *    destroy(), a manager's update()/add()), in those trees, unless the file
+ *    is in WRITES with a cap at least as large as its count of writes. An
+ *    entry names the writes that follow a NodeWrites::route() (the answer for
+ *    the main server and for an older main server) and the reason for each
+ *    write that does not. A file of a tree that is not scanned (src/Items and
+ *    src/Managers, the ORM of the main server) is out of reach of this test;
+ *  - a file with fewer NodeWrites::route() calls than its entry requires;
  *  - a manager method that writes and does not ask NodeWrites first
  *    (ImageVerificationManager, FileHashManager, SyncStateManager);
  *  - the TaskScheduler without its storage-node gate.
@@ -50,9 +54,77 @@ const MASTER_ONLY = [
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
+/**
+ * The files of the widened trees that write: file => [cap, route, reason].
+ * `route` true: the file asks NodeWrites::route() before a write that a node
+ * can reach. The reason names each write that is not routed. "GAP" marks a
+ * write that a node's boot.php can reach and that is not routed yet: it fails
+ * on a node's SELECT-only account. No entry is a GAP now.
+ */
+const WIDENED = [
+    // Routed in this round (ADR 0062).
+    'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
+    'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
+    'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
+    'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
+    'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
+    'web/src/TaskHandling/BootToken.php' => [4, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
+    // Not routed, and the node's web server does not run them: the agent, FOS
+    // and the web UI name the main server (web= and the agent address; the
+    // node's kernel line points FOS at the main server, FosTlsPin).
+    'web/service/diskhealth.php' => [1, false, 'FOS report endpoint, main server (web=)'],
+    'web/service/hostinfo.php' => [3, false, 'FOS task endpoint, main server (web=); its arm() call is routed'],
+    'web/service/inventory.php' => [1, false, 'FOS report endpoint, main server (web=)'],
+    'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
+    'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
+    'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
+    'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
+    'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/Net/ReportToken.php' => [1, false, 'mints a report token in hostinfo.php, main server'],
+    'web/src/Net/ContentToken.php' => [1, false, 'mints a read token in hostinfo.php, main server'],
+    'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
+    'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
+    'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
+    'web/src/Net/NodeReportEndpoint.php' => [1, false, 'nodereport.php, main server'],
+    'web/src/Net/NodeReportOps.php' => [8, false, 'nodereport.php, main server: the writes a node asks for'],
+    'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
+    'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
+    // The fog-client agent API: its server address is the main server.
+    'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/DirectoryJoin.php' => [2, false, 'the agent API, main server'],
+    'web/src/Agent/DirectoryPlacementIntent.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/DirectoryPlacement.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/DirectoryRejoin.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/Enrollment.php' => [17, false, 'the agent API, main server'],
+    'web/src/Agent/InventoryFacts.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/NetworkFacts.php' => [2, false, 'the agent API, main server'],
+    'web/src/Agent/PrinterFacts.php' => [3, false, 'the agent API, main server'],
+    'web/src/Agent/PrinterSet.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/Releases.php' => [4, false, 'the agent API, main server'],
+    'web/src/Agent/ReportedName.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/Seat.php' => [9, false, 'the agent API, main server'],
+    'web/src/Agent/SecureBootFacts.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/SoftwareFacts.php' => [2, false, 'the agent API, main server'],
+    'web/src/Agent/SoftwareSet.php' => [1, false, 'the agent API, main server'],
+    'web/src/Agent/State.php' => [2, false, 'the agent API, main server'],
+    'web/src/Agent/Token.php' => [2, false, 'the agent API, main server'],
+    'web/src/Agent/UserSessions.php' => [7, false, 'the agent API, main server'],
+    'web/src/Agent/WakeRelay.php' => [3, false, 'the agent API, main server'],
+    // Registration runs only in service/auto.register.php and service/man.hostexists.php:
+    // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
+    'web/src/Boot/Registration.php' => [15, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
+];
 
 $files = [];
-foreach ([$root . '/web/src/Service', $root . '/service'] as $tree) {
+foreach ([
+    $root . '/web/src/Service',
+    $root . '/service',
+    $root . '/web/service',
+    $root . '/web/src/Net',
+    $root . '/web/src/Agent',
+    $root . '/web/src/Boot',
+    $root . '/web/src/TaskHandling',
+] as $tree) {
     if (!is_dir($tree)) {
         continue;
     }
@@ -65,7 +137,9 @@ foreach ([$root . '/web/src/Service', $root . '/service'] as $tree) {
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+// The methods of src/Items that save, as a write: the call is a write at its
+// call site, not only inside the model (which the scan does not read).
 $counts = [];
 $seen = 0;
 foreach ($files as $file) {
@@ -80,6 +154,17 @@ foreach ($files as $file) {
         continue;
     }
     $counts[$short] = $n;
+    if (isset(WIDENED[$short])) {
+        list($cap, $mustRoute) = WIDENED[$short];
+        if ($n > $cap) {
+            $fail[] = "$short holds $n writes, more than the $cap on its WIDENED entry";
+        }
+        $routes = substr_count((string)$code, 'NodeWrites::route') + substr_count((string)$code, 'NodeWrites::active');
+        if ($mustRoute && $routes < 1) {
+            $fail[] = "$short is listed as routed and never asks NodeWrites::route()";
+        }
+        continue;
+    }
     if (isset(ROUTED[$short])) {
         if ($n > ROUTED[$short]) {
             $fail[] = "$short holds $n writes, more than the " . ROUTED[$short] . ' that follow a route';
@@ -97,7 +182,7 @@ foreach ($files as $file) {
         // The only write is the single-run flag of a scheduled task, inside
         // the loop the node gate empties.
         if (1 !== preg_match('/foreach \(\$onNode \? \[\] : \$ScheduledTasks->data as \$Task\)/', $src)
-            || 1 !== preg_match('/\$onNode = \(bool\)static::onStorageNodeInstall\(\);/', $src)
+            || 1 !== preg_match('/\$onNode = NodeWrites::active\(\);/', $src)
             || 1 !== preg_match('/if \(!\$onNode\) \{\s*self::outall\(\s*\' \* \'\s*\. _\(\'Checking for tasks that can never run/', $src)
         ) {
             $fail[] = 'TaskScheduler writes and its storage-node gate is gone';
@@ -108,7 +193,7 @@ foreach ($files as $file) {
 }
 // ROUTED and MASTER_ONLY name files that must exist and must write, or the
 // allowlist is stale.
-foreach (array_merge(array_keys(ROUTED), array_keys(MASTER_ONLY)) as $short) {
+foreach (array_merge(array_keys(ROUTED), array_keys(MASTER_ONLY), array_keys(WIDENED)) as $short) {
     if (!isset($counts[$short])) {
         $fail[] = "$short is on the allowlist but holds no write; remove it from the list";
     }
@@ -132,7 +217,16 @@ foreach ([
         $writers++;
         // The private write helper of FileHashManager is called after the
         // routing in store() and flushStores().
-        if ('_write' === $name) {
+        if ('write' === $name) {
+            continue;
+        }
+        // forgetUnder() is called only by FileDeleter (#3007), listed in
+        // MASTER_ONLY: its rows are the main server's to clear. FileDeleter
+        // still starts on a node until #2998 stops it there; this DELETE then
+        // fails on the SELECT-only account and returns 0, changing nothing.
+        if ('forgetUnder' === $name
+            && 'web/src/Managers/FileHashManager.php' === $short
+        ) {
             continue;
         }
         if (false === strpos($part, 'NodeWrites::route') && false === strpos($part, 'NodeWrites::active')) {
@@ -152,6 +246,89 @@ if (substr_count($sc, 'NodeWrites::route') < 2) {
 $fr = (string)file_get_contents($root . '/web/src/Service/FOGReplicator.php');
 if (1 !== preg_match('/NodeWrites::route\(\[\'op\' => \'syncCycle\'/', $fr)) {
     $fail[] = 'FOGReplicator::_stampCycle does not ask NodeWrites::route()';
+}
+// The web paths a node serves ask the main server by operation name.
+foreach ([
+    'web/src/Net/ContentEndpoint.php' => ["'op' => 'snapinStart'"],
+    'web/src/Boot/BootMenuBase.php' => ["'op' => 'taskBind'"],
+    'web/src/Net/TaskBootArm.php' => ["'op' => 'bootArm'"],
+    'web/src/Boot/IpxeBootMenu.php' => [
+        "'arch' => \$raw", "'sbstate' => \$state", "'op' => 'ipxeLog'", "'op' => 'hostMok'",
+        "'op' => 'hostIdentity', 'host' => \$hostID, 'create' => true",
+        "'op' => 'hostIdentity', 'host' => \$hostID, 'create' => false",
+    ],
+    'web/src/TaskHandling/BootToken.php' => ["'op' => 'bootToken'"],
+] as $short => $needles) {
+    $src = (string)file_get_contents($root . '/' . $short);
+    foreach ($needles as $needle) {
+        if (false === strpos($src, $needle)) {
+            $fail[] = "$short does not route $needle through NodeWrites";
+        }
+    }
+}
+// The writes of the boot menu that follow a sign-in (a tasking, a product key)
+// need an account only the main server can check. On a node, every chain that
+// leads to them goes to the main server (IpxeBootMenu::_bootChain()). Each
+// createImagePackage() caller is "main server only: login-gated, redirected":
+// it is in this list, and each of its callers is a login or PIN entry point.
+$menu = (string)file_get_contents($root . '/web/src/Boot/IpxeBootMenu.php');
+$menuCode = (string)preg_replace('#/\*.*?\*/#s', '', $menu);
+$menuCode = (string)preg_replace('#^\s*(//|\*|\#).*$#m', '', $menuCode);
+/**
+ * The method that holds a byte offset of the class source.
+ *
+ * @param string $code   the source
+ * @param int    $offset the offset
+ *
+ * @return string
+ */
+$methodAt = static function (string $code, int $offset): string {
+    $head = substr($code, 0, $offset);
+    return 0 < preg_match_all('/\n    (?:public|private|protected) (?:static )?function (\w+)/', $head, $m)
+        ? end($m[1])
+        : '';
+};
+// main server only: login-gated, redirected.
+$mainOnly = [
+    'sesscreate' => ['sesscheck'],
+    'multijoin' => ['sesscheck', 'bootPin'],
+    'deployImagePin' => ['bootPinImage'],
+    '_firmwareTasking' => ['verifyCreds'],
+    'setTasking' => ['verifyCreds'],
+];
+preg_match_all('/->\s*createImagePackage\s*\(/', $menuCode, $calls, PREG_OFFSET_CAPTURE);
+if (5 !== count($calls[0])) {
+    $fail[] = 'IpxeBootMenu holds ' . count($calls[0]) . ' createImagePackage() calls, not the 5 this test knows';
+}
+foreach ($calls[0] as $call) {
+    $in = $methodAt($menuCode, $call[1]);
+    if (!isset($mainOnly[$in])) {
+        $fail[] = "IpxeBootMenu::$in() calls createImagePackage() and is not main server only: login-gated, redirected";
+    }
+}
+foreach ($mainOnly + ['sesscheck' => []] as $name => $callers) {
+    preg_match_all('/(?:->|self::)\s*' . preg_quote($name, '/') . '\s*\(/', $menuCode, $uses, PREG_OFFSET_CAPTURE);
+    foreach ($uses[0] as $use) {
+        $in = $methodAt($menuCode, $use[1]);
+        $allowed = $mainOnly[$name] ?? ['verifyCreds'];
+        if ($in !== $name && !in_array($in, $allowed, true)) {
+            $fail[] = "IpxeBootMenu::$name() is called from $in(), which is not a login or PIN entry point";
+        }
+    }
+}
+// The redirect itself: the chain helper, the login-item label and the callers.
+if (1 !== preg_match('/function _bootChain\(.*?_loginToMain\(\).*?\$\{boot-url\}\/service/s', $menuCode)
+    || 1 !== preg_match('/function _loginToMain\(\)\s*\{\s*return NodeWrites::active\(\)/', $menuCode)
+    || false === strpos($menuCode, "'goto bootlogin'")
+    || false === strpos($menuCode, ':bootlogin')
+    || substr_count($menuCode, '$this->_bootChain(true)') < 4
+    // The hidden menu login, the product key form and the session join.
+    || 3 > preg_match_all('/[\]\)],\n\s+true,\n\s+true\n/', $menuCode)
+) {
+    $fail[] = 'IpxeBootMenu does not send its login chains to the main server on a storage node';
+}
+if (false !== strpos($menuCode, 'set it from the main server')) {
+    $fail[] = 'IpxeBootMenu::keyset() still refuses on a node: the key hop goes to the main server instead';
 }
 // The multicast daemon reaches the session only through MulticastSessionWrites.
 foreach (['web/src/Service/MulticastTask.php', 'web/src/Service/MulticastManager.php'] as $short) {

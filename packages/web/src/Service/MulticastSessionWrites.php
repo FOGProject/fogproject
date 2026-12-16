@@ -20,7 +20,7 @@ use FOG\Managers\MulticastSessionManager;
  * MulticastTask and MulticastManager write a session through this class. On
  * the main server each method is the write it replaces. On a storage node
  * each method asks the main server through the node report (NodeWrites,
- * ADR 0061), and the main server writes after it checks that the session is
+ * ADR 0062), and the main server writes after it checks that the session is
  * the key's own: its sender node is one of the key's nodes, or it has no
  * sender and is pinned to one. A site node that cannot claim a session does
  * not start udp-sender.

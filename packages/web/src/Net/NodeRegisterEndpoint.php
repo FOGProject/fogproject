@@ -20,7 +20,7 @@ use FOG\Exception\DuplicateKey;
 /**
  * Registers a storage node, and changes its credentials and its address, for
  * a node that cannot write `nfsGroupMembers` (service/noderegister.php;
- * ADR 0060).
+ * ADR 0061).
  *
  * The body is JSON, {"command": ..., "fields": {...}}. There are two proofs.
  *

@@ -674,7 +674,7 @@ class MulticastManager extends FOGService
                 // senderpid is a process id and 0 is a real "no process".
                 // sendernode is a reference, so its "none" is NULL -- see
                 // schema step 386. A storage node asks the main server to
-                // write it (#2988, ADR 0061).
+                // write it (#2988, ADR 0062).
                 MulticastSessionWrites::state(
                     new MulticastSession($Session->id),
                     ['senderpid' => 0, 'sendernode' => null]

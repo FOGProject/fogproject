@@ -13,6 +13,7 @@
 namespace FOG\Service;
 
 use FOG\Router\Route;
+use FOG\Util\ImageSource;
 
 /**
  * Shared per-item file scanning for images and snapins.
@@ -78,6 +79,11 @@ abstract class FOGItemScanner extends FOGService
      *   itemFileField item column holding the filename
      *   msg           disabled, starting, finding, none, found, plural,
      *                 singular, tail, trying, getting
+     *
+     * Optional key:
+     *   newestSource  true to scan an item for the group that holds its
+     *                 newest copy (ImageSource), not only the primary group.
+     *                 Images only.
      *
      * @return array
      */
@@ -307,6 +313,28 @@ abstract class FOGItemScanner extends FOGService
             ],
             $this->d('assocField')
         );
+        // An image is scanned by the group that holds its newest copy
+        // (#2961): the primary group, or the group a capture landed in. An
+        // image primary here but flagged elsewhere is that group's to scan.
+        // The snapin descriptor has no such key and is unchanged.
+        if (!empty($this->descriptor()['newestSource'])) {
+            $itemIDs = array_values(
+                array_unique(
+                    array_merge(
+                        array_filter(
+                            (array)$itemIDs,
+                            static function ($id) use ($myStorageGroupID) {
+                                return ImageSource::isSource(
+                                    (int)$myStorageGroupID,
+                                    (int)$id
+                                );
+                            }
+                        ),
+                        ImageSource::flaggedImageIDs((int)$myStorageGroupID)
+                    )
+                )
+            );
+        }
         $itemIDs = Route::getIds(
             $this->d('route'),
             [

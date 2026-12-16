@@ -15,7 +15,10 @@
  * Requires: the account ends as USAGE and SELECT on the database; the
  * installer's skip test then holds; a second run prints no REVOKE and so
  * raises no error (1147 or 1141 is what a REVOKE of a right not held raises);
- * another user's grants on the same database are unchanged.
+ * another user's grants on the same database are unchanged. An account with
+ * SELECT,INSERT,UPDATE on the whole database, and one with ALL PRIVILEGES (and
+ * one with a grant option), also end as USAGE and SELECT, and a second run is
+ * a no-op.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS), an account that may
  * create users and grant. Skips without it.
@@ -260,6 +263,75 @@ try {
     $check('an ANSI_QUOTES grant to another host prints nothing', [] === $revokes([
         'GRANT UPDATE ("imageEnabled") ON "' . $db . '"."images" TO "fogstorage"@"localhost"',
     ]));
+
+    // Write rights on the whole database (db.*): an account with SELECT and
+    // more, and one with ALL PRIVILEGES. Both end as USAGE and SELECT.
+    $wide = [
+        'SELECT,INSERT,UPDATE' => ['SELECT,INSERT,UPDATE ON `' . $db . '`.*'],
+        'ALL PRIVILEGES' => ['ALL PRIVILEGES ON `' . $db . '`.*'],
+        'ALL PRIVILEGES with grant option' => ['ALL PRIVILEGES ON `' . $db . '`.* WITH GRANT OPTION'],
+    ];
+    $n = 0;
+    foreach ($wide as $label => $list) {
+        $n++;
+        $name = 'fsrw' . $n . '_' . getmypid();
+        $who = "'$name'@'%'";
+        $pdo->exec("DROP USER IF EXISTS $who");
+        $pdo->exec("CREATE USER $who IDENTIFIED BY 'x'");
+        foreach ($list as $g) {
+            // WITH GRANT OPTION goes after the TO clause.
+            if (false !== strpos($g, ' WITH GRANT OPTION')) {
+                $pdo->exec('GRANT ' . str_replace(' WITH GRANT OPTION', '', $g) . " TO $who WITH GRANT OPTION");
+            } else {
+                $pdo->exec("GRANT $g TO $who");
+            }
+        }
+        $show = static function () use ($pdo, $who) {
+            return $pdo->query("SHOW GRANTS FOR $who")->fetchAll(\PDO::FETCH_COLUMN);
+        };
+        $run = function (array $lines) use (&$fnFile, $db, $name) {
+            $p = proc_open(
+                ['bash', '-c', 'source "$1"; fogstorageStaleGrantRevokes "$2"', '_', $fnFile, $db],
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes
+            );
+            fwrite($pipes[0], str_replace("`$name`@", '`fogstorage`@', implode("\n", $lines)) . "\n");
+            fclose($pipes[0]);
+            $out = stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
+            proc_close($p);
+            $out = str_replace("'fogstorage'@'%'", "'$name'@'%'", $out);
+            return array_values(array_filter(explode("\n", (string)$out), static function ($l) {
+                return '' !== $l;
+            }));
+        };
+        $before = $show();
+        $stmts = $run($before);
+        $check("$label on db.*: the function prints a REVOKE, so the installer does not skip", count($stmts) >= 1);
+        foreach ($stmts as $s) {
+            $pdo->exec($s);
+        }
+        $pdo->exec('FLUSH PRIVILEGES');
+        $after = $show();
+        $check(
+            "$label on db.*: the account ends as USAGE and SELECT",
+            2 === count($after) && 1 === count(array_filter($after, static function ($l) {
+                return 0 === strpos($l, 'GRANT USAGE ON *.*') && false === strpos($l, 'GRANT OPTION');
+            })) && 1 === count(array_filter($after, static function ($l) use ($db) {
+                return 0 === strpos($l, 'GRANT SELECT ON `' . $db . '`.*') && false === strpos($l, 'GRANT OPTION');
+            }))
+        );
+        $check("$label on db.*: a second run is a no-op", [] === $run($after));
+        $pdo->exec("DROP USER IF EXISTS $who");
+    }
+    $check('SELECT alone on db.* prints nothing', [] === $revokes(["GRANT SELECT ON `$db`.* TO `fogstorage`@`%`"]));
+    $check('a whole-database right of another host of the account prints nothing', [] === $revokes([
+        "GRANT ALL PRIVILEGES ON `$db`.* TO `fogstorage`@`localhost`",
+    ]));
+    $check('a whole-database right on another database prints nothing', [] === $revokes([
+        'GRANT ALL PRIVILEGES ON `some_other_db`.* TO `fogstorage`@`%`',
+    ]));
+    $check('the other user is still untouched after the whole-database cases', $otherBefore === $pdo->query("SHOW GRANTS FOR $other")->fetchAll(\PDO::FETCH_COLUMN));
 } catch (\Throwable $e) {
     $check('no exception: ' . $e->getMessage(), false);
 } finally {

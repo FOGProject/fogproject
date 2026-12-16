@@ -58,6 +58,7 @@ class ImageSize extends FOGItemScanner
             'route' => 'image',
             'assocRoute' => 'imageassociation',
             'assocField' => 'imageID',
+            'newestSource' => true,
             'model' => 'Image',
             'nodePathField' => 'path',
             'itemFileField' => 'path',

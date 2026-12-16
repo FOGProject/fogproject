@@ -3,12 +3,12 @@
 ## Status
 
 accepted, 2026-12-16, on the maintainer's approval of the plan for #2998. It
-closes the "read the whole database" gap of ADR 0061 and the master-only
+closes the "read the whole database" gap of ADR 0062 and the master-only
 services issue #2999.
 
 ## Context
 
-After ADR 0061 the `fogstorage` database user holds `SELECT` on the whole main
+After ADR 0062 the `fogstorage` database user holds `SELECT` on the whole main
 database and nothing else. One stolen node can still read every table. That
 includes the FTP password and signing key of every other node (`ngmPass`,
 `ngmKey`), the hash of every user password, the API tokens, and the settings

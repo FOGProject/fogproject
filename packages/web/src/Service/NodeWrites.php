@@ -14,7 +14,7 @@
 namespace FOG\Service;
 
 /**
- * A storage node writes nothing to the database (ADR 0061). Each write method
+ * A storage node writes nothing to the database (ADR 0062). Each write method
  * of a manager asks route() first:
  *
  *     if (!NodeWrites::route(['op' => 'verify', ...], $result)) {

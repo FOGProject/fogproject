@@ -190,9 +190,9 @@ class TaskScheduler extends FOGService
              * whether a schedule exists.
              */
             // A storage node writes nothing to the database (#2988, ADR
-            // 0061): the sweeps below and the scheduled tasks are the main
+            // 0062): the sweeps below and the scheduled tasks are the main
             // server's. Waking hosts sends packets and stays.
-            $onNode = (bool)static::onStorageNodeInstall();
+            $onNode = NodeWrites::active();
             if (!$onNode) {
                 self::outall(
                     ' * '

@@ -1,6 +1,6 @@
 <?php
 /**
- * The node side of registration (#2987, ADR 0060): FOG\Service\NodeRegisterClient,
+ * The node side of registration (#2987, ADR 0061): FOG\Service\NodeRegisterClient,
  * the dispatch of maintenance/create_update_node.php and ApiArchiveWrites::pin().
  *
  * No network and no database: the seams are stubs. The test checks that:

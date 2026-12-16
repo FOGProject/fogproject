@@ -589,6 +589,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\ImageChunker' => __DIR__ . '/../..' . '/src/Util/ImageChunker.php',
         'FOG\\Util\\ImageGenerations' => __DIR__ . '/../..' . '/src/Util/ImageGenerations.php',
         'FOG\\Util\\ImageIntegrity' => __DIR__ . '/../..' . '/src/Util/ImageIntegrity.php',
+        'FOG\\Util\\ImageSource' => __DIR__ . '/../..' . '/src/Util/ImageSource.php',
         'FOG\\Util\\IpxeImport' => __DIR__ . '/../..' . '/src/Util/IpxeImport.php',
         'FOG\\Util\\Mailer' => __DIR__ . '/../..' . '/src/Util/Mailer.php',
         'FOG\\Util\\MassEdit' => __DIR__ . '/../..' . '/src/Util/MassEdit.php',

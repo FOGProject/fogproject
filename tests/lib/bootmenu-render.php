@@ -423,6 +423,8 @@ foreach ((array)($scenario['nodeLoads'] ?? []) as $nodeID => $load) {
     \FOG\StorageNode::$loads[(int)$nodeID] = (float)$load;
 }
 \FOG\StorageGroup::$eligible = (array)($scenario['scopeEligible'] ?? []);
+// The master node of each group (#2961): group id => node id.
+\FOG\StorageGroup::$masters = (array)($scenario['groupMasters'] ?? []);
 \FOG\StorageGroup::$nodeFamilyAddresses = (array)($scenario['nodeFamilyAddresses'] ?? []);
 // The site child of a multicast session (#2892): the nodes that already hold
 // one, the child childFor() makes (null refuses), and whether the move fails.

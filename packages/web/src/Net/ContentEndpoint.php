@@ -25,6 +25,7 @@ use FOG\Items\TaskState;
 use FOG\Service\FOGService;
 use FOG\Service\NodeCredsCache;
 use FOG\Service\NodeReportClient;
+use FOG\Service\NodeWrites;
 use FOG\Util\ImageChunker;
 
 /**
@@ -733,6 +734,11 @@ class ContentEndpoint extends FOGBase
                 return '' === $root ? '' : Snapins::nodeContentKey($nodeID, $root);
             },
             'markSnapin' => function (int $hostID, int $taskID): void {
+                // A storage node writes nothing (#2988, ADR 0062): the main
+                // server marks the task. The file streams either way.
+                if (!NodeWrites::route(['op' => 'snapinStart', 'task' => $taskID])) {
+                    return;
+                }
                 Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
             },
             'openSnapin' => function (string $path) {

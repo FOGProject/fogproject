@@ -178,7 +178,7 @@ class HookManager extends EventManager
             // again. Matches the dev-branch port (e827fd1bd).
             self::$knownEvents[$event] = true;
             // The registry of event names is the main server's to write: a
-            // storage node writes nothing to the database (#2988, ADR 0061).
+            // storage node writes nothing to the database (#2988, ADR 0062).
             if (!NodeWrites::active()) {
                 (new HookEvent())
                     ->set('name', $event)

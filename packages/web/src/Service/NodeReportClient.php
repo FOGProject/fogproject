@@ -20,7 +20,7 @@ use FOG\Net\NodeIdentity;
 /**
  * Posts a list of operations, signed with the node's own key, to
  * service/nodereport.php on the main server (FOG\Net\NodeReportEndpoint;
- * ADR 0059, ADR 0061).
+ * ADR 0059, ADR 0062).
  *
  * The transport is the one BootFileMirror uses: https only, the main server's
  * key pinned, no redirect. ApiArchiveWrites and every node-side database
@@ -116,28 +116,45 @@ class NodeReportClient
             },
             // [HTTP code, body]; code 0 when the request did not complete.
             'post' => function (string $url, array $headers, string $body, string $pin): array {
-                $ch = curl_init($url);
-                if (false === $ch) {
-                    return [0, ''];
-                }
-                // The left side wins the union: curlOptions() streams to a
-                // file, and this reads the answer.
-                curl_setopt_array(
-                    $ch,
-                    [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_POST => true,
-                        CURLOPT_POSTFIELDS => $body,
-                        CURLOPT_HTTPHEADER => $headers,
-                        CURLOPT_TIMEOUT => 120,
-                    ] + BootFileMirror::curlOptions($pin, 0)
-                );
-                $answer = curl_exec($ch);
-                $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-                curl_close($ch);
-                return [false === $answer ? 0 : $code, false === $answer ? '' : (string)$answer];
+                return self::post($url, $headers, $body, $pin, 120);
             },
         ];
+    }
+
+    /**
+     * The shared transport: one signed POST, https only, the key pinned.
+     * NodeRegisterClient uses it with its own timeout.
+     *
+     * @param string   $url     The URL.
+     * @param string[] $headers The header lines.
+     * @param string   $body    The body.
+     * @param string   $pin     The pin of the main server.
+     * @param int      $timeout The seconds to wait.
+     *
+     * @return array [HTTP code, body]; code 0 when the request did not complete
+     */
+    public static function post(string $url, array $headers, string $body, string $pin, int $timeout): array
+    {
+        $ch = curl_init($url);
+        if (false === $ch) {
+            return [0, ''];
+        }
+        // The left side wins the union: curlOptions() streams to a file, and
+        // this reads the answer.
+        curl_setopt_array(
+            $ch,
+            [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $body,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_TIMEOUT => $timeout,
+            ] + BootFileMirror::curlOptions($pin, 0)
+        );
+        $answer = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        return [false === $answer ? 0 : $code, false === $answer ? '' : (string)$answer];
     }
 
     /**

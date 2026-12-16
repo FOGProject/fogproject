@@ -93,21 +93,64 @@ class FileHashManager extends FOGManagerController
      * @param int    $nodeID   The storage node.
      * @param string $pathHash The sha256 of the path text.
      *
-     * @return void
+     * @return int|false The rows deleted; false when the write failed. 0 on a
+     *                   storage node, which hands the write to the main
+     *                   server.
      */
     public function forget($nodeID, $pathHash)
     {
-        // A storage node writes nothing (#2988, ADR 0061). Rows held back go
+        // A storage node writes nothing (#2988, ADR 0062). Rows held back go
         // first, so a forget is never overtaken by the store it follows.
         $this->flushStores();
         if (!NodeWrites::route(
             ['op' => 'hashForget', 'node' => (int)$nodeID, 'pathHash' => (string)$pathHash]
         )) {
-            return;
+            return 0;
         }
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'DELETE FROM `fileHashes` WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
-        )->execute([(int)$nodeID, (string)$pathHash]);
+        );
+        return $st->execute([(int)$nodeID, (string)$pathHash]) ? $st->rowCount() : false;
+    }
+    /**
+     * Deletes the stored hashes of a path and of everything below it on one
+     * node (#3007).
+     *
+     * A row matches when its path is the given path, or starts with the given
+     * path and a slash, so /images/test never matches /images/test2/x. The
+     * LIKE wildcards in the path are escaped, so a % or _ never widens it.
+     * An empty path or / deletes nothing: it must never clear a node's cache.
+     *
+     * @param int    $nodeID The storage node.
+     * @param string $path   The normalized path text.
+     *
+     * @return int The number of rows deleted; 0 on a database error, because
+     *             the file is already gone and a stale row fails the size and
+     *             mtime checks.
+     */
+    public function forgetUnder($nodeID, $path)
+    {
+        $path = (string)$path;
+        if ('' === $path || '/' === $path) {
+            return 0;
+        }
+        $like = strtr($path, ['!' => '!!', '%' => '!%', '_' => '!_']) . '/%';
+        // Byte-exact on purpose. The table's collation ignores case and
+        // accents, so a plain = or LIKE on fhPath would also take the rows of
+        // /images/TEST, another image's folder. The path itself matches on
+        // fhPathHash (sha256 of the exact text, as the writers store it); the
+        // folder below it matches as bytes.
+        try {
+            $st = self::$DB->link()->prepare(
+                'DELETE FROM `fileHashes` WHERE `fhNodeID` = ?'
+                . ' AND (`fhPathHash` = ?'
+                . " OR CAST(`fhPath` AS BINARY) LIKE CAST(? AS BINARY) ESCAPE '!')"
+            );
+            $st->execute([(int)$nodeID, hash('sha256', $path), $like]);
+            return (int)$st->rowCount();
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
     /**
      * Stores the hash of one file, replacing the row of the same node and path.
@@ -136,7 +179,7 @@ class FileHashManager extends FOGManagerController
     ) {
         $now = null === $now ? self::storageNow() : (string)$now;
         // A storage node holds the row back, and reports the rows of one
-        // image together (flushStores(), #2988, ADR 0061). The time it
+        // image together (flushStores(), #2988, ADR 0062). The time it
         // returns is its own clock; the main server writes its own.
         if (NodeWrites::active()) {
             $this->_held[] = [
@@ -156,7 +199,7 @@ class FileHashManager extends FOGManagerController
             }
             return $now;
         }
-        $this->_write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now);
+        $this->write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now);
         return $now;
     }
     /**
@@ -180,7 +223,7 @@ class FileHashManager extends FOGManagerController
         }
         $now = self::storageNow();
         foreach ($rows as $row) {
-            $this->_write(
+            $this->write(
                 $row['node'],
                 $row['path'],
                 hash('sha256', $row['path']),
@@ -204,11 +247,11 @@ class FileHashManager extends FOGManagerController
      * @param string $sha256   The hash of the content.
      * @param string $now      The storage-zone datetime.
      *
-     * @return void
+     * @return int|false The rows the write changed; false when it failed.
      */
-    private function _write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now)
+    public function write($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now)
     {
-        self::$DB->link()->prepare(
+        $st = self::$DB->link()->prepare(
             'INSERT INTO `fileHashes` (`fhNodeID`,`fhPath`,`fhPathHash`,'
             . '`fhSize`,`fhMtime`,`fhCtime`,`fhSha256`,`fhHashedAt`)'
             . ' VALUES (?,?,?,?,?,?,?,?)'
@@ -217,7 +260,8 @@ class FileHashManager extends FOGManagerController
             . '`fhCtime` = VALUES(`fhCtime`),'
             . '`fhSha256` = VALUES(`fhSha256`),'
             . '`fhHashedAt` = VALUES(`fhHashedAt`)'
-        )->execute(
+        );
+        $ok = $st->execute(
             [
                 (int)$nodeID,
                 (string)$path,
@@ -229,5 +273,6 @@ class FileHashManager extends FOGManagerController
                 $now,
             ]
         );
+        return $ok ? $st->rowCount() : false;
     }
 }

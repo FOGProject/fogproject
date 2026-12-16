@@ -98,6 +98,14 @@ class RecordingPdo
         $this->executed[] = [$this->_sql, $values];
         return true;
     }
+
+    /**
+     * @return int The rows the write changed.
+     */
+    public function rowCount()
+    {
+        return 1;
+    }
 }
 
 FogTestHarness::boot('sync-state-manager');

@@ -592,5 +592,61 @@ return [
                 ];
             },
         ],
+        [
+            // The group that holds the newest copy of an image (#2961).
+            // imageGroupAssoc.igaNewest is 1 (landed) or 2 (landing, until
+            // the capture's upload has moved) on the one row whose group got
+            // the last capture, 0 everywhere else. 0 for every row means
+            // the primary group is the replication source, as before, so
+            // no data is written and no image changes on upgrade. The flag
+            // lives on the association row, so it clears itself when the
+            // image leaves the group, or the group is deleted (the
+            // existing CASCADE). The ALTER reads information_schema first,
+            // so a second run changes nothing.
+            'id' => 'gh2961-image-newest-copy',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('imageGroupAssoc', 'igaNewest')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `imageGroupAssoc` "
+                            . "ADD COLUMN `igaNewest` tinyint(1) NOT NULL DEFAULT 0"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // The database time a landing flag (igaNewest = 2) was written
+            // (#2961). A 2 older than 15 minutes with no capture pending is
+            // a stuck landing: the replicator logs it and the image page
+            // offers two actions. NULL for every row, so no data is written
+            // and no image changes on upgrade. The ALTER reads
+            // information_schema first, so a second run changes nothing.
+            'id' => 'gh2961-image-newest-since',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('imageGroupAssoc', 'igaNewestSince')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `imageGroupAssoc` "
+                            . "ADD COLUMN `igaNewestSince` datetime DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

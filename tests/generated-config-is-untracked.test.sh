@@ -36,7 +36,7 @@ check() {
 }
 
 # Where configureHttpd() actually redirects the generated heredoc.
-dest=$(grep -oE '^\}" > "\$\{webdirdest\}[^"]*config\.class\.php"' \
+dest=$(grep -oE '^ *writeFogConfig "\$\{webdirdest\}[^"]*config\.class\.php"' \
     lib/common/functions.sh | sed -e 's/^.*\${webdirdest}//' -e 's/"$//')
 if [ -z "$dest" ]; then
     echo "FAIL: could not read the config write path out of lib/common/functions.sh."

@@ -2699,7 +2699,7 @@ updateDB() {
     # External Unprivileged Database Implementation
     # Bypass DB user management (fogstorage) requiring root GRANT
     # ---------------------------------------------------------
-    # FOG 1.8 storage nodes write nothing to the database (#2988, ADR 0061):
+    # FOG 1.8 storage nodes write nothing to the database (#2988, ADR 0062):
     # they report each result to the main server, and fogstorage holds SELECT
     # only. An earlier install granted the account write rights on 19 tables
     # (five archive and restore tables, #2974, and fourteen more).
@@ -2717,6 +2717,10 @@ updateDB() {
         # held is error 1147 or 1141.
         echo "${staleGrantNote}"
         echo "   If fogstorage holds them, the database admin runs:"
+        # An earlier install, or an admin, can hold write rights on the whole
+        # database (INSERT, UPDATE and so on, or ALL PRIVILEGES on db.*). The
+        # grant below puts SELECT back.
+        echo "     REVOKE ALL PRIVILEGES, GRANT OPTION ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         for staleTable in $staleGrantTables; do
             case $staleTable in
                 imageRestore) staleCols="UPDATE (irState, irMessage, irChecked)" ;;
@@ -2754,8 +2758,11 @@ updateDB() {
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         # Skip only when SELECT on the whole database is held and none of the
-        # stale write rights is (the 19 tables of fogstorageStaleGrantTables:
-        # the #2964 archive rights and the node write rights of #2988).
+        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
+        # (the #2964 archive rights and the node write rights of #2988), and
+        # any privilege but SELECT on the whole database. An account with ALL
+        # PRIVILEGES on the database is not skipped. SELECT is checked on the
+        # node views (#2998), as SELECT on the main database is revoked.
         fogstorageHasSelect "${DB_name}_node" <<<"$nodeGrants" || missingGrants=" SELECT"
         staleRevokes=$(fogstorageStaleGrantRevokes "${DB_name}" <<<"$nodeGrants")
         # #2998: SELECT on the main database is a right to revoke once the
@@ -2937,7 +2944,7 @@ fogstorageMainSelectRevoke() {
 # Every table an install ever granted the storage account write rights on: the
 # five archive and restore tables of #2964 (revoked by #2974), then the
 # fourteen node tables the account held INSERT, UPDATE or DELETE on until
-# #2988 (ADR 0061). A storage node now writes nothing; it holds SELECT only.
+# #2988 (ADR 0062). A storage node now writes nothing; it holds SELECT only.
 fogstorageStaleGrantTables() {
     echo "imageRestore imageArchive imageArchiveStats imageManifestFiles images hosts inventory multicastSessions multicastSessionsAssoc nfsGroupMembers tasks taskStates taskLog snapinTasks snapinJobs imageVerifications fileHashes syncStates softwareCacheNodes"
 }
@@ -2972,16 +2979,23 @@ fogstorageHasSelect() {
 # line TO 'fogstorage'@'%' on one of the stale tables, prints the REVOKE that
 # removes it. $1 is the database name. It prints nothing for any other table,
 # for a grant to another host of the account (the REVOKE below names '%'), for
-# a SELECT on the whole database, or when none of the tables is granted.
+# a SELECT alone on the whole database, or when none of the tables is granted.
+# A right on the whole database (db.*) keeps SELECT and loses every other
+# privilege: INSERT, UPDATE and the rest are revoked by name, and ALL
+# PRIVILEGES is revoked whole and followed by a GRANT SELECT. A WITH GRANT
+# OPTION is revoked too.
 # The privilege text is reused as printed, so a column-level right revokes in
 # its column-level form. A server in ANSI_QUOTES mode prints double quotes:
 # they become backticks.
 fogstorageStaleGrantRevokes() {
-    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee=""
+    local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee="" rest=""
     local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
+    local tok="" extra="" all=0
+    local -a toks=()
     while IFS= read -r line; do
         [[ $line =~ ^GRANT\ (.+)\ ON\ (.+)\ TO\ (.+)$ ]] || continue
-        grantee=${BASH_REMATCH[3]%% *}
+        rest=${BASH_REMATCH[3]}
+        grantee=${rest%% *}
         case $grantee in
             '`fogstorage`@`%`' | "'fogstorage'@'%'" | '"fogstorage"@"%"') ;;
             *) continue ;;
@@ -2994,6 +3008,31 @@ fogstorageStaleGrantRevokes() {
         dbraw=${dbraw//[\`\"]/}
         dbplain=${dbraw//\\/}
         [[ $dbplain == "$dbname" ]] || continue
+        if [[ $table == '*' ]]; then
+            # The whole database. A column list cannot be here.
+            [[ $privs == *'('* ]] && continue
+            all=0
+            extra=""
+            IFS=',' read -ra toks <<<"$privs"
+            for tok in "${toks[@]}"; do
+                tok=${tok#"${tok%%[![:space:]]*}"}
+                tok=${tok%"${tok##*[![:space:]]}"}
+                case ${tok^^} in
+                    SELECT | '') ;;
+                    ALL | 'ALL PRIVILEGES') all=1 ;;
+                    *) extra="${extra:+${extra}, }${tok}" ;;
+                esac
+            done
+            if [[ $all -eq 1 ]]; then
+                echo "REVOKE ALL PRIVILEGES ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+                echo "GRANT SELECT ON \`${dbraw}\`.* TO 'fogstorage'@'%' ;"
+            elif [[ -n $extra ]]; then
+                echo "REVOKE ${extra} ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            fi
+            [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+                && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
+            continue
+        fi
         [[ $stale == *" ${table,,} "* ]] || continue
         echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done
@@ -18173,6 +18212,173 @@ _setAsideOtherVersionWebBackup() {
     [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
     mv "$backup" "$dest" >>$error_log 2>&1
 }
+# writeFogConfig <dest> <token>
+#
+# Writes the generated config.class.php to <dest>. It is the one template for
+# the installer (configureHttpd) and for copybacktrunk.sh, so a deploy cannot
+# lag the installer. It writes the file only: no chown, no chmod, no output.
+# The caller sets owner and mode, and the file holds credentials.
+#
+# <token> is the value of FOG_SCHEMA_INSTALL_TOKEN. The caller generates it.
+#
+# Reads these variables from the environment (the .fogsettings values, plus
+# the paths the installer derives). It reads no other installer global:
+#   DB_host DB_name DB_user DB_password
+#   NET_interface NET_fog_server_ip
+#   SVC_user SVC_password
+#   webdirdest tftpdirdst snapindir
+#   STORAGE_image_share_path storageLocationCapture WEB_root
+# It also calls getCidr(), cidr2mask() and mask2network(), all defined in this
+# file. A CIDR it cannot derive leaves STORAGE_DEFAULT_CIDR empty.
+# Returns the status of the write.
+writeFogConfig() {
+    local dest="$1" installToken="$2"
+    local confighostip phpescsnmysqlpass storageDefaultCidr
+    local storageTrustPrefix storageTrustMask storageTrustNetwork
+    # The caller has already run normalizeIpAddress (GH-650), which reduces
+    # ${NET_fog_server_ip} to its first address, the one the certificate's CN
+    # uses. So these four constants (TFTP, storage, web, WOL host) each get one
+    # host and agree with the certificate. Passing an unnormalized list here
+    # would interpolate a two-line string into the PHP, which is valid PHP but
+    # names a host that cannot resolve.
+    confighostip="${NET_fog_server_ip}"
+    phpescsnmysqlpass="${DB_password//\\/\\\\}";   # Replace every \ with \\ ...
+    phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"   # and then every ' with \' for full PHP escaping
+    # Derive the master's network CIDR (e.g. 192.168.1.0/24) from the chosen
+    # interface so the default storage group can trust node-to-node status
+    # calls from the local subnet out of the box. Stays empty (no extra trust)
+    # if it cannot be derived; the schema migration then leaves the group alone.
+    storageDefaultCidr=""
+    storageTrustPrefix=$(getCidr "${NET_interface}" "${NET_fog_server_ip}")
+    if [[ -n ${NET_fog_server_ip} && -n $storageTrustPrefix ]]; then
+        storageTrustMask=$(cidr2mask "$storageTrustPrefix" 2>/dev/null)
+        storageTrustNetwork=$(mask2network "${NET_fog_server_ip}" "$storageTrustMask" 2>/dev/null)
+        [[ -n $storageTrustNetwork ]] && storageDefaultCidr="${storageTrustNetwork}/${storageTrustPrefix}"
+    fi
+    echo "<?php
+/**
+ * The main configuration FOG uses.
+ *
+ * PHP Version 5
+ *
+ * Constructs the configuration we need to run FOG.
+ *
+ * @category Config
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+/**
+ * The main configuration FOG uses.
+ *
+ * @category Config
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class Config
+{
+    /**
+     * Calls the required functions to define items
+     *
+     * @return void
+     */
+    public function __construct()
+    {
+        global \$node;
+        self::_dbSettings();
+        self::_svcSetting();
+        if (\$node == 'schema') {
+            self::_initSetting();
+        }
+    }
+    /**
+     * Defines the database settings for FOG
+     *
+     * @return void
+     */
+    private static function _dbSettings()
+    {
+        define('DATABASE_TYPE', 'mysql'); // mysql or oracle
+        define('DATABASE_HOST', '${DB_host}');
+        define('DATABASE_NAME', '${DB_name}');
+        define('DATABASE_USERNAME', '${DB_user}');
+        define('DATABASE_PASSWORD', '$phpescsnmysqlpass');
+        // Per-install secret allowing the schema deploy endpoint to run before
+        // any user/database exists. Presented back by the installer; required
+        // for any unauthenticated schema operation.
+        define('FOG_SCHEMA_INSTALL_TOKEN', '$installToken');
+    }
+    /**
+     * Defines the service settings
+     *
+     * @return void
+     */
+    private static function _svcSetting()
+    {
+        define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');
+        define('MULTICASTINTERFACE', '${NET_interface}');
+        define('UDPSENDER_MAXWAIT', null);
+        // The services run replication and image verification as this
+        // account (#2366), so it is defined for every caller, not only
+        // the schema node (forum 18350).
+        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
+    }
+    /**
+     * Initial values if fresh install are set here
+     * NOTE: These values are only used on initial
+     * installation to set the database values.
+     * If this is an upgrade, they do not change
+     * the values within the Database.
+     * Please use FOG Configuration->FOG Settings
+     * to change these values after everything is
+     * setup.
+     *
+     * @return void
+     */
+    private static function _initSetting()
+    {
+        define('TFTP_HOST', \"${confighostip}\");
+        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
+        define('TFTP_FTP_PASSWORD', '${SVC_password}');
+        define('TFTP_PXE_KERNEL_DIR', \"${webdirdest}/service/ipxe/\");
+        define('TFTP_ROOT_DIR', \"${tftpdirdst}\");
+        define('PXE_KERNEL', 'bzImage');
+        define('PXE_KERNEL_RAMDISK', 275000);
+        define('USE_SLOPPY_NAME_LOOKUPS', true);
+        define('MEMTEST_KERNEL', 'mt86plus_x86_64');
+        define('PXE_IMAGE', 'init.xz');
+        define('STORAGE_HOST', \"${confighostip}\");
+        define('STORAGE_FTP_PASSWORD', '${SVC_password}');
+        define('STORAGE_DATADIR', '${STORAGE_image_share_path}/');
+        define('STORAGE_DATADIR_CAPTURE', '${storageLocationCapture}');
+        define('STORAGE_BANDWIDTHPATH', '${WEB_root}status/bandwidth.php');
+        define('STORAGE_INTERFACE', '${NET_interface}');
+        define('STORAGE_DEFAULT_CIDR', \"${storageDefaultCidr}\");
+        define('CAPTURERESIZEPCT', 7);
+        define('WEB_HOST', \"${confighostip}\");
+        define('WEB_ROOT', '${WEB_root}');
+        define('WOL_HOST', \"${confighostip}\");
+        define('WOL_PATH', '/${WEB_root}wol/wol.php');
+        define('WOL_INTERFACE', \"${NET_interface}\");
+        define('SNAPINDIR', \"${snapindir}/\");
+        define('QUEUESIZE', '10');
+        define('CHECKIN_TIMEOUT', 600);
+        define('USER_MINPASSLENGTH', 4);
+        define('NFS_ETH_MONITOR', \"${NET_interface}\");
+        define('UDPCAST_INTERFACE', \"${NET_interface}\");
+        // Must be an even number! recommended between 49152 to 65535
+        define('UDPCAST_STARTINGPORT', 63100);
+        define('FOG_MULTICAST_MAX_SESSIONS', 64);
+        define('FOG_JPGRAPH_VERSION', '2.3');
+        define('FOG_REPORT_DIR', './reports/');
+        define('FOG_CAPTUREIGNOREPAGEHIBER', true);
+        define('FOG_THEME', 'default/fog.css');
+    }
+}" > "$dest"
+}
 configureHttpd() {
     normalizeWebroot
     # Both customizations trees, before anything below needs either of them.
@@ -18607,6 +18813,7 @@ configureHttpd() {
     installToken=$(openssl rand -hex 32 2>/dev/null)
     [[ -z $installToken ]] && installToken=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c 64)
     dots "Creating config file"
+<<<<<<< HEAD
     # Same multi-IP input as GH-650: on a multi-homed interface ${NET_fog_server_ip} is a
     # list, and these four constants each want one host. Interpolating the list
     # is valid PHP -- it just yields a two-line string -- so the install reports
@@ -18758,6 +18965,9 @@ class Config
         define('FOG_THEME', 'default/fog.css');
     }
 }" > "${webdirdest}/commons/config.class.php"
+=======
+    writeFogConfig "${webdirdest}/commons/config.class.php" "$installToken"
+>>>>>>> origin/feat/2988-node-writes
     # "skipOk", because this step is not finished until the permissions below
     # are set: the OK belongs to the errorStat after them, not to this one.
     # A failure here still aborts loudly -- that is the half skipOk does not

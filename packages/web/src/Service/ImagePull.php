@@ -16,7 +16,6 @@ namespace FOG\Service;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
-use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
 use FOG\Router\Route;
@@ -537,6 +536,25 @@ class ImagePull extends FOGBase
      */
     public function pullImage($target, ImagePullSource $src, int $imageID): string
     {
+        try {
+            return $this->_pullImage($target, $src, $imageID);
+        } finally {
+            // A storage node reports the hash rows of one image together
+            // (#2988, ADR 0062). Nothing to send on the main server.
+            $this->flushHashes();
+        }
+    }
+    /**
+     * The body of pullImage().
+     *
+     * @param object          $target  The target record.
+     * @param ImagePullSource $src     Where the bytes come from.
+     * @param int             $imageID The local image.
+     *
+     * @return string done, failed, cut, paused, waiting or stopped
+     */
+    private function _pullImage($target, ImagePullSource $src, int $imageID): string
+    {
         $started = $this->now();
         $image = $this->imageRow($imageID);
         if (null === $image) {
@@ -1050,16 +1068,19 @@ class ImagePull extends FOGBase
      */
     protected function storeHash(int $nodeID, string $key, array $stat): void
     {
-        $key = FileHashCache::normalizePath($key);
-        (new FileHashManager())->store(
-            $nodeID,
-            $key,
-            hash('sha256', $key),
-            (int)$stat['size'],
-            (int)$stat['mtime'],
-            (int)$stat['ctime'],
-            (string)$stat['sha256']
-        );
+        // The one shared manager holds the rows of a storage node until
+        // flushHashes() (#2988). A manager made here would hold one row for
+        // itself and never send it from a long-running process.
+        FileHashCache::store($nodeID, $key, $stat);
+    }
+    /**
+     * Sends the hash rows a storage node held back. A test replaces it.
+     *
+     * @return void
+     */
+    protected function flushHashes(): void
+    {
+        FileHashCache::flush();
     }
     /**
      * Records the result of an image on the node. A test replaces it.

@@ -112,6 +112,42 @@ class Route
 }
 
 /**
+ * Stands in for the newest-copy rules of an image (#2961). With no scenario
+ * state every item's source is the group asked, and no item is flagged, so
+ * the transcript is the one before the rules existed. The SQL runs in
+ * tests/image-source-db.test.php.
+ */
+class ImageSourceStub
+{
+    /** @var int[] Image ids whose source is another group. */
+    public static $elsewhere = [];
+    /** @var int[] Image ids flagged in this group. */
+    public static $flagged = [];
+
+    /**
+     * @param int $groupID The group.
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    public static function isSource($groupID, $imageID)
+    {
+        return !in_array($imageID, self::$elsewhere, true);
+    }
+
+    /**
+     * @param int $groupID The group.
+     *
+     * @return int[]
+     */
+    public static function flaggedImageIDs($groupID)
+    {
+        return self::$flagged;
+    }
+}
+class_alias(ImageSourceStub::class, 'FOG\\Util\\ImageSource');
+
+/**
  * Records what a daemon writes back to a record.
  */
 class ModelStub
@@ -340,13 +376,26 @@ $scenarios = [
     ]
 ];
 
+// A fourth argument, a JSON scenario, runs that one scenario only. The
+// newest-copy test (tests/image-size-newest-copy.test.php) uses it; the
+// default transcript above is unchanged.
+if (isset($argv[3])) {
+    $scenarios = ['custom' => json_decode($argv[3], true)];
+}
+
 foreach ($scenarios as $name => $state) {
     Scenario::$enabled = 1;
     Scenario::$groupExists = true;
     Scenario::$itemIDs = [];
     Scenario::$files = [];
     Scenario::$out = [];
+    ImageSourceStub::$elsewhere = [];
+    ImageSourceStub::$flagged = [];
     foreach ($state as $key => $value) {
+        if ('elsewhere' === $key || 'flagged' === $key) {
+            ImageSourceStub::${$key} = $value;
+            continue;
+        }
         Scenario::${$key} = $value;
     }
     // Bucketed first, flat as the fallback: Move 2 put the daemons in
