@@ -68,6 +68,11 @@ class Config
         // account (#2366), so it is defined for every caller, not only
         // the schema node (forum 18350).
         define('STORAGE_FTP_USERNAME', "fixturesvc");
+        // BootFileMirror logs in to the TFTP host with these on a storage
+        // node, where the database views mask the stored password (#2998),
+        // so they are defined for every caller too.
+        define('TFTP_FTP_USERNAME', "fixturesvc");
+        define('TFTP_FTP_PASSWORD', 'fixture-svc-pass');
     }
     /**
      * Initial values if fresh install are set here
@@ -84,8 +89,6 @@ class Config
     private static function _initSetting()
     {
         define('TFTP_HOST', "192.0.2.10");
-        define('TFTP_FTP_USERNAME', "fixturesvc");
-        define('TFTP_FTP_PASSWORD', 'fixture-svc-pass');
         define('TFTP_PXE_KERNEL_DIR', "/var/www/fixture/service/ipxe/");
         define('TFTP_ROOT_DIR', "/tftpboot-fixture");
         define('PXE_KERNEL', 'bzImage');

@@ -18233,7 +18233,7 @@ _setAsideOtherVersionWebBackup() {
 # Returns the status of the write.
 writeFogConfig() {
     local dest="$1" installToken="$2"
-    local confighostip phpescsnmysqlpass storageDefaultCidr
+    local confighostip confignodedb phpescsnmysqlpass storageDefaultCidr
     local storageTrustPrefix storageTrustMask storageTrustNetwork
     # The caller has already run normalizeIpAddress (GH-650), which reduces
     # ${NET_fog_server_ip} to its first address, the one the certificate's CN
@@ -18242,6 +18242,11 @@ writeFogConfig() {
     # would interpolate a two-line string into the PHP, which is valid PHP but
     # names a host that cannot resolve.
     confighostip="${NET_fog_server_ip}"
+    # #2998: a storage node reads the shadow database ${DB_name}_node, a set of
+    # views without the secret columns. Its connection falls back to ${DB_name}
+    # (with a warning) when the main server has not built the views yet.
+    confignodedb="${DB_name}"
+    [[ ${DB_user} == fogstorage ]] && confignodedb="${DB_name}_node"
     phpescsnmysqlpass="${DB_password//\\/\\\\}";   # Replace every \ with \\ ...
     phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"   # and then every ' with \' for full PHP escaping
     # Derive the master's network CIDR (e.g. 192.168.1.0/24) from the chosen
@@ -18303,7 +18308,7 @@ class Config
     {
         define('DATABASE_TYPE', 'mysql'); // mysql or oracle
         define('DATABASE_HOST', '${DB_host}');
-        define('DATABASE_NAME', '${DB_name}');
+        define('DATABASE_NAME', '${confignodedb}');
         define('DATABASE_USERNAME', '${DB_user}');
         define('DATABASE_PASSWORD', '$phpescsnmysqlpass');
         // Per-install secret allowing the schema deploy endpoint to run before
@@ -18325,6 +18330,11 @@ class Config
         // account (#2366), so it is defined for every caller, not only
         // the schema node (forum 18350).
         define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
+        // BootFileMirror logs in to the TFTP host with these on a storage
+        // node, where the database views mask the stored password (#2998),
+        // so they are defined for every caller too.
+        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
+        define('TFTP_FTP_PASSWORD', '${SVC_password}');
     }
     /**
      * Initial values if fresh install are set here
@@ -18341,8 +18351,6 @@ class Config
     private static function _initSetting()
     {
         define('TFTP_HOST', \"${confighostip}\");
-        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
-        define('TFTP_FTP_PASSWORD', '${SVC_password}');
         define('TFTP_PXE_KERNEL_DIR', \"${webdirdest}/service/ipxe/\");
         define('TFTP_ROOT_DIR', \"${tftpdirdst}\");
         define('PXE_KERNEL', 'bzImage');
@@ -18813,161 +18821,7 @@ configureHttpd() {
     installToken=$(openssl rand -hex 32 2>/dev/null)
     [[ -z $installToken ]] && installToken=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c 64)
     dots "Creating config file"
-<<<<<<< HEAD
-    # Same multi-IP input as GH-650: on a multi-homed interface ${NET_fog_server_ip} is a
-    # list, and these four constants each want one host. Interpolating the list
-    # is valid PHP -- it just yields a two-line string -- so the install reports
-    # success and then every TFTP/FTP/storage/WOL connection targets a hostname
-    # that cannot resolve. Use the same first address the certificate's CN uses,
-    # so the host FOG advertises and the host its cert is issued for agree.
-    confighostip="${NET_fog_server_ip}"
-    # #2998: a storage node reads the shadow database ${DB_name}_node, a set of
-    # views without the secret columns. Its connection falls back to ${DB_name}
-    # (with a warning) when the main server has not built the views yet.
-    confignodedb="${DB_name}"
-    [[ ${DB_user} == fogstorage ]] && confignodedb="${DB_name}_node"
-    phpescsnmysqlpass="${DB_password//\\/\\\\}";   # Replace every \ with \\ ...
-    phpescsnmysqlpass="${phpescsnmysqlpass//\'/\\\'}"   # and then every ' with \' for full PHP escaping
-    # Derive the master's network CIDR (e.g. 192.168.1.0/24) from the chosen
-    # interface so the default storage group can trust node-to-node status
-    # calls from the local subnet out of the box. Stays empty (no extra trust)
-    # if it cannot be derived; the schema migration then leaves the group alone.
-    storageDefaultCidr=""
-    storageTrustPrefix=$(getCidr "${NET_interface}" "${NET_fog_server_ip}")
-    if [[ -n ${NET_fog_server_ip} && -n $storageTrustPrefix ]]; then
-        storageTrustMask=$(cidr2mask "$storageTrustPrefix" 2>/dev/null)
-        storageTrustNetwork=$(mask2network "${NET_fog_server_ip}" "$storageTrustMask" 2>/dev/null)
-        [[ -n $storageTrustNetwork ]] && storageDefaultCidr="${storageTrustNetwork}/${storageTrustPrefix}"
-    fi
-    echo "<?php
-/**
- * The main configuration FOG uses.
- *
- * PHP Version 5
- *
- * Constructs the configuration we need to run FOG.
- *
- * @category Config
- * @package  FOGProject
- * @author   Tom Elliott <tommygunsster@gmail.com>
- * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
- * @link     https://fogproject.org
- */
-/**
- * The main configuration FOG uses.
- *
- * @category Config
- * @package  FOGProject
- * @author   Tom Elliott <tommygunsster@gmail.com>
- * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
- * @link     https://fogproject.org
- */
-class Config
-{
-    /**
-     * Calls the required functions to define items
-     *
-     * @return void
-     */
-    public function __construct()
-    {
-        global \$node;
-        self::_dbSettings();
-        self::_svcSetting();
-        if (\$node == 'schema') {
-            self::_initSetting();
-        }
-    }
-    /**
-     * Defines the database settings for FOG
-     *
-     * @return void
-     */
-    private static function _dbSettings()
-    {
-        define('DATABASE_TYPE', 'mysql'); // mysql or oracle
-        define('DATABASE_HOST', '${DB_host}');
-        define('DATABASE_NAME', '${confignodedb}');
-        define('DATABASE_USERNAME', '${DB_user}');
-        define('DATABASE_PASSWORD', '$phpescsnmysqlpass');
-        // Per-install secret allowing the schema deploy endpoint to run before
-        // any user/database exists. Presented back by the installer; required
-        // for any unauthenticated schema operation.
-        define('FOG_SCHEMA_INSTALL_TOKEN', '$installToken');
-    }
-    /**
-     * Defines the service settings
-     *
-     * @return void
-     */
-    private static function _svcSetting()
-    {
-        define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');
-        define('MULTICASTINTERFACE', '${NET_interface}');
-        define('UDPSENDER_MAXWAIT', null);
-        // The services run replication and image verification as this
-        // account (#2366), so it is defined for every caller, not only
-        // the schema node (forum 18350).
-        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
-        // BootFileMirror logs in to the TFTP host with these on a storage
-        // node, where the database views mask the stored password (#2998),
-        // so they are defined for every caller too.
-        define('TFTP_FTP_USERNAME', \"${SVC_user}\");
-        define('TFTP_FTP_PASSWORD', '${SVC_password}');
-    }
-    /**
-     * Initial values if fresh install are set here
-     * NOTE: These values are only used on initial
-     * installation to set the database values.
-     * If this is an upgrade, they do not change
-     * the values within the Database.
-     * Please use FOG Configuration->FOG Settings
-     * to change these values after everything is
-     * setup.
-     *
-     * @return void
-     */
-    private static function _initSetting()
-    {
-        define('TFTP_HOST', \"${confighostip}\");
-        define('TFTP_PXE_KERNEL_DIR', \"${webdirdest}/service/ipxe/\");
-        define('TFTP_ROOT_DIR', \"${tftpdirdst}\");
-        define('PXE_KERNEL', 'bzImage');
-        define('PXE_KERNEL_RAMDISK', 275000);
-        define('USE_SLOPPY_NAME_LOOKUPS', true);
-        define('MEMTEST_KERNEL', 'mt86plus_x86_64');
-        define('PXE_IMAGE', 'init.xz');
-        define('STORAGE_HOST', \"${confighostip}\");
-        define('STORAGE_FTP_PASSWORD', '${SVC_password}');
-        define('STORAGE_DATADIR', '${STORAGE_image_share_path}/');
-        define('STORAGE_DATADIR_CAPTURE', '${storageLocationCapture}');
-        define('STORAGE_BANDWIDTHPATH', '${WEB_root}status/bandwidth.php');
-        define('STORAGE_INTERFACE', '${NET_interface}');
-        define('STORAGE_DEFAULT_CIDR', \"${storageDefaultCidr}\");
-        define('CAPTURERESIZEPCT', 7);
-        define('WEB_HOST', \"${confighostip}\");
-        define('WEB_ROOT', '${WEB_root}');
-        define('WOL_HOST', \"${confighostip}\");
-        define('WOL_PATH', '/${WEB_root}wol/wol.php');
-        define('WOL_INTERFACE', \"${NET_interface}\");
-        define('SNAPINDIR', \"${snapindir}/\");
-        define('QUEUESIZE', '10');
-        define('CHECKIN_TIMEOUT', 600);
-        define('USER_MINPASSLENGTH', 4);
-        define('NFS_ETH_MONITOR', \"${NET_interface}\");
-        define('UDPCAST_INTERFACE', \"${NET_interface}\");
-        // Must be an even number! recommended between 49152 to 65535
-        define('UDPCAST_STARTINGPORT', 63100);
-        define('FOG_MULTICAST_MAX_SESSIONS', 64);
-        define('FOG_JPGRAPH_VERSION', '2.3');
-        define('FOG_REPORT_DIR', './reports/');
-        define('FOG_CAPTUREIGNOREPAGEHIBER', true);
-        define('FOG_THEME', 'default/fog.css');
-    }
-}" > "${webdirdest}/commons/config.class.php"
-=======
     writeFogConfig "${webdirdest}/commons/config.class.php" "$installToken"
->>>>>>> origin/feat/2988-node-writes
     # "skipOk", because this step is not finished until the permissions below
     # are set: the OK belongs to the errorStat after them, not to this one.
     # A failure here still aborts loudly -- that is the half skipOk does not

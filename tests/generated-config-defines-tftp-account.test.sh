@@ -28,7 +28,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 fail() { echo "FAIL: $*"; exit 1; }
 
-end=$(grep -n -E '^\}" > "\$\{webdirdest\}/commons/config\.class\.php"$' "$functions" | head -1 | cut -d: -f1)
+end=$(grep -n -E '^\}" > "\$dest"$' "$functions" | head -1 | cut -d: -f1)
 [[ -n $end ]] || fail "no config template end marker in $functions"
 start=$(head -n "$end" "$functions" | grep -n -E '^    echo "<\?php$' | tail -1 | cut -d: -f1)
 [[ -n $start ]] || fail "no config template start marker in $functions"
