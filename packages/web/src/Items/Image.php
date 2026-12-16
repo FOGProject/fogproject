@@ -716,6 +716,17 @@ class Image extends FOGController
         return ImageSource::isSource((int)$groupID, (int)$imageID);
     }
     /**
+     * The group replication copies this image from (#2961)
+     *
+     * @param int $imageID the image id
+     *
+     * @return int 0 when the image has no group
+     */
+    public static function replicationSourceGroupID($imageID)
+    {
+        return ImageSource::sourceGroupID((int)$imageID);
+    }
+    /**
      * Gets the primary storage group.
      *
      * @return object
