@@ -19,6 +19,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 
 /**
  * The source of ADR 0055, slice 3b: one grant from another FOG server's
@@ -365,6 +366,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $manifests->replace($imageID, $local, $files, null, true);
                 $manifests->purgeOlder($imageID, $local);
                 RemotePull::set('images', 'imageID', $imageID, ['imageGeneration' => $local]);
+                // The files landed on the master of the group the server is
+                // set to pull into. When that is not the image's primary
+                // group, it holds the newest copy, and replication copies
+                // from there (#2961). A group the image is not in changes
+                // nothing. It is in this transaction, so a failure leaves
+                // no flag behind.
+                ImageSource::promote($imageID, (int)$this->_target->storagegroupID);
                 (new ImageVerificationManager())->record(
                     $imageID,
                     (int)$this->_target->id,
