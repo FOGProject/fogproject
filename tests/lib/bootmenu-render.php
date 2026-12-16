@@ -762,6 +762,11 @@ register_shutdown_function(
             echo '#harness-node-reads ',
                 \FOG\NetworkScopeManager::$nodeReads, "\n";
         }
+        // The task saves and boot arms a render made (#2991). Opt-in.
+        if (!empty($scenario['printTaskWrites'])) {
+            echo '#harness-task-saves ', \FOG\StubTask::$saves, "\n";
+            echo '#harness-arms ', count(\FOG\TaskBootArm::$calls), "\n";
+        }
         // The deploy policy wiring (#2429): which getter ran for which
         // image, the nodes handed to the hand-off check, and the image the
         // overflow step was given.
@@ -819,6 +824,20 @@ if (!empty($scenario['advancedGate'])) {
  * so the leading menu here is scaffolding rather than what the wire carries;
  * the subject of these two scenarios is the `kernel ... mac=` line at the end.
  */
+/*
+ * A TFTP file render (#2991): UbootBootMenu::buildForHost() in render-only
+ * mode, the call UbootTftpSync makes. Opt-in; prints the file and stops, and
+ * the shutdown handler prints what the task recorded.
+ */
+if (!empty($scenario['renderOnly'])) {
+    // buildForHost() type-hints FOG\Items\Host: the stub host stands in for it.
+    // Done here, not for every scenario, so no other scenario changes.
+    if (!class_exists('FOG\\Items\\Host', false)) {
+        class_alias('FOG\\StubHost', 'FOG\\Items\\Host');
+    }
+    echo $menuClass::buildForHost(FOGBase::$Host, true, true)['content'];
+    exit(0);
+}
 $menu = new $menuClass(true, !empty($scenario['tftp']));
 $falseTasking = (array)($scenario['falseTasking'] ?? []);
 if ($falseTasking) {
