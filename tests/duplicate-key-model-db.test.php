@@ -22,7 +22,9 @@
  *  3. The mode is narrow: an object WITHOUT plainInsert() still upserts (the
  *     internal callers rely on it: Host::setModuleState), an object that
  *     names an id keeps the upsert, and a no-change upsert keeps the
- *     existing row's id (#2844; it used to return false).
+ *     existing row's id (#2844; it used to return false). A 1062 on the
+ *     upsert arm (its UPDATE half moving a row onto a value a third row
+ *     holds) is the same DuplicateKey (row 65; it used to return false).
  *  4. The exception, the history table and the logs never hold the entry
  *     value, for a user, an API token and a FOS secret (F1), with the quiet
  *     duplicate path on and with throwOnQueryError on.
@@ -410,6 +412,84 @@ foreach ($secretCases as $label => $case) {
     );
     $t->check("throwOnQueryError, $label: the duplicate adds no history row holding the entry value", $histBefore === $historyCount($secret));
 }
+
+// Row 65: the upsert arm. Its UPDATE half meets a 1062 when it moves the
+// matched row onto a value a third row holds: here an object that names an
+// existing id it did not load, with another row's unique type. It used to
+// log the statement (the entry value with it), write a failed-save history
+// row and return false, which the router answered 500. It is now the same
+// DuplicateKey as the other two arms, with and without a transaction.
+$pdo->exec('DELETE FROM `imageTypes`');
+// imageTypeValue is short, so a short value of its own, random per run.
+$held = 'h' . bin2hex(random_bytes(4));
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeName`, `imageTypeValue`) VALUES ('Mover', 'u1'), ('Holder', '" . $held . "')");
+$moverId = (int)$pdo->query("SELECT `imageTypeID` FROM `imageTypes` WHERE `imageTypeValue` = 'u1'")->fetchColumn();
+foreach (['throwOnQueryError off' => false, 'throwOnQueryError on' => true] as $label => $inTx) {
+    $rowsBefore = $dump('imageTypes');
+    $histBefore = $historyCount($held);
+    $mover = $modelOf('ImageType');
+    $mover->set('id', $moverId)->set('name', 'Mover')->set('type', $held);
+    $t->check("upsert arm, $label: the object was not loaded (the upsert arm)", false === $prop($mover, 'found'));
+    $outcome = null;
+    // PDODB::transaction() sets throwOnQueryError for its work, as section
+    // 4 does by hand: the duplicate then arrives as a PDOException.
+    \FOG\Db\PDODB::$throwOnQueryError = $inTx;
+    try {
+        $outcome = $mover->save();
+    } catch (\Exception $e) {
+        $outcome = $e;
+    } finally {
+        \FOG\Db\PDODB::$throwOnQueryError = false;
+    }
+    $t->check("upsert arm, $label: a duplicate throws DuplicateKey, not false", $outcome instanceof DuplicateKey);
+    $t->check(
+        "upsert arm, $label: it names the key and the model field",
+        $outcome instanceof DuplicateKey && 'imageTypeValue' === $outcome->key() && ['type'] === $outcome->fields()
+    );
+    $t->check("upsert arm, $label: the thrown message holds no entry value", !$outcome instanceof \Exception || false === strpos($outcome->getMessage(), $held));
+    $t->check("upsert arm, $label: both rows are byte-identical", $rowsBefore === $dump('imageTypes'));
+    $t->check("upsert arm, $label: no history row holds the entry value", $histBefore === $historyCount($held));
+}
+$t->check('upsert arm: no log line holds the entry value', false === strpos($logText(), $held));
+$t->check(
+    'upsert arm: a fault line names the table and key, so an operator still sees it',
+    false !== strpos($logText(), 'Duplicate key on table imageTypes (key imageTypeValue)')
+);
+// The arm itself is unchanged: the same object with a free value is saved.
+$free = $modelOf('ImageType');
+$free->set('id', $moverId)->set('name', 'Mover')->set('type', 'u3');
+$t->check(
+    'upsert arm: a free value still saves through the upsert',
+    false !== $free->save()
+    && 'u3' === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $moverId)->fetchColumn()
+);
+
+// Row 65, built the way a relationship builds it: Task::getImage() is
+// `get('image')`, an Image that FOGController::setQuery() filled from the
+// joined row. It was never load()ed, so `found` is false and its save() is
+// the upsert. Another image now holds the name it is renamed onto.
+$pdo->exec('DELETE FROM `images`');
+$imageIns = $pdo->prepare(
+    'INSERT INTO `images` (`imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (?, ?, 1, 1, 1)'
+);
+$imageIns->execute(['rel-' . bin2hex(random_bytes(3)), '/images/a']);
+$relId = (int)$pdo->lastInsertId();
+$heldName = 'held-' . bin2hex(random_bytes(3));
+$imageIns->execute([$heldName, '/images/b']);
+$relRow = $pdo->query('SELECT * FROM `images` WHERE `imageID` = ' . $relId)->fetch(\PDO::FETCH_ASSOC);
+$relImage = $modelOf('Image');
+$relImage->setQuery($relRow);
+$t->check('relationship image: built by setQuery, not loaded (the upsert arm)', false === $prop($relImage, 'found') && $relId === (int)$relImage->get('id'));
+$relImage->set('name', $heldName);
+$imagesBefore = $dump('images');
+$relOutcome = null;
+try {
+    $relOutcome = $relImage->save();
+} catch (\Exception $e) {
+    $relOutcome = $e;
+}
+$t->check('relationship image: a name another image holds throws DuplicateKey, not false', $relOutcome instanceof DuplicateKey);
+$t->check('relationship image: both rows are byte-identical', $imagesBefore === $dump('images'));
 $t->check('throwOnQueryError: no log line holds the entry value', false === strpos($logText(), $secret));
 $clearLogs();
 @rmdir($logDir);
