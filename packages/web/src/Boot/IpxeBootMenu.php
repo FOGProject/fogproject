@@ -1436,6 +1436,7 @@ class IpxeBootMenu extends BootMenuBase
                 'param mac0 ${net0/mac}',
                 'param arch ${arch}',
                 'param platform ${platform}',
+                'param buildarch ${buildarch}',
                 'param product ${product}',
                 'param manufacturer ${manufacturer}',
                 'param ipxever ${version}',
@@ -4322,15 +4323,25 @@ class IpxeBootMenu extends BootMenuBase
          * _menuScript(), which is not what the entry names. wimboot is an
          * x86 program, so the entry is hidden on ARM too. Matched by pxeID,
          * unlike the names above: a custom entry has no seeded name. A
-         * hidden default falls back in _countdownChoice().
+         * hidden default falls back in _countdownChoice(). The shipped
+         * wimboot is not a 32-bit UEFI program either (#2969), so the entry
+         * is hidden there too. ${arch} cannot tell: the cpuid upgrade makes
+         * a 64-bit CPU on 32-bit UEFI firmware report x86_64. The iPXE
+         * binary's own ${buildarch} (i386 for bin-i386-efi) and ${platform}
+         * (efi) can. An absent value means unknown, so the entry shows, as
+         * it does for an iPXE binary that does not post buildarch.
          */
         $hideIDs = [];
+        $efi32 = 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
+            && 'i386' === strtolower(trim((string)self::requestParam('buildarch', '')));
         foreach ((array)$Menus as $Menu) {
             $winpeID = (int)($Menu->winpeID ?? 0);
             if ($winpeID < 1) {
                 continue;
             }
-            if (self::_arch()['isArm'] || !self::_winpeUsable($winpeID)) {
+            if (self::_arch()['isArm'] || $efi32
+                || !self::_winpeUsable($winpeID)
+            ) {
                 $hideIDs[(int)$Menu->id] = true;
             }
         }

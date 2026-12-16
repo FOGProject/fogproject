@@ -190,6 +190,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -285,6 +286,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -1762,6 +1764,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -3339,6 +3342,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -3389,6 +3393,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4651,6 +4656,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4709,6 +4715,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4766,6 +4773,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4824,6 +4832,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4881,6 +4890,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4928,6 +4938,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}
@@ -4975,6 +4986,7 @@ params
 param mac0 ${net0/mac}
 param arch ${arch}
 param platform ${platform}
+param buildarch ${buildarch}
 param product ${product}
 param manufacturer ${manufacturer}
 param ipxever ${version}

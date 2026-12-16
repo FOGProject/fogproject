@@ -3633,7 +3633,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Pool')) . '</th>'
             . '<th>' . $e(_('Tasks')) . '</th>'
             . '<th>' . $e(_('State')) . '</th>'
-            . '<th>' . $e(_('Enabled')) . '</th>'
+            . '<th>' . $e(_('DHCP enabled')) . '</th>'
             . '<th></th></tr></thead><tbody>' . $rows
             . '</tbody></table></div>';
         $modals = '';
