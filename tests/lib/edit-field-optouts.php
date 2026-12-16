@@ -73,6 +73,7 @@ const RATCHET_OPTOUTS = [
         'pu' => ['writes the Inventory row (another model)', 'tables: inventory'],
         'other1' => ['writes the Inventory row (another model)', 'tables: inventory'],
         'other2' => ['writes the Inventory row (another model)', 'tables: inventory'],
+        'hardwaremodel' => ['one choice (auto, none or a model) writes the model id and the Manual flag together (#2651)', 'columns: hardwareModelID, hardwareModelManual'],
         'tme' => ['writes the HostAutoLogout row (another model)', 'tables: hostAutoLogOut'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteHostMembers']
     ],

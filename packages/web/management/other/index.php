@@ -429,13 +429,10 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                     </div>
                     <nav class="mt-2">
                         <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="navigation" aria-label="<?= _('Main navigation'); ?>" data-accordion="true">
-                            <li class="nav-header"><?= _('MAIN NAVIGATION'); ?></li>
+                            <li class="nav-header"><?= _('Main Navigation'); ?></li>
                             <?= $this->menu; ?>
                             <?php if (self::$pluginIsAvailable): ?>
-                                <li class="nav-header">
-                                    <?= _('PLUGIN OPTIONS'); ?>
-                                    <a href="#" class="plugin-options-alternate float-end"><i class="fas fa-minus"></i></a>
-                                </li>
+                                <li class="nav-header"><?= _('Plugin Options'); ?></li>
                             <?php endif; ?>
                         </ul>
                         <?php if (self::$pluginIsAvailable): ?>
@@ -444,7 +441,8 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             </ul>
                         <?php endif; ?>
                         <ul class="nav sidebar-menu flex-column">
-                            <li class="nav-header"><?= _('RESOURCES'); ?></li>
+                            <li class="nav-header"><?= _('Resources'); ?></li>
+                            <?= $this->menuResources; ?>
                             <li class="nav-item"><a class="nav-link" href="https://fogproject.org/donate" target="_blank"><i class="nav-icon fas fa-money-bill-1"></i><p><?= _('Donate'); ?></p></a></li>
                             <li class="nav-item"><a class="nav-link" href="https://news.fogproject.org" target="_blank"><i class="nav-icon fas fa-bullhorn"></i><p><?= _('News'); ?></p></a></li>
                             <li class="nav-item"><a class="nav-link" href="https://forums.fogproject.org" target="_blank"><i class="nav-icon fas fa-users"></i><p><?= _('Forums'); ?></p></a></li>

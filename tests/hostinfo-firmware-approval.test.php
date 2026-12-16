@@ -108,6 +108,42 @@ $t->check(
     base64_encode('[]') === ($fields['fwdecisions'] ?? null)
 );
 
+// The firmware policy of the hardware model of the host (#2651, ADR 0057). It
+// only tightens: the stricter of the setting and the policy is sent.
+foreach ([
+    ['off', 'required', 'required'],
+    ['off', 'none', 'required'],
+    ['off', 'off', 'off'],
+    ['off', '', 'off'],
+    ['required', 'off', 'required'],
+    ['required', 'none', 'required'],
+    ['required', 'bogus', 'required'],
+    ['off', 'bogus', 'required'],
+] as list($global, $policy, $expect)) {
+    $fields = $run(FWA_UPDATE, ['settings' => ['FOG_FIRMWARE_APPROVAL' => $global], 'firmwarePolicy' => $policy]);
+    $t->check(
+        "setting $global, model policy '$policy': fwapproval is $expect",
+        $expect === ($fields['fwapproval'] ?? null)
+    );
+}
+foreach (['off', 'required'] as $global) {
+    $fields = $run(FWA_UPDATE, ['settings' => ['FOG_FIRMWARE_APPROVAL' => $global], 'firmwarePolicy' => 'none']);
+    $t->check(
+        "policy none, setting $global: no decision is sent, so nothing is approved",
+        base64_encode('[]') === ($fields['fwdecisions'] ?? null)
+    );
+}
+$fields = $run(FWA_UPDATE, ['settings' => ['FOG_FIRMWARE_APPROVAL' => 'off'], 'firmwarePolicyThrows' => true]);
+$t->check(
+    'a failed policy read sends required',
+    'required' === ($fields['fwapproval'] ?? null)
+);
+$fields = $run(PARITY_DEPLOY, ['settings' => ['FOG_FIRMWARE_APPROVAL' => 'off'], 'firmwarePolicy' => 'none']);
+$t->check(
+    'a deploy without the firmware first flag sends nothing, whatever the policy',
+    '' === ($fields['fwapproval'] ?? null) && '' === ($fields['fwdecisions'] ?? null)
+);
+
 // Any other task type: both fields present, empty.
 $planted = ['settings' => ['FOG_FIRMWARE_APPROVAL' => 'required']];
 foreach ([

@@ -1,0 +1,146 @@
+<?php
+/**
+ * The Hardware Models page keeps a site-scoped user inside their hosts
+ * (#2651, ADR 0056 D9), through the real page against a real scratch
+ * database.
+ *
+ * THE RISK. The page lists hosts and writes their model. For a user who
+ * reaches only some hosts through a site:
+ *  - the host count of the model list counts hosts the user cannot see;
+ *  - the Hosts tab lists a host outside the scope;
+ *  - the unassigned view lists a host outside the scope, with its inventory
+ *    strings;
+ *  - Apply rules now writes the model of a host outside the scope.
+ *
+ * The world: site 10 holds hosts 1, 2 and 5. Site 11 holds hosts 3 and 4.
+ * User 2 reaches site 10 and holds the hardware model and host permissions.
+ * Model 1 (T580) has an exact rule for a Lenovo ThinkPad T580.
+ *  - host 1 (site 10): model 1, T580 inventory
+ *  - host 2 (site 10): no model, Dell inventory
+ *  - host 3 (site 11): model 1, Dell inventory (Apply would remove it)
+ *  - host 4 (site 11): no model, T580 inventory (Apply would set it)
+ *  - host 5 (site 10): no model, T580 inventory
+ *
+ * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
+ * FOG_TEST_PASS are read too. Skips without it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/hardware-model-page-scope-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\User;
+use FOG\Pages\HardwareModelManagement;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP hardware model page scope db: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('hwmscope');
+$t = new FogChecks();
+
+/**
+ * The real page, stubbed as EfdPageStub says.
+ */
+class HmsPage extends HardwareModelManagement
+{
+    use EfdPageStub;
+}
+
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'scoped', 'x')");
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'T580')");
+$pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (1, 'LENOVO')");
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (1, 1, 'sysversion', 'exact', 'THINKPAD T580')"
+);
+$t580 = ['Lenovo', '20L9', 'ThinkPad T580', ''];
+$dell = ['Dell Inc.', 'OptiPlex', '7090', ''];
+$host = $pdo->prepare('INSERT INTO `hosts` (`hostID`, `hostName`, `hostHardwareModelID`) VALUES (?, ?, ?)');
+$inv = $pdo->prepare(
+    'INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iSysversion`, `iMbproductname`) VALUES (?, ?, ?, ?, ?)'
+);
+foreach ([
+    1 => ['hms-in-model', 1, $t580],
+    2 => ['hms-in-none', null, $dell],
+    3 => ['hms-out-model', 1, $dell],
+    4 => ['hms-out-none', null, $t580],
+    5 => ['hms-in-apply', null, $t580],
+] as $id => $h) {
+    $host->execute([$id, $h[0], $h[1]]);
+    $inv->execute([$id, $h[2][0], $h[2][1], $h[2][2], $h[2][3]]);
+}
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'hms-a'), (11, 'hms-b')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2)');
+$pdo->exec(
+    'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 1), (10, 2), (10, 5), (11, 3), (11, 4)'
+);
+foreach (['_sitesInUse' => null, '_userSites' => [], '_unreadableSites' => [], '_catchAll' => []] as $prop => $value) {
+    FogTestHarness::setStatic('SiteScope', $prop, $value);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic('Authorization', '_permCache', [
+    1 => ['*'],
+    2 => ['hardwaremodel.view', 'hardwaremodel.edit', 'host.view', 'host.edit'],
+]);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
+
+$state = static function ($id) use ($pdo) {
+    $r = $pdo->query("SELECT `hostHardwareModelID`, `hostHardwareModelManual` FROM `hosts` WHERE `hostID` = $id")
+        ->fetch(\PDO::FETCH_NUM);
+
+    return [null === $r[0] ? null : (int)$r[0], (int)$r[1]];
+};
+/**
+ * Calls a sub of the page and returns its sent body.
+ */
+$call = static function ($method) {
+    efdRequest('hardwaremodel', '', []);
+    $GLOBALS['sub'] = 'list';
+    $page = new HmsPage();
+    try {
+        ob_start();
+        $page->$method();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+
+        return [$sent->status, $sent->body];
+    }
+
+    return [0, []];
+};
+$ids = static function (array $body) {
+    $out = array_map('intval', array_column((array)($body['data'] ?? []), 'id'));
+    sort($out);
+
+    return $out;
+};
+
+list($status, $body) = $call('getModelList');
+$count = (int)($body['data'][0]['hosts'] ?? -1);
+$t->check("model list: host count is 1 (host 1 only), got $count (status $status)", 200 === $status && 1 === $count);
+
+list($status, $body) = $call('getModelHosts');
+$t->check('model hosts: only host 1, got ' . json_encode($ids($body)), 200 === $status && [1] === $ids($body));
+
+list($status, $body) = $call('getUnassignedList');
+$t->check('unassigned: hosts 2 and 5, not host 4, got ' . json_encode($ids($body)), 200 === $status && [2, 5] === $ids($body));
+
+list($status, $body) = $call('applyrulesPost');
+$counts = (array)($body['counts'] ?? []);
+$t->check(
+    'apply: counts cover the in-scope hosts only, got ' . json_encode($counts) . " (status $status)",
+    200 === $status && [
+        'changed' => 1,
+        'unchanged' => 1,
+        'nomatch' => 1,
+        'ambiguous' => 0,
+    ] === $counts
+);
+$t->check('apply: host 5 got the model, got ' . json_encode($state(5)), [1, 0] === $state(5));
+$t->check('apply: out-of-scope host 4 is untouched, got ' . json_encode($state(4)), [null, 0] === $state(4));
+$t->check('apply: out-of-scope host 3 keeps its model, got ' . json_encode($state(3)), [1, 0] === $state(3));
+
+$t->finish();

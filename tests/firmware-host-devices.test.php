@@ -131,6 +131,8 @@ $db->responder = function ($sql, $params) use ($hosts, $inventory, $hostFirmware
                 'hostName' => $hosts[$id],
                 'iSysman' => $inventory[$id][0] ?? null,
                 'iSysproduct' => $inventory[$id][1] ?? null,
+                // The LEFT JOIN on hardwareModels: host 12 holds a model.
+                'hwmName' => 12 === $id ? 'OptiPlex 7090 family' : null,
                 'foGuids' => null,
                 'foVersion' => null,
             ];
@@ -200,6 +202,32 @@ $t->check(
     'the manufacturer, model, host name and report date come from their tables',
     'Dell Inc.' === $bios[0]['manufacturer'] && 'OptiPlex 7090' === $bios[0]['model']
         && 'dell-1' === $bios[0]['host'] && '2026-12-01 10:00:00' === $bios[0]['date']
+);
+
+// The Hardware model column (#2651): the model the host holds, empty for a
+// host with none, between Model and Installed in the table, and the offered
+// filter reads the column after it.
+$t->check(
+    'the hardware model comes from the join, empty for a host with none',
+    'OptiPlex 7090 family' === $bios[0]['hardwareModel'] && '' === $hp[0]['hardwareModel']
+);
+$sql = (string)file_get_contents($web . '/src/Util/FirmwareApproval.php');
+$t->check(
+    'the host devices query joins hardwareModels on the host model id',
+    false !== strpos($sql, "LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '")
+        && false !== strpos($sql, "'`hosts`.`hostHardwareModelID` '")
+);
+$fwPage = (string)file_get_contents($web . '/src/Pages/FirmwareManagement.php');
+$t->check(
+    'the Host devices table has the Hardware model header after Model',
+    1 === preg_match("/_\('Model'\),\s*_\('Hardware model'\)/", $fwPage)
+);
+$js = (string)file_get_contents($web . '/management/js/fog/firmware/fog.firmware.list.js');
+$t->check(
+    'the JS draws hardwareModel after model, and the offered filter reads data[7]',
+    1 === preg_match("/escaped\('model'\)[^;]*?escaped\('hardwareModel'\)/s", $js)
+        && false !== strpos($js, "data[7] !== ''")
+        && false === strpos($js, "data[6] !== ''")
 );
 
 // The release table: the same limit on the offer rows and the Hosts count.

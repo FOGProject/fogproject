@@ -12032,6 +12032,55 @@ class Route extends FOGBase
         }
     }
     /**
+     * The stored firmware policy of a hardware model, read before the body is
+     * applied, for _assertFirmwarePolicyOf().
+     *
+     * @param object $class     the entity, before the body is applied
+     * @param string $classname the lowercased class name
+     *
+     * @return string the stored policy; '' for another class
+     */
+    private static function _firmwarePolicyBefore($class, $classname)
+    {
+        return 'hardwaremodel' === $classname
+            ? (string)$class->get('firmwarePolicy')
+            : '';
+    }
+    /**
+     * Refuse a change of a hardware model's firmware policy without
+     * firmware.approve (#2651, ADR 0057).
+     *
+     * hardwaremodel.edit alone may rename a model or change its description,
+     * but a policy decides which firmware a host flashes, so changing it also
+     * needs firmware.approve. The check fires only when the value differs from
+     * the stored one, so a PUT that repeats the value passes. A create is
+     * compared with '' (use the global setting), so a create with '' needs
+     * nothing extra. The refusal is a 403 with a DENIED audit row, written by
+     * Authorization::assertPermission(). Other classes pass through.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param string $before    the value _firmwarePolicyBefore() read; '' on
+     *                          a create
+     *
+     * @throws \Exception code 403 when the value changed and the user lacks
+     *                    firmware.approve
+     *
+     * @return void
+     */
+    private static function _assertFirmwarePolicyOf($class, $classname, $before)
+    {
+        if ('hardwaremodel' !== $classname
+            || (string)$class->get('firmwarePolicy') === (string)$before
+        ) {
+            return;
+        }
+        Authorization::assertPermission(
+            'firmware.approve',
+            _('You do not have permission to change a firmware policy.')
+        );
+    }
+    /**
      * Refuse firmwareFirst on a type other than Deploy, or without tasktype.30.
      *
      * The one gate for every route that accepts the flag (#2457): the
@@ -12754,8 +12803,10 @@ class Route extends FOGBase
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
+            $policyBefore = self::_firmwarePolicyBefore($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledEditInScope(
                 $class,
@@ -13595,6 +13646,7 @@ class Route extends FOGBase
             self::_assertGrantIdsWhole($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
             self::_assertGroupGrantRowInScope($class, $classname);
@@ -18554,8 +18606,10 @@ class Route extends FOGBase
                 );
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                $policyBefore = self::_firmwarePolicyBefore($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                self::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
                 self::_assertScheduledEditInScope(
                     $copy,
@@ -18605,6 +18659,7 @@ class Route extends FOGBase
                         // PUT /{class}/{id}. GH-1950.
                         self::_assertEditName($c, $classname, $vars);
                         self::_assertTaskTypeOf($c, $classname);
+                        $policyBefore = self::_firmwarePolicyBefore($c, $classname);
                         self::_applyEditFields(
                             $c,
                             $classname,
@@ -18612,6 +18667,7 @@ class Route extends FOGBase
                             $vars
                         );
                         self::_assertTaskTypeOf($c, $classname);
+                        self::_assertFirmwarePolicyOf($c, $classname, $policyBefore);
                         self::_applyJoiningAssociations(
                             $c,
                             $classname,

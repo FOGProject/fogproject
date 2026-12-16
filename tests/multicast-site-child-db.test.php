@@ -47,6 +47,23 @@ use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 
 /**
+ * A Unix time as a session writer stores it: niceDate()'s storage zone, not
+ * PHP's date.timezone. A PHP-zone write read back in the storage zone puts
+ * the session hours off, and its window looks closed (or not yet open)
+ * anywhere but UTC.
+ *
+ * @param int $ts The Unix time.
+ *
+ * @return string
+ */
+function storeTime(int $ts): string
+{
+    return (new \DateTime('@' . $ts))
+        ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+        ->format('Y-m-d H:i:s');
+}
+
+/**
  * The site node and group objects childFor() takes, with no database row.
  *
  * @param int $nodeID  The node id.
@@ -182,7 +199,7 @@ $makeParent = static function (int $id) use ($pdo): void {
         'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msLogPath`, '
         . '`msImage`, `msState`, `msStartDateTime`, `msNFSGroupID`, `msMaxwait`, `msFamily`, '
         . '`msShutdown`) VALUES (?, ?, 63100, ?, 5, 1, ?, 1, 600, 4, 1)'
-    )->execute([$id, 'lab' . $id, 'win11', date('Y-m-d H:i:s')]);
+    )->execute([$id, 'lab' . $id, 'win11', storeTime(time())]);
     for ($i = 1; $i <= 4; $i++) {
         $task = $id * 100 + $i;
         $pdo->exec("INSERT INTO `tasks` VALUES ($task, $id)");
@@ -262,11 +279,11 @@ $t->check(
 $setting('FOG_MULTICAST_MAX_SESSIONS', '0');
 
 // The parent's window closed: no child.
-// PHP's clock, as the session's own start is written: the database clock can
-// be in another zone.
+// PHP's clock in the storage zone, as the session's own start is written: the
+// database clock can be in another zone.
 $pdo->exec(
     "UPDATE `multicastSessions` SET `msStartDateTime` = '"
-    . date('Y-m-d H:i:s', time() - 3600) . "' WHERE `msID` = 1"
+    . storeTime(time() - 3600) . "' WHERE `msID` = 1"
 );
 $closed = new MulticastSession(1);
 ob_start();
@@ -275,7 +292,7 @@ ob_end_clean();
 $t->check('past the parent\'s window no child is made', null === $none && 2 === count($childRows(1)));
 $pdo->exec(
     "UPDATE `multicastSessions` SET `msStartDateTime` = '"
-    . date('Y-m-d H:i:s') . "' WHERE `msID` = 1"
+    . storeTime(time()) . "' WHERE `msID` = 1"
 );
 
 // --- moveTask() ---------------------------------------------------------------

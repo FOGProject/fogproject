@@ -515,6 +515,13 @@ function cfxOverrides($table)
                 return 'CFPATTERN' . $k;
             },
         ],
+        // The firmware policy of a model is one of four values (ADR 0057),
+        // so a filler string is refused with 400.
+        'hardwareModels' => [
+            'hwmFirmwarePolicy' => static function ($k) {
+                return '';
+            },
+        ],
         'fileDeleteQueue' => [
             'fdqPathType' => static function ($k) {
                 return 0 === $k % 2 ? 'Image' : 'Snapin';

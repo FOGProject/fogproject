@@ -10,6 +10,18 @@ reports, `host.edit` sets the model of a host, and the new permission node
 This is unit 1 of #2651. Unit 2 (a firmware policy per model) is not decided
 here.
 
+## Amended 2026-12-15 — unit 2 closes the gap, and the retarget is cross-host
+
+[ADR 0057](0057-a-hardware-models-firmware-policy-only-tightens.md) decides the
+gap named under Consequences: a model's firmware policy only tightens.
+
+The Trust consequence below says a machine cannot choose a model for another
+host. That is not true with `FOG_HOST_IDENTIFY_SMBIOS` at `register`. The
+register-mode retarget in `service/inventory.php` lets one machine rewrite the
+strings of another host, and so that host's automatic model. Under ADR 0057
+the other host moves only between the global setting and a stricter model
+policy, never below the global setting.
+
 ## Context
 
 An administrator wants to say "these 40 machines are a T580" and act on the

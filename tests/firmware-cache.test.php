@@ -837,17 +837,22 @@ $t->check(
 $apN = 0;
 // One request: the answer of resolve() for a fresh CAB, under a mode, with
 // decision rows for it, for a task type.
-$probe = function (string $mode, array $states, int $type, array $over = [])
+$probe = function (string $mode, array $states, int $type, array $over = [], ?string $policy = null, int $manual = 0)
 use ($spy, $freshDir, $cacheFor, $cdn, $calls, &$apN) {
     $apN++;
     $name = "ap$apN.cab";
     $bytes = "approval body $apN";
     $sha = hash('sha256', $bytes);
     $spy->mode = $mode;
+    // 'firmwarePolicy' is the policy of the host's hardware model (#2651,
+    // ADR 0057), null for no model. 'manual' says the host was pinned; the
+    // policy read must not depend on it.
     $spy->state = [
         'hasTask' => true,
         'type' => $type,
         'state' => TaskState::getProgressState(),
+        'firmwarePolicy' => $policy,
+        'manual' => $manual,
     ];
     $spy->decisions = [];
     foreach ($states as $state) {
@@ -897,6 +902,30 @@ foreach ($cases as list($mode, $states, $served)) {
             0 === $fetches
         );
     }
+}
+// The firmware policy of the hardware model of the host (#2651, ADR 0057). It
+// only tightens, for a pinned host (manual 1) and an automatic one (manual 0)
+// alike: the manual flag is not read.
+foreach ([0, 1] as $manual) {
+    $kind = $manual ? 'a pinned host' : 'an automatic host';
+    list($got) = $probe('off', ['approved'], $fw, [], 'none', $manual);
+    $t->check("$kind, model policy none, setting off, approved: the CAB is refused (404)", null === $got);
+    list($got) = $probe('required', ['approved'], $fw, [], 'none', $manual);
+    $t->check("$kind, model policy none, setting required, approved: the CAB is refused (404)", null === $got);
+    list($got) = $probe('off', ['approved'], $fw, [], 'required', $manual);
+    $t->check("$kind, model policy required, setting off, approved: the CAB is served", null !== $got);
+    list($got) = $probe('off', [], $fw, [], 'required', $manual);
+    $t->check("$kind, model policy required, setting off, no decision: the CAB is refused", null === $got);
+    list($got) = $probe('required', ['approved'], $fw, [], 'off', $manual);
+    $t->check("$kind, model policy off, setting required, approved: the CAB is served", null !== $got);
+    list($got) = $probe('required', [], $fw, [], 'off', $manual);
+    $t->check("$kind, model policy off cannot loosen setting required: no decision, refused", null === $got);
+    list($got) = $probe('off', ['excluded'], $fw, [], 'off', $manual);
+    $t->check("$kind, an excluded CAB is refused at every level", null === $got);
+    list($got, $name) = $probe('off', [], $fw, [], 'bogus', $manual);
+    $t->check("$kind, an unknown policy reads as required: no decision, refused", null === $got);
+    list($got, $name) = $probe('off', ['excluded'], TaskType::DBX_UPDATE, [], 'none', $manual);
+    $t->check("$kind, policy none: a dbx task is still served (dbx is outside approval)", $name === $got);
 }
 // The decision must match the CAB name and the SHA-256 exactly.
 $resetQueries();

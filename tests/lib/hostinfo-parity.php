@@ -94,6 +94,7 @@ function parityScenario(array $taskType, array $host = [], array $task = [], arr
                     'task' => array_merge(
                         [
                             'id' => 1,
+                            'hostID' => 1,
                             'typeID' => $taskType['id'],
                             'tasktype' => $taskType,
                             'image' => parityImage(),

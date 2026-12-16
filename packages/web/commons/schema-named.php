@@ -151,6 +151,24 @@ return [
             },
         ],
         [
+            // The firmware policy of a hardware model (#2651 unit 2, ADR
+            // 0057). '' means use the global setting. The column is varchar,
+            // not enum: an ALTER can invert an enum index. The guard reads
+            // the column first, because the reconcile at step 290 may have
+            // added it from the manifest.
+            'id' => 'gh2651-model-firmware-policy',
+            'requires' => ['gh2651-hardware-models'],
+            'run' => function (): array {
+                if (DatabaseManager::getColumns('hardwareModels', 'hwmFirmwarePolicy')) {
+                    return [];
+                }
+                return [
+                    "ALTER TABLE `hardwareModels` "
+                    . "ADD COLUMN `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT ''",
+                ];
+            },
+        ],
+        [
             // #2892: a multicast session can run on a site node.
             //
             // msNodeID  the site node that sends the session. NULL keeps

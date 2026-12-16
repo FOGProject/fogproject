@@ -60,6 +60,11 @@ abstract class FOGPage extends FOGBase
      */
     const OVERVIEW_CHART_DAYS = 30;
     /**
+     * Core menu nodes that render at the top of the sidebar's Resources
+     * section instead of under a heading of the main menu.
+     */
+    const RESOURCE_NODES = ['apidocs'];
+    /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
      * lowers it to use a small chunk.
@@ -200,6 +205,7 @@ abstract class FOGPage extends FOGBase
         'software',
         'bundle',
         'regprofile',
+        'hardwaremodel',
         'plugin',
         'printer',
         'task',
@@ -575,13 +581,18 @@ abstract class FOGPage extends FOGBase
     /**
      * Creates the main menu items.
      *
-     * @param array $main     Items to set.
-     * @param array $hookMain Hook items to set.
+     * @param array $main      Items to set.
+     * @param array $hookMain  Hook items to set.
+     * @param string $resources Set to the core entries for the Resources
+     *                          section.
      *
      * @return string
      */
-    public static function buildMainMenuItems(&$main = '', &$hookMain = '')
-    {
+    public static function buildMainMenuItems(
+        &$main = '',
+        &$hookMain = '',
+        &$resources = ''
+    ) {
         global $node;
         global $sub;
         if (!self::$FOGUser->isValid() || strtolower($node) == 'schema') {
@@ -627,6 +638,12 @@ abstract class FOGPage extends FOGBase
             'regprofile' => [
                 _('Registration Profiles'),
                 'fas fa-clipboard-check'
+            ],
+            // Names a kind of machine from its inventory (#2651). Beside
+            // Registration Profiles, which also act on a host by what it is.
+            'hardwaremodel' => [
+                _('Hardware Models'),
+                'fas fa-laptop'
             ],
             'storagegroup' => [
                 _('Storage Groups'),
@@ -876,6 +893,12 @@ abstract class FOGPage extends FOGBase
          * See ADR 0034.
          */
 
+        // API Documentation heads the Resources section, beside the external
+        // links, so it leaves the sections here. Taken out after the
+        // permission filter, so it renders only for a user who may open it.
+        $resourceMenu = array_intersect_key($menu, array_flip(self::RESOURCE_NODES));
+        $menu = array_diff_key($menu, $resourceMenu);
+        $resources = self::_buildMenuStructure($resourceMenu, false);
         $main = self::_buildMenuStructure($menu);
         // hook_main keeps its own PLUGIN OPTIONS container (the plugin list
         // page swaps it over AJAX), so it gets no section headings.
@@ -1001,7 +1024,7 @@ abstract class FOGPage extends FOGBase
             ['label' => '', 'nodes' => ['home']],
             [
                 'label' => _('Inventory'),
-                'nodes' => ['host', 'group', 'task', 'regprofile'],
+                'nodes' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
             ],
             [
                 'label' => _('Imaging'),
@@ -1032,8 +1055,7 @@ abstract class FOGPage extends FOGBase
             [
                 'label' => _('Administration'),
                 'nodes' => [
-                    'about', 'user', 'usergroup', 'role', 'site', 'apidocs',
-                    'plugin',
+                    'about', 'user', 'usergroup', 'role', 'site', 'plugin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
@@ -1314,6 +1336,14 @@ abstract class FOGPage extends FOGBase
             case 'regprofile':
                 return ['list' => _('List All Registration Profiles'),
                         'add' => _('Create New Registration Profile')];
+            case 'hardwaremodel':
+                // Manufacturers and the unassigned hosts are pages of the
+                // catalog too (#2651). Every key resolves in
+                // Authorization::SUB_OVERRIDES.
+                return ['list' => _('List All Hardware Models'),
+                        'add' => _('Create New Hardware Model'),
+                        'manufacturers' => _('Manufacturers and Aliases'),
+                        'unassigned' => _('Hosts With No Model')];
             case 'role':
                 return ['list' => _('List All Roles'),
                         'add' => _('Create New Role')];
@@ -1764,6 +1794,12 @@ abstract class FOGPage extends FOGBase
             if (!Authorization::can($perm)) {
                 unset($menu[$subKey]);
             }
+        }
+
+        // The unassigned view lists hosts, so it also needs host.view
+        // (HardwareModelManagement::canSeeHosts()).
+        if ('hardwaremodel' === $node && !Authorization::can('host.view')) {
+            unset($menu['unassigned']);
         }
 
         $menu = self::pruneEmptyMenuSections($menu);

@@ -125,6 +125,40 @@ $t->check('create a model: 2xx and a row, got ' . $r['status'] . ' ' . substr($r
 $r = $call('POST', 'hardwaremodel', ['name' => 't580']);
 $t->check('a duplicate model name is 409, got ' . $r['status'], 409 === $r['status']);
 
+// --- the firmware policy (ADR 0057) --------------------------------------------
+$policy = static function () use ($one, $model) {
+    return $one('SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmID` = ?', [$model]);
+};
+$t->check('a new model holds the policy "" (use the global setting)', '' === $policy());
+$r = $call('GET', 'hardwaremodel/' . $model);
+$t->check(
+    'GET returns firmwarePolicy "", got ' . substr($r['body'], 0, 200),
+    $ok($r) && '' === ($r['json']['firmwarePolicy'] ?? null)
+);
+foreach (['none', 'required', 'off', ''] as $value) {
+    $r = $call('PUT', 'hardwaremodel/' . $model, ['firmwarePolicy' => $value]);
+    $t->check(
+        "PUT firmwarePolicy '$value': 2xx and stored, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $ok($r) && $value === $policy()
+    );
+}
+$call('PUT', 'hardwaremodel/' . $model, ['firmwarePolicy' => 'required']);
+$r = $call('GET', 'hardwaremodel/' . $model);
+$t->check('GET returns the stored policy required', 'required' === ($r['json']['firmwarePolicy'] ?? null));
+foreach (['bogus', 'None', ' none', 'disabled', 'notify'] as $value) {
+    $r = $call('PUT', 'hardwaremodel/' . $model, ['firmwarePolicy' => $value]);
+    $t->check(
+        "PUT firmwarePolicy '$value' is 400 and changes nothing, got " . $r['status'],
+        400 === $r['status'] && 'required' === $policy()
+    );
+}
+$r = $call('POST', 'hardwaremodel', ['name' => 'PolicyBogus', 'firmwarePolicy' => 'bogus']);
+$t->check(
+    'POST with a bogus firmwarePolicy is 400 and creates no row, got ' . $r['status'],
+    400 === $r['status'] && 0 === (int)$one('SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmName` = ?', ['PolicyBogus'])
+);
+$call('PUT', 'hardwaremodel/' . $model, ['firmwarePolicy' => '']);
+
 $rule = static function (array $over) use ($lenovo, $model) {
     return $over + [
         'modelID' => $model,

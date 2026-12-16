@@ -46,11 +46,12 @@ msgstr " | これはマスターノードではありません"
 msgid " | This is not the master node"
 msgstr " | これはマスターノードではありません"
 
-msgid " | Unable to find image path"
-msgstr " | イメージパスが見つかりません"
-
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
+msgstr ""
+
+#, php-format
+msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
 #, php-format
@@ -365,6 +366,10 @@ msgstr[0] "項目が見つかりません"
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "項目が見つかりません"
+
+#, php-format
+msgid "%d rule(s) still name this manufacturer. Delete or move them first."
+msgstr ""
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -975,6 +980,9 @@ msgstr "この名前のホストは既に存在します！"
 msgid "A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins."
 msgstr ""
 
+msgid "A host gets this model when its manufacturer string names the manufacturer of a rule and the rule matches the source. An Equals match beats the other modes. Two models that match at the same level give no model."
+msgstr ""
+
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
@@ -1035,6 +1043,10 @@ msgid "A machine client exchanges its client ID and secret for a short-lived Bea
 msgstr ""
 
 #, fuzzy
+msgid "A manufacturer already has this name."
+msgstr "この名前のユーザーは既に存在します"
+
+#, fuzzy
 msgid "A matching item already exists"
 msgstr "そのマッピングは既に存在します。"
 
@@ -1062,6 +1074,9 @@ msgstr "マイグレーション処理に失敗しました。プラグインは
 msgid "A missing name, a bad use count, or an expiry that is not in the future."
 msgstr "名前が未入力、使用回数が無効、または有効期限が未来の日付になっていません。"
 
+msgid "A model names a kind of machine. Rules over the inventory strings of a host give it a model when its inventory is read. Editing a rule changes no host until the inventory is read again or you press Apply rules now."
+msgstr ""
+
 msgid "A module already exists with this name!"
 msgstr "この名前のモジュールは既に存在します！"
 
@@ -1072,6 +1087,9 @@ msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
+msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
@@ -1130,14 +1148,24 @@ msgstr "ファイルまたはパスが存在しません"
 msgid "A permission name is required."
 msgstr "権限名は必須です。"
 
+#, fuzzy
+msgid "A person"
+msgstr "代理ログイン"
+
 msgid "A pinned entry needs a version."
 msgstr "固定した項目にはバージョンの指定が必要です。"
+
+msgid "A plain text, with no wildcard character. Letter case and extra spaces do not matter. A mode other than Equals needs at least 4 characters."
+msgstr ""
 
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
 msgstr "プラグインは、このサーバー上で実行される PHP コードです。信頼できるものだけをアップロードしてください。アーカイブの内容を確認して承認するまで、インストールは行われません。"
 
 msgid "A port must be specified"
 msgstr "ポートの指定は必須です"
+
+msgid "A prefix, suffix or contains pattern needs at least 4 characters."
+msgstr ""
 
 msgid "A printer already exists with this name!"
 msgstr "この名前のプリンターは既に存在します！"
@@ -1629,6 +1657,10 @@ msgstr "実行中のタスク"
 msgid "Active at 5 minutes or more"
 msgstr "5 分以上アクティブ"
 
+#, fuzzy
+msgid "Active tasks"
+msgstr "実行中のタスク"
+
 msgid "Activity"
 msgstr "アクティビティ"
 
@@ -1669,11 +1701,31 @@ msgid "Add a Server Name"
 msgstr "LDAP サーバー名"
 
 #, fuzzy
+msgid "Add a manufacturer"
+msgstr "ケース製造元"
+
+#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
+#, fuzzy
+msgid "Add a rule"
+msgstr "新しいルールを追加"
+
+#, fuzzy
+msgid "Add alias"
+msgstr "スナップインを追加"
+
+#, fuzzy
+msgid "Add alias failed!"
+msgstr "イメージの追加に失敗しました！"
+
 msgid "Add an address range before you enable this scope."
 msgstr ""
+
+#, fuzzy
+msgid "Add an alias"
+msgstr "スナップインを追加"
 
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
@@ -1694,6 +1746,10 @@ msgstr "追加に失敗しました"
 msgid "Add group failed!"
 msgstr "グループの追加に失敗しました！"
 
+#, fuzzy
+msgid "Add hardware model failed!"
+msgstr "ストレージノードの追加に失敗しました！"
+
 msgid "Add host failed!"
 msgstr "ホストの追加に失敗しました！"
 
@@ -1702,6 +1758,14 @@ msgstr "イメージの追加に失敗しました！"
 
 msgid "Add location failed!"
 msgstr "ロケーションの追加に失敗しました！"
+
+#, fuzzy
+msgid "Add manufacturer"
+msgstr "製造元"
+
+#, fuzzy
+msgid "Add manufacturer failed!"
+msgstr "ユーザーの追加に失敗しました！"
 
 msgid "Add menu failed!"
 msgstr "メニューの追加に失敗しました！"
@@ -1739,6 +1803,14 @@ msgid "Add reservation"
 msgstr "ユーザーを追加"
 
 msgid "Add role failed!"
+msgstr "ロールの追加に失敗しました！"
+
+#, fuzzy
+msgid "Add rule"
+msgstr "ルールを追加"
+
+#, fuzzy
+msgid "Add rule failed!"
 msgstr "ロールの追加に失敗しました！"
 
 #, fuzzy
@@ -1836,6 +1908,10 @@ msgstr "アドレス"
 
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
+
+#, fuzzy
+msgid "Administration"
+msgstr "管理者"
 
 msgid "Administrative actions"
 msgstr "管理操作"
@@ -1951,6 +2027,30 @@ msgstr "Ago はブール値である必要があります"
 msgid "Alias"
 msgstr ""
 
+#, fuzzy
+msgid "Alias Create Fail"
+msgstr "ホストの作成に失敗しました"
+
+#, fuzzy
+msgid "Alias Create Success"
+msgstr "ホストを作成しました"
+
+#, fuzzy
+msgid "Alias Delete Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Alias Delete Success"
+msgstr "削除しました"
+
+#, fuzzy
+msgid "Alias added!"
+msgstr "ホストを追加しました！"
+
+#, fuzzy
+msgid "Alias removed!"
+msgstr "削除済み"
+
 msgid "Aliases"
 msgstr ""
 
@@ -1963,6 +2063,10 @@ msgstr "すべての %s"
 
 msgid "All Boot Menu Items"
 msgstr "すべてのブートメニュー項目"
+
+#, fuzzy
+msgid "All Hardware Models"
+msgstr "ハードディスクモデル"
 
 msgid "All Hosts"
 msgstr "すべてのホスト"
@@ -2141,6 +2245,10 @@ msgstr "MAC アドレスは必須です！"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "An alias already uses this name."
+msgstr "この名前のイメージは既に存在します！"
+
 msgid "An alias cannot point at itself."
 msgstr ""
 
@@ -2252,6 +2360,14 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another manufacturer has this name."
+msgstr "個人設定を保存しました。"
+
+#, fuzzy
+msgid "Another multicast session is being created. Try again."
+msgstr "これ以上参加できません"
+
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
@@ -2334,6 +2450,20 @@ msgstr "「expand」方式を使用する LDAP サーバーに適用されます
 #, fuzzy
 msgid "Apply"
 msgstr "アプリケーション"
+
+#, fuzzy
+msgid "Apply Rules Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Apply Rules Success"
+msgstr "アクセス"
+
+msgid "Apply rules now"
+msgstr ""
+
+msgid "Apply rules now needs the permission to edit hardware models and the permission to edit hosts."
+msgstr ""
 
 #, fuzzy
 msgid "Applying"
@@ -2704,6 +2834,14 @@ msgstr "ホストを更新しました"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Automatic (now: %s)"
+msgstr "自動的に"
+
+#, php-format
+msgid "Automatic (now: none, %s)"
+msgstr ""
+
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
@@ -2790,6 +2928,10 @@ msgstr ""
 
 msgid "Blocked"
 msgstr ""
+
+#, fuzzy
+msgid "Board product name"
+msgstr "マザーボード製品名"
 
 #, fuzzy
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
@@ -3441,6 +3583,14 @@ msgid "Choose a group."
 msgstr "イメージをストレージグループへ"
 
 #, fuzzy
+msgid "Choose a hardware model first."
+msgstr "ユーザーを選択してください"
+
+#, fuzzy
+msgid "Choose a manufacturer first."
+msgstr "ケース製造元"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "ユーザーを選択してください"
 
@@ -3862,6 +4012,9 @@ msgstr "実行履歴"
 msgid "Consecutive Dead"
 msgstr ""
 
+msgid "Contains"
+msgstr ""
+
 msgid "Converged"
 msgstr "収束済み"
 
@@ -4155,6 +4308,10 @@ msgstr "新しいドメインを作成"
 msgid "Create New Group"
 msgstr "新しいグループを作成"
 
+#, fuzzy
+msgid "Create New Hardware Model"
+msgstr "新しいストレージノードを作成"
+
 msgid "Create New Hello World"
 msgstr "新しい Hello World を作成"
 
@@ -4296,6 +4453,10 @@ msgstr "新しいセッションタスクを作成"
 
 msgid "Create new tasking"
 msgstr "新しいタスクを作成"
+
+#, fuzzy
+msgid "Create rule"
+msgstr "ルールを作成しますか？"
 
 msgid "Create task form fail"
 msgstr "タスク作成フォームの処理に失敗しました"
@@ -4690,6 +4851,10 @@ msgid "Delete generation {generation} of this image? It cannot be restored after
 msgstr ""
 
 #, fuzzy
+msgid "Delete manufacturer failed!"
+msgstr "ドメインの更新に失敗しました！"
+
+#, fuzzy
 msgid "Delete permanently"
 msgstr "削除に失敗しました"
 
@@ -4714,6 +4879,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "この操作は元に戻せません。"
+
+msgid "Delete this manufacturer and its aliases?"
+msgstr ""
 
 msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
@@ -5274,6 +5442,9 @@ msgstr "エンドポイントへのログイン"
 msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
 msgstr ""
 
+msgid "Ends with"
+msgstr ""
+
 msgid "Enforce - firmware identity wins"
 msgstr "強制適用（ファームウェアの識別情報を優先）"
 
@@ -5327,6 +5498,9 @@ msgstr ""
 
 msgid "Entry Type"
 msgstr "エントリタイプ"
+
+msgid "Equals"
+msgstr ""
 
 msgid "Equivalent to storing an empty value."
 msgstr "空の値を保存することと同じです。"
@@ -6779,11 +6953,70 @@ msgstr "ハードディスクシリアル番号"
 msgid "Hardware Information"
 msgstr "ハードウェア情報"
 
+#, fuzzy
+msgid "Hardware Model Create Fail"
+msgstr "ストレージノードの作成に失敗しました"
+
+#, fuzzy
+msgid "Hardware Model Create Success"
+msgstr "ストレージノードを作成しました"
+
+#, fuzzy
+msgid "Hardware Model Management"
+msgstr "ストレージノード管理"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Fail"
+msgstr "モジュールの作成に失敗しました"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Success"
+msgstr "モジュールを作成しました"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Fail"
+msgstr "モジュールの作成に失敗しました"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Success"
+msgstr "モジュールを作成しました"
+
+#, fuzzy
+msgid "Hardware Model Update Fail"
+msgstr "ストレージノードの更新に失敗しました"
+
+#, fuzzy
+msgid "Hardware Model Update Success"
+msgstr "ストレージノードを更新しました"
+
+#, fuzzy
+msgid "Hardware Models"
+msgstr "ハードディスクモデル"
+
+msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
+msgstr ""
+
 msgid "Hardware Report"
 msgstr "ハードウェアレポート"
 
 msgid "Hardware facts, sent only when the agent's own content hash for them moved or the server asked. Absent means nothing new, never nothing there."
 msgstr "ハードウェア情報は、エージェントが保持する内容のハッシュ値が変化した場合、またはサーバーから要求された場合にのみ送信されます。情報が含まれていない場合は更新がないことを意味し、ハードウェア情報自体が存在しないという意味ではありません。"
+
+#, fuzzy
+msgid "Hardware model"
+msgstr "ハードディスクモデル"
+
+#, fuzzy
+msgid "Hardware model added!"
+msgstr "ストレージノードを追加しました！"
+
+#, fuzzy
+msgid "Hardware model update failed!"
+msgstr "ソフトウェアの更新に失敗しました！"
+
+#, fuzzy
+msgid "Hardware model updated!"
+msgstr "ストレージノードを更新しました！"
 
 msgid "Hash"
 msgstr "ハッシュ"
@@ -7112,12 +7345,19 @@ msgid "Hosts Assigned"
 msgstr "割り当て済みホスト"
 
 #, fuzzy
+msgid "Hosts Fail"
+msgstr "ホストのみ"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "システム概要"
 
 #, fuzzy
 msgid "Hosts Targeted"
 msgstr "割り当て済みホスト"
+
+msgid "Hosts With No Model"
+msgstr ""
 
 msgid "Hosts and images"
 msgstr "ホストとイメージ"
@@ -7162,6 +7402,10 @@ msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr "プリンター管理が有効なホストと、各ホストが最後に報告した状態を表示します。「不足」と表示されたプリンターは割り当て済みですが、そのホストには存在しません。"
+
+#, fuzzy
+msgid "Hosts with this model"
+msgstr "このグループと"
 
 msgid "Hosts:"
 msgstr "ホスト:"
@@ -7893,6 +8137,10 @@ msgstr "無限スクロール"
 msgid "Information"
 msgstr "情報"
 
+#, fuzzy
+msgid "Infrastructure"
+msgstr "製造元"
+
 msgid "Inherit"
 msgstr ""
 
@@ -8274,6 +8522,9 @@ msgstr "通常、その領域で必要とされるフィールドに基づいて
 
 #, php-format
 msgid "Item %s: %s"
+msgstr ""
+
+msgid "Its site node was deleted, so no node will send this session."
 msgstr ""
 
 msgid "Join"
@@ -8825,6 +9076,10 @@ msgstr "すべてのモジュールを一覧表示"
 msgid "List All Groups"
 msgstr "すべてのグループを一覧表示"
 
+#, fuzzy
+msgid "List All Hardware Models"
+msgstr "すべてのストレージノードを一覧表示"
+
 msgid "List All Hosts"
 msgstr "すべてのホストを一覧表示"
 
@@ -8927,6 +9182,10 @@ msgstr "一覧"
 
 msgid "Listening on"
 msgstr ""
+
+#, fuzzy
+msgid "Listing hosts needs the permission to view hosts."
+msgstr "API トークンを表示する権限がありません。"
 
 msgid "Lists"
 msgstr "一覧"
@@ -9116,9 +9375,6 @@ msgstr "MAC アドレスの更新に失敗しました"
 msgid "MAC or DUID"
 msgstr ""
 
-msgid "MAIN NAVIGATION"
-msgstr "メインナビゲーション"
-
 msgid "MSI -- Network Installer"
 msgstr "MSI -- ネットワークインストーラー"
 
@@ -9140,6 +9396,10 @@ msgstr "PXE ブートするマシンは、この問題を自身で修正でき�
 #, fuzzy
 msgid "Mail command"
 msgstr "スナップインコマンド"
+
+#, fuzzy
+msgid "Main Navigation"
+msgstr "メインナビゲーション"
 
 msgid "Main navigation"
 msgstr "メインナビゲーション"
@@ -9200,7 +9460,51 @@ msgstr "管理ログイン"
 msgid "Manufacturer"
 msgstr "製造元"
 
+#, fuzzy
+msgid "Manufacturer Create Fail"
+msgstr "プリンターの作成に失敗しました"
+
+#, fuzzy
+msgid "Manufacturer Create Success"
+msgstr "プリンターを作成しました"
+
+#, fuzzy
+msgid "Manufacturer Delete Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Manufacturer Delete Success"
+msgstr "削除しました"
+
+#, fuzzy
+msgid "Manufacturer Update Fail"
+msgstr "メニューの更新に失敗しました"
+
+#, fuzzy
+msgid "Manufacturer Update Success"
+msgstr "メニューを更新しました"
+
+#, fuzzy
+msgid "Manufacturer added!"
+msgstr "製造元"
+
+#, fuzzy
+msgid "Manufacturer deleted!"
+msgstr "製造元"
+
+#, fuzzy
+msgid "Manufacturer string"
+msgstr "製造元"
+
+#, fuzzy
+msgid "Manufacturer updated!"
+msgstr "製造元"
+
 msgid "Manufacturers"
+msgstr "製造元"
+
+#, fuzzy
+msgid "Manufacturers and Aliases"
 msgstr "製造元"
 
 msgid "Mark selected client ignore"
@@ -9407,6 +9711,10 @@ msgstr "モード"
 msgid "Model"
 msgstr "モデル"
 
+#, fuzzy
+msgid "Model set by"
+msgstr "モデル"
+
 msgid "Models"
 msgstr "モデル"
 
@@ -9549,6 +9857,14 @@ msgstr "マルチキャストセッション"
 #, fuzzy
 msgid "Multicast session"
 msgstr "マルチキャストセッション"
+
+#, php-format
+msgid "Multicast session %d: no site child for node %d (%s); the host stays in the session"
+msgstr ""
+
+#, php-format
+msgid "Multicast session %d: the site child for node %d is busy; the host stays in the session"
+msgstr ""
 
 msgid "Multicast sessions"
 msgstr "マルチキャストセッション"
@@ -9831,6 +10147,10 @@ msgstr ""
 msgid "No active task found for this host"
 msgstr "このホストに実行中のタスクが見つかりません"
 
+#, fuzzy
+msgid "No active tasks"
+msgstr "実行中のタスク"
+
 msgid "No active tasks to cancel for this group"
 msgstr "このグループにはキャンセルできる実行中のタスクがありません"
 
@@ -9848,6 +10168,9 @@ msgstr "エージェント"
 #, fuzzy
 msgid "No agent has reported a version yet."
 msgstr "このグループにはまだホストが関連付けられていません"
+
+msgid "No aliases"
+msgstr ""
 
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
@@ -11265,9 +11588,6 @@ msgstr "API"
 msgid "PKI"
 msgstr "API"
 
-msgid "PLUGIN OPTIONS"
-msgstr "プラグインオプション"
-
 msgid "POST on this collection answers 405 `request.method_not_allowed` with `Allow: GET, HEAD`. Create a task through POST /api/v1/host/{id}/task or POST /api/v1/group/{id}/task."
 msgstr ""
 
@@ -11396,6 +11716,9 @@ msgstr "パスは利用できません"
 
 msgid "Path not allowed"
 msgstr "パスは許可されていません"
+
+msgid "Pattern"
+msgstr ""
 
 msgid "Pause Reload"
 msgstr "再読み込みを一時停止"
@@ -11705,6 +12028,10 @@ msgstr "プラグイン管理"
 
 msgid "Plugin Name"
 msgstr "プラグイン名"
+
+#, fuzzy
+msgid "Plugin Options"
+msgstr "デバッグオプション"
 
 msgid "Plugin Runner"
 msgstr "プラグイン実行サービス"
@@ -12224,9 +12551,6 @@ msgstr ""
 msgid "Quick tasks"
 msgstr "クイックタスク"
 
-msgid "RESOURCES"
-msgstr "リソース"
-
 msgid "REST API reference"
 msgstr "REST API リファレンス"
 
@@ -12586,6 +12910,10 @@ msgstr "MAC アドレスを削除"
 msgid "Remove agent seat"
 msgstr "イメージを削除"
 
+#, fuzzy
+msgid "Remove alias failed!"
+msgstr "削除に失敗しました"
+
 msgid "Remove an agent seat of a host"
 msgstr ""
 
@@ -12613,6 +12941,10 @@ msgstr "削除 "
 msgid "Remove password"
 msgstr "パスワードを表示"
 
+#, fuzzy
+msgid "Remove rule failed!"
+msgstr "削除に失敗しました"
+
 msgid "Remove selected"
 msgstr "選択した項目を削除"
 
@@ -12627,6 +12959,13 @@ msgstr ""
 #, fuzzy
 msgid "Remove the node key"
 msgstr "削除 "
+
+#, fuzzy
+msgid "Remove this alias?"
+msgstr "スナップインを削除"
+
+msgid "Remove this rule? Hosts keep their model until the rules run again."
+msgstr ""
 
 msgid "Removed"
 msgstr "削除済み"
@@ -12683,11 +13022,19 @@ msgstr "このグループを削除すると、管理者権限を持つユーザ
 msgid "Removing this role would leave no user with administrator access."
 msgstr "このロールを削除すると、管理者権限を持つユーザーがいなくなります。"
 
+#, fuzzy
+msgid "Rename"
+msgstr "ユーザー名"
+
 msgid "Rename a filter, or change who it is shared with"
 msgstr "フィルターの名前または共有先を変更"
 
 msgid "Rename or remove one of them."
 msgstr "いずれかの名前を変更するか、削除してください。"
+
+#, fuzzy
+msgid "Rename the manufacturer"
+msgstr "ケース製造元"
 
 #. translators: %d is a count of roles
 #, php-format
@@ -12854,6 +13201,10 @@ msgstr "トークンをリセット"
 
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
 msgstr "暗号化データのリセットは、FOG クライアントを再インストールした場合、またはデバッガーを使用している場合にのみ行ってください"
+
+#, fuzzy
+msgid "Resources"
+msgstr "ソース"
 
 msgid "Response"
 msgstr ""
@@ -13213,6 +13564,18 @@ msgstr ""
 msgid "Rows whose id is in a range"
 msgstr ""
 
+#, fuzzy
+msgid "Rule added!"
+msgstr "ロールを追加しました！"
+
+#, fuzzy
+msgid "Rule removed!"
+msgstr "ルート CA 証明書を削除しました"
+
+#, fuzzy
+msgid "Rules"
+msgstr "ルールを追加"
+
 msgid "Run History"
 msgstr "実行履歴"
 
@@ -13235,6 +13598,9 @@ msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
+msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
 
 #, fuzzy
@@ -13948,6 +14314,10 @@ msgid "Session %d"
 msgstr "セッション ID"
 
 #, php-format
+msgid "Session %d (%s): unable to find the image path %s; skipping"
+msgstr ""
+
+#, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
 
@@ -14268,6 +14638,10 @@ msgid "Site added!"
 msgstr "サイトを追加しました！"
 
 msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
+
+#, php-format
+msgid "Site node %s has not started this session. Either FOGMulticastManager is not running on it, or the image is missing on it. Check its log."
 msgstr ""
 
 #, fuzzy
@@ -14745,6 +15119,10 @@ msgid "Starting now. %d host that had not joined was canceled."
 msgid_plural "Starting now. %d hosts that had not joined were canceled."
 msgstr[0] ""
 
+#, fuzzy
+msgid "Starts with"
+msgstr "開始時刻"
+
 msgid "State"
 msgstr "状態"
 
@@ -15179,6 +15557,14 @@ msgid "System Uptime"
 msgstr "システム稼働時間"
 
 msgid "System Version"
+msgstr "システムバージョン"
+
+#, fuzzy
+msgid "System product"
+msgstr "システム製品"
+
+#, fuzzy
+msgid "System version"
 msgstr "システムバージョン"
 
 msgid "TCP/IP Port Printer"
@@ -15906,6 +16292,18 @@ msgstr "%s を削除できませんでした。"
 msgid "The agent speaks a protocol this server does not."
 msgstr "このエージェントは、サーバーが対応していない通信プロトコルを使用しています。"
 
+#, fuzzy
+msgid "The alias does not exist."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "The alias is empty."
+msgstr "空です"
+
+#, fuzzy
+msgid "The alias is longer than 250 characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 #, fuzzy, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
@@ -16059,6 +16457,10 @@ msgstr "証明書が拒否されました"
 #, fuzzy
 msgid "The change could not be saved."
 msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The change failed. See the server log."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -16313,6 +16715,9 @@ msgstr "呼び出し元から参照可能なフィルター。"
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
+msgid "The firmware policy must be empty, off, required or none."
+msgstr ""
+
 msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -16369,6 +16774,10 @@ msgstr "グループ名は必須です！"
 
 msgid "The grid key."
 msgstr "グリッドキー。"
+
+#, fuzzy
+msgid "The hardware model does not exist."
+msgstr "ファイルが存在しません"
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -16753,6 +17162,10 @@ msgstr "インポートに失敗しました！"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, fuzzy
+msgid "The manufacturer does not exist."
+msgstr "ファイルが存在しません"
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -16772,6 +17185,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
+
+msgid "The mode must be exact, prefix, suffix or contains."
+msgstr ""
 
 #, fuzzy
 msgid "The most VLANs are already defined."
@@ -16800,6 +17216,17 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 #, fuzzy
 msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
+
+#, fuzzy
+msgid "The name is empty."
+msgstr "空です"
+
+#, fuzzy
+msgid "The name is longer than 250 characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
+msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
@@ -17044,6 +17471,14 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The path requested is already in use by another image!"
 msgstr "要求されたパスは既に別のイメージで使用されています！"
 
+#, fuzzy
+msgid "The pattern is empty."
+msgstr "空です"
+
+#, fuzzy
+msgid "The pattern is longer than 250 characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
 
@@ -17258,6 +17693,10 @@ msgstr "ホストは既に存在しません"
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
+
+#, fuzzy
+msgid "The rule does not exist."
+msgstr "ファイルが存在しません"
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr ""
@@ -17556,6 +17995,9 @@ msgstr "このサーバーはマスターノードではありません"
 #, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "このイメージに割り当てられたストレージグループがありません"
+
+msgid "The source must be sysproduct, sysversion or mbproductname."
+msgstr ""
 
 #, fuzzy
 msgid "The source no longer lists this image."
@@ -17914,6 +18356,9 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr "これらの設定は、次回のインストーラー実行時の動作を決定します。インストーラーを再実行するまで変更は反映されません。このページでは設定内容を記録するだけで、Web サーバーの設定ファイルを書き換えたり、証明書を再発行したりはしません。"
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -19253,6 +19698,10 @@ msgstr "%s を更新"
 msgid "Update firmware first"
 msgstr "%s を更新"
 
+#, fuzzy
+msgid "Update manufacturer failed!"
+msgstr "タスク状態の更新に失敗しました！"
+
 msgid "Update not required"
 msgstr "更新は不要です"
 
@@ -19369,9 +19818,6 @@ msgstr "ユーザー API を有効化"
 
 msgid "User API Token"
 msgstr "ユーザー API トークン"
-
-msgid "User Administration"
-msgstr "ユーザー管理"
 
 msgid "User Association"
 msgstr "ユーザーの関連付け"
@@ -19612,6 +20058,10 @@ msgstr "バージョン"
 
 msgid "View"
 msgstr "表示"
+
+#, fuzzy
+msgid "View all tasks"
+msgstr "すべての電源管理タスクを削除しますか？"
 
 msgid "WOL Broadcast Management"
 msgstr "WOL ブロードキャスト管理"
@@ -19884,6 +20334,10 @@ msgstr "フィルターの共有先として指定できる相手"
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr "保留理由: unknown-host、known-host-no-agent、rebind、identity-conflict、reissue。"
 
+#, fuzzy
+msgid "Why no model"
+msgstr "メーカーとモデル"
+
 msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -20066,6 +20520,10 @@ msgstr "LDAP グループの関連付けを変更する権限がありません�
 #, fuzzy
 msgid "You do not have permission to change OAuth clients."
 msgstr "API トークンを変更する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to change a firmware policy."
+msgstr "ブートファイルを変更する権限がありません。"
 
 msgid "You do not have permission to change boot files."
 msgstr "ブートファイルを変更する権限がありません。"
@@ -20287,6 +20745,10 @@ msgstr ""
 
 msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
+
+#, fuzzy
+msgid "a rule matches"
+msgstr "グループ別の一致結果。"
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "サービスアカウント: API トークンを保持できますが、この画面にはサインインできません"
@@ -20893,6 +21355,10 @@ msgstr "まもなく"
 msgid "month"
 msgstr "月"
 
+#, fuzzy
+msgid "more not shown"
+msgstr "ブートファイル"
+
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
@@ -20978,6 +21444,10 @@ msgstr "サーバーから応答がありません"
 
 msgid "no row id after save"
 msgstr "保存後に行 ID が取得できませんでした"
+
+#, fuzzy
+msgid "no rule matches"
+msgstr "グループ別の一致結果。"
 
 msgid "nodes containing this image"
 msgstr "このイメージを保持しているノード"
@@ -21149,6 +21619,10 @@ msgstr "行"
 msgid "row(s) converted from 0 to NULL"
 msgstr "0 から NULL に変換された行"
 
+#, fuzzy
+msgid "rules of more than one model match"
+msgstr "%s には複数のホストが必要です"
+
 msgid "same contents as"
 msgstr "次と同じ内容"
 
@@ -21294,9 +21768,16 @@ msgstr "利用可能な場合はホストに設定されたロケーション"
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr "次のものとともに使用される Initrd（初期 RAM ディスク）"
 
+#, fuzzy
+msgid "the inventory is blank"
+msgstr "ユーザー名が空欄です"
+
 #, php-format
 msgid "the local login form stays available at %s"
 msgstr "ローカルログインフォームは %s で引き続き利用できます"
+
+msgid "the manufacturer is not in the catalog"
+msgstr ""
 
 #. translators: %d is a number of storage
 #. groups
@@ -21499,6 +21980,9 @@ msgstr[0] "数値ではありません"
 #~ msgid " to login"
 #~ msgstr " ログインするには"
 
+#~ msgid " | Unable to find image path"
+#~ msgstr " | イメージパスが見つかりません"
+
 #~ msgid "$_POST variable is empty, check apache error log."
 #~ msgstr "$_POST 変数が空です。Apache のエラーログを確認してください。"
 
@@ -21598,12 +22082,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Add Hosts"
 #~ msgstr "ホストを追加"
 
-#~ msgid "Add Rules"
-#~ msgstr "ルールを追加"
-
-#~ msgid "Add Snapins"
-#~ msgstr "スナップインを追加"
-
 #~ msgid "Add Storage Group"
 #~ msgstr "ストレージグループを追加"
 
@@ -21625,10 +22103,6 @@ msgstr[0] "数値ではありません"
 #, php-format
 #~ msgid "Add new role"
 #~ msgstr "新しいロールを追加"
-
-#, php-format
-#~ msgid "Add new rule"
-#~ msgstr "新しいルールを追加"
 
 #~ msgid "Additional MACs"
 #~ msgstr "追加 MAC アドレス"
@@ -21817,9 +22291,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
-#~ msgid "Create Rule?"
-#~ msgstr "ルールを作成しますか？"
-
 #~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
 #~ msgstr "クロスプラットフォームに対応し、より安全かつ高速で、サーバーへの負荷も軽減されます。特に多数のホストを管理する組織で効果的です"
 
@@ -21885,9 +22356,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Delete Selected MACs"
 #~ msgstr "選択した MAC アドレスを削除"
-
-#~ msgid "Delete all PM tasks?"
-#~ msgstr "すべての電源管理タスクを削除しますか？"
 
 #~ msgid "Delete hosts within"
 #~ msgstr "含まれるホストを削除"
@@ -22737,6 +23205,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "MAC address is already in use by another host"
 #~ msgstr "この MAC アドレスは別のホストで既に使用されています"
 
+#~ msgid "MAIN NAVIGATION"
+#~ msgstr "メインナビゲーション"
+
 #~ msgid "MB Asset"
 #~ msgstr "マザーボード資産タグ"
 
@@ -23064,6 +23535,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "PC Check-out Agreement"
 #~ msgstr "PC 貸出同意書"
 
+#~ msgid "PLUGIN OPTIONS"
+#~ msgstr "プラグインオプション"
+
 #~ msgid "Partclone"
 #~ msgstr "Partclone"
 
@@ -23190,6 +23664,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Quick"
 #~ msgstr "クイック"
 
+#~ msgid "RESOURCES"
+#~ msgstr "リソース"
+
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
@@ -23225,9 +23702,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Remove selected users"
 #~ msgstr "選択したユーザーを削除"
-
-#~ msgid "Remove snapins"
-#~ msgstr "スナップインを削除"
 
 #~ msgid "Replay from journal"
 #~ msgstr "ジャーナルから再実行"
@@ -23747,9 +24221,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Update module configurations"
 #~ msgstr "モジュール設定を更新"
 
-#~ msgid "Update task state failed!"
-#~ msgstr "タスク状態の更新に失敗しました！"
-
 #~ msgid "Update/Remove Storage Groups"
 #~ msgstr "ストレージグループの更新/削除"
 
@@ -23781,6 +24252,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "User Access Control"
 #~ msgstr "ユーザーアクセス制御"
+
+#~ msgid "User Administration"
+#~ msgstr "ユーザー管理"
 
 #~ msgid "User Already Exists"
 #~ msgstr "ユーザーは既に存在します"

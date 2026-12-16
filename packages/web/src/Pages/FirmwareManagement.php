@@ -136,6 +136,7 @@ class FirmwareManagement extends FOGPage
                 _('Host'),
                 _('Manufacturer'),
                 _('Model'),
+                _('Hardware model'),
                 _('Device'),
                 _('Vendor'),
                 _('Installed'),

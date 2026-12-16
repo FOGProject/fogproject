@@ -72,6 +72,26 @@ class FirmwareApproval extends FOGBase
      */
     const MODES = [self::OFF, self::REQUIRED];
     /**
+     * Policy of a hardware model: inventory only, nothing is flashed
+     * (#2651, ADR 0057). It is stricter than `required`.
+     *
+     * @var string
+     */
+    const NONE = 'none';
+    /**
+     * The values a hardware model's firmware policy may hold. '' means use
+     * the global setting.
+     *
+     * @var array
+     */
+    const POLICIES = ['', self::OFF, self::REQUIRED, self::NONE];
+    /**
+     * How strict each level is. The stricter of two levels wins.
+     *
+     * @var array
+     */
+    const RANK = [self::OFF => 0, self::REQUIRED => 1, self::NONE => 2];
+    /**
      * The decision states.
      *
      * @var string
@@ -137,6 +157,68 @@ class FirmwareApproval extends FOGBase
     {
         $value = strtolower(trim((string)self::getSetting(self::SETTING)));
         return self::OFF === $value ? self::OFF : self::REQUIRED;
+    }
+    /**
+     * The effective mode of a host: the stricter of the global mode and the
+     * firmware policy of its hardware model (#2651, ADR 0057).
+     *
+     * A model policy only tightens. '' means use the global mode. Any other
+     * value that is not a policy reads as required, so a bad value fails
+     * closed. A stored policy looser than the global mode has no effect.
+     * The result is computed here, on each call, and never stored.
+     *
+     * @param string $global the mode() value
+     * @param string $policy the stored hwmFirmwarePolicy
+     *
+     * @return string OFF, REQUIRED or NONE
+     */
+    public static function effectiveMode(string $global, string $policy): string
+    {
+        $global = isset(self::RANK[$global]) ? $global : self::REQUIRED;
+        if ('' === $policy) {
+            return $global;
+        }
+        if (!isset(self::RANK[$policy])) {
+            $policy = self::REQUIRED;
+        }
+        return self::RANK[$policy] > self::RANK[$global] ? $policy : $global;
+    }
+    /**
+     * The effective mode of one host, read now.
+     *
+     * One SELECT joins the host to its model. No host and no model give the
+     * global mode. Any read error gives REQUIRED. The manual flag of the
+     * host is not read: a machine that reports the strings of a model gets
+     * the model's policy, and the policy cannot loosen the global mode.
+     *
+     * @param int $hostID the host id
+     *
+     * @return string OFF, REQUIRED or NONE
+     */
+    public static function modeForHost(int $hostID): string
+    {
+        try {
+            $global = self::mode();
+            $rows = self::$DB->query(
+                'SELECT `hardwareModels`.`hwmFirmwarePolicy` FROM `hosts` '
+                . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+                . '`hosts`.`hostHardwareModelID` WHERE `hosts`.`hostID` = :id',
+                [],
+                [':id' => $hostID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // The query swallows a failure unless told to throw, and then
+            // get() has no rows array. That is a read error: fail closed.
+            if (!is_array($rows)) {
+                return self::REQUIRED;
+            }
+            $policy = '';
+            if (is_array($rows[0] ?? null)) {
+                $policy = (string)($rows[0]['hwmFirmwarePolicy'] ?? '');
+            }
+            return self::effectiveMode($global, $policy);
+        } catch (\Throwable $e) {
+            return self::REQUIRED;
+        }
     }
     /**
      * Whether the mode is required.
@@ -211,14 +293,16 @@ class FirmwareApproval extends FOGBase
      * Whether the mode lets a CAB through, given the states of the decision
      * rows that name it.
      *
-     * @param string $mode   OFF or REQUIRED
+     * @param string $mode   OFF, REQUIRED or NONE
      * @param array  $states the state of each decision row for the CAB
      *
      * @return bool
      */
     public static function cabAllowed(string $mode, array $states): bool
     {
-        if (in_array(self::EXCLUDED, $states, true)) {
+        // An exclusion applies at every level and is never relaxed. NONE
+        // flashes nothing, whatever the rows say.
+        if (self::NONE === $mode || in_array(self::EXCLUDED, $states, true)) {
             return false;
         }
         if (self::OFF === $mode) {
@@ -235,11 +319,15 @@ class FirmwareApproval extends FOGBase
      *
      * @param string $cab    the CAB name
      * @param string $sha256 the SHA-256
+     * @param string $mode   the host's modeForHost() value
      *
      * @return bool
      */
-    public static function cabRefused(string $cab, string $sha256): bool
-    {
+    public static function cabRefused(
+        string $cab,
+        string $sha256,
+        string $mode
+    ): bool {
         $rows = self::$DB->query(
             'SELECT `fdCab`, `fdSha256`, `fdState` FROM `firmwareDecision` '
             . 'WHERE `fdSha256` = :sha',
@@ -255,7 +343,7 @@ class FirmwareApproval extends FOGBase
                 $states[] = (string)$row['fdState'];
             }
         }
-        return !self::cabAllowed(self::mode(), $states);
+        return !self::cabAllowed($mode, $states);
     }
     /**
      * Every decision, as the rows stateFor() reads.
@@ -334,20 +422,23 @@ class FirmwareApproval extends FOGBase
      *                           Authorization::scopedObjectWhere(), or null
      *                           for no limit
      *
-     * @return array rows: hostID, host, manufacturer, model, device, vendor,
-     *               installed, offered, decision, date
+     * @return array rows: hostID, host, manufacturer, model, hardwareModel,
+     *               device, vendor, installed, offered, decision, date
      */
     public static function hostDeviceRows(?string $scope = null): array
     {
         $rows = self::$DB->query(
             'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
+            . '`hardwareModels`.`hwmName`, '
             . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
             . 'FROM `hostFirmware` '
             . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
             . '`hostFirmware`.`hfHostID` '
+            . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+            . '`hosts`.`hostHardwareModelID` '
             . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
             . '`hostFirmware`.`hfHostID` '
             . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
@@ -370,6 +461,9 @@ class FirmwareApproval extends FOGBase
                 'manufacturer' => '' === $manufacturer ?
                     _('(blank)') : $manufacturer,
                 'model' => '' === $model ? _('(blank)') : $model,
+                // The hardware model of the host (#2651), blank for a host
+                // with none.
+                'hardwareModel' => (string)($row['hwmName'] ?? ''),
                 'device' => (string)$row['hfName'],
                 'vendor' => (string)$row['hfVendor'],
                 'installed' => (string)$row['hfVersion'],
@@ -436,16 +530,23 @@ class FirmwareApproval extends FOGBase
         if (!$Task || !self::isFirmwareTask($Task)) {
             return ['fwapproval' => '', 'fwdecisions' => ''];
         }
+        // The mode of this host: the stricter of the global mode and the
+        // policy of its hardware model, read now (ADR 0057). `none` is sent
+        // as `required` with no decision rows, so an older FOS approves
+        // nothing; the CAB gate in FirmwareCache::resolve() is the backstop.
+        $mode = self::modeForHost((int)$Task->get('hostID'));
         $list = [];
-        foreach (self::decisionRows() as $row) {
-            $list[] = [
-                'guid' => $row['guid'],
-                'version' => $row['version'],
-                'state' => $row['state']
-            ];
+        if (self::NONE !== $mode) {
+            foreach (self::decisionRows() as $row) {
+                $list[] = [
+                    'guid' => $row['guid'],
+                    'version' => $row['version'],
+                    'state' => $row['state']
+                ];
+            }
         }
         return [
-            'fwapproval' => self::mode(),
+            'fwapproval' => self::NONE === $mode ? self::REQUIRED : $mode,
             'fwdecisions' => base64_encode(
                 (string)json_encode($list, JSON_UNESCAPED_SLASHES)
             )

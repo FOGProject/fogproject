@@ -19,6 +19,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\TokenIssueForm;
 
@@ -3025,6 +3026,27 @@ class OpenAPI extends FOGBase
                         . 'empty string and hardwareModelManual 0 to return '
                         . 'a host to automatic. A JSON null is ignored, as '
                         . 'it is for every field of a PUT.'
+                ]
+            ],
+            // The firmware policy of a hardware model (#2651, ADR 0057). The
+            // column is a plain varchar, so the enum is the only place the
+            // document can name the values the model accepts.
+            'hardwaremodel' => [
+                'firmwarepolicy' => [
+                    'enum' => FirmwareApproval::POLICIES,
+                    'description' => 'The firmware policy of the model. It '
+                        . 'only tightens. A host gets the stricter of this '
+                        . 'value and the FOG_FIRMWARE_APPROVAL setting, '
+                        . 'compared as off, then required, then none. An '
+                        . 'empty string uses the setting. none lets the '
+                        . 'host take inventory and flashes nothing. A '
+                        . 'value that is looser than the setting has no '
+                        . 'effect while the setting is stricter. An '
+                        . 'excluded release is never allowed. Any other '
+                        . 'value is refused with a 400. Changing the value '
+                        . 'needs the firmware.approve permission as well as '
+                        . 'hardwaremodel.edit (or .create); without it the '
+                        . 'write is refused with a 403.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain

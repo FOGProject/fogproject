@@ -1,0 +1,143 @@
+<?php
+/**
+ * HardwareModelAssignment::applyAll() is "Apply rules now" (#2651, ADR 0056
+ * D7), through the real code against a real scratch database.
+ *
+ * THE RISK. Apply rules now writes the model of many hosts at once. Without
+ * the guards:
+ *  - it reaches a host outside the caller's host scope;
+ *  - it overwrites a host a person chose a model for (Manual 1);
+ *  - it counts a changed host as unchanged, or an ambiguous one as no match,
+ *    so the administrator reads the wrong result;
+ *  - one change writes no audit row, or two;
+ *  - a catalog with no rule writes something.
+ *
+ * The catalog: manufacturer LENOVO; model 1 (T580) by an exact sysversion
+ * rule; models 2 and 3 by two contains rules that both match "Yoga 9i".
+ *
+ * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
+ * FOG_TEST_PASS are read too. Skips without it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/hardware-model-apply-all-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP hardware model apply all db: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+use FOG\Util\HardwareModelAssignment;
+
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+FogTestHarness::boot('hardware-model-apply-all');
+FogTestHarness::fakeDb();
+apiRouteBindRealDb($db);
+FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'T580'), (2, 'Yoga A'), (3, 'Yoga B')");
+$host = $pdo->prepare(
+    'INSERT INTO `hosts` (`hostID`, `hostName`, `hostHardwareModelID`, `hostHardwareModelManual`) VALUES (?, ?, ?, ?)'
+);
+$inv = $pdo->prepare(
+    'INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iSysversion`, `iMbproductname`) VALUES (?, ?, ?, ?, ?)'
+);
+$t580 = ['Lenovo', '20L9', 'ThinkPad T580', ''];
+$yoga = ['LENOVO', '82BG', 'Yoga 9i', ''];
+// id => [name, model, manual, inventory or null]
+foreach ([
+    1 => ['auto-match', null, 0, $t580],
+    2 => ['manual-match', null, 1, $t580],
+    3 => ['auto-same', 1, 0, $t580],
+    4 => ['auto-ambiguous', null, 0, $yoga],
+    5 => ['auto-nomatch', null, 0, ['Dell Inc.', 'OptiPlex', '7090', '']],
+    6 => ['out-of-scope', null, 0, $t580],
+    7 => ['no-inventory', null, 0, null],
+    8 => ['auto-loses-model', 1, 0, $yoga],
+] as $id => $h) {
+    $host->execute([$id, $h[0], $h[1], $h[2]]);
+    if (null !== $h[3]) {
+        $inv->execute([$id, $h[3][0], $h[3][1], $h[3][2], $h[3][3]]);
+    }
+}
+$state = static function ($id) use ($pdo) {
+    $q = $pdo->prepare('SELECT `hostHardwareModelID`, `hostHardwareModelManual` FROM `hosts` WHERE `hostID` = ?');
+    $q->execute([$id]);
+    $r = $q->fetch(\PDO::FETCH_NUM);
+
+    return [null === $r[0] ? null : (int)$r[0], (int)$r[1]];
+};
+$audits = static function ($id) use ($pdo) {
+    $q = $pdo->prepare("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'host.hardwaremodel' AND `alSubjectID` = ?");
+    $q->execute([$id]);
+
+    return (int)$q->fetchColumn();
+};
+
+// --- an empty catalog: every host is no match, nothing is written --------------
+$counts = HardwareModelAssignment::applyAll(null, 'ui-test');
+$t->check(
+    'no rule: every automatic host with an inventory is no match, got ' . json_encode($counts),
+    ['changed' => 0, 'unchanged' => 0, HardwareModelAssignment::NOMATCH => 6,'ambiguous' => 0] === $counts
+);
+$t->check(
+    'no rule: no host changed, no audit row',
+    [null, 0] === $state(1) && [1, 0] === $state(3) && [1, 0] === $state(8)
+        && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'host.hardwaremodel'")->fetchColumn()
+);
+
+$pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (1, 'LENOVO')");
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(1, 1, 'sysversion', 'exact', 'THINKPAD T580'), "
+    . "(2, 1, 'sysversion', 'contains', 'YOGA'), "
+    . "(3, 1, 'sysversion', 'contains', 'YOGA 9')"
+);
+
+// --- an empty scope list reaches nobody ---------------------------------------
+$counts = HardwareModelAssignment::applyAll([], 'ui-test');
+$t->check(
+    'an empty scope list: nothing is counted and nothing written, got ' . json_encode($counts),
+    ['changed' => 0, 'unchanged' => 0, HardwareModelAssignment::NOMATCH => 0,'ambiguous' => 0] === $counts
+        && [null, 0] === $state(1)
+);
+
+// --- the scope list is honored; manual hosts are never read -------------------
+$counts = HardwareModelAssignment::applyAll([1, 2, 3, 4, 5, 7, 8], 'ui-test');
+$t->check(
+    'the counts: 2 changed (1 gets T580, 8 loses its model), 1 unchanged, 1 ambiguous, 1 no match, got '
+        . json_encode($counts),
+    ['changed' => 2, 'unchanged' => 1, HardwareModelAssignment::NOMATCH => 1, 'ambiguous' => 1] === $counts
+);
+$t->check('an automatic matching host gets the model, got ' . json_encode($state(1)), [1, 0] === $state(1));
+$t->check('a manual host is untouched, got ' . json_encode($state(2)), [null, 1] === $state(2));
+$t->check('a host that matched its own model is unchanged', [1, 0] === $state(3));
+$t->check('an ambiguous host with no model stays without one', [null, 0] === $state(4));
+$t->check('a host with no match stays without a model', [null, 0] === $state(5));
+$t->check('a host outside the scope list is untouched, got ' . json_encode($state(6)), [null, 0] === $state(6));
+$t->check('a host with no inventory row is untouched', [null, 0] === $state(7));
+$t->check('a host whose rules turned ambiguous loses its model, got ' . json_encode($state(8)), [null, 0] === $state(8));
+
+// --- one audit row per change, with the caller's auth source ------------------
+$t->check('host 1: exactly one audit row', 1 === $audits(1));
+$t->check('host 8: exactly one audit row', 1 === $audits(8));
+foreach ([2, 3, 4, 5, 6, 7] as $id) {
+    $t->check("host $id: no audit row", 0 === $audits($id));
+}
+$source = (string)$pdo->query("SELECT `alAuthSource` FROM `auditLog` WHERE `alType` = 'host.hardwaremodel' AND `alSubjectID` = 1")->fetchColumn();
+$t->check('the audit row carries the source the caller passed, got ' . $source, 'ui-test' === $source);
+
+// --- a second run is a no-op; no scope means every host -----------------------
+$counts = HardwareModelAssignment::applyAll(null, 'ui-test');
+$t->check(
+    'a second run with no scope: host 6 changes, the rest is stable, got ' . json_encode($counts),
+    ['changed' => 1, 'unchanged' => 2, HardwareModelAssignment::NOMATCH => 1, 'ambiguous' => 2] === $counts
+        && [1, 0] === $state(6)
+);
+$t->check('the second run wrote one more audit row only', 1 === $audits(6) && 1 === $audits(1) && 1 === $audits(8));
+
+$t->finish();

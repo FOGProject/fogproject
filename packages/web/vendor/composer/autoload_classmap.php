@@ -424,6 +424,7 @@ return array(
     'FOG\\Pages\\FirmwareManagement' => $baseDir . '/src/Pages/FirmwareManagement.php',
     'FOG\\Pages\\FosSecretManagement' => $baseDir . '/src/Pages/FosSecretManagement.php',
     'FOG\\Pages\\GroupManagement' => $baseDir . '/src/Pages/GroupManagement.php',
+    'FOG\\Pages\\HardwareModelManagement' => $baseDir . '/src/Pages/HardwareModelManagement.php',
     'FOG\\Pages\\HostManagement' => $baseDir . '/src/Pages/HostManagement.php',
     'FOG\\Pages\\ImageManagement' => $baseDir . '/src/Pages/ImageManagement.php',
     'FOG\\Pages\\ImpersonateManagement' => $baseDir . '/src/Pages/ImpersonateManagement.php',

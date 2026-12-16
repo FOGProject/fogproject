@@ -133,7 +133,10 @@ function uncSession($id, array $values = [])
         'msBasePort' => 63100, 'msState' => 1, 'msNFSGroupID' => 4,
         'msShutdown' => 0, 'msFamily' => 0, 'msLogPath' => 'win',
         'msSessClients' => 0, 'msIsDD' => 1,
-        'msStartDateTime' => date('Y-m-d H:i:s', time() - 600)
+        // In the storage zone, as a session writer stores it (niceDate()).
+        'msStartDateTime' => (new \DateTime('@' . (time() - 600)))
+            ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+            ->format('Y-m-d H:i:s')
     ], $values));
 }
 // Session 10: the parent. 11: a child of node 7, unclaimed. 12: a child that

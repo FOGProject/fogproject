@@ -53,12 +53,12 @@ msgstr " | This is not the master node"
 msgid " | This is not the master node"
 msgstr " | This is not the master node"
 
-#, fuzzy
-msgid " | Unable to find image path"
-msgstr "Failed to destroy Storage Node"
-
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
+msgstr ""
+
+#, php-format
+msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
 #, php-format
@@ -388,6 +388,10 @@ msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "No icons found"
 msgstr[1] "No icons found"
+
+#, php-format
+msgid "%d rule(s) still name this manufacturer. Delete or move them first."
+msgstr ""
 
 #. translators: %d is a number of hosts
 #, fuzzy, php-format
@@ -1022,6 +1026,9 @@ msgstr "An image already exists with this name!"
 msgid "A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins."
 msgstr ""
 
+msgid "A host gets this model when its manufacturer string names the manufacturer of a rule and the rule matches the source. An Equals match beats the other modes. Two models that match at the same level give no model."
+msgstr ""
+
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
@@ -1085,6 +1092,10 @@ msgid "A machine client exchanges its client ID and secret for a short-lived Bea
 msgstr ""
 
 #, fuzzy
+msgid "A manufacturer already has this name."
+msgstr "An image already exists with this name!"
+
+#, fuzzy
 msgid "A matching item already exists"
 msgstr "Printer already exists"
 
@@ -1112,6 +1123,9 @@ msgstr ""
 msgid "A missing name, a bad use count, or an expiry that is not in the future."
 msgstr ""
 
+msgid "A model names a kind of machine. Rules over the inventory strings of a host give it a model when its inventory is read. Editing a rule changes no host until the inventory is read again or you press Apply rules now."
+msgstr ""
+
 #, fuzzy
 msgid "A module already exists with this name!"
 msgstr "An image already exists with this name!"
@@ -1123,6 +1137,9 @@ msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
+msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
@@ -1181,7 +1198,13 @@ msgstr "Method does not exist"
 msgid "A permission name is required."
 msgstr "An image name is required!"
 
+msgid "A person"
+msgstr ""
+
 msgid "A pinned entry needs a version."
+msgstr ""
+
+msgid "A plain text, with no wildcard character. Letter case and extra spaces do not matter. A mode other than Equals needs at least 4 characters."
 msgstr ""
 
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
@@ -1190,6 +1213,9 @@ msgstr ""
 #, fuzzy
 msgid "A port must be specified"
 msgstr "No image specified"
+
+msgid "A prefix, suffix or contains pattern needs at least 4 characters."
+msgstr ""
 
 #, fuzzy
 msgid "A printer already exists with this name!"
@@ -1720,6 +1746,10 @@ msgid "Active at 5 minutes or more"
 msgstr ""
 
 #, fuzzy
+msgid "Active tasks"
+msgstr "Active Tasks"
+
+#, fuzzy
 msgid "Activity"
 msgstr "Active"
 
@@ -1766,11 +1796,31 @@ msgid "Add a Server Name"
 msgstr "LDAP Server Name"
 
 #, fuzzy
+msgid "Add a manufacturer"
+msgstr "Chassis Manufacturer"
+
+#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "There are no snapins on this server."
 
+#, fuzzy
+msgid "Add a rule"
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add alias"
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add alias failed!"
+msgstr "Add snapin failed!"
+
 msgid "Add an address range before you enable this scope."
 msgstr ""
+
+#, fuzzy
+msgid "Add an alias"
+msgstr "Add snapin failed!"
 
 #, fuzzy
 msgid "Add broadcast failed!"
@@ -1797,6 +1847,10 @@ msgid "Add group failed!"
 msgstr "Add snapin failed!"
 
 #, fuzzy
+msgid "Add hardware model failed!"
+msgstr "Add snapin failed!"
+
+#, fuzzy
 msgid "Add host failed!"
 msgstr "Add snapin failed!"
 
@@ -1806,6 +1860,14 @@ msgstr "Add snapin failed!"
 
 #, fuzzy
 msgid "Add location failed!"
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add manufacturer"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
+msgid "Add manufacturer failed!"
 msgstr "Add snapin failed!"
 
 #, fuzzy
@@ -1852,6 +1914,14 @@ msgstr ""
 
 #, fuzzy
 msgid "Add role failed!"
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add rule"
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add rule failed!"
 msgstr "Add snapin failed!"
 
 #, fuzzy
@@ -1964,6 +2034,10 @@ msgstr "IP Address"
 
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
+
+#, fuzzy
+msgid "Administration"
+msgstr "Modify Group"
 
 #, fuzzy
 msgid "Administrative actions"
@@ -2096,6 +2170,30 @@ msgstr ""
 msgid "Alias"
 msgstr ""
 
+#, fuzzy
+msgid "Alias Create Fail"
+msgstr "Host create failed"
+
+#, fuzzy
+msgid "Alias Create Success"
+msgstr "Host Created"
+
+#, fuzzy
+msgid "Alias Delete Fail"
+msgstr "Delete file data"
+
+#, fuzzy
+msgid "Alias Delete Success"
+msgstr "User created"
+
+#, fuzzy
+msgid "Alias added!"
+msgstr "Host added"
+
+#, fuzzy
+msgid "Alias removed!"
+msgstr "Removed"
+
 msgid "Aliases"
 msgstr ""
 
@@ -2108,6 +2206,10 @@ msgstr "All Hosts"
 
 msgid "All Boot Menu Items"
 msgstr ""
+
+#, fuzzy
+msgid "All Hardware Models"
+msgstr "Printer Model"
 
 msgid "All Hosts"
 msgstr "All Hosts"
@@ -2295,6 +2397,10 @@ msgstr "%s is required"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "An alias already uses this name."
+msgstr "An image already exists with this name!"
+
 msgid "An alias cannot point at itself."
 msgstr ""
 
@@ -2408,6 +2514,14 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another manufacturer has this name."
+msgstr "Donations are disabled"
+
+#, fuzzy
+msgid "Another multicast session is being created. Try again."
+msgstr " no longer exists"
+
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
@@ -2490,6 +2604,20 @@ msgstr ""
 #, fuzzy
 msgid "Apply"
 msgstr "Actions"
+
+#, fuzzy
+msgid "Apply Rules Fail"
+msgstr "Delete file data"
+
+#, fuzzy
+msgid "Apply Rules Success"
+msgstr "Access"
+
+msgid "Apply rules now"
+msgstr ""
+
+msgid "Apply rules now needs the permission to edit hardware models and the permission to edit hosts."
+msgstr ""
 
 #, fuzzy
 msgid "Applying"
@@ -2885,6 +3013,14 @@ msgstr "Install / Update Successful!"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, php-format
+msgid "Automatic (now: %s)"
+msgstr ""
+
+#, php-format
+msgid "Automatic (now: none, %s)"
+msgstr ""
+
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
@@ -2974,6 +3110,10 @@ msgstr ""
 
 msgid "Blocked"
 msgstr ""
+
+#, fuzzy
+msgid "Board product name"
+msgstr "Motherboard Product Name"
 
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
@@ -3687,6 +3827,14 @@ msgid "Choose a group."
 msgstr "Primary Storage Group"
 
 #, fuzzy
+msgid "Choose a hardware model first."
+msgstr "Interface"
+
+#, fuzzy
+msgid "Choose a manufacturer first."
+msgstr "Chassis Manufacturer"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Interface"
 
@@ -4127,6 +4275,9 @@ msgstr "Login History"
 msgid "Consecutive Dead"
 msgstr ""
 
+msgid "Contains"
+msgstr ""
+
 msgid "Converged"
 msgstr ""
 
@@ -4457,6 +4608,10 @@ msgid "Create New Group"
 msgstr ""
 
 #, fuzzy
+msgid "Create New Hardware Model"
+msgstr "Create New %s"
+
+#, fuzzy
 msgid "Create New Hello World"
 msgstr "Create New %s"
 
@@ -4616,6 +4771,10 @@ msgstr "Create New %s"
 
 #, fuzzy
 msgid "Create new tasking"
+msgstr "Create New %s"
+
+#, fuzzy
+msgid "Create rule"
 msgstr "Create New %s"
 
 #, fuzzy
@@ -5046,6 +5205,10 @@ msgid "Delete generation {generation} of this image? It cannot be restored after
 msgstr ""
 
 #, fuzzy
+msgid "Delete manufacturer failed!"
+msgstr "Snapin update failed"
+
+#, fuzzy
 msgid "Delete permanently"
 msgstr "Delete file data"
 
@@ -5071,6 +5234,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Could not read temp file"
+
+msgid "Delete this manufacturer and its aliases?"
+msgstr ""
 
 msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
@@ -5687,6 +5853,9 @@ msgstr ""
 msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
 msgstr ""
 
+msgid "Ends with"
+msgstr ""
+
 msgid "Enforce - firmware identity wins"
 msgstr ""
 
@@ -5741,6 +5910,9 @@ msgstr ""
 #, fuzzy
 msgid "Entry Type"
 msgstr "Printer Type"
+
+msgid "Equals"
+msgstr ""
 
 msgid "Equivalent to storing an empty value."
 msgstr ""
@@ -7328,11 +7500,70 @@ msgid "Hardware Information"
 msgstr "Hardware Information"
 
 #, fuzzy
+msgid "Hardware Model Create Fail"
+msgstr "Storage Node Created"
+
+#, fuzzy
+msgid "Hardware Model Create Success"
+msgstr "Storage Node Created"
+
+#, fuzzy
+msgid "Hardware Model Management"
+msgstr "Storage Management"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Success"
+msgstr "Printer already exists"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Success"
+msgstr "Printer already exists"
+
+#, fuzzy
+msgid "Hardware Model Update Fail"
+msgstr "Storage Node Updated"
+
+#, fuzzy
+msgid "Hardware Model Update Success"
+msgstr "Storage Node Updated"
+
+#, fuzzy
+msgid "Hardware Models"
+msgstr "Printer Model"
+
+msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
+msgstr ""
+
+#, fuzzy
 msgid "Hardware Report"
 msgstr "Hardware Information"
 
 msgid "Hardware facts, sent only when the agent's own content hash for them moved or the server asked. Absent means nothing new, never nothing there."
 msgstr ""
+
+#, fuzzy
+msgid "Hardware model"
+msgstr "Printer Model"
+
+#, fuzzy
+msgid "Hardware model added!"
+msgstr "Storage Node Name"
+
+#, fuzzy
+msgid "Hardware model update failed!"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Hardware model updated!"
+msgstr "Storage Node Updated"
 
 msgid "Hash"
 msgstr ""
@@ -7711,12 +7942,19 @@ msgid "Hosts Assigned"
 msgstr "No node associated"
 
 #, fuzzy
+msgid "Hosts Fail"
+msgstr "Host List"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "System Overview"
 
 #, fuzzy
 msgid "Hosts Targeted"
 msgstr "No node associated"
+
+msgid "Hosts With No Model"
+msgstr ""
 
 #, fuzzy
 msgid "Hosts and images"
@@ -7766,6 +8004,10 @@ msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr ""
+
+#, fuzzy
+msgid "Hosts with this model"
+msgstr "not within this"
 
 #, fuzzy
 msgid "Hosts:"
@@ -8576,6 +8818,10 @@ msgstr ""
 msgid "Information"
 msgstr "Information"
 
+#, fuzzy
+msgid "Infrastructure"
+msgstr "CPU Manufacturer"
+
 msgid "Inherit"
 msgstr ""
 
@@ -9012,6 +9258,9 @@ msgstr ""
 
 #, php-format
 msgid "Item %s: %s"
+msgstr ""
+
+msgid "Its site node was deleted, so no node will send this session."
 msgstr ""
 
 msgid "Join"
@@ -9616,6 +9865,10 @@ msgid "List All Groups"
 msgstr "List All %s"
 
 #, fuzzy
+msgid "List All Hardware Models"
+msgstr "All Storage Nodes"
+
+#, fuzzy
 msgid "List All Hosts"
 msgstr "List All %s"
 
@@ -9733,6 +9986,10 @@ msgstr "Host List"
 
 msgid "Listening on"
 msgstr ""
+
+#, fuzzy
+msgid "Listing hosts needs the permission to view hosts."
+msgstr "No connection to the database"
 
 #, fuzzy
 msgid "Lists"
@@ -9949,9 +10206,6 @@ msgstr "Group create failed"
 msgid "MAC or DUID"
 msgstr ""
 
-msgid "MAIN NAVIGATION"
-msgstr ""
-
 #, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "Network Printer"
@@ -9977,6 +10231,10 @@ msgstr ""
 #, fuzzy
 msgid "Mail command"
 msgstr "Snapin Command"
+
+#, fuzzy
+msgid "Main Navigation"
+msgstr "Image Association"
 
 #, fuzzy
 msgid "Main navigation"
@@ -10043,7 +10301,51 @@ msgid "Manufacturer"
 msgstr "CPU Manufacturer"
 
 #, fuzzy
+msgid "Manufacturer Create Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Manufacturer Create Success"
+msgstr "Printer already exists"
+
+#, fuzzy
+msgid "Manufacturer Delete Fail"
+msgstr "Delete file data"
+
+#, fuzzy
+msgid "Manufacturer Delete Success"
+msgstr "User created"
+
+#, fuzzy
+msgid "Manufacturer Update Fail"
+msgstr "Group create failed"
+
+#, fuzzy
+msgid "Manufacturer Update Success"
+msgstr "User created"
+
+#, fuzzy
+msgid "Manufacturer added!"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
+msgid "Manufacturer deleted!"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
+msgid "Manufacturer string"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
+msgid "Manufacturer updated!"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
 msgid "Manufacturers"
+msgstr "CPU Manufacturer"
+
+#, fuzzy
+msgid "Manufacturers and Aliases"
 msgstr "CPU Manufacturer"
 
 #, fuzzy
@@ -10276,6 +10578,10 @@ msgid "Model"
 msgstr "Model"
 
 #, fuzzy
+msgid "Model set by"
+msgstr "Model"
+
+#, fuzzy
 msgid "Models"
 msgstr "Model"
 
@@ -10440,6 +10746,14 @@ msgstr "Start Multicast Session"
 #, fuzzy
 msgid "Multicast session"
 msgstr "Start Multicast Session"
+
+#, php-format
+msgid "Multicast session %d: no site child for node %d (%s); the host stays in the session"
+msgstr ""
+
+#, php-format
+msgid "Multicast session %d: the site child for node %d is busy; the host stays in the session"
+msgstr ""
 
 #, fuzzy
 msgid "Multicast sessions"
@@ -10740,6 +11054,10 @@ msgid "No active task found for this host"
 msgstr "No Active Task found for Host"
 
 #, fuzzy
+msgid "No active tasks"
+msgstr "Active Tasks"
+
+#, fuzzy
 msgid "No active tasks to cancel for this group"
 msgstr "No Active Task found for Host"
 
@@ -10756,6 +11074,9 @@ msgstr ""
 #, fuzzy
 msgid "No agent has reported a version yet."
 msgstr "There are no snapins associated with this host"
+
+msgid "No aliases"
+msgstr ""
 
 #, fuzzy
 msgid "No archive was uploaded."
@@ -12239,9 +12560,6 @@ msgstr ""
 msgid "PKI"
 msgstr ""
 
-msgid "PLUGIN OPTIONS"
-msgstr ""
-
 msgid "POST on this collection answers 405 `request.method_not_allowed` with `Allow: GET, HEAD`. Create a task through POST /api/v1/host/{id}/task or POST /api/v1/group/{id}/task."
 msgstr ""
 
@@ -12379,6 +12697,9 @@ msgstr "No hash available"
 #, fuzzy
 msgid "Path not allowed"
 msgstr "Not allowed here"
+
+msgid "Pattern"
+msgstr ""
 
 msgid "Pause Reload"
 msgstr ""
@@ -12732,6 +13053,10 @@ msgstr "Plugin Management"
 
 msgid "Plugin Name"
 msgstr "Plugin Name"
+
+#, fuzzy
+msgid "Plugin Options"
+msgstr "Debug Options"
 
 #, fuzzy
 msgid "Plugin Runner"
@@ -13312,9 +13637,6 @@ msgstr ""
 msgid "Quick tasks"
 msgstr "Active Multicast Tasks"
 
-msgid "RESOURCES"
-msgstr ""
-
 msgid "REST API reference"
 msgstr ""
 
@@ -13686,6 +14008,10 @@ msgstr "Remove"
 msgid "Remove agent seat"
 msgstr "Removed"
 
+#, fuzzy
+msgid "Remove alias failed!"
+msgstr "Removed"
+
 msgid "Remove an agent seat of a host"
 msgstr ""
 
@@ -13718,6 +14044,10 @@ msgid "Remove password"
 msgstr "Management Password"
 
 #, fuzzy
+msgid "Remove rule failed!"
+msgstr "Removed"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "Remove selected snapins"
 
@@ -13732,6 +14062,13 @@ msgstr ""
 #, fuzzy
 msgid "Remove the node key"
 msgstr "Removed"
+
+#, fuzzy
+msgid "Remove this alias?"
+msgstr "Removed"
+
+msgid "Remove this rule? Hosts keep their model until the rules run again."
+msgstr ""
 
 msgid "Removed"
 msgstr "Removed"
@@ -13790,12 +14127,20 @@ msgstr ""
 msgid "Removing this role would leave no user with administrator access."
 msgstr ""
 
+#, fuzzy
+msgid "Rename"
+msgstr "Username"
+
 msgid "Rename a filter, or change who it is shared with"
 msgstr ""
 
 #, fuzzy
 msgid "Rename or remove one of them."
 msgstr "Failed to update task"
+
+#, fuzzy
+msgid "Rename the manufacturer"
+msgstr "Chassis Manufacturer"
 
 #. translators: %d is a count of roles
 #, php-format
@@ -13967,6 +14312,9 @@ msgid "Reset Token"
 msgstr "Access Token"
 
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
+msgstr ""
+
+msgid "Resources"
 msgstr ""
 
 msgid "Response"
@@ -14351,6 +14699,18 @@ msgid "Rows whose id is in a range"
 msgstr ""
 
 #, fuzzy
+msgid "Rule added!"
+msgstr "Printer Name"
+
+#, fuzzy
+msgid "Rule removed!"
+msgstr "Removed"
+
+#, fuzzy
+msgid "Rules"
+msgstr "Module Name"
+
+#, fuzzy
 msgid "Run History"
 msgstr "Login History"
 
@@ -14374,6 +14734,9 @@ msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
+msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
 
 #, fuzzy
@@ -15121,6 +15484,10 @@ msgid "Session %d"
 msgstr "Session Name"
 
 #, php-format
+msgid "Session %d (%s): unable to find the image path %s; skipping"
+msgstr ""
+
+#, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
 
@@ -15491,6 +15858,10 @@ msgid "Site added!"
 msgstr "Printer Name"
 
 msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
+
+#, php-format
+msgid "Site node %s has not started this session. Either FOGMulticastManager is not running on it, or the image is missing on it. Check its log."
 msgstr ""
 
 #, fuzzy
@@ -16029,6 +16400,10 @@ msgid_plural "Starting now. %d hosts that had not joined were canceled."
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy
+msgid "Starts with"
+msgstr "Start Time"
+
 msgid "State"
 msgstr "State"
 
@@ -16523,6 +16898,14 @@ msgid "System Uptime"
 msgstr "System Uptime"
 
 msgid "System Version"
+msgstr "System Version"
+
+#, fuzzy
+msgid "System product"
+msgstr "System Product"
+
+#, fuzzy
+msgid "System version"
 msgstr "System Version"
 
 msgid "TCP/IP Port Printer"
@@ -17305,6 +17688,18 @@ msgstr "has been successfully updated"
 msgid "The agent speaks a protocol this server does not."
 msgstr ""
 
+#, fuzzy
+msgid "The alias does not exist."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The alias is empty."
+msgstr "Task type is not valid"
+
+#, fuzzy
+msgid "The alias is longer than 250 characters."
+msgstr "has failed to save"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""
@@ -17459,6 +17854,10 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The change could not be saved."
 msgstr "has been successfully updated"
+
+#, fuzzy
+msgid "The change failed. See the server log."
+msgstr "Could not read temp file"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -17715,6 +18114,9 @@ msgstr ""
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
+msgid "The firmware policy must be empty, off, required or none."
+msgstr ""
+
 msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -17772,6 +18174,10 @@ msgstr "An image name is required!"
 #, fuzzy
 msgid "The grid key."
 msgstr "Failed to create task"
+
+#, fuzzy
+msgid "The hardware model does not exist."
+msgstr "Method does not exist"
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -18159,6 +18565,10 @@ msgstr "Image updated"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, fuzzy
+msgid "The manufacturer does not exist."
+msgstr "Method does not exist"
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -18178,6 +18588,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "Method does not exist"
+
+msgid "The mode must be exact, prefix, suffix or contains."
+msgstr ""
 
 #, fuzzy
 msgid "The most VLANs are already defined."
@@ -18206,6 +18619,17 @@ msgstr "Method does not exist"
 #, fuzzy
 msgid "The name is blank."
 msgstr "Username"
+
+#, fuzzy
+msgid "The name is empty."
+msgstr "Task type is not valid"
+
+#, fuzzy
+msgid "The name is longer than 250 characters."
+msgstr "has failed to save"
+
+msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
+msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
@@ -18445,6 +18869,14 @@ msgstr " | File or path cannot be reached"
 msgid "The path requested is already in use by another image!"
 msgstr ""
 
+#, fuzzy
+msgid "The pattern is empty."
+msgstr "Task type is not valid"
+
+#, fuzzy
+msgid "The pattern is longer than 250 characters."
+msgstr "has failed to save"
+
 msgid "The payload bytes."
 msgstr ""
 
@@ -18665,6 +19097,10 @@ msgstr " no longer exists"
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
+
+#, fuzzy
+msgid "The rule does not exist."
+msgstr "Method does not exist"
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr ""
@@ -18968,6 +19404,9 @@ msgstr " | This is not the master node"
 #, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "An image already exists with this name!"
+
+msgid "The source must be sysproduct, sysversion or mbproductname."
+msgstr ""
 
 #, fuzzy
 msgid "The source no longer lists this image."
@@ -19334,6 +19773,9 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr ""
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -20723,6 +21165,10 @@ msgid "Update firmware first"
 msgstr "Update Primary Group"
 
 #, fuzzy
+msgid "Update manufacturer failed!"
+msgstr "Printer update failed!"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "An image name is required!"
 
@@ -20848,10 +21294,6 @@ msgstr "Access Token"
 #, fuzzy
 msgid "User API Token"
 msgstr "Access Token"
-
-#, fuzzy
-msgid "User Administration"
-msgstr "Image Association"
 
 #, fuzzy
 msgid "User Association"
@@ -21128,6 +21570,9 @@ msgid "Versions"
 msgstr "Version"
 
 msgid "View"
+msgstr ""
+
+msgid "View all tasks"
 msgstr ""
 
 #, fuzzy
@@ -21407,6 +21852,10 @@ msgstr ""
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr ""
 
+#, fuzzy
+msgid "Why no model"
+msgstr "Update Printer"
+
 msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -21601,6 +22050,10 @@ msgstr ""
 
 #, fuzzy
 msgid "You do not have permission to change OAuth clients."
+msgstr "No connection to the database"
+
+#, fuzzy
+msgid "You do not have permission to change a firmware policy."
 msgstr "No connection to the database"
 
 #, fuzzy
@@ -21828,6 +22281,10 @@ msgstr ""
 
 msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
+
+#, fuzzy
+msgid "a rule matches"
+msgstr "Host Location"
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
@@ -22509,6 +22966,10 @@ msgstr ""
 msgid "month"
 msgstr "Monthly"
 
+#, fuzzy
+msgid "more not shown"
+msgstr "Boot Options:"
+
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
@@ -22594,6 +23055,10 @@ msgstr ""
 
 msgid "no row id after save"
 msgstr ""
+
+#, fuzzy
+msgid "no rule matches"
+msgstr "Host Location"
 
 #, fuzzy
 msgid "nodes containing this image"
@@ -22776,6 +23241,9 @@ msgstr ""
 msgid "row(s) converted from 0 to NULL"
 msgstr ""
 
+msgid "rules of more than one model match"
+msgstr ""
+
 msgid "same contents as"
 msgstr ""
 
@@ -22932,8 +23400,15 @@ msgstr ""
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr ""
 
+#, fuzzy
+msgid "the inventory is blank"
+msgstr "Username"
+
 #, php-format
 msgid "the local login form stays available at %s"
+msgstr ""
+
+msgid "the manufacturer is not in the catalog"
 msgstr ""
 
 #. translators: %d is a number of storage
@@ -23144,6 +23619,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid " to login"
 #~ msgstr "failed to login"
+
+#, fuzzy
+#~ msgid " | Unable to find image path"
+#~ msgstr "Failed to destroy Storage Node"
 
 #, fuzzy, php-format
 #~ msgid "%d expected"
@@ -24167,6 +24646,10 @@ msgstr[1] "Not a number"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Upload Reports"
+
+#, fuzzy
+#~ msgid "User Administration"
+#~ msgstr "Image Association"
 
 #~ msgid "User Already Exists"
 #~ msgstr "User Already Exists"

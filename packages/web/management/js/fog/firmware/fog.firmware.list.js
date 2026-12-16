@@ -88,6 +88,7 @@
         hostLink,
         escaped('manufacturer'),
         escaped('model'),
+        escaped('hardwareModel'),
         escaped('device'),
         escaped('vendor'),
         escaped('installed'),
@@ -125,7 +126,8 @@
     if (settings.nTable !== devices[0] || !offeredOnly.is(':checked')) {
       return true;
     }
-    return data[6] !== '';
+    // Column 7 is Offered, after the Hardware model column (#2651).
+    return data[7] !== '';
   });
   offeredOnly.on('change', function() {
     deviceTable.draw();

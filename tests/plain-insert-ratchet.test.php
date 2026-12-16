@@ -107,7 +107,7 @@ foreach (glob($src . '/Pages/*.php') as $file) {
         $bad[] = basename($file, '.php');
     }
 }
-$t->check("all $seen addPost() methods are plain INSERT creates: " . implode(',', $bad), 17 === $seen && [] === $bad);
+$t->check("all $seen addPost() methods are plain INSERT creates: " . implode(',', $bad), 18 === $seen && [] === $bad);
 $items = ratchetFunctions($src . '/Items/Snapin.php');
 $t->check('Snapin::uploadAndCreate() sets plainInsert() before save()', 1 === preg_match('/plainInsert\(\);\s*try \{\s*\$saved = \$Snapin->save\(\)/', $items['uploadAndCreate']));
 $base = ratchetFunctions($src . '/Base/FOGPage.php');
