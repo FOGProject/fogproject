@@ -2238,6 +2238,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "SQL エラーが発生しました"
 
+msgid "An `ip` that another storage node already uses (compared without case or surrounding spaces) answers `resource.duplicate`, with `ip` in `errors`. A node keeps its own address on update."
+msgstr ""
+
 #, fuzzy
 msgid "An absent snapin entry needs an uninstall snapin."
 msgstr "固定した項目にはバージョンの指定が必要です。"
@@ -2384,6 +2387,10 @@ msgstr ""
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
 msgstr "この名前のロールは既に存在します！"
+
+#, fuzzy
+msgid "Another storage node already uses this address."
+msgstr "この名前のストレージノードは既に存在します！"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -15449,6 +15456,10 @@ msgstr "ストレージグループ"
 #, fuzzy
 msgid "Storage group:"
 msgstr "ストレージグループ"
+
+#, fuzzy, php-format
+msgid "Storage node %s already uses this address."
+msgstr "この名前のストレージノードは既に存在します！"
 
 msgid "Storage nodes"
 msgstr "ストレージノード"

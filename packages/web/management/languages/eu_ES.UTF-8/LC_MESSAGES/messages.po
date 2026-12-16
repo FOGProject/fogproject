@@ -2389,6 +2389,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
+msgid "An `ip` that another storage node already uses (compared without case or surrounding spaces) answers `resource.duplicate`, with `ip` in `errors`. A node keeps its own address on update."
+msgstr ""
+
 msgid "An absent snapin entry needs an uninstall snapin."
 msgstr ""
 
@@ -2537,6 +2540,10 @@ msgstr ""
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
 msgstr "Eine Rolle mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
+msgid "Another storage node already uses this address."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -16771,6 +16778,10 @@ msgstr "Speichergruppe"
 #, fuzzy
 msgid "Storage group:"
 msgstr "Speichergruppe"
+
+#, fuzzy, php-format
+msgid "Storage node %s already uses this address."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
 msgid "Storage nodes"
