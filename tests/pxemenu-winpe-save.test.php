@@ -82,9 +82,11 @@ $db->responder = function ($sql, $p) use ($written, $stored) {
         return 5 === (int)($p[':id'] ?? 0) ? $stored : [];
     }
     if (0 === strpos($sql, 'SELECT `winpeMedia`.* FROM `winpeMedia`')) {
-        return 3 === (int)($p[':id'] ?? 0)
+        // Media 1 exists too, so a JSON true read as '1' would find a row.
+        $mid = (int)($p[':id'] ?? 0);
+        return (3 === $mid || 1 === $mid)
             ? [
-                'wpmID' => 3, 'wpmName' => 'pe3', 'wpmDescription' => '',
+                'wpmID' => $mid, 'wpmName' => 'pe' . $mid, 'wpmDescription' => '',
                 'wpmBcdSHA256' => '', 'wpmBcdSize' => 0,
                 'wpmSdiSHA256' => '', 'wpmSdiSize' => 0,
                 'wpmWimSHA256' => '', 'wpmWimSize' => 0,
@@ -149,7 +151,7 @@ foreach ([null, '', '  ', 0, '0'] as $blank) {
 }
 
 // An id that names no media is a 400 and writes nothing.
-foreach ([99, '99', 'abc', '-3', '1.5', '3 or 1', [3]] as $bad) {
+foreach ([99, '99', 'abc', '-3', '1.5', '3 or 1', [3], true] as $bad) {
     list($thrown, $w) = $save(0, ['winpeID' => $bad]);
     $t->check(
         'media ' . json_encode($bad) . ' is refused with a 400 and writes nothing',

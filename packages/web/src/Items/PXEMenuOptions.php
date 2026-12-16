@@ -465,7 +465,9 @@ class PXEMenuOptions extends FOGController
     private function _checkWinpe()
     {
         $raw = $this->get('winpeID');
-        if (!is_scalar($raw) && null !== $raw) {
+        // A JSON true would read as '1' and name media 1: refuse it. A
+        // false stays "no media", as an empty value does.
+        if ((!is_scalar($raw) && null !== $raw) || true === $raw) {
             throw new \InvalidArgumentException(
                 _('The WinPE media is not valid.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
