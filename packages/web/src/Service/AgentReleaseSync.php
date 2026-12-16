@@ -181,6 +181,7 @@ class AgentReleaseSync extends FOGService
             // it pulls the installers the main server cached (#2874).
             if (self::isStorageNodeInstall()) {
                 $this->_nodeCachePass();
+                $this->_bootFileMirrorPass();
                 return;
             }
             $this->checkIfNodeMaster();
@@ -190,6 +191,54 @@ class AgentReleaseSync extends FOGService
         }
         $this->_releasePass();
         $this->_cachePass();
+        $this->_bootFilesPass();
+    }
+    /**
+     * The storage-node boot file pass: pull the FOS kernel and init files
+     * the main server verifies for this node (BootFileMirror::mirror()).
+     * Silent when nothing is wanted; a directory it cannot write is logged.
+     *
+     * @return void
+     */
+    private function _bootFileMirrorPass()
+    {
+        try {
+            $counts = BootFileMirror::mirror(
+                function ($line) {
+                    self::outall(' * ' . $line);
+                }
+            );
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(' * %s: %s', _('Boot file pull failed'), $e->getMessage())
+            );
+            return;
+        }
+        if ('' !== $counts['idle']) {
+            $this->_logIdle($counts['idle']);
+        }
+    }
+    /**
+     * The main server's boot file pass: check that each site node of a scope
+     * that serves boot files holds the same files (BootFileProbe::probe()).
+     * It runs after the cache pass, and also when the release pass idles.
+     * Idle with no further queries while no scope serves boot files.
+     *
+     * @return void
+     */
+    private function _bootFilesPass()
+    {
+        try {
+            BootFileProbe::probe(
+                function ($line) {
+                    self::outall(' * ' . $line);
+                }
+            );
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(' * %s: %s', _('Boot file check failed'), $e->getMessage())
+            );
+        }
     }
     /**
      * The storage-node pass: pull the installers the main server cached and

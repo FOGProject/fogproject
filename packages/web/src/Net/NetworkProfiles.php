@@ -188,6 +188,7 @@ class NetworkProfiles
                     'dns' => $r['dns'],
                     'leaseTime' => $r['leaseTime'],
                     'enabled' => (bool)$r['enabled'],
+                    'bootFiles' => (bool)($r['bootFiles'] ?? false),
                     'regProfile' => null === $r['regProfileID']
                         ? null
                         : ($profiles[(int)$r['regProfileID']] ?? null)
@@ -796,7 +797,7 @@ class NetworkProfiles
         $nodes = (array)($state['storageNodes'] ?? []);
         $known = array_merge(
             NetworkScopes::FIELDS,
-            ['enabled', 'regProfile', 'storageNodes']
+            ['enabled', 'regProfile', 'storageNodes', 'bootFiles']
         );
         $items = [];
         $seen = [];
@@ -820,6 +821,16 @@ class NetworkProfiles
                     $errors['enabled'] = 'invalid';
                 } else {
                     $enabled = $obj['enabled'];
+                }
+            }
+            // The boot files switch. An export from an older server has no
+            // key: an edit keeps the stored value and an add is off.
+            $bootFiles = null;
+            if (array_key_exists('bootFiles', $obj)) {
+                if (!is_bool($obj['bootFiles'])) {
+                    $errors['bootFiles'] = 'invalid';
+                } else {
+                    $bootFiles = $obj['bootFiles'];
                 }
             }
             // The registration profile is a name, never an id.
@@ -916,6 +927,11 @@ class NetworkProfiles
                 'regProfileID' => $regId,
                 'storageNodeIDs' => $nodeIds
             ];
+            // Only a document that says it carries the switch. The manager
+            // treats a missing key as keep (edit) or off (add).
+            if (null !== $bootFiles) {
+                $values['bootFiles'] = $bootFiles;
+            }
             $on = null === $enabled
                 ? (null === $matched ? true : (bool)$matched['enabled'])
                 : $enabled;
@@ -967,6 +983,11 @@ class NetworkProfiles
             $new['storageNodes'] = $nameList($nodeIds);
             $old['enabled'] = $matched['enabled'] ? 'yes' : 'no';
             $new['enabled'] = $on ? 'yes' : 'no';
+            $storedBoot = (bool)($matched['bootFiles'] ?? false);
+            $old['bootFiles'] = $storedBoot ? 'yes' : 'no';
+            $new['bootFiles'] = (null === $bootFiles ? $storedBoot : $bootFiles)
+                ? 'yes'
+                : 'no';
             $changes = self::_diff($old, $new);
             $items[] = self::_item(
                 [] === $changes ? 'same' : 'change',

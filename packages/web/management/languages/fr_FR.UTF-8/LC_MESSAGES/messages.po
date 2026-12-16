@@ -135,6 +135,10 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (the global setting is stricter)"
+msgstr ""
+
+#, php-format
 msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
@@ -3012,6 +3016,22 @@ msgstr "Jetons API révoqués"
 msgid "Boot Payload"
 msgstr "Charge utile de démarrage"
 
+#, fuzzy
+msgid "Boot file check failed"
+msgstr "Échec du traitement du fichier de démarrage"
+
+#, fuzzy
+msgid "Boot file mirrored"
+msgstr "Fichiers de démarrage à partir de"
+
+#, fuzzy
+msgid "Boot file pull failed"
+msgstr "Échec du traitement du fichier de démarrage"
+
+#, fuzzy
+msgid "Boot files"
+msgstr "Fichiers de démarrage"
+
 msgid "Boot files from"
 msgstr "Fichiers de démarrage à partir de"
 
@@ -3333,6 +3353,10 @@ msgstr ""
 #, fuzzy
 msgid "Cannot record the software cache state"
 msgstr "Impossible d'enregistrer les cibles autorisées"
+
+#, fuzzy
+msgid "Cannot remove a boot file row"
+msgstr "Impossible de supprimer la racine importée"
 
 #, php-format
 msgid "Cannot select %s field(s): %s"
@@ -3858,6 +3882,9 @@ msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
+
+msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
+msgstr ""
 
 msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
 msgstr ""
@@ -5404,6 +5431,10 @@ msgstr "Modification des paramètres LDAP globaux"
 msgid "Editing the %1$d hosts in group %2$s. Every field is left alone unless you choose otherwise."
 msgstr "Modification des hôtes %1$d du groupe %2$s. Les champs restent inchangés par défaut."
 
+#, php-format
+msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
+msgstr ""
+
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "On peut envoyer soit la moitié, soit les deux. L'absence de clé « shares » n'implique pas une liste vide : un corps de message sans clé « shares » laisse la liste de partage inchangée, tandis qu'un corps contenant des listes vides signifie « partagé avec personne » et la liste est effacée. La liste entière est remplacée au lieu d'être complétée. Le partage ne nécessite aucune autorisation ; il permet uniquement d'ajouter une entrée nommée à la liste des personnes que vous avez déjà pu nommer. En revanche, la modification d'un filtre global requiert la fonction savedfilter.edit."
 
@@ -6426,6 +6457,22 @@ msgstr "Version FOS"
 msgid "Firmware decisions saved."
 msgstr ""
 
+#, fuzzy
+msgid "Firmware policy"
+msgstr "micrologiciel du disque dur"
+
+#, php-format
+msgid "Firmware policy: %1$s (from model %2$s)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (global setting)"
+msgstr ""
+
+#, php-format
+msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
 #, php-format
 msgid "Firmware updates start only between %s and %s (server time)"
 msgstr ""
@@ -6446,6 +6493,12 @@ msgstr "La première ligne est un en-tête"
 #, fuzzy
 msgid "First seen"
 msgstr "Première apparition"
+
+msgid "Flash any offered release"
+msgstr ""
+
+msgid "Flash approved releases only"
+msgstr ""
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr "Flatpak et Snap ne peuvent pas garantir une version précise. Choisissez une version quelconque ou la plus récente."
@@ -10266,6 +10319,9 @@ msgstr "Aucun champ transmis"
 msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
 msgstr ""
 
+msgid "No firmware updates (inventory only)"
+msgstr ""
+
 #, fuzzy
 msgid "No free name was found for the copy."
 msgstr "Aucune tâche active trouvée pour cet hôte"
@@ -10405,6 +10461,9 @@ msgid "No need to sync"
 msgstr "Pas besoin de synchroniser"
 
 msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
+
+msgid "No network scope serves boot files from its site nodes"
 msgstr ""
 
 msgid "No new tasks found"
@@ -10764,6 +10823,14 @@ msgstr "Aucune adresse MAC utilisable"
 
 msgid "No viable storage groups found"
 msgstr "Aucun groupe de stockage viable trouvé"
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
+msgstr "%1$s de %2$s sur %3$s : %4$s"
+
+#, fuzzy, php-format
+msgid "Node %1$s: %2$s over %3$s is ready"
+msgstr "%1$s : %2$s sur %3$s"
 
 msgid "Node API Signing Key"
 msgstr "Clé de signature de l'API du nœud"
@@ -14169,6 +14236,9 @@ msgstr "Serial System"
 msgid "Serial Number"
 msgstr "Numéro de série"
 
+msgid "Serve boot files from site nodes"
+msgstr ""
+
 #, fuzzy
 msgid "Serve images over HTTPS"
 msgstr "Forcer le démarrage réseau via HTTPS"
@@ -16388,8 +16458,20 @@ msgid "The boot directory cannot be read."
 msgstr "Le répertoire de démarrage est illisible."
 
 #, fuzzy
+msgid "The boot file check could not read its data"
+msgstr "L'archive n'a pas pu être extraite."
+
+#, fuzzy
 msgid "The boot file depends on the client architecture."
 msgstr "L'autorité de certification racine importée a été supprimée."
+
+#, fuzzy
+msgid "The boot file directory is not writable"
+msgstr "Le répertoire de démarrage est illisible."
+
+#, fuzzy
+msgid "The boot file pass could not read its data"
+msgstr "L'archive n'a pas pu être extraite."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
@@ -16564,6 +16646,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The download does not match its SHA-256 in the manifest"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
+#, fuzzy
+msgid "The download does not match the main server's SHA-256"
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 #, fuzzy
@@ -19763,6 +19849,10 @@ msgstr "Utiliser le noyau par défaut"
 msgid "Use the following link to go to the client page."
 msgstr "Utilisez le lien suivant pour accéder à la page client."
 
+#, fuzzy
+msgid "Use the global setting"
+msgstr "Impossible de mettre à jour les paramètres globaux"
+
 msgid "Use the input below to set the name for your new initrd."
 msgstr "Utilisez le champ ci-dessous pour définir le nom de votre nouvel initrd."
 
@@ -20452,6 +20542,10 @@ msgstr "1 an"
 msgid "Yes"
 msgstr "Oui"
 
+#, fuzzy, php-format
+msgid "Yes (%1$d of %2$d nodes ready)"
+msgstr "n'a pas pu être terminé"
+
 #, php-format
 msgid "You are connected from %s. If the new subnet contains this address, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
 msgstr ""
@@ -20899,6 +20993,10 @@ msgstr "n'a pas pu être terminé"
 
 msgid "could not be killed"
 msgstr "n'a pas pu être arrêté"
+
+#, fuzzy
+msgid "curl_init failed"
+msgstr "Le comptage a échoué"
 
 #. translators: 1: http or https, 2: why that value is in effect
 #, php-format

@@ -73,7 +73,11 @@ class NetworkScope extends FOGController
         // .fogscopes ignore it (#2313).
         'regProfileID' => 'nsRegProfileID',
         // v4 or v6 (step 505). A v6 scope is a /64.
-        'family' => 'nsFamily'
+        'family' => 'nsFamily',
+        // 1 serves the FOS kernel and init from a site node that holds the
+        // same bytes. Not DHCP data: the daemon and .fogscopes ignore it
+        // (#2892 phase 2).
+        'bootFiles' => 'nsBootFiles'
     ];
     /**
      * The required fields. They keep the date test

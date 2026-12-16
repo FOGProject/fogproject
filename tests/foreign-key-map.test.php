@@ -495,6 +495,9 @@ $expected = [
     // both ways.
     'networkScopeNodes.nsnScopeID',
     'networkScopeNodes.nsnNodeID',
+    // What the master proved about a boot file on a site node (#2892 phase
+    // 2). `junction` and CASCADE.
+    'bootFileNodes.bfnNodeID',
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways.
     'pxeMenuScopes.pmsMenuID',

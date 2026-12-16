@@ -74,3 +74,4 @@ Status is summarized here and stated in full in each file.
 | 0055 | [An independent FOG server pulls images with a scoped token](0055-an-independent-server-pulls-images-with-a-scoped-token.md) | accepted |
 | 0056 | [A host gets a hardware model from rules over its inventory strings](0056-hardware-models.md) | accepted |
 | 0057 | [A hardware model's firmware policy only tightens](0057-a-hardware-models-firmware-policy-only-tightens.md) | accepted |
+| 0058 | [Boot files come from a site node only when the master proved its bytes](0058-boot-files-come-from-a-site-node-only-when-the-master-proved-its-bytes.md) | accepted |

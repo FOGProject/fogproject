@@ -251,5 +251,77 @@ return [
                 ];
             },
         ],
+        [
+            // #2892 phase 2: a scope can serve the FOS kernel and init from a
+            // site node.
+            //
+            // networkScopes.nsBootFiles  the switch. 0 (the default) keeps
+            //           every client on the master's files.
+            // bootFileNodes  what the master has proven about one boot file
+            //           on one node: the SHA-256 the node served, whether it
+            //           served the same bytes over http and over https, the
+            //           TLS pin the https check passed with (bfnTlsPin), and
+            //           when the master checked. Only the master writes it.
+            //
+            // The foreign key makes a deleted node take its rows with it.
+            // Every ALTER reads information_schema first (DatabaseManager
+            // for the column, a direct query for the foreign key), and the
+            // table is CREATE TABLE IF NOT EXISTS, so a second run changes
+            // nothing.
+            'id' => 'gh2892-site-boot-files',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('networkScopes', 'nsBootFiles')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `networkScopes` "
+                            . "ADD COLUMN `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    "CREATE TABLE IF NOT EXISTS `bootFileNodes` ("
+                    . "`bfnID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+                    . "`bfnNodeID` int(11) NOT NULL, "
+                    . "`bfnName` varchar(191) NOT NULL, "
+                    . "`bfnSHA256` char(64) NOT NULL DEFAULT '', "
+                    . "`bfnHttp` tinyint(1) NOT NULL DEFAULT 0, "
+                    . "`bfnHttps` tinyint(1) NOT NULL DEFAULT 0, "
+                    . "`bfnETagHttp` varchar(128) NOT NULL DEFAULT '', "
+                    . "`bfnETagHttps` varchar(128) NOT NULL DEFAULT '', "
+                    . "`bfnTlsPin` varchar(128) NOT NULL DEFAULT '', "
+                    . "`bfnCheckedAt` datetime DEFAULT NULL, "
+                    . "PRIMARY KEY (`bfnID`), "
+                    . "UNIQUE KEY `bfnNodeName` (`bfnNodeID`,`bfnName`), "
+                    . "KEY `bfnName` (`bfnName`)"
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 "
+                    . "COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    function () use ($db) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'bootFileNodes' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = 'fk_bootFileNodes_bfnNodeID'"
+                        );
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `bootFileNodes` "
+                            . "ADD CONSTRAINT `fk_bootFileNodes_bfnNodeID` "
+                            . "FOREIGN KEY (`bfnNodeID`) "
+                            . "REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];

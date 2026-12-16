@@ -43,6 +43,7 @@ use FOG\Net\NetworkSettings;
 use FOG\Net\NetworkVlans;
 use FOG\Net\PxeHealth;
 use FOG\Net\RelayDiagnostics;
+use FOG\Net\SiteBootFiles;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NetworkServiceRunner;
@@ -3416,6 +3417,7 @@ class NetworkManagement extends FOGPage
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . '<td>&mdash;</td>'
             . $this->_scopeCountCells($counts['primary4'] ?? null)
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
@@ -3439,6 +3441,7 @@ class NetworkManagement extends FOGPage
                 . '<td>&mdash;</td>'
                 . '<td>&mdash;</td>'
                 . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
                 . $this->_scopeCountCells($counts['primary6'] ?? null)
                 . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
                 . $e(_('Network → Settings')) . '</a></td>'
@@ -3453,6 +3456,31 @@ class NetworkManagement extends FOGPage
         foreach ($scopeRows as $r) {
             if ([] === $r['storageNodeIDs']) {
                 $nodeAddresses = NetworkScopes::addressesByNode($nodes);
+                break;
+            }
+        }
+        // The nodes a boot of the default kernel and init would use, for the
+        // Boot files column. SiteBootFiles::readyNodeIDs() applies the rule
+        // pick() applies at boot (checksum, pin, window, scheme), so the
+        // count is the selector's. Read once, and only when a scope has the
+        // switch on. null: a read failed or the table is missing, so the
+        // column shows no count.
+        $bootReady = null;
+        foreach ($scopeRows as $r) {
+            if ($r['bootFiles']) {
+                $kernel = basename(
+                    trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL'))
+                );
+                $init = basename(
+                    trim((string)self::getSetting('FOG_PXE_BOOT_IMAGE'))
+                );
+                $bootReady = SiteBootFiles::readyNodeIDs(
+                    array_keys($nodes),
+                    [
+                        '' === $kernel ? 'bzImage' : $kernel,
+                        '' === $init ? 'init.xz' : $init,
+                    ]
+                );
                 break;
             }
         }
@@ -3508,6 +3536,7 @@ class NetworkManagement extends FOGPage
                 . ' data-storagenodeids="'
                 . implode(',', array_map('intval', $r['storageNodeIDs']))
                 . '"'
+                . ' data-bootfiles="' . ($r['bootFiles'] ? 1 : 0) . '"'
                 . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
                 . '<td>' . $e($r['name']) . '</td>'
                 . '<td>' . (null === $r['vlan']
@@ -3532,6 +3561,12 @@ class NetworkManagement extends FOGPage
                     : '&mdash;') . '</td>'
                 . '<td>' . $this->_siteNodesCell($r, $nodes, $nodeAddresses)
                     . '</td>'
+                . '<td>' . $this->_bootFilesCell(
+                    $r,
+                    $nodes,
+                    $nodeAddresses,
+                    $bootReady
+                ) . '</td>'
                 . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
                 . $this->_scopeCountCells($counts['scope' . (int)$r['id']] ?? null)
                 . '<td>' . $state . '</td>'
@@ -3590,6 +3625,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Router')) . '</th>'
             . '<th>' . $e(_('Registration profile')) . '</th>'
             . '<th>' . $e(_('Site storage nodes')) . '</th>'
+            . '<th>' . $e(_('Boot files')) . '</th>'
             . '<th>' . $e(_('Limited menu entries')) . '</th>'
             . '<th>' . $e(_('Hosts')) . '</th>'
             . '<th>' . $e(_('Leases')) . '</th>'
@@ -3890,6 +3926,49 @@ class NetworkManagement extends FOGPage
             : $e(_('Automatic:')) . ' ' . $auto;
     }
     /**
+     * The "Boot files" cell of a scope row: "No" with the switch off, else
+     * "Yes (N of M nodes ready)", or "Yes" alone when the count is unknown.
+     *
+     * M is the site nodes of the scope. N is how many of them hold the
+     * default kernel with the master's checksum, checked within the window
+     * (NetworkScopeManager::bootReadyNodeIDs()).
+     *
+     * @param array      $scope     a NetworkScopeManager row
+     * @param array      $nodes     _storageNodes(): id => name, group, address
+     * @param array      $addresses node id => string[], as _siteNodesCell()
+     * @param array|null $ready     the ready node ids, null when the read
+     *                              failed or the table is missing
+     *
+     * @return string the escaped cell content
+     */
+    private function _bootFilesCell(
+        array $scope,
+        array $nodes,
+        array $addresses,
+        $ready
+    ) {
+        $e = ['Initiator', 'e'];
+        if (empty($scope['bootFiles'])) {
+            return $e(_('No'));
+        }
+        if (!is_array($ready)) {
+            return $e(_('Yes'));
+        }
+        $site = array_filter(
+            NetworkScopes::siteNodeIDs($scope, $addresses),
+            function ($id) use ($nodes) {
+                return isset($nodes[(int)$id]);
+            }
+        );
+        return $e(
+            sprintf(
+                _('Yes (%1$d of %2$d nodes ready)'),
+                count(array_intersect($site, array_map('intval', $ready))),
+                count($site)
+            )
+        );
+    }
+    /**
      * The two scope modals: the add and edit form, and the delete
      * confirmation.
      *
@@ -3925,7 +4004,8 @@ class NetworkManagement extends FOGPage
             'dns' => _('DNS servers (up to 4, separated by commas)'),
             'leaseTime' => _('Lease time (seconds, 300 to 2592000)'),
             'regProfileID' => _('Registration profile'),
-            'storageNodeIDs' => _('Site storage nodes')
+            'storageNodeIDs' => _('Site storage nodes'),
+            'bootFiles' => _('Serve boot files from site nodes')
         ];
         $field = function ($name, $control, $help = '', $row = '') use (
             $e,
@@ -4042,6 +4122,21 @@ class NetworkManagement extends FOGPage
                     . 'node is used only when the image is assigned to its '
                     . 'storage group and the node is online.')
             )
+            // Not DHCP data, so it is in the form in site-only mode too. An
+            // unchecked box is not posted, which the server reads as off.
+            . '<div class="mb-3"><div class="form-check">'
+            . '<input type="checkbox" class="form-check-input"'
+            . ' name="bootFiles" id="scope-bootFiles" value="1"/>'
+            . '<label class="form-check-label" for="scope-bootFiles">'
+            . $e($labels['bootFiles']) . '</label></div>'
+            . '<div class="invalid-feedback" data-field="bootFiles"></div>'
+            . '<div class="form-text">' . $e(
+                _('Clients on this network load the FOS kernel and init from '
+                    . 'a site node that holds the same files as this server. '
+                    . 'HTTPS boots use a node only when it serves HTTPS with '
+                    . 'a certificate from this FOG server. Otherwise, and if '
+                    . 'the node does not answer, clients use this server.')
+            ) . '</div></div>'
             . '</form>';
         return self::makeModal(
             'scopeModal',
@@ -4273,7 +4368,10 @@ class NetworkManagement extends FOGPage
         }
         $values = $result['values'] + [
             'regProfileID' => $reg['id'],
-            'storageNodeIDs' => $nodeCheck['ids']
+            'storageNodeIDs' => $nodeCheck['ids'],
+            // Not DHCP data, so both modes read it. Only the value "1" turns
+            // it on: absent, "on", "0" and an array all store 0.
+            'bootFiles' => '1' === $read('bootFiles')
         ];
         // A site-only scope is always stored disabled: it hands out nothing.
         // An edit has no enabled value, so the stored flag stays.
@@ -4317,7 +4415,8 @@ class NetworkManagement extends FOGPage
             'add' === $action ? 'netscope.added' : 'netscope.changed',
             $id,
             $values['name'] . ' ' . $values['network'] . '/'
-            . $values['prefix']
+            . $values['prefix'] . ' boot files '
+            . ($values['bootFiles'] ? 'on' : 'off')
         );
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
         $this->_jsonExit(

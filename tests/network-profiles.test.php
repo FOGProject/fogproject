@@ -204,6 +204,11 @@ $t->check(
     ['sitea-node', 'siteb-node'] === $doc['scopes'][0]['storageNodes']
     && !array_key_exists('storageNodes', $doc['scopes'][1])
 );
+$bootDoc = P::export(['scopes' => [$scopeRow(['bootFiles' => true]), $scopeRow(['id' => 2, 'name' => 'Zed', 'network' => '10.21.0.0'])]] + $state, ['settings' => true], 'T', 'V');
+$t->check(
+    'A an export carries bootFiles as a boolean on every scope',
+    true === $bootDoc['scopes'][0]['bootFiles'] && false === $bootDoc['scopes'][1]['bootFiles']
+);
 $t->check(
     'A an export with no explicit list has no storageNodes key at all',
     false === strpos(P::encode(P::export(['scopes' => [$scopeRow(['storageNodeIDs' => []])]] + $state, ['settings' => true], 'T', 'V')), 'storageNode')
@@ -420,6 +425,41 @@ $t->check(
     'change' === $item['status'] && [['field' => 'storageNodes', 'old' => 'sitea-node, siteb-node', 'new' => '']] === $item['changes']
     && [] === $item['op']['values']['storageNodeIDs']
 );
+$bootOn = $s[0];
+$bootOn['bootFiles'] = true;
+$item = $only($preview(['scopes' => [$bootOn]]), 'scopes')[0];
+$t->check(
+    'C a file with bootFiles true on a matched scope is Change, and the op carries true',
+    'change' === $item['status'] && [['field' => 'bootFiles', 'old' => 'no', 'new' => 'yes']] === $item['changes']
+    && true === $item['op']['values']['bootFiles']
+);
+$bootNew = $new;
+$bootNew['bootFiles'] = true;
+$item = $only($preview(['scopes' => [$bootNew]]), 'scopes')[0];
+$t->check('C a new scope with bootFiles true carries it in the op', 'add' === $item['status'] && true === $item['op']['values']['bootFiles']);
+$bootBad = $s[0];
+$bootBad['bootFiles'] = 'yes';
+$item = $only($preview(['scopes' => [$bootBad]]), 'scopes')[0];
+$t->check('C a bootFiles that is not a boolean is Refused', 'refused' === $item['status'] && ['bootFiles:invalid'] === $codes($item));
+$bootAbsent = $s[0];
+unset($bootAbsent['bootFiles']);
+$item = $only($preview(['scopes' => [$bootAbsent]]), 'scopes')[0];
+$t->check(
+    'C a file with no bootFiles key keeps the stored value: Same, and the op has no bootFiles key',
+    'same' === $item['status'] && !array_key_exists('bootFiles', $item['op']['values'])
+);
+// The stored scope has the switch ON, and the file (an older export) omits the key.
+$storedOn = $state['scopes'];
+$storedOn[0]['bootFiles'] = true;
+$item = $only($preview(['scopes' => [$bootAbsent]], ['scopes' => $storedOn]), 'scopes')[0];
+$t->check(
+    'C a stored scope with the switch on and a file with no bootFiles key is Same, not Change, and the op has no bootFiles key',
+    'same' === $item['status'] && [] === $item['changes'] && !array_key_exists('bootFiles', $item['op']['values'])
+);
+$bootNone = $new;
+unset($bootNone['bootFiles']);
+$item = $only($preview(['scopes' => [$bootNone]]), 'scopes')[0];
+$t->check('C a new scope with no bootFiles key has none in the op (the manager stores off)', 'add' === $item['status'] && !array_key_exists('bootFiles', $item['op']['values']));
 $dupName = $preview(['scopes' => [$new, $new]]);
 $t->check('C the same scope twice in the file: the second is Refused', ['add', 'refused'] === array_column($only($dupName, 'scopes'), 'status') && in_array('name:duplicate_in_document', $codes($only($dupName, 'scopes')[1]), true));
 $unk = $new + ['id' => 5];
