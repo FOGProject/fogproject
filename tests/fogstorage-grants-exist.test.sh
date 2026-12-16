@@ -93,12 +93,12 @@ printf '%s\n' "$granted" | grep -qxF softwareCacheNodes \
     && ok "softwareCacheNodes is granted to fogstorage" \
     || bad "softwareCacheNodes is not granted to fogstorage"
 
-# The archive and restore tables (#2964) carry column-level grants. The
-# extraction must still see them, or the schema check above skips them.
+# The archive and restore tables (#2964) are no longer granted (#2974): a node
+# reports those results to the main server.
 for t in imageRestore imageArchive imageArchiveStats imageManifestFiles images; do
     printf '%s\n' "$granted" | grep -qxF "$t" \
-        && ok "$t is granted to fogstorage" \
-        || bad "$t is not granted to fogstorage (or the extraction skips column-level grants)"
+        && bad "$t is still granted to fogstorage (#2974 removed it)" \
+        || ok "$t is not granted to fogstorage"
 done
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
