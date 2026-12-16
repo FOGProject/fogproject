@@ -664,11 +664,14 @@ class SchemaUpdaterPage extends FOGPage
             // Reported only once everything above has actually run, so a
             // server with no indexed steps left still gets its reconcile and
             // its row seed before being told there was nothing to do.
-            // A 204 drops the body, so a warning takes the 200 reply instead.
+            // A warning takes the full success reply below instead.
+            // 200, not 204: a 204 has no body, so the page could not read
+            // this message and showed a red "Bad Response" toast (#2983).
+            // The installer accepts any status below 300.
             if (!$hasWork && $seeded < 1 && empty($warnings)) {
                 // jsonSend() exits, which skips the finally below.
                 Schema::releaseUpdateLock();
-                $this->jsonSend(HTTPResponseCodes::HTTP_NO_CONTENT, json_encode(
+                $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
                     [
                         'msg' => _('Update not required'),
                         'title' => _('Update Not Required')
