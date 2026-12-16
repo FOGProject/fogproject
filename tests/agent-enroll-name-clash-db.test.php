@@ -158,5 +158,6 @@ $t->check(
     '409 enrollment_host_save_failed' === $answer
 );
 $t->check('primary MAC fails: no enrollment row was stored', 0 === $enrollRows($fp));
+$t->check('primary MAC fails: no MAC-less pending host is left behind', false === $hostByName('nomac-agent'));
 
 $t->finish();

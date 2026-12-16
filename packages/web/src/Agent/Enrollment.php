@@ -710,7 +710,12 @@ class Enrollment extends FOGBase
             // The host or its primary MAC did not store (#2968): do not bind
             // the enrollment to a host the agent cannot be found by. 409, as
             // for a taken name: the route answers only 400/403/409, and the
-            // agent's next poll tries again.
+            // agent's next poll tries again. The host row this call wrote is
+            // removed first: nothing can find it by MAC, so each retry would
+            // otherwise leave one more pending host behind.
+            if ($Host->get('id')) {
+                $Host->destroy();
+            }
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         $hostID = (int)$Host->get('id');
