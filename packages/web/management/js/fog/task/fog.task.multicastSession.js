@@ -228,7 +228,9 @@
         '../management/index.php?node=image&sub=edit&id='
           + (parseInt(session.imageid, 10) || 0)
       );
-    $('#multicast-session-start').text(session.starttime || '');
+    $('#multicast-session-start')
+      .text(session.starttime || '')
+      .attr('title', session.starttimeNote || '');
     // Stored in seconds; shown in minutes, as the create form asks for them.
     $('#multicast-session-maxwait')
       .text(maxwait > 0 ? fmt('min', [Math.round(maxwait / 60)]) : '-');

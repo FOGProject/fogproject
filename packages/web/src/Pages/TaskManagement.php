@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Base\StorageEpoch;
 use FOG\Items\BootPin;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
@@ -592,7 +593,8 @@ class TaskManagement extends FOGPage
             ],
             [
                 _('Started'),
-                '<span id="multicast-session-start">'
+                '<span id="multicast-session-start" title="'
+                . \Initiator::e($info['starttimeNote']) . '">'
                 . \Initiator::e($info['starttime']) . '</span>'
             ]
         ];
@@ -2804,6 +2806,10 @@ class TaskManagement extends FOGPage
         // method the retry itself uses, so the list and the retry cannot
         // disagree.
         $candidates = (new MulticastSession($id))->retryCandidates();
+        // Route::getList() has already formatted starttime through
+        // displayDates(). Pass its boundary marker to both card renders.
+        $unadjustedStart = !empty($session->starttime__unadjusted);
+        $unadjustedNote = FOGManagerController::unadjustedNote();
         // The raw association row count, as the grid uses, so the page and
         // the grid agree even when a row is duplicated.
         return [
@@ -2832,7 +2838,9 @@ class TaskManagement extends FOGPage
                 ),
                 'imageid' => $imageID,
                 'imagename' => $imageName,
-                'starttime' => (string)($session->starttime ?? ''),
+                'starttime' => (string)($session->starttime ?? '')
+                    . ($unadjustedStart ? StorageEpoch::MARKER : ''),
+                'starttimeNote' => $unadjustedStart ? $unadjustedNote : '',
                 // Seconds, as stored.
                 'maxwait' => (int)($session->maxwait ?? 0),
                 'port' => (int)($session->port ?? 0),
@@ -2851,7 +2859,7 @@ class TaskManagement extends FOGPage
             'candidates' => $candidates,
             // The tooltip for a flagged discovery date, as complex() sends
             // it to a grid. Empty before the boundary.
-            '_unadjustednote' => FOGManagerController::unadjustedNote()
+            '_unadjustednote' => $unadjustedNote
         ];
     }
     /**
