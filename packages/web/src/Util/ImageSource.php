@@ -40,8 +40,11 @@ use FOG\Items\TaskType;
  * (TaskQueue::_moveUpload()). landed() turns 2 into 1 once both are done.
  * handBack() clears only a 1, so the branch never hands the source back in
  * that window, when nothing is pending and the generation is unchanged. A
- * crash between the commit and landed() leaves 2: the branch stays the
- * source and never hands back until the next capture. That is the safe side.
+ * crash between the commit and landed(), a failed generation save, or a
+ * revert() leaves 2: that group stays the source and never hands back until
+ * the next capture of the image. Until then the primary group does not copy
+ * the image out to the other groups. That is the safe side: a 1 could hand
+ * back over a folder whose upload never moved.
  *
  * A capture that is queued, checked in or in progress, with its storage node
  * in a group, is "pending into" that group. It is derived from the task
@@ -426,6 +429,9 @@ class ImageSource extends FOGBase
     /**
      * Put the flag back after a capture that did not finish landing.
      *
+     * The previous group gets the flag back as 2 (landing), never 1, so it
+     * stays the source until the next capture (see the class docblock).
+     *
      * Conditional: it changes the flag only while it is still what promote()
      * left. A capture of the same image that landed since keeps its flag.
      *
@@ -445,9 +451,13 @@ class ImageSource extends FOGBase
         if (self::_flagged($rows) !== $expected) {
             return false;
         }
+        // The previous group gets 2 (landing), not 1: promote() does not keep
+        // whether its flag was 1 or 2, and a 2 that comes back as 1 could
+        // hand back a folder whose upload never moved. A 2 only keeps that
+        // group as the source until the next capture, the safe side (#2961).
         self::$DB->query(
             'UPDATE `imageGroupAssoc` SET `igaNewest` = '
-            . '(`igaStorageGroupID` = :group) WHERE `igaImageID` = :image',
+            . 'IF(`igaStorageGroupID` = :group, 2, 0) WHERE `igaImageID` = :image',
             [],
             [':group' => $previous, ':image' => $imageID]
         );

@@ -456,12 +456,14 @@ $t->check(
 // The capture that flagged group 2 is still landing (flag 2): the primary
 // master's copy is the old one, equal to node 51's only because the capture's
 // files have not moved yet. The pass asks handBack(), which refuses a 2, and
-// the branch stays the source.
+// the branch stays the source. This is a caller-wiring check only: the refusal
+// here comes from the harness stub. The real SQL rule is pinned by
+// image-source-db "17-landing".
 \FOGTest\ImageSource::$landing = [7 => true];
 list($rep, $ftp) = runPass(51, 2);
 \FOGTest\ImageSource::$landing = [];
 $t->check(
-    '8l: a pass while the capture is landing (flag 2): handBack() is refused, no "holds again" line, no lftp',
+    '8l (wiring): a pass while the capture is landing calls handBack() and, refused, logs no "holds again" line and starts no lftp',
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
         && !logHas($handBackLine) && [] === groupPass($rep)
 );

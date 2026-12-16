@@ -1084,7 +1084,7 @@ class TaskQueue extends TaskingElement
         // ties a manifest to a capture.
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
-        $this->Image
+        $generationSaved = $this->Image
             ->set(
                 'deployed',
                 self::niceDate()->format('Y-m-d H:i:s')
@@ -1096,8 +1096,13 @@ class TaskQueue extends TaskingElement
         // and the conditional UPDATE changes nothing. A throw above leaves
         // the 2 for the revert in checkout(). A failure of this write is not
         // fatal: the move cannot be run twice, and a 2 left in place only
-        // keeps the branch as the source.
+        // keeps the branch as the source. save() returns false on a database
+        // error and does not throw: the generation is then unchanged, and a 1
+        // would let handBack() match the old generation, so the 2 stays.
         try {
+            if (!$generationSaved) {
+                throw new \RuntimeException('the image generation was not saved');
+            }
             ImageSource::landed(
                 (int)$this->Image->get('id'),
                 (int)$this->StorageNode->get('storagegroupID')

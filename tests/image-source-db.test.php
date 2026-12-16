@@ -196,8 +196,8 @@ $t->check('10: revert puts back the flag that promote replaced (none)', true ===
 ImageSource::promote(1, 3);
 $prev = ImageSource::promote(1, 2);
 $t->check('10b: promote returned 3', 3 === $prev);
-$t->check('10c: revert puts the flag back on 3', true === ImageSource::revert(1, 3, 2)
-    && [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1)));
+$t->check('10c: revert puts the flag back on 3 as landing (2), never as landed (1)', true === ImageSource::revert(1, 3, 2)
+    && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1)));
 // Another capture landed since: the flag is not ours any more.
 ImageSource::promote(1, 2);
 ImageSource::promote(1, 3);
@@ -208,8 +208,8 @@ $t->check(
 // A promote into the primary group left no flag. Revert restores the old one.
 $prev = ImageSource::promote(1, 1);
 $t->check('10e: promote(primary) returned 3', 3 === $prev);
-$t->check('10f: revert of a primary promote restores the flag on 3', true === ImageSource::revert(1, 3, 1)
-    && [1 => 0, 2 => 0, 3 => 1] === array_map('intval', $flags(1)));
+$t->check('10f: revert of a primary promote restores the flag on 3 as landing (2)', true === ImageSource::revert(1, 3, 1)
+    && [1 => 0, 2 => 0, 3 => 2] === array_map('intval', $flags(1)));
 ImageSource::promote(1, 1);
 
 // --- a capture pending into a group ---------------------------------------

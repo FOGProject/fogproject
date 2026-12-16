@@ -42,7 +42,11 @@ overwrites a new capture with old files.
   `ImageSource::assertLandable()` runs before the commit: the node must be
   valid, enabled and a master, or FOS gets an error and retries with the upload
   still in `dev/<mac>`. A `_moveUpload` failure reverts the flag with a
-  conditional update before the task is restored. The promote writes the flag
+  conditional update before the task is restored. The revert gives the
+  previous group the flag as 2, not 1, and a failed generation save also
+  leaves 2. That group then stays the source until the next capture of the
+  image, and the primary group does not copy the image out to the other groups
+  until then. A 1 could hand back over a folder whose upload never moved. The promote writes the flag
   as 2 (landing) in that transaction. The task is then Complete, but the
   upload moves into the image folder and the generation goes up only later,
   in `_moveUpload`. In that window nothing is pending and the generation is

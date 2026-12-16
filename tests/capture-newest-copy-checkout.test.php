@@ -314,7 +314,7 @@ function newestModelSave($sql, $table)
 }
 
 /** @var array what each table is told to refuse */
-$refuse = ['tasks' => false];
+$refuse = ['tasks' => false, 'images' => false];
 /** @var array the model of the task table */
 $tasks = [];
 /** @var array every [sql, params] the database saw */
@@ -333,7 +333,7 @@ $assoc = [];
 function newestWorld($typeID, array $fields = [])
 {
     global $refuse, $tasks, $seen, $assoc, $db;
-    $refuse = ['tasks' => false];
+    $refuse = ['tasks' => false, 'images' => false];
     $seen = [];
     $db->error = false;
     $db->log = [];
@@ -388,16 +388,22 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
                     $row['newest'] = 1;
                 }
             } elseif (false !== strpos($sql, 'IF(')) {
-                // promote() into a group that is not the primary group.
+                // promote() into a group that is not the primary group, and
+                // revert(), which puts the previous group back as 2: both
+                // send the same IF(... 2, 0) statement.
                 $row['newest'] = (int)$params[':group'] === $gid ? 2 : 0;
-            } elseif (false !== strpos($sql, ':group')) {
-                // revert(): the group that held the flag before.
-                $row['newest'] = (int)$params[':group'] === $gid ? 1 : 0;
             } else {
                 $row['newest'] = 0;
             }
         }
         unset($row);
+        return [];
+    }
+    // The image row save (the new generation) fails without a throw, as
+    // FOGController::save() does on a database error.
+    if (newestModelSave($sql, 'images') && $refuse['images']) {
+        $db->error = 'refused';
+        $seen[] = [$sql, $params];
         return [];
     }
     if (newestModelSave($sql, 'tasks') && $refuse['tasks']) {
@@ -654,6 +660,19 @@ $t->check(
     'f. no flag was written (' . json_encode(newestFlags()) . ')',
     [1 => 0, 2 => 0] === newestFlags() && 0 === $fs->tries
 );
+
+// ----- h. a failed generation save keeps the flag at 2 (landing)
+
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dev]);
+$refuse['images'] = true;
+$out = newestCheckout();
+$t->check(
+    'h. the generation save fails: the flag stays 2, never 1, so handBack() cannot match the old generation (' . json_encode(newestFlags()) . ')',
+    [1 => 0, 2 => 2] === newestFlags()
+        && -1 === newestAt($db->log, 'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 WHERE')
+);
+$t->check('h. the run is marked PARTIAL', newestAudit('Image captured; the newest-copy flag stays landing: the image generation was not saved'));
 
 // ----- g. a deploy touches no flag
 
