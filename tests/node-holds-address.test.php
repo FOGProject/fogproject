@@ -60,6 +60,10 @@ function liftFunction($code, $name)
     exit(1);
 }
 
+// The address rules are the shipped shared class.
+require_once dirname(__DIR__) . '/packages/web/src/Net/NodeRecordRules.php';
+class_alias('FOG\Net\NodeRecordRules', 'NodeRecordRules');
+
 $holds = eval('return ' . str_replace('function holdsAddress(', 'function (', liftFunction($code, 'holdsAddress')) . ';');
 $move = eval('return ' . str_replace('function moveNodeAddress(', 'function (', liftFunction($code, 'moveNodeAddress')) . ';');
 

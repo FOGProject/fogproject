@@ -413,6 +413,7 @@ return array(
     'FOG\\Net\\NetworkVlans' => $baseDir . '/src/Net/NetworkVlans.php',
     'FOG\\Net\\NodeCertIssuer' => $baseDir . '/src/Net/NodeCertIssuer.php',
     'FOG\\Net\\NodeIdentity' => $baseDir . '/src/Net/NodeIdentity.php',
+    'FOG\\Net\\NodeRecordRules' => $baseDir . '/src/Net/NodeRecordRules.php',
     'FOG\\Net\\NodeRegisterEndpoint' => $baseDir . '/src/Net/NodeRegisterEndpoint.php',
     'FOG\\Net\\NodeReportEndpoint' => $baseDir . '/src/Net/NodeReportEndpoint.php',
     'FOG\\Net\\Ping' => $baseDir . '/src/Net/Ping.php',

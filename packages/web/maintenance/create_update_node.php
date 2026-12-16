@@ -11,11 +11,12 @@
  * @link     https://fogproject.org
  */
 
-use FOG\Base\FOGCore;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
+use FOG\Net\NodeRecordRules;
 use FOG\Router\Route;
+use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
 
 /**
@@ -122,18 +123,15 @@ if (($stripped['pass'] ?? '') === '-') {
  */
 function nodeRegistrationName($posted, $ip)
 {
-    $posted = trim((string) $posted);
-    if ($posted === ''
-        || filter_var($posted, FILTER_VALIDATE_IP)
-        || !filter_var($posted, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
-        || preg_match('/^localhost(\..*)?$/i', $posted)
-    ) {
-        return $ip;
-    }
-    if ((new StorageNodeManager())->exists($posted, 0, 'name')) {
-        return $ip;
-    }
-    return $posted;
+    // The rules are shared with the main server's endpoint for a node that
+    // registers through it (NodeRecordRules).
+    return NodeRecordRules::name(
+        $posted,
+        $ip,
+        function ($name) {
+            return !(new StorageNodeManager())->exists($name, 0, 'name');
+        }
+    );
 }
 
 /**
@@ -175,35 +173,21 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
     ) {
         return [400, 'refused: both addresses must be IP addresses'];
     }
-    // Loopback, link-local and other reserved ranges are never a storage
-    // node's address. This machine holds 127.0.0.1 and ::1, so without this a
-    // move to loopback would pass the check below.
-    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE)) {
-        return [400, "refused: $ip is a loopback or reserved address"];
-    }
-    // An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is refused outright. PHP
-    // 7.4's reserved-range flag lets ::ffff:127.0.0.1 through, and
-    // holdsAddress() maps it to 127.0.0.1, which this machine holds. The
-    // duplicate check compares strings, so the mapped spelling would also
-    // slip past it. A node's address is stored in its plain form. PHP 8's
-    // reserved-range flag already refuses every mapped address, so only the
-    // PHP 7.4 lane can catch a regression here. The prefix test repeats the
-    // one in holdsAddress() because the tests lift each function on its own.
-    $packed = @inet_pton($ip);
-    if (16 === strlen((string) $packed)
-        && 0 === strncmp($packed, str_repeat("\0", 10) . "\xff\xff", 12)
-    ) {
-        return [400, "refused: $ip is an IPv4-mapped address; give the IPv4 address"];
+    // Loopback, reserved and IPv4-mapped addresses are never a storage node's
+    // address. This machine holds 127.0.0.1 and ::1, and holdsAddress() maps
+    // ::ffff:127.0.0.1 to 127.0.0.1, so without this a move to either would
+    // pass the check below. The rule and its PHP 7.4 notes are in
+    // NodeRecordRules::addressRefusal(), shared with the endpoint.
+    $unusable = NodeRecordRules::addressRefusal($ip);
+    if (null !== $unusable) {
+        return [400, "refused: $unusable"];
     }
     if (!$holdsIp) {
         return [403, "refused: $ip is not an address this machine holds"];
     }
-    // A Linux interface name: at most 15 characters, none of them a shell or
-    // SQL metacharacter. The consumers escape it; this keeps the stored
-    // value an interface name.
-    if ($interface !== ''
-        && !preg_match('/^[A-Za-z0-9_.:@-]{1,15}$/', $interface)
-    ) {
+    // The consumers escape the interface; this keeps the stored value an
+    // interface name.
+    if (!NodeRecordRules::interfaceOk($interface)) {
         return [400, 'refused: the interface is not an interface name'];
     }
     if ($oldip !== $ip
@@ -257,34 +241,19 @@ function registerNewNode(array $stripped)
         return [200, ''];
     }
     $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
-    $groupID = FOGCore::minId($groupIDs);
+    $groupID = NodeRecordRules::groupId($groupIDs, $stripped['storagegroupID'] ?? '');
     if ($groupID < 1) {
         return [409, 'refused: no storage group exists to put this node in'];
-    }
-    // Digits only: (int) would read "3abc" as group 3.
-    $asked = (string) ($stripped['storagegroupID'] ?? '');
-    if (ctype_digit($asked) && in_array((int) $asked, $groupIDs, true)) {
-        $groupID = (int) $asked;
     }
     // A plain INSERT (#2928): the fallback name is the IP, and a node the
     // installer once registered under that IP keeps the name after a move.
     // The upsert overwrote that node's IP, paths and credentials.
-    $saving = (new StorageNode())
-        ->set('name', nodeRegistrationName($stripped['name'] ?? '', $ip))
-        ->set('path', $stripped['path'] ?? '')
-        ->set('ftppath', $stripped['ftppath'] ?? '')
-        ->set('snapinpath', $stripped['snapinpath'] ?? '')
-        ->set('sslpath', $stripped['sslpath'] ?? '')
-        ->set('ip', $ip)
-        ->set('maxClients', $stripped['maxClients'] ?? 10)
-        ->set('user', $stripped['user'] ?? '')
-        ->set('pass', $stripped['pass'] ?? '')
-        ->set('interface', $stripped['interface'] ?? '')
-        ->set('bandwidth', $stripped['bandwidth'] ?? 1)
-        ->set('webroot', $stripped['webroot'] ?? '/')
-        ->set('storagegroupID', $groupID)
-        ->set('isEnabled', '1')
-        ->plainInsert();
+    $saving = NodeRecordRules::newRecord(
+        $stripped,
+        $ip,
+        nodeRegistrationName($stripped['name'] ?? '', $ip),
+        $groupID
+    )->plainInsert();
     try {
         $saved = $saving->save();
     } catch (DuplicateKey $e) {
@@ -436,7 +405,7 @@ function holdsAddress($ip)
  */
 function askMaster($command, array $fields)
 {
-    if (!NodeRegisterClient::applies()) {
+    if (!FOGService::onStorageNodeInstall()) {
         return null;
     }
     return NodeRegisterClient::call($command, $fields);

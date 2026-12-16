@@ -450,6 +450,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\NetworkVlans' => __DIR__ . '/../..' . '/src/Net/NetworkVlans.php',
         'FOG\\Net\\NodeCertIssuer' => __DIR__ . '/../..' . '/src/Net/NodeCertIssuer.php',
         'FOG\\Net\\NodeIdentity' => __DIR__ . '/../..' . '/src/Net/NodeIdentity.php',
+        'FOG\\Net\\NodeRecordRules' => __DIR__ . '/../..' . '/src/Net/NodeRecordRules.php',
         'FOG\\Net\\NodeRegisterEndpoint' => __DIR__ . '/../..' . '/src/Net/NodeRegisterEndpoint.php',
         'FOG\\Net\\NodeReportEndpoint' => __DIR__ . '/../..' . '/src/Net/NodeReportEndpoint.php',
         'FOG\\Net\\Ping' => __DIR__ . '/../..' . '/src/Net/Ping.php',

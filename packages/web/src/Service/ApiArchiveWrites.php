@@ -193,13 +193,13 @@ class ApiArchiveWrites implements ArchiveWrites
         $file = (string)$this->_io['keyFile']();
         $pem = NodeIdentity::publicKeyOf($file);
         if (null === $pem) {
-            $this->_note(_('The archive results are not sent: this node has no report key'));
+            $this->_note(_('The node report is not sent: this node has no report key'));
             return null;
         }
         $url = (string)$this->_io['url']();
         $pin = (string)$this->_io['pin']();
         if ('' === $url || '' === $pin) {
-            $this->_note(_('The archive results are not sent: no pin for the main server'));
+            $this->_note(_('The node report is not sent: no pin for the main server'));
             return null;
         }
         $body = (string)json_encode(
@@ -211,7 +211,7 @@ class ApiArchiveWrites implements ArchiveWrites
         $nonce = (string)$this->_io['nonce']();
         $sig = NodeIdentity::sign($file, $path, $time, $nonce, $body);
         if (null === $sig) {
-            $this->_note(_('The archive results are not sent: the report cannot be signed'));
+            $this->_note(_('The node report is not sent: the report cannot be signed'));
             return null;
         }
         $answer = $this->_io['post'](
@@ -232,7 +232,7 @@ class ApiArchiveWrites implements ArchiveWrites
         ) {
             $this->_note(
                 sprintf(
-                    _('The main server did not take the archive results (HTTP %d)'),
+                    _('The main server did not take the node report (HTTP %d)'),
                     (int)$answer[0]
                 )
             );

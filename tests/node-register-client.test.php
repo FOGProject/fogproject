@@ -220,11 +220,13 @@ $t->check('askMaster() is in the script', '' !== $body);
 $ask = eval(
     "namespace FOGRegisterTest;\n"
     . "class NodeRegisterClient {\n"
-    . "    public static \$applies = false;\n"
     . "    public static \$answer = null;\n"
     . "    public static \$calls = [];\n"
-    . "    public static function applies() { return self::\$applies; }\n"
     . "    public static function call(\$c, array \$f) { self::\$calls[] = [\$c, \$f]; return self::\$answer; }\n"
+    . "}\n"
+    . "class FOGService {\n"
+    . "    public static \$node = false;\n"
+    . "    public static function onStorageNodeInstall() { return self::\$node; }\n"
     . "}\n"
     . $body
     . "\nreturn function (\$c, \$f) { return askMaster(\$c, \$f); };\n"
@@ -234,7 +236,7 @@ $t->check(
     'on the master the client is not asked, and the script writes directly',
     null === $ask('newNode', ['ip' => '1']) && [] === \FOGRegisterTest\NodeRegisterClient::$calls
 );
-\FOGRegisterTest\NodeRegisterClient::$applies = true;
+\FOGRegisterTest\FOGService::$node = true;
 $t->check(
     'on a node a refusal is the result: no direct write',
     [403, 'refused: x'] === $ask('nodePass', ['ip' => '1'])

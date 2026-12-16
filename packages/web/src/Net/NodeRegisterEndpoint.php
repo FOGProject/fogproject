@@ -16,7 +16,6 @@ namespace FOG\Net;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Exception\DuplicateKey;
-use FOG\Items\StorageNode;
 
 /**
  * Registers a storage node, and changes its credentials and its address, for
@@ -197,13 +196,8 @@ class NodeRegisterEndpoint extends FOGBase
                     $command
                 );
             }
-            $known = NodeIdentity::isFingerprint($fp) && '' !== $sig
-                ? NodeIdentity::lookup($fp)
-                : null;
-            if (null === $known
-                || !NodeIdentity::verify($known['key'], $path, (int)$time, $nonce, $body, $sig)
-                || !NodeIdentity::useNonce($nonce, $fp, (int)$time, (int)$now)
-            ) {
+            $known = NodeIdentity::authenticate($fp, $time, $nonce, $sig, $path, $body, $now);
+            if (null === $known) {
                 return $refuse(401, 'unauthorized', $command);
             }
             $keySet = $known['nodeIDs'];
@@ -230,6 +224,16 @@ class NodeRegisterEndpoint extends FOGBase
         }
         if (200 !== $result[0]) {
             return $refuse($result[0], $result[1], $command);
+        }
+        if (true === $result[1]) {
+            // No field of the request: the source address is a validated IP.
+            $log(
+                sprintf(
+                    'FOG noderegister: %s from %s done',
+                    $command,
+                    addcslashes($remoteIP, "\0..\37\177")
+                )
+            );
         }
         return [200, ['ok' => true, 'changed' => $result[1]]];
     }
@@ -271,30 +275,6 @@ class NodeRegisterEndpoint extends FOGBase
     }
 
     /**
-     * The name a new node is called: the posted one when it is a usable host
-     * name and free, else the address (nodeRegistrationName() of
-     * maintenance/create_update_node.php).
-     *
-     * @param string $posted The posted name.
-     * @param string $ip     The address.
-     *
-     * @return string
-     */
-    private static function _name($posted, $ip)
-    {
-        $posted = trim((string)$posted);
-        if ('' === $posted
-            || filter_var($posted, FILTER_VALIDATE_IP)
-            || !filter_var($posted, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
-            || 1 === preg_match('/^localhost(\..*)?$/i', $posted)
-            || !self::_nameFree($posted)
-        ) {
-            return $ip;
-        }
-        return $posted;
-    }
-
-    /**
      * Command newNode.
      *
      * @param array  $f        The fields.
@@ -318,31 +298,19 @@ class NodeRegisterEndpoint extends FOGBase
         if (count($groupIDs) < 1) {
             return [409, 'no storage group exists to put this node in'];
         }
-        $groupID = min($groupIDs);
-        $asked = (string)($f['storagegroupID'] ?? '');
-        if (ctype_digit($asked) && in_array((int)$asked, $groupIDs, true)) {
-            $groupID = (int)$asked;
-        }
-        $maxClients = (string)($f['maxClients'] ?? '');
-        $bandwidth = (string)($f['bandwidth'] ?? '');
-        // Only the fields registerNewNode() writes. isMaster, the key and the
-        // TLS pin are not among them, so a body that names them changes none.
-        $saving = (new StorageNode())
-            ->set('name', self::_name($f['name'] ?? '', $ip))
-            ->set('path', (string)($f['path'] ?? ''))
-            ->set('ftppath', (string)($f['ftppath'] ?? ''))
-            ->set('snapinpath', (string)($f['snapinpath'] ?? ''))
-            ->set('sslpath', (string)($f['sslpath'] ?? ''))
-            ->set('ip', $ip)
-            ->set('maxClients', ctype_digit($maxClients) ? (int)$maxClients : 10)
-            ->set('user', (string)($f['user'] ?? ''))
-            ->set('pass', (string)($f['pass'] ?? ''))
-            ->set('interface', (string)($f['interface'] ?? ''))
-            ->set('bandwidth', ctype_digit($bandwidth) ? (int)$bandwidth : 1)
-            ->set('webroot', (string)($f['webroot'] ?? '/'))
-            ->set('storagegroupID', $groupID)
-            ->set('isEnabled', '1')
-            ->plainInsert();
+        $groupID = NodeRecordRules::groupId($groupIDs, $f['storagegroupID'] ?? '');
+        $saving = NodeRecordRules::newRecord(
+            $f,
+            $ip,
+            NodeRecordRules::name(
+                $f['name'] ?? '',
+                $ip,
+                static function ($name) {
+                    return self::_nameFree($name);
+                }
+            ),
+            $groupID
+        )->plainInsert();
         try {
             $saved = $saving->save();
         } catch (DuplicateKey $e) {
@@ -386,24 +354,6 @@ class NodeRegisterEndpoint extends FOGBase
     }
 
     /**
-     * Is an address one a node record may be moved to?
-     *
-     * @param string $ip The address.
-     *
-     * @return bool
-     */
-    private static function _movable($ip)
-    {
-        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE)) {
-            return false;
-        }
-        // An IPv4-mapped address is stored in its plain form only.
-        $packed = @inet_pton($ip);
-        return !(16 === strlen((string)$packed)
-            && 0 === strncmp($packed, str_repeat("\0", 10) . "\xff\xff", 12));
-    }
-
-    /**
      * Command nodeIp.
      *
      * @param array  $f        The fields.
@@ -417,13 +367,13 @@ class NodeRegisterEndpoint extends FOGBase
         $old = trim((string)($f['oldip'] ?? ''));
         $ip = trim((string)($f['ip'] ?? ''));
         $interface = trim((string)($f['interface'] ?? ''));
-        if (!filter_var($old, FILTER_VALIDATE_IP) || !self::_movable($ip)) {
+        if (!filter_var($old, FILTER_VALIDATE_IP) || null !== NodeRecordRules::addressRefusal($ip)) {
             return [400, 'both addresses must be usable IP addresses'];
         }
         if ($ip !== $remoteIP) {
             return [403, 'a node moves its record only to the address it calls from'];
         }
-        if ('' !== $interface && 1 !== preg_match('/^[A-Za-z0-9_.:@-]{1,15}$/', $interface)) {
+        if (!NodeRecordRules::interfaceOk($interface)) {
             return [400, 'the interface is not an interface name'];
         }
         $mine = array_values(array_intersect(self::_idsAt($old), array_map('intval', $keySet)));
@@ -437,6 +387,7 @@ class NodeRegisterEndpoint extends FOGBase
             return [409, 'another storage node is already registered at that address'];
         }
         $db = self::$DB->link();
+        $moved = 0;
         foreach ($mine as $id) {
             if ('' !== $interface) {
                 $st = $db->prepare(
@@ -450,6 +401,12 @@ class NodeRegisterEndpoint extends FOGBase
                 );
                 $st->execute([$ip, $id, $old]);
             }
+            $moved += $st->rowCount();
+        }
+        // The records were read above and written here: one that moved in
+        // between is not a move that landed.
+        if (0 === $moved) {
+            return [409, 'no storage node record was at the old address any more'];
         }
         return [200, true];
     }

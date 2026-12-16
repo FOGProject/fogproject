@@ -117,23 +117,8 @@ class NodeReportEndpoint extends FOGBase
         $time = (string)($headers['x-fog-node-time'] ?? '');
         $nonce = (string)($headers['x-fog-node-nonce'] ?? '');
         $sig = (string)($headers['x-fog-node-sig'] ?? '');
-        if (!NodeIdentity::isFingerprint($fp)
-            || !NodeIdentity::isFingerprint($nonce)
-            || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
-            || '' === $sig
-            || abs((int)$now - (int)$time) > NodeIdentity::TIME_WINDOW
-        ) {
-            return [401, ['error' => 'unauthorized']];
-        }
-        // Only an approved key is found. A pending key signs nothing.
-        $known = NodeIdentity::lookup($fp);
-        if (null === $known
-            || !NodeIdentity::verify($known['key'], $path, (int)$time, $nonce, $body, $sig)
-        ) {
-            return [401, ['error' => 'unauthorized']];
-        }
-        // After the signature, so a stranger cannot fill the table.
-        if (!NodeIdentity::useNonce($nonce, $fp, (int)$time, (int)$now)) {
+        $known = NodeIdentity::authenticate($fp, $time, $nonce, $sig, $path, $body, $now);
+        if (null === $known) {
             return [401, ['error' => 'unauthorized']];
         }
         $doc = json_decode((string)$body, true);

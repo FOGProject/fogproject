@@ -81,7 +81,7 @@ foreach ($found as [$short, $src, $at]) {
         // Only after the node branch has returned.
         $before = substr($src, 0, $at);
         $gate = strrpos($before, 'onStorageNodeInstall()');
-        if (false !== $gate && 1 === preg_match('/return;\s*\}/', substr($before, $gate))) {
+        if (false !== $gate && 1 === preg_match('/return\b[^;]*;\s*\}/', substr($before, $gate))) {
             continue;
         }
         $fail[] = 'MasterPin writes ngmTlsPin without the storage node return before it';

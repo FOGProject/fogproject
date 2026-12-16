@@ -280,6 +280,15 @@ list($code) = regCall($h, $b, $now, '10.0.5.6', 'GET');
 $t->check('a GET is refused', 405 === $code);
 list($code) = regCall($h, str_repeat('x', NodeRegisterEndpoint::MAX_BODY + 1), $now, '10.0.5.6');
 $t->check('an oversize body is refused', 413 === $code);
+// The entry point refuses an oversize Content-Length before it reads the body,
+// so handle() never sees it. Its own 413 logs one line like the other refusals.
+$entry = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/noderegister.php');
+$cap = 1 === preg_match('/if \(\$length > NodeRegisterEndpoint::MAX_BODY\) \{(.*?)\n\}/s', $entry, $capBlock)
+    ? $capBlock[1] : '';
+$t->check(
+    'the entry point logs its 413 refusal',
+    false !== strpos($cap, 'http_response_code(413)') && 1 === preg_match('/error_log\(.*\(413\)/s', $cap)
+);
 list($h, $b) = regMac('dropEverything', $good, $now);
 list($code) = regCall($h, $b, $now, '10.0.5.6');
 $t->check('an unknown command is refused (400)', 400 === $code);
@@ -375,6 +384,20 @@ $t->check('the same request again is refused (replayed nonce)', 401 === $code);
 list($h, $b) = regKey($fileA, $fpA, ['oldip' => '10.0.5.50'] + $move, $now);
 list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
 $t->check('a move to the address the record has is a repeat, with no change', 200 === $code && false === $out['changed']);
+// An UPDATE that changes no row (the record moved between the read and the
+// write) is no move: a trigger keeps the address and the interface, as a
+// concurrent move would have.
+$pdo->exec(
+    'CREATE TRIGGER `reg_keep_address` BEFORE UPDATE ON `nfsGroupMembers` FOR EACH ROW'
+    . ' SET NEW.`ngmHostname` = OLD.`ngmHostname`, NEW.`ngmInterface` = OLD.`ngmInterface`'
+);
+list($h, $b) = regKey($fileA, $fpA, ['oldip' => '10.0.5.50', 'ip' => '10.0.5.60'], $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.60');
+$pdo->exec('DROP TRIGGER `reg_keep_address`');
+$t->check(
+    'a move whose UPDATE changed no row is a conflict (409), not a success',
+    409 === $code && isset($out['error']) && 1 === count(regRows($pdo, '10.0.5.50'))
+);
 NodeIdentity::enroll([$idA], $pemX);
 list($h, $b) = regKey($fileX, $fpX, ['oldip' => '10.0.5.50', 'ip' => '10.0.5.51'], $now);
 list($code) = regCall($h, $b, $now, '10.0.5.51');
@@ -384,7 +407,18 @@ $t->check('a pending key moves nothing', 401 === $code && 1 === count(regRows($p
 $refusals = count(array_filter(RegSeen::$codes, static function ($c) {
     return 200 !== $c;
 }));
-$t->check('every refusal logged exactly one line', $refusals === count(RegSeen::$lines) && $refusals > 20);
+$refusalLines = array_filter(RegSeen::$lines, static function ($l) {
+    return false !== strpos($l, ' refused (');
+});
+$doneLines = array_filter(RegSeen::$lines, static function ($l) {
+    return false !== strpos($l, ' done');
+});
+$t->check('every refusal logged exactly one line', $refusals === count($refusalLines) && $refusals > 20);
+// newNode (two or more), nodePass and the one nodeIp that landed.
+$t->check(
+    'a change that landed logs one done line, and every line is a refusal or a done',
+    count($doneLines) >= 4 && count($doneLines) + $refusals === count(RegSeen::$lines)
+);
 $t->check('no answer is a 404', !in_array(404, RegSeen::$codes, true));
 $joined = implode("\n", RegSeen::$lines);
 $t->check(

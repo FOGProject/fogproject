@@ -53,17 +53,6 @@ class NodeRegisterClient
     const UNREACHED = 502;
 
     /**
-     * Does this install connect as a storage node, and so talk to the main
-     * server through this client?
-     *
-     * @return bool
-     */
-    public static function applies(): bool
-    {
-        return FOGService::onStorageNodeInstall();
-    }
-
-    /**
      * The production seams.
      *
      * @return array

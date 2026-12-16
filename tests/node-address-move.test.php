@@ -117,6 +117,10 @@ $wired = (bool) preg_match(
     $branch
 ) && false !== strpos($branch, 'exit(200 === $status ? 0 : 1)');
 
+// The address and interface rules are the shipped shared class.
+require_once dirname(__DIR__) . '/packages/web/src/Net/NodeRecordRules.php';
+class_alias('FOG\Net\NodeRecordRules', 'NodeRecordRules');
+
 // Lifted as a closure, so the shipped name is never declared here.
 $move = eval(
     'return '

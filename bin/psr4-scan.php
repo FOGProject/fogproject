@@ -389,6 +389,7 @@ const TABLE = [
     // reports (#2974): both extend FOGBase for the database handle, which no
     // RULES ancestry rule places. Net, beside NodeCertIssuer.
     'NodeIdentity' => 'Net',
+    'NodeRecordRules' => 'Net',
     'NodeRegisterEndpoint' => 'Net',
     'NodeReportEndpoint' => 'Net',
     // The network profile (#2313 phase 7): pure logic, its writer interface,

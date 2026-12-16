@@ -32,6 +32,7 @@ $asked = [];
 $writes = [];
 $logs = [];
 $livePin = $pin;
+$accept = true;
 $io = [
     'isLocal' => function (string $ip) use (&$local): bool {
         return in_array($ip, $local, true);
@@ -40,8 +41,9 @@ $io = [
         $asked[] = $url;
         return $livePin;
     },
-    'write' => function (int $id, string $p) use (&$writes): void {
+    'write' => function (int $id, string $p) use (&$writes, &$accept): bool {
         $writes[] = [$id, $p];
+        return $accept;
     },
     'log' => function (string $line) use (&$logs): void {
         $logs[] = $line;
@@ -99,10 +101,23 @@ $t->check('a changed pin logs one line naming the record', ['Pin of Master5 upda
 $n = $run([$node(5, '10.0.0.5', $old), $node(7, '10.0.0.99'), $node(8, '192.168.1.5')]);
 $t->check('each qualifying record of the list is written', [[5, $pin], [8, $pin]] === $writes && 2 === $n);
 
+// A write the main server refused (or never got) is not counted and not logged
+// as updated; the refusal is logged instead.
+$accept = false;
+$n = $run([$node(5, '10.0.0.5', $old)]);
+$t->check(
+    'a refused pin write is not counted, and is not logged as updated',
+    [[5, $pin]] === $writes && 0 === $n && ['Pin of Master5 not updated'] === $logs
+);
+$n = $run([$node(5, '10.0.0.5', $old), $node(8, '192.168.1.5')]);
+$t->check('a refusal does not stop the next record', 2 === count($writes) && 0 === $n);
+$accept = true;
+
 // The default write: one UPDATE of the one column, by id.
 $fake = FogTestHarness::fakeDb();
 $defaults = MasterPin::defaultIo();
-$defaults['write'](5, $pin);
+$wrote = $defaults['write'](5, $pin);
+$t->check('the default write answers true when the UPDATE ran', true === $wrote);
 $t->check(
     'the default write updates only ngmTlsPin, by ngmID',
     ['UPDATE `nfsGroupMembers` SET `ngmTlsPin` = ? WHERE `ngmID` = ?'] === $fake->pdo->log

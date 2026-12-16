@@ -111,6 +111,12 @@ class StorageNode
 }
 // phpcs:enable
 
+// The shared rules are the shipped class. It builds the record from the
+// StorageNode of its namespace, which is the fake above.
+class_alias('StorageNode', 'FOG\Items\StorageNode');
+require_once dirname(__DIR__) . '/packages/web/src/Net/NodeRecordRules.php';
+class_alias('FOG\Net\NodeRecordRules', 'NodeRecordRules');
+
 $body = liftFunction($code, 'registerNewNode');
 if (null === $body) {
     fwrite(STDERR, "registerNewNode() not found in $src\n");

@@ -52,6 +52,13 @@ $path = (string)parse_url((string)filter_input(INPUT_SERVER, 'REQUEST_URI'), PHP
 // The cap is read before the body is, so an oversized body is not buffered.
 $length = (int)filter_input(INPUT_SERVER, 'CONTENT_LENGTH');
 if ($length > NodeRegisterEndpoint::MAX_BODY) {
+    // One line like the other refusals (NodeRegisterEndpoint::handle()).
+    error_log(
+        sprintf(
+            'FOG noderegister: a request from %s refused (413): too large',
+            addcslashes((string)filter_input(INPUT_SERVER, 'REMOTE_ADDR'), "\0..\37\177")
+        )
+    );
     http_response_code(413);
     echo json_encode(['error' => 'too large']);
     exit;

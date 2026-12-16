@@ -416,6 +416,44 @@ class NodeIdentity extends FOGBase
     }
 
     /**
+     * Proves a request signed with a node's report key: the shape of each
+     * header, the time window, an approved key, the signature, and a nonce
+     * not used before. The nonce is taken last, after the signature, so a
+     * stranger cannot fill the table.
+     *
+     * @param string $fp    The X-FOG-Node-Key header.
+     * @param string $time  The X-FOG-Node-Time header.
+     * @param string $nonce The X-FOG-Node-Nonce header.
+     * @param string $sig   The X-FOG-Node-Sig header.
+     * @param string $path  The URL path of the request.
+     * @param string $body  The raw body.
+     * @param int    $now   The master's unix time.
+     *
+     * @return array|null lookup()'s ['key', 'nodeIDs'] for the key, or null
+     *                    for any refusal
+     */
+    public static function authenticate($fp, $time, $nonce, $sig, $path, $body, $now)
+    {
+        if (!self::isFingerprint((string)$fp)
+            || !self::isFingerprint((string)$nonce)
+            || 1 !== preg_match('/^[0-9]{1,12}$/', (string)$time)
+            || '' === (string)$sig
+            || abs((int)$now - (int)$time) > self::TIME_WINDOW
+        ) {
+            return null;
+        }
+        // Only an approved key is found. A pending key signs nothing.
+        $known = self::lookup($fp);
+        if (null === $known
+            || !self::verify($known['key'], $path, (int)$time, $nonce, $body, $sig)
+            || !self::useNonce($nonce, $fp, (int)$time, (int)$now)
+        ) {
+            return null;
+        }
+        return $known;
+    }
+
+    /**
      * Is a details array from openssl that of an EC P-256 key?
      *
      * @param array $details The openssl_pkey_get_details() answer.
