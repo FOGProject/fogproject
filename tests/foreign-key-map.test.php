@@ -486,6 +486,8 @@ $expected = [
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
     'hosts.hostSiteScopeID',
+    // The storage group a site scope takes its nodes from (#2960). SET NULL.
+    'networkScopes.nsStorageGroupID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

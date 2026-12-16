@@ -1272,7 +1272,7 @@ return [
             ],
         ],
         'networkScopes' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `networkScopes` ( `nsID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsName` varchar(64) NOT NULL, `nsDescription` varchar(255) NOT NULL DEFAULT \'\', `nsVLAN` int(11) DEFAULT NULL, `nsKind` varchar(8) NOT NULL, `nsInterface` varchar(15) NOT NULL DEFAULT \'\', `nsNetwork` varchar(45) NOT NULL, `nsPrefix` tinyint(3) unsigned NOT NULL, `nsRangeStart` varchar(45) NOT NULL, `nsRangeEnd` varchar(45) NOT NULL, `nsRouter` varchar(45) NOT NULL DEFAULT \'\', `nsDNS` varchar(255) NOT NULL DEFAULT \'\', `nsLeaseTime` int(11) DEFAULT NULL, `nsEnabled` tinyint(1) NOT NULL DEFAULT 1, `nsState` varchar(16) NOT NULL DEFAULT \'pending\', `nsMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsCreatedBy` int(11) DEFAULT NULL, `nsCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsUpdatedAt` datetime DEFAULT NULL, `nsRegProfileID` int(10) unsigned DEFAULT NULL, `nsFamily` char(2) NOT NULL DEFAULT \'v4\', `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`nsID`), UNIQUE KEY `nsName` (`nsName`), UNIQUE KEY `nsNetwork` (`nsNetwork`,`nsPrefix`), KEY `nsCreatedBy` (`nsCreatedBy`), KEY `nsRegProfileID` (`nsRegProfileID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkScopes` ( `nsID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsName` varchar(64) NOT NULL, `nsDescription` varchar(255) NOT NULL DEFAULT \'\', `nsVLAN` int(11) DEFAULT NULL, `nsKind` varchar(8) NOT NULL, `nsInterface` varchar(15) NOT NULL DEFAULT \'\', `nsNetwork` varchar(45) NOT NULL, `nsPrefix` tinyint(3) unsigned NOT NULL, `nsRangeStart` varchar(45) NOT NULL, `nsRangeEnd` varchar(45) NOT NULL, `nsRouter` varchar(45) NOT NULL DEFAULT \'\', `nsDNS` varchar(255) NOT NULL DEFAULT \'\', `nsLeaseTime` int(11) DEFAULT NULL, `nsEnabled` tinyint(1) NOT NULL DEFAULT 1, `nsState` varchar(16) NOT NULL DEFAULT \'pending\', `nsMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsCreatedBy` int(11) DEFAULT NULL, `nsCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsUpdatedAt` datetime DEFAULT NULL, `nsRegProfileID` int(10) unsigned DEFAULT NULL, `nsFamily` char(2) NOT NULL DEFAULT \'v4\', `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0, `nsStorageGroupID` int(11) DEFAULT NULL, PRIMARY KEY (`nsID`), UNIQUE KEY `nsName` (`nsName`), UNIQUE KEY `nsNetwork` (`nsNetwork`,`nsPrefix`), KEY `nsCreatedBy` (`nsCreatedBy`), KEY `nsRegProfileID` (`nsRegProfileID`), KEY `nsStorageGroupID` (`nsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'nsID' => 'int(10) unsigned NOT NULL',
                 'nsName' => 'varchar(64) NOT NULL',
@@ -1296,6 +1296,7 @@ return [
                 'nsRegProfileID' => 'int(10) unsigned DEFAULT NULL',
                 'nsFamily' => 'char(2) NOT NULL DEFAULT \'v4\'',
                 'nsBootFiles' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'nsStorageGroupID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'networkSettingsRequests' => [

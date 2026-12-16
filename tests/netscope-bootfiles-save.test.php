@@ -261,6 +261,8 @@ foreach ([494, 497, 505, 513] as $step) {
 }
 // The column and the table of the named step gh2892-site-boot-files, without the foreign key (no node table here).
 $pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsBootFiles` tinyint(1) NOT NULL DEFAULT 0');
+// The column of gh2960-scope-storage-group (#2960), without its foreign key.
+$pdo->exec('ALTER TABLE `networkScopes` ADD COLUMN `nsStorageGroupID` int(11) NULL DEFAULT NULL');
 $pdo->exec(
     'CREATE TABLE `bootFile` (`bfID` int NOT NULL AUTO_INCREMENT, `bfName` varchar(191) NOT NULL DEFAULT \'\', '
     . '`bfChecksum` varchar(64) NOT NULL DEFAULT \'\', PRIMARY KEY (`bfID`), UNIQUE KEY `bfName` (`bfName`)) '
