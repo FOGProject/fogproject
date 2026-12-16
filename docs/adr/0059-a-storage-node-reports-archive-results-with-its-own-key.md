@@ -98,10 +98,10 @@ body.
   protect it. A stolen node can rewrite `ngmHostname` of that record (it holds
   `INSERT, UPDATE` on `nfsGroupMembers`) and enroll its own key first. #2987
   closes it, with a registration endpoint and a narrower `nfsGroupMembers`
-  grant. ADR 0060 records the design.
+  grant. ADR 0061 records the design.
 - **The baseline gate trusts a column the node can write.** The `baseline`
   check reads `ngmIsMasterNode` and `ngmGroupID`, and `fogstorage` can still
-  update both. Until #2987 narrows that grant (ADR 0060, part 2), a stolen
+  update both. Until #2987 narrows that grant (ADR 0061, part 2), a stolen
   enrolled node can make itself the master of a group and then write a first
   baseline for an image of that group.
 - **One source address, one set of records.** The key binds to every node

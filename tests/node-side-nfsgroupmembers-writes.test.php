@@ -1,7 +1,7 @@
 <?php
 /**
  * No node-side code path writes nfsGroupMembers except the sync stamps
- * (#2987, ADR 0060).
+ * (#2987, ADR 0061).
  *
  * A storage node runs the service classes under packages/web/src/Service/
  * and the daemons under packages/service/. After #2987 its database user may
