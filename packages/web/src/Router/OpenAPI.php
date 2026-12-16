@@ -2664,7 +2664,8 @@ class OpenAPI extends FOGBase
             'filedeletequeue' => ['taskstateicon', 'taskstatename'],
             'group' => ['members', 'grants', 'grants_list', 'hostcount'],
             'history' => ['summary'],
-            'host' => ['image', 'archname', 'macs', 'pingstatuscode', 'pingstatustext', 'sbstatecode', 'sbenrollfresh', 'groups_list', 'primac_vendor'],
+            // `sitescope`: the pinned scope's name, from the host grid (#2959).
+            'host' => ['image', 'archname', 'macs', 'pingstatuscode', 'pingstatustext', 'sbstatecode', 'sbenrollfresh', 'groups_list', 'primac_vendor', 'sitescope'],
             'image' => ['imagetypename', 'imageparttypename', 'archname', 'osname', 'storagegroupname'],
             'inventory' => ['hostname', 'memory'],
             'macaddressassociation' => ['mac_vendor'],
@@ -3030,6 +3031,14 @@ class OpenAPI extends FOGBase
                         . 'empty string and hardwareModelManual 0 to return '
                         . 'a host to automatic. A JSON null is ignored, as '
                         . 'it is for every field of a PUT.'
+                ],
+                // The site scope pin of a host (#2959).
+                'sitescopeid' => [
+                    'description' => 'The id of the network scope whose '
+                        . 'site nodes serve this host, or null (use the '
+                        . "host's address). A value naming no scope is "
+                        . "refused with 400. Send '' or 0 to clear; a JSON "
+                        . 'null is ignored.'
                 ]
             ],
             // The firmware policy of a hardware model (#2651, ADR 0057). The

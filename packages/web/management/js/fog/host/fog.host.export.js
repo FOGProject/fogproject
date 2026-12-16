@@ -49,6 +49,7 @@
         {data: 'softwareLevel', visible: false},
         {data: 'hardwareModelID', visible: false},
         {data: 'hardwareModelManual', visible: false},
+        {data: 'siteScopeID', visible: false},
         {data: 'associations', visible: false}
     ], {order: [[1, 'asc']]});
 })(jQuery);

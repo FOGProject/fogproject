@@ -311,7 +311,7 @@ class Snapins extends FOGBase
             $candidates[(int)$hooked->get('id')] = $hooked;
         } else {
             // The one site-node rule, shared with the legacy paths.
-            $candidates = self::siteNodes($Snapin, $ip, $io);
+            $candidates = self::siteNodes($Snapin, $ip, $io, $Host);
         }
         ksort($candidates);
         $pick = null;
@@ -358,19 +358,23 @@ class Snapins extends FOGBase
      *
      * @param Snapin $Snapin the snapin
      * @param string $ip     the agent's address
-     * @param array  $io     seams: siteNodeIDs, groupNodeIDs, node
+     * @param array  $io     seams: siteNodeIDs (fn($ip, ?Host)), groupNodeIDs,
+     *                       node
+     * @param Host|null $Host the host when known: its site scope pin wins
+     *                        over its address (#2959)
      *
      * @return array<int, StorageNode> node id to node
      */
     public static function siteNodes(
         Snapin $Snapin,
         string $ip,
-        array $io = []
+        array $io = [],
+        ?Host $Host = null
     ): array {
         $io += self::_sourceIo();
         $nodes = [];
         $ids = array_intersect(
-            array_map('intval', $io['siteNodeIDs']($ip)),
+            array_map('intval', $io['siteNodeIDs']($ip, $Host)),
             array_map('intval', $io['groupNodeIDs']($Snapin))
         );
         foreach ($ids as $id) {
@@ -406,8 +410,8 @@ class Snapins extends FOGBase
                     ? $node
                     : null;
             },
-            'siteNodeIDs' => function (string $ip): array {
-                return NetworkScopes::siteNodeIDsForAddress($ip);
+            'siteNodeIDs' => function (string $ip, ?Host $Host = null): array {
+                return NetworkScopes::siteNodeIDsForHost($Host, $ip);
             },
             'groupNodeIDs' => function (Snapin $Snapin): array {
                 $groups = [$Snapin->getStorageGroup()];
@@ -1010,7 +1014,7 @@ class Snapins extends FOGBase
             || ($StorageNode instanceof StorageNode && $StorageNode->isValid());
         if (!$hookAnswered && '' !== $ip) {
             // No hook chose: a site node on this machine beats the master.
-            foreach (self::siteNodes($Snapin, $ip, $io) as $siteNode) {
+            foreach (self::siteNodes($Snapin, $ip, $io, $Host) as $siteNode) {
                 $nodeIP = trim((string)$siteNode->get('ip'));
                 if ('' !== $nodeIP && $io['isLocal']($nodeIP)) {
                     return $siteNode;

@@ -50,6 +50,7 @@ use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\MACAddressAssociationManager;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -220,6 +221,9 @@ class HostManagement extends FOGPage
             // the image's own architecture, is the Architectures page under
             // Image Management. See schema step 369.
             _('Architecture'),
+            // The network scope the host is pinned to (#2959). Blank for a
+            // host whose site comes from its address.
+            _('Site scope'),
             // The observed half of the Secure Boot ledger (schema step 376),
             // and the record of an enrollment having been performed (377).
             // Beside Architecture because they answer the same shape of
@@ -266,6 +270,7 @@ class HostManagement extends FOGPage
             ['data-col' => 'deployed'],
             ['data-col' => 'imageLink'],
             ['data-col' => 'arch'],
+            ['data-col' => 'sitescope'],
             ['data-col' => 'sbstate'],
             ['data-col' => 'sbenrolled'],
             ['data-col' => 'agentVersion'],
@@ -2222,6 +2227,13 @@ class HostManagement extends FOGPage
             '',
             self::fogField('archID')
         );
+        // The site scope pin (#2959). Not named `site`: the host page has
+        // its own Sites tab for access control.
+        $siteScope = (
+            filter_input(INPUT_POST, 'sitescope') ?:
+            ($this->obj->get('siteScopeID') ?: '')
+        );
+        $siteScopeSelector = self::_siteScopeSelect($siteScope);
         // Either use the passed in or get the objects info.
         $host = (
             filter_input(INPUT_POST, 'host') ?:
@@ -2522,6 +2534,11 @@ class HostManagement extends FOGPage
                 'image',
                 _('Host Image')
             ) => $imageSelector,
+            self::makeLabel(
+                $labelClass,
+                'sitescope',
+                _('Site scope')
+            ) => $siteScopeSelector,
             self::makeLabel(
                 $labelClass,
                 'kernel',
@@ -3087,6 +3104,7 @@ class HostManagement extends FOGPage
             ->set('efiexit', $ebte)
             ->set('enforce', $enforce)
             ->set('archID', $archID)
+            ->set('siteScopeID', trim((string)filter_input(INPUT_POST, 'sitescope')))
             ->set('sbenrolled', $sbEnrolled)
             ->set('sbenrollvia', $sbEnrollVia)
             ->set('sbenrollcert', $sbEnrollCert)
@@ -3131,6 +3149,42 @@ class HostManagement extends FOGPage
                 $id,
                 $extra
             );
+    }
+    /**
+     * The site scope pick list of the host form (#2959).
+     *
+     * One option per network scope, by name, plus a blank option that
+     * means the host's own address picks the site. Every holder of
+     * host.edit sees every scope's name and nothing else about it: scopes
+     * are server config, not site-scoped objects (ADR 0006). Hand built,
+     * because buildSelectBox() lists a manager's rows and the scope
+     * manager is not one.
+     *
+     * @param mixed $selected the scope id the host holds, '' for none
+     *
+     * @return string
+     */
+    private static function _siteScopeSelect($selected)
+    {
+        $scopes = (new NetworkScopeManager())->all();
+        usort(
+            $scopes,
+            static function ($a, $b) {
+                return strcasecmp($a['name'], $b['name']);
+            }
+        );
+        $html = '<select name="sitescope" id="sitescope" '
+            . 'class="form-control"' . self::fogField('siteScopeID') . '>'
+            . '<option value="">'
+            . \Initiator::e(_('None: use the host address'))
+            . '</option>';
+        foreach ($scopes as $scope) {
+            $html .= '<option value="' . (int)$scope['id'] . '"'
+                . ((string)$selected === (string)$scope['id'] ? ' selected' : '')
+                . '>' . \Initiator::e($scope['name']) . '</option>';
+        }
+
+        return $html . '</select>';
     }
     /**
      * A posted architecture, as `hostArchID` stores it.

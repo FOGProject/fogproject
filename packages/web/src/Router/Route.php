@@ -9331,6 +9331,29 @@ class Route extends FOGBase
                         }
                     );
                     break;
+                case 'siteScopeID':
+                    $columns[] = [
+                        'db' => $real,
+                        'dt' => $common
+                    ];
+                    // The NAME of the scope a host is pinned to (#2959), under
+                    // the `sitescope` key the host list reads. No link: the
+                    // scope has no page of its own. A host with no pin
+                    // renders '', and the list shows its own blank cell.
+                    $columns[] = self::relColumn(
+                        $real,
+                        'sitescope',
+                        'NetworkScope',
+                        function ($d, $row) {
+                            if (!$d) {
+                                return '';
+                            }
+
+                            return (string)self::rel('NetworkScope', $d)
+                                ->get('name');
+                        }
+                    );
+                    break;
                 case 'mem':
                     $columns[] = [
                         'db' => $real,

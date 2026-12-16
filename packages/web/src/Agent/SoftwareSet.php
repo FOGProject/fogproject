@@ -258,7 +258,7 @@ class SoftwareSet extends FOGBase
             // A WinGet entry that asks the server to cache its installer
             // carries the rewritten manifest, or why it is not ready.
             if (null === $candidates && $Software->get('cache')) {
-                $candidates = SoftwareCache::nodeCandidates($ip);
+                $candidates = SoftwareCache::nodeCandidates($ip, [], $Host);
             }
             $cache = SoftwareCache::entryCache(
                 $entry,

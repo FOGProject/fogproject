@@ -16,6 +16,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Host;
 use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Service\AgentReleaseSync;
@@ -195,7 +196,12 @@ final class SiteBootFiles extends FOGBase
      * @param string   $ip     the client address (REMOTE_ADDR)
      * @param string   $scheme http or https, the scheme of this boot
      * @param string[] $files  the files to serve, as paths or names
-     * @param array    $io     seams that replace the defaults
+     * @param array    $io     seams that replace the defaults; `scope` and
+     *                         `siteNodes` are also called with the host
+     *                         as a second argument
+     * @param Host|null $Host  the host when known: the scope it is pinned to
+     *                         decides the Boot files switch and the nodes,
+     *                         in place of its address (#2959)
      *
      * @return array|null nodeID and base (the URL prefix that ends in
      *                    service/ipxe/), or null to stay on the master
@@ -204,7 +210,8 @@ final class SiteBootFiles extends FOGBase
         string $ip,
         string $scheme,
         array $files,
-        array $io = []
+        array $io = [],
+        ?Host $Host = null
     ): ?array {
         $io += self::_io();
         try {
@@ -223,7 +230,7 @@ final class SiteBootFiles extends FOGBase
             if ([] === $names) {
                 return null;
             }
-            $found = self::_candidates($ip, $scheme, $io);
+            $found = self::_candidates($ip, $scheme, $io, $Host);
             if (null === $found) {
                 return null;
             }
@@ -263,6 +270,8 @@ final class SiteBootFiles extends FOGBase
      * @param string $scheme http or https, the scheme of this boot
      * @param int    $id     the winpeMedia id
      * @param array  $io     seams that replace the defaults
+     * @param Host|null $Host the host when known: its pinned scope decides,
+     *                        as for pick() (#2959)
      *
      * @return array|null nodeID and base, or null to stay on the master
      */
@@ -270,7 +279,8 @@ final class SiteBootFiles extends FOGBase
         string $ip,
         string $scheme,
         int $id,
-        array $io = []
+        array $io = [],
+        ?Host $Host = null
     ): ?array {
         $io += self::_io();
         $io['held'] = $io['heldWinpe'] ?? function (array $nodeIDs, int $id): array {
@@ -284,7 +294,7 @@ final class SiteBootFiles extends FOGBase
             foreach (WinpeStore::KEYS as $key) {
                 $names[] = self::winpeFileName($id, $key);
             }
-            $found = self::_candidates($ip, $scheme, $io);
+            $found = self::_candidates($ip, $scheme, $io, $Host);
             if (null === $found) {
                 return null;
             }
@@ -313,17 +323,22 @@ final class SiteBootFiles extends FOGBase
      *
      * @return array|null [candidates by id, pins by id], or null for none
      */
-    private static function _candidates(string $ip, string $scheme, array $io): ?array
-    {
+    private static function _candidates(
+        string $ip,
+        string $scheme,
+        array $io,
+        ?Host $Host = null
+    ): ?array {
         $family = self::_family($ip);
         if (null === $family) {
             return null;
         }
-        $scope = $io['scope']($ip);
+        // A pinned host's scope decides the switch and the nodes (#2959).
+        $scope = $io['scope']($ip, $Host);
         if (!is_array($scope) || 1 !== (int)($scope['bootFiles'] ?? 0)) {
             return null;
         }
-        $nodes = (array)$io['siteNodes']($ip);
+        $nodes = (array)$io['siteNodes']($ip, $Host);
         ksort($nodes);
         $candidates = [];
         $pins = [];
@@ -564,16 +579,13 @@ final class SiteBootFiles extends FOGBase
     private static function _io(): array
     {
         return [
-            'scope' => function (string $ip): ?array {
-                $scope = NetworkScopes::scopeForAddress(
-                    $ip,
-                    (new NetworkScopeManager())->all()
-                );
+            'scope' => function (string $ip, ?Host $Host = null): ?array {
+                $rows = (new NetworkScopeManager())->all();
                 // NetworkScopeManager::_shape() always supplies bootFiles.
-                return $scope;
+                return NetworkScopes::scopeForHost($Host, $ip, $rows);
             },
-            'siteNodes' => function (string $ip): array {
-                return NetworkScopes::siteNodesFor($ip);
+            'siteNodes' => function (string $ip, ?Host $Host = null): array {
+                return NetworkScopes::siteNodesForHost($Host, $ip);
             },
             'held' => function (array $nodeIDs, array $names): array {
                 return self::_heldRows($nodeIDs, $names);

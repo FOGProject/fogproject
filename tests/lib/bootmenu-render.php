@@ -55,6 +55,28 @@ if (!is_file($classFile)) {
     fwrite(STDERR, "render: no such class file: $classFile\n");
     exit(2);
 }
+// #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
+// site node code take it and a host's site scope pin (`siteScopeID` in the
+// scenario's host) is read.
+if (!class_exists('FOG\\Items\\Host', false)) {
+    class_alias('FOG\\StubHost', 'FOG\\Items\\Host');
+    // A real Host also opens _recordHostArch(), which asks Architecture for a
+    // row. This one finds none, so the record step ends there and writes
+    // nothing.
+    if (!class_exists('FOG\\Items\\Architecture', false)) {
+        class_alias(
+            get_class(
+                new class {
+                    public static function idFromName($name)
+                    {
+                        return 0;
+                    }
+                }
+            ),
+            'FOG\\Items\\Architecture'
+        );
+    }
+}
 
 /*
  * BASEPATH decides which Secure Boot branches render: MOK.der gates the
@@ -706,7 +728,9 @@ register_shutdown_function(
                 ];
                 $call = "FirmwareCache::hostinfoFields(\n"
                     . "        \$Task,\n"
-                    . "        (string)FOGCore::\$remoteaddr\n"
+                    . "        (string)FOGCore::\$remoteaddr,\n"
+                    . "        [],\n"
+                    . "        FOGCore::\$Host\n"
                     . "    )";
                 if (false === strpos($mergeBlock, $call)) {
                     echo "harness: hostinfo FirmwareCache call not found\n";
@@ -717,7 +741,8 @@ register_shutdown_function(
                     "FirmwareCache::hostinfoFields(\n"
                     . "        \$Task,\n"
                     . "        (string)FOGCore::\$remoteaddr,\n"
-                    . "        \$fwcIo\n"
+                    . "        \$fwcIo,\n"
+                    . "        FOGCore::\$Host\n"
                     . "    )",
                     $mergeBlock
                 );

@@ -14,6 +14,7 @@
 namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
+use FOG\Items\Host;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
@@ -506,11 +507,16 @@ class SoftwareCache extends FOGBase
      *
      * @param string $ip the host's address
      * @param array  $io seams: switch (a bool), siteNodeIDs, node, isLocal
+     * @param Host|null $Host the host when known: its site scope pin wins
+     *                        over its address (#2959)
      *
      * @return array [nodeID => the node's store URL], ascending by id
      */
-    public static function nodeCandidates(string $ip, array $io = []): array
-    {
+    public static function nodeCandidates(
+        string $ip,
+        array $io = [],
+        ?Host $Host = null
+    ): array {
         $io += [
             'switch' => function (): bool {
                 return self::_nodesOn();
@@ -520,10 +526,12 @@ class SoftwareCache extends FOGBase
             return [];
         }
         $out = [];
-        foreach (NetworkScopes::siteNodesFor(
-            $ip,
-            array_intersect_key($io, array_flip(['siteNodeIDs', 'node', 'isLocal']))
-        ) as $id => $node) {
+        $nodeIo = array_intersect_key(
+            $io,
+            array_flip(['siteNodeIDs', 'node', 'isLocal'])
+        );
+        $nodes = NetworkScopes::siteNodesForHost($Host, $ip, $nodeIo);
+        foreach ($nodes as $id => $node) {
             $out[(int)$id] = self::nodeBaseUrl(
                 (string)$node->get('ip'),
                 (string)$node->get('webroot')

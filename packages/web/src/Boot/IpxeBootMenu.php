@@ -1085,7 +1085,9 @@ class IpxeBootMenu extends BootMenuBase
             $siteBoot = SiteBootFiles::pick(
                 (string)self::$remoteaddr,
                 SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
-                [$bzImage, $initrd]
+                [$bzImage, $initrd],
+                [],
+                self::$Host
             );
             if (null !== $siteBoot) {
                 SiteBootFiles::logPick($siteBoot, (string)self::$remoteaddr);
@@ -2758,7 +2760,13 @@ class IpxeBootMenu extends BootMenuBase
         // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
         // for a boot that is always an imaging deploy.
         if (!$mc) {
-            $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
+            $scopeHit = self::scopeNode(
+                $Image,
+                (string)self::$remoteaddr,
+                [],
+                null,
+                self::$Host
+            );
             if ($scopeHit) {
                 list($StorageGroup, $StorageNode) = $scopeHit;
             }
@@ -4387,18 +4395,21 @@ class IpxeBootMenu extends BootMenuBase
             $scope = null;
             $nodes = null;
             $this->_winpeIo = [
-                'scope' => function ($ip) use (&$scope) {
+                // A pinned host's scope decides, as for the boot files
+                // (#2959); no host or an invalid one uses the address.
+                'scope' => function ($ip, ?Host $Host = null) use (&$scope) {
                     if (null === $scope) {
-                        $scope = [NetworkScopes::scopeForAddress(
+                        $scope = [NetworkScopes::scopeForHost(
+                            $Host,
                             $ip,
                             (new NetworkScopeManager())->all()
                         )];
                     }
                     return $scope[0];
                 },
-                'siteNodes' => function ($ip) use (&$nodes) {
+                'siteNodes' => function ($ip, ?Host $Host = null) use (&$nodes) {
                     if (null === $nodes) {
-                        $nodes = NetworkScopes::siteNodesFor($ip);
+                        $nodes = NetworkScopes::siteNodesForHost($Host, $ip);
                     }
                     return $nodes;
                 },
@@ -4408,7 +4419,8 @@ class IpxeBootMenu extends BootMenuBase
             (string)self::$remoteaddr,
             SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
             (int)$id,
-            $this->_winpeIo
+            $this->_winpeIo,
+            self::$Host
         );
         if (null !== $pick) {
             SiteBootFiles::logPick($pick, (string)self::$remoteaddr);

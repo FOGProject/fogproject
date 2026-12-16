@@ -190,7 +190,10 @@ class Host extends FOGController
         // save() sets the flag when a caller changes the model without
         // setting the flag. Appended last for the CSV reason above.
         'hardwareModelID' => 'hostHardwareModelID',
-        'hardwareModelManual' => 'hostHardwareModelManual'
+        'hardwareModelManual' => 'hostHardwareModelManual',
+        // The network scope whose site nodes serve the host (#2959). NULL
+        // uses the host's address. Appended last for the CSV reason above.
+        'siteScopeID' => 'hostSiteScopeID'
     ];
     /**
      * The required fields
@@ -427,7 +430,8 @@ class Host extends FOGController
             $value = null;
         }
         if (null !== $value) {
-            $id = filter_var(
+            // A boolean is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
+            $id = is_bool($value) ? false : filter_var(
                 $value,
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
@@ -456,6 +460,54 @@ class Host extends FOGController
         }
     }
     /**
+     * Validates the site scope pin before a save (#2959).
+     *
+     * An empty value ('', '0', 0, null) clears the pin. Any other value must
+     * name an existing network scope, enabled or not: site-only scopes are
+     * stored disabled. The foreign key refuses a missing scope too, but this
+     * answers with a 400 and a plain message.
+     *
+     * @throws \InvalidArgumentException with code 400 for a scope that does
+     *                                   not exist
+     *
+     * @return void
+     */
+    private function _prepareSiteScope()
+    {
+        if (!$this->isDirty('siteScopeID')) {
+            return;
+        }
+        $value = $this->data['siteScopeID'] ?? null;
+        if ('' === $value || '0' === $value || 0 === $value) {
+            $this->set('siteScopeID', null);
+            return;
+        }
+        if (null === $value) {
+            return;
+        }
+        // A boolean is no id: filter_var(true, FILTER_VALIDATE_INT) is 1.
+        $id = is_bool($value) ? false : filter_var(
+            $value,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        $found = 0;
+        if (false !== $id) {
+            $q = self::$DB->link()->prepare(
+                'SELECT COUNT(*) FROM `networkScopes` WHERE `nsID` = ?'
+            );
+            $q->execute([$id]);
+            $found = (int)$q->fetchColumn();
+            $q->closeCursor();
+        }
+        if (!$found) {
+            throw new \InvalidArgumentException(
+                _('The network scope does not exist.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
@@ -469,6 +521,7 @@ class Host extends FOGController
             );
         }
         $this->_prepareHardwareModel();
+        $this->_prepareSiteScope();
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

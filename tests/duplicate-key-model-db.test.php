@@ -503,7 +503,8 @@ $overrides = [
     // A model rule's source and mode are fixed values. The generated hardware
     // model id of a host names no model, and Host::save() refuses that (400).
     'HardwareModelRule' => ['source' => 'sysproduct', 'mode' => 'exact'],
-    'Host' => ['hardwareModelID' => ''],
+    // The same for the site scope pin (#2959): a generated id names no scope.
+    'Host' => ['hardwareModelID' => '', 'siteScopeID' => ''],
     // The firmware policy is one of four values (ADR 0057); a filler is a 400.
     'HardwareModel' => ['firmwarePolicy' => ''],
     'SoftwareAssociation' => ['state' => 'present'],

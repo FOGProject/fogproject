@@ -5171,6 +5171,11 @@ abstract class FOGPage extends FOGBase
                         'class' => 'HardwareModel',
                         'namefield' => 'name',
                     ],
+                    // The site scope pin, by name for the same reason (#2959).
+                    'siteScopeID' => [
+                        'class' => 'NetworkScope',
+                        'namefield' => 'name',
+                    ],
                 ];
             case 'Image':
                 return [
