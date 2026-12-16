@@ -140,7 +140,7 @@ version and does not nest.
   documents (403, 404, 409), is not a contract break. It needs a row in the
   release notes' status-code table. Examples: the duplicate create answers
   409 (#2756), and the catch-all and site management gate answers 403 (#2748).
-- Approved for 1.8 (scorecard row 62, #PRNUM): Tom approved it as he did row
+- Approved for 1.8 (scorecard row 62, #2927): Tom approved it as he did row
   63. `POST /storagegroup/{id}/uploadsnapinfiles` answers 409
   `resource.duplicate`, field `snapinfiles`, for a file that a snapin names in
   the same place, and writes no file of the request. The route used to
