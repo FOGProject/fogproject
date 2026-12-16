@@ -254,7 +254,7 @@ $t->check(
 );
 $t->check(
     'the https IPv6 switch is off',
-    false === (new ReflectionClassConstant(SiteBootFiles::class, 'HTTPS_V6'))->getValue()
+    false === (new \ReflectionClassConstant(SiteBootFiles::class, 'HTTPS_V6'))->getValue()
 );
 
 // IPv6: http only, same family as the client.

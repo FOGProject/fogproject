@@ -16466,12 +16466,23 @@ msgid "The boot file depends on the client architecture."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
 #, fuzzy
-msgid "The boot file directory is not writable"
+msgid "The boot file directory is missing"
 msgstr "Le répertoire de démarrage est illisible."
+
+#, fuzzy
+msgid "The boot file pass cannot reach this node over SSH"
+msgstr "L'archive n'a pas pu être extraite."
+
+msgid "The boot file pass cannot write to the boot directory as the storage account"
+msgstr ""
 
 #, fuzzy
 msgid "The boot file pass could not read its data"
 msgstr "L'archive n'a pas pu être extraite."
+
+#, fuzzy
+msgid "The boot file pass has no pin for the main server"
+msgstr "L'autorité de certification racine importée a été supprimée."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
@@ -17083,6 +17094,10 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
+
+#, fuzzy
+msgid "The installed file does not match the main server's SHA-256"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""

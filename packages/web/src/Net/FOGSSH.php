@@ -195,6 +195,9 @@ class FOGSSH
     public function sftp()
     {
         if (!isset($this->_sftp) && !($this->_sftp = @ssh2_sftp($this->_link))) {
+            // A failed open must not stay cached as false: isset(false) is
+            // true, so the next call would skip the open and use a dead handle.
+            $this->_sftp = null;
             $this->ssherror($this->data);
         }
     }

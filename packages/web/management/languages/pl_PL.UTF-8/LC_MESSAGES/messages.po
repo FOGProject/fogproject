@@ -16385,12 +16385,23 @@ msgid "The boot file depends on the client architecture."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 #, fuzzy
-msgid "The boot file directory is not writable"
+msgid "The boot file directory is missing"
 msgstr "Nie można odczytać katalogu rozruchowego."
+
+#, fuzzy
+msgid "The boot file pass cannot reach this node over SSH"
+msgstr "Nie udało się rozpakować archiwum."
+
+msgid "The boot file pass cannot write to the boot directory as the storage account"
+msgstr ""
 
 #, fuzzy
 msgid "The boot file pass could not read its data"
 msgstr "Nie udało się rozpakować archiwum."
+
+#, fuzzy
+msgid "The boot file pass has no pin for the main server"
+msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Zestawienia obejmują wszystkie zinwentaryzowane komputery. Przedział wybiera inwentaryzacje zapisane w jego granicach."
@@ -16996,6 +17007,10 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
+
+#, fuzzy
+msgid "The installed file does not match the main server's SHA-256"
+msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""

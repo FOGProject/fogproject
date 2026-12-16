@@ -17612,11 +17612,22 @@ msgid "The boot file depends on the client architecture."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
-msgid "The boot file directory is not writable"
+msgid "The boot file directory is missing"
 msgstr "Impossibile raggiungere il file o il percorso"
 
 #, fuzzy
+msgid "The boot file pass cannot reach this node over SSH"
+msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The boot file pass cannot write to the boot directory as the storage account"
+msgstr ""
+
+#, fuzzy
 msgid "The boot file pass could not read its data"
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The boot file pass has no pin for the main server"
 msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
@@ -18232,6 +18243,10 @@ msgstr ""
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
+
+#, fuzzy
+msgid "The installed file does not match the main server's SHA-256"
+msgstr "Metodo non esiste"
 
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""

@@ -681,7 +681,7 @@ rmdir($d);
 $eq('check: a missing path is refused', false, BootFileProbe::caDirIsPrivateAndEmpty(sys_get_temp_dir() . '/fog-bfp-none-' . getmypid()));
 // A pass makes its own directory, hands it to every https request, and
 // removes it; the default seams, with the fetch faked.
-$box = new stdClass();
+$box = new \stdClass();
 $box->seen = [];
 $box->made = [];
 $maker = [
@@ -833,7 +833,7 @@ $db->responder = function ($sql, $params) {
 // The probe reads a node's fields with the selector's own reader
 // (SiteBootFiles::nodeRows), in one query, through the real database layer.
 $nodeRow = ['id' => 11, 'ip' => ' 10.0.0.11 ', 'webroot' => '/fog', 'enabled' => '1', 'serveHttps' => '1', 'tlsPin' => " $pin\n"];
-$nodeState = new ArrayObject(['fails' => false, 'queries' => 0]);
+$nodeState = new \ArrayObject(['fails' => false, 'queries' => 0]);
 $responder = $db->responder;
 $db->responder = function ($sql, $params) use ($responder, $nodeRow, $nodeState, $db) {
     if (false !== strpos($sql, 'FROM `nfsGroupMembers` WHERE `ngmID` IN')) {

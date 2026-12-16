@@ -119,7 +119,8 @@ $pinCol = $pdo->query(
 $t->check(
     'bfnTlsPin is varchar(128) NOT NULL DEFAULT empty',
     is_array($pinCol) && 'varchar(128)' === $pinCol['COLUMN_TYPE']
-    && '' === (string)$pinCol['COLUMN_DEFAULT'] && 'NO' === $pinCol['IS_NULLABLE']
+    // MariaDB 10.2.7+ reports a string default quoted (''), MySQL bare.
+    && '' === trim((string)$pinCol['COLUMN_DEFAULT'], "'") && 'NO' === $pinCol['IS_NULLABLE']
 );
 
 // A deleted node takes its rows.

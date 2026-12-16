@@ -308,11 +308,11 @@ return [
             ],
         ],
         'bootFileNodes' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `bootFileNodes` ( `bfnID` int(10) unsigned NOT NULL AUTO_INCREMENT, `bfnNodeID` int(11) NOT NULL, `bfnName` varchar(191) NOT NULL, `bfnSHA256` char(64) NOT NULL DEFAULT \'\', `bfnHttp` tinyint(1) NOT NULL DEFAULT 0, `bfnHttps` tinyint(1) NOT NULL DEFAULT 0, `bfnETagHttp` varchar(128) NOT NULL DEFAULT \'\', `bfnETagHttps` varchar(128) NOT NULL DEFAULT \'\', `bfnTlsPin` varchar(128) NOT NULL DEFAULT \'\', `bfnCheckedAt` datetime DEFAULT NULL, PRIMARY KEY (`bfnID`), UNIQUE KEY `bfnNodeName` (`bfnNodeID`,`bfnName`), KEY `bfnName` (`bfnName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `bootFileNodes` ( `bfnID` int(10) unsigned NOT NULL AUTO_INCREMENT, `bfnNodeID` int(11) NOT NULL, `bfnName` varchar(191) NOT NULL DEFAULT \'\', `bfnSHA256` char(64) NOT NULL DEFAULT \'\', `bfnHttp` tinyint(1) NOT NULL DEFAULT 0, `bfnHttps` tinyint(1) NOT NULL DEFAULT 0, `bfnETagHttp` varchar(128) NOT NULL DEFAULT \'\', `bfnETagHttps` varchar(128) NOT NULL DEFAULT \'\', `bfnTlsPin` varchar(128) NOT NULL DEFAULT \'\', `bfnCheckedAt` datetime DEFAULT NULL, PRIMARY KEY (`bfnID`), UNIQUE KEY `bfnNodeName` (`bfnNodeID`,`bfnName`), KEY `bfnName` (`bfnName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'bfnID' => 'int(10) unsigned NOT NULL',
                 'bfnNodeID' => 'int(11) NOT NULL',
-                'bfnName' => 'varchar(191) NOT NULL',
+                'bfnName' => 'varchar(191) NOT NULL DEFAULT \'\'',
                 'bfnSHA256' => 'char(64) NOT NULL DEFAULT \'\'',
                 'bfnHttp' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'bfnHttps' => 'tinyint(1) NOT NULL DEFAULT 0',

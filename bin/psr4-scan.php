@@ -360,6 +360,14 @@ const TABLE = [
     // The LVFS firmware cache (#2465): no parent, so no RULES ancestry rule
     // can place it. Net, beside FOGURLRequests, which it downloads with.
     'FirmwareCache' => 'Net',
+    // Site boot files (#2892 phase 2): the boot-time selector has no parent,
+    // so no RULES ancestry rule can place it. Net, beside NetworkScopes,
+    // whose site nodes it picks from.
+    'SiteBootFiles' => 'Net',
+    // Its master probe and node mirror: AgentReleaseSync passes, beside it
+    // in Service.
+    'BootFileProbe' => 'Service',
+    'BootFileMirror' => 'Service',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
     // parent that a RULES ancestry rule could place. Net, beside

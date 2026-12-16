@@ -76,7 +76,7 @@ $t->check('the manifest has bootFileNodes', is_array($bf));
 $want = [
     'bfnID' => 'int(10) unsigned NOT NULL',
     'bfnNodeID' => 'int(11) NOT NULL',
-    'bfnName' => 'varchar(191) NOT NULL',
+    'bfnName' => "varchar(191) NOT NULL DEFAULT ''",
     'bfnSHA256' => "char(64) NOT NULL DEFAULT ''",
     'bfnHttp' => 'tinyint(1) NOT NULL DEFAULT 0',
     'bfnHttps' => 'tinyint(1) NOT NULL DEFAULT 0',

@@ -59,7 +59,16 @@ did not vouch for is a worse failure: the client runs it.
 - **D7. The node mirrors the files.** `BootFileMirror` runs on a storage node.
   It copies the files in use from the main server, checks the SHA-256, and
   writes them atomically. A node never probes and never writes
-  `bootFileNodes`.
+  `bootFileNodes`. The download is https only, authenticated by the main
+  server's key pin (`FosTlsPin::kernelWeb()`, the same pin FOS gets as
+  `fogpin=`), with no redirect. A CA check cannot work here: a node publishes
+  its own root as `ca.cert.pem`, not the main server's (#2911). The install
+  goes over SFTP as the node's storage account, because the boot directory
+  belongs to that account and the service runs as the web user. The node
+  copies a file to a temporary name, then renames it into place. OpenSSH
+  refuses a rename over an existing file. So the node first renames the old
+  file aside. It then checks the hash of the new file, and puts the old file
+  back if the check fails.
 - **D8. The fallback is the main server.** On iPXE the kernel is fetched as
   `fogkern` from the node first (`--timeout 10000`), then from the main server
   if the node does not answer. The init line has the same fallback. On U-Boot
@@ -94,6 +103,10 @@ did not vouch for is a worse failure: the client runs it.
 - **HTTPS over IPv6 is off.** `SiteBootFiles::HTTPS_V6` is false until a rig
   shows that iPXE accepts a bracketed IPv6 host with an IP SAN. An IPv6 boot
   uses a node over http only.
+- **A hostname `FOG_WEB_HOST` stops the mirror.** The pin is looked up by IP
+  address, so a hostname gets no pin. The mirror then idles with "no pin for
+  the main server", and clients keep booting from the main server. A DNS
+  lookup on the node does not get to decide whom the node trusts.
 - **The U-Boot fallback is unit-tested only.** The second label has no run on a
   real board.
 - **An older iPXE or FOS.** The feature needs no change in FOS. It changes the
