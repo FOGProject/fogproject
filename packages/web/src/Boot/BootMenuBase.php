@@ -208,6 +208,14 @@ abstract class BootMenuBase extends FOGBase
                 if ($Task->isCapture()
                     || $TaskType->isCapture()
                 ) {
+                    // A capture goes to the master of the image's primary
+                    // group, even when the host's site node is the master of
+                    // another of the image's groups (#2961). Only the primary
+                    // group's master replicates to the other groups
+                    // (FOGReplicator::_replicateGroup), and it overwrites
+                    // files that differ on them, so a capture elsewhere would
+                    // be lost. To capture at a site, make the site's group the
+                    // image's primary group.
                     $StorageGroup = $Image->getPrimaryStorageGroup();
                     $getter = 'getMasterStorageNode';
                 }
@@ -229,8 +237,9 @@ abstract class BootMenuBase extends FOGBase
                 // mounts `storage=` once, so a client on a remote site must
                 // get its site's node now: it cannot move later without
                 // crossing the WAN. Only an imaging deploy takes it (the
-                // overflow gate below): capture and multicast use the master,
-                // and a debug, wipe or inventory boot keeps today's node.
+                // overflow gate below): capture and multicast use the master
+                // (#2961), and a debug, wipe or inventory boot keeps today's
+                // node.
                 $scopeNodeID = 0;
                 if ((!$StorageNode || !$StorageNode->isValid())
                     && 'getOptimalStorageNode' === $getter
@@ -567,8 +576,8 @@ abstract class BootMenuBase extends FOGBase
      *
      * The one gate for "this boot takes a site node": an imaging task that
      * is not a capture (Task or TaskType) and not multicast. Capture and
-     * multicast use the master; a debug, wipe or inventory boot keeps
-     * today's node. getTasking() and service/hostinfo.php both call this.
+     * multicast use the master (#2961); a debug, wipe or inventory boot
+     * keeps today's node. getTasking() and service/hostinfo.php both call this.
      *
      * @param object $Task     the host's task
      * @param object $TaskType the task's type

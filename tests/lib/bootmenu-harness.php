@@ -457,7 +457,13 @@ class Image extends StubModel
      */
     public function getPrimaryStorageGroup()
     {
-        return new StorageGroup(['id' => 1, 'name' => 'default', 'primary' => true]);
+        return new StorageGroup(
+            [
+                'id' => (int)($this->data['primaryGroupID'] ?? 1),
+                'name' => 'default',
+                'primary' => true,
+            ]
+        );
     }
 }
 
@@ -561,8 +567,15 @@ class StorageGroup extends StubModel
     public function getMasterStorageNode()
     {
         self::$picked[] = 'master@group' . (int)$this->get('id');
-        return new StorageNode(1);
+        return new StorageNode((int)(self::$masters[(int)$this->get('id')] ?? 1));
     }
+    /**
+     * The master node of each group as a scenario sets it: group id => node
+     * id. A group with no entry has node 1 as its master.
+     *
+     * @var array
+     */
+    public static $masters = [];
     /**
      * Each pick, in order: 'optimal:<image id or none>@group<id>' or
      * 'master@group<id>'. A scenario reads it to see which getter ran.
