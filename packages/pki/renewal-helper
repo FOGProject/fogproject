@@ -279,6 +279,13 @@ _renewNodeWeb() {
     # nginx keeps serving the old certificate and its next restart fails with
     # "key values mismatch". The master's chain is also the trust path here.
     PKI_web_trust_chain="$chain"
+    # Only a chain that verifies the new leaf. A rebuild that finds no issuer
+    # removes .webChain.pem, which the Apache vhost still names, and the
+    # reload would then fail (#2911).
+    if ! openssl verify -CAfile "$chain" "$cert" >/dev/null 2>&1; then
+        echo "Not reloading the web server: the master's chain does not verify the new certificate." >&2
+        return 1
+    fi
     if ! _rebuildWebChain "$cert" "$key" "$chain"; then
         echo "Not reloading the web server: the chain files still hold the old certificate." >&2
         return 1

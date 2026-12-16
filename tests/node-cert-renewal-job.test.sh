@@ -142,6 +142,12 @@ openssl x509 -req -in "$d/req.csr" -CA "$STUB_CA/ca.pem" -CAkey "$STUB_CA/ca.key
     -CAcreateserial -days 825 -extfile "$d/san.ext" -out "$d/leaf.pem" >/dev/null 2>&1
 chain="$(cat "$STUB_CA/ca.pem")"
 [[ $STUB_MODE == badchain ]] && chain="not a certificate"
+# A real certificate that did not sign the leaf (#2911).
+if [[ $STUB_MODE == otherchain ]]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -subj "/CN=Other CA" -days 30 \
+        -keyout "$d/x.key" -out "$d/x.pem" >/dev/null 2>&1
+    chain="$(cat "$d/x.pem")"
+fi
 jq -n --arg leaf "$(cat "$d/leaf.pem")" --arg chain "$chain" '{leaf:$leaf, chain:$chain}'
 rm -rf "$d"
 EOF
@@ -268,6 +274,21 @@ failcase() { # <label> <stub mode> [pattern the output must hold]
 failcase "master refuses" refuse "no storage node is registered at this address"
 failcase "leaf does not match the new key" mismatch
 failcase "chain does not parse" badchain
+# A chain that parses but did not sign the leaf. The files are already
+# replaced by then, so the check is: no reload, and .webChain.pem, which the
+# Apache vhost names, is still there (#2911).
+mkleaf 10; reset
+printf 'old chain\n' > "$LEAFDIR/.webChain.pem"
+out="$(STUB_MODE=otherchain bash "$H" --zone web --if-due 2>&1)"; rc=$?
+[[ $rc -ne 0 ]] && ok "(c) chain did not sign the leaf: exits non-zero" \
+    || bad "(c) chain did not sign the leaf: exited 0"
+[[ ! -s $SCLOG ]] && ok "(c) chain did not sign the leaf: no reload" \
+    || bad "(c) chain did not sign the leaf: reloaded"
+[[ -s $LEAFDIR/.webChain.pem ]] && ok "(c) chain did not sign the leaf: .webChain.pem is kept" \
+    || bad "(c) chain did not sign the leaf: .webChain.pem was removed"
+[[ $out == *"does not verify the new certificate"* ]] && ok "(c) chain did not sign the leaf: says why" \
+    || bad "(c) chain did not sign the leaf: no reason (got: $out)"
+rm -f "$LEAFDIR/.webChain.pem"
 mkleaf 10; reset
 snap="$(snapshot)"
 out="$(STUB_PW=wrong-password bash "$H" --zone web --if-due 2>&1)"; rc=$?
