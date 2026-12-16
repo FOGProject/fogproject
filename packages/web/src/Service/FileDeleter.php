@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Items\FileDeleteQueue;
+use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Router\Route;
 
@@ -264,6 +265,45 @@ class FileDeleter extends FOGService
                     ) {
                         self::outall(_('Skipping unsafe queued delete path'));
                         continue;
+                    }
+                    if ('snapin' === strtolower((string)$filedelete->pathtype)) {
+                        // Another snapin may name this file on this node
+                        // (#2949). Deleting it would leave that snapin with
+                        // no file. The queue row carries no snapin id, so
+                        // every snapin row counts as another one. The row
+                        // is still completed below: skipping is the answer.
+                        try {
+                            $other = Snapin::fileNamedByOtherAt(
+                                $queued,
+                                0,
+                                (int)$filedelete->storagegroupID,
+                                (string)$StorageNode->ip,
+                                trim((string)$StorageNode->snapinpath, '/')
+                            );
+                        } catch (\Throwable $e) {
+                            // Fail closed: no check, no delete.
+                            self::outall(
+                                sprintf(
+                                    _('Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s'),
+                                    $queued,
+                                    $StorageNode->name,
+                                    $e->getMessage()
+                                )
+                            );
+                            continue;
+                        }
+                        if (null !== $other) {
+                            self::outall(
+                                sprintf(
+                                    _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
+                                    $queued,
+                                    $StorageNode->name,
+                                    $other['name'],
+                                    $other['id']
+                                )
+                            );
+                            continue;
+                        }
                     }
                     $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
                     $ip = $StorageNode->ip;
