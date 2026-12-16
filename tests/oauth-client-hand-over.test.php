@@ -25,6 +25,8 @@
  *  5. A user the acting user may not reach answers 403, not an empty 200.
  *  6. The remitems list is read through requestParam(), also on the Bearer
  *     card, and not from $_POST.
+ *  7. The modal that shows a new secret also shows the token URL (#2942).
+ *     It runs before the sites are configured, which is why it sits above 6.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -80,6 +82,15 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
     $obj->setValue($page, new User((int)$argv[4]));
     $sub = (string)$argv[2];
     try {
+        if ('_' === $sub[0]) {
+            // A private renderer (the OAuth clients card, case 7).
+            $m = new \ReflectionMethod($page, $sub);
+            if (PHP_VERSION_ID < 80100) {
+                $m->setAccessible(true);
+            }
+            $m->invoke($page);
+            exit(0);
+        }
         $page->$sub();
     } catch (\Throwable $e) {
         echo 'THROWN=' . $e->getMessage() . "\n";
@@ -203,6 +214,17 @@ list($code, $body) = $run('userOAuthClientEnablePost', 33, 10, 1);
 $t->check("enable by an actor who holds everything is allowed (saw $code)", 200 === $code && '1' === $enabled());
 list($code, $body) = $run('userOAuthClientRotatePost', 33, 10);
 $t->check("rotate by that actor is allowed (saw $code)", 200 === $code && $before !== $hash() && false !== strpos($body, '"secret"'));
+
+// ---- 7. The modal that hands over a new client's ID and secret also shows
+// the token URL, the third value the client needs (#2942).
+list(, , $raw) = $run('_userOAuthClients', 35, 10);
+$t->check(
+    'the fresh-secret modal carries a read-only token URL field',
+    1 === preg_match(
+        '#<input type="text" class="form-control mb-2" readonly id="oauthclient-fresh-url" value="[^"]*/api/v1/oauth/token"/>#',
+        $raw
+    )
+);
 
 // ---- 6. No raw $_POST['remitems'] read in the page: the OAuth card and the
 // Bearer card (revoke, enable) all use requestParam().
