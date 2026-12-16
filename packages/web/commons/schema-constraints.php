@@ -169,6 +169,13 @@ return [
     // being removed should not pin it, and should not take the session with
     // it either. Nullable as of schema step 386.
     ['child' => 'multicastSessions', 'column' => 'msSenderNode', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'config', 'action' => 'SET NULL', 'sentinel' => 0, 'enabled' => true, 'group' => 5],
+    // SET NULL, both. msNodeID is the site node that sends the session, and
+    // msParentID is the session it was split from (#2892). A removed node or
+    // parent must not take the session with it: NULL sends it from the group
+    // master again (node) or leaves an ordinary session (parent). Added by
+    // the named step gh2892-multicast-site-node.
+    ['child' => 'multicastSessions', 'column' => 'msNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 5],
+    ['child' => 'multicastSessions', 'column' => 'msParentID', 'parent' => 'multicastSessions', 'pcolumn' => 'msID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 5],
     ['child' => 'fileDeleteQueue', 'column' => 'fdqStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 5],
 
     // ---- work: tasks and jobs -------------------------------------------

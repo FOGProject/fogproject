@@ -244,6 +244,25 @@ abstract class FOGService extends FOGBase
             );
     }
     /**
+     * Is this storage node the machine running the daemon?
+     *
+     * The node's address is resolved and matched against this machine's
+     * addresses. self::$ips is filled by getIPAddress(), so call that first.
+     * One copy for checkIfNodeMaster() and the multicast daemon's site nodes.
+     *
+     * @param mixed $id The storage node id.
+     *
+     * @return bool
+     */
+    protected static function isLocalNode($id)
+    {
+        $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
+        $ip = self::resolveHostname(
+            (string)array_shift($nodeIP)
+        );
+        return in_array($ip, self::$ips);
+    }
+    /**
      * Checks if the node runnning this is indeed the master
      *
      * @return array
@@ -277,11 +296,7 @@ abstract class FOGService extends FOGBase
         // running the multicast daemon with the Location plugin on (#815).
         $MasterIDs = [];
         foreach ($MasterIDsFound as $id) {
-            $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
-            $ip = self::resolveHostname(
-                (string)array_shift($nodeIP)
-            );
-            if (!in_array($ip, self::$ips)) {
+            if (!self::isLocalNode($id)) {
                 continue;
             }
             // getItem(), not indiv(): a node that vanished between the list

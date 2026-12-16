@@ -49,6 +49,7 @@ namespace FOG;
 
 require_once __DIR__ . '/lib/verify-rows.php';
 
+use FOG\Items\StorageNode;
 use FOG\TaskHandling\TaskQueue;
 
 defined('DS') || define('DS', DIRECTORY_SEPARATOR);
@@ -373,6 +374,24 @@ class MulticastSession
     }
 
     /**
+     * The site node that sends the session (#2892): the real rule. A check
+     * at the end of this file compares it with the model's body.
+     *
+     * @return StorageNode|null
+     */
+    public function siteNode(): ?StorageNode
+    {
+        $nodeID = (int)$this->get('nodeID');
+        if ($nodeID < 1) {
+            return null;
+        }
+        $Node = new StorageNode($nodeID);
+        return $Node->isValid() && 1 === (int)$Node->get('isEnabled')
+            ? $Node
+            : null;
+    }
+
+    /**
      * The session's image, which the deploy policy check reads (#2429).
      *
      * @return RejoinImage
@@ -525,6 +544,8 @@ class RejoinNode
 {
     /** @var int The node id. */
     private $_id;
+    /** @var array The ids of the nodes a scenario disables. */
+    public static $disabled = [];
 
     /**
      * A node with an id and a name derived from it, 0 for none.
@@ -538,10 +559,27 @@ class RejoinNode
 
     public function get($key)
     {
-        $f = ['id' => $this->_id, 'name' => 'Node' . $this->_id];
+        $f = [
+            'id' => $this->_id,
+            'name' => 'Node' . $this->_id,
+            // A node a scenario disables is not an enabled site node.
+            'isEnabled' => in_array($this->_id, self::$disabled, true) ? 0 : 1
+        ];
         return $this->_id > 0 ? ($f[$key] ?? '') : '';
     }
+
+    /**
+     * Whether the node exists: checkIn() builds a session's site node with
+     * `new StorageNode($id)` (#2892), which resolves to this class.
+     *
+     * @return bool
+     */
+    public function isValid()
+    {
+        return $this->_id > 0;
+    }
 }
+class_alias('FOG\\RejoinNode', 'FOG\\Items\\StorageNode');
 
 /**
  * The host.
@@ -639,16 +677,19 @@ function check($label, $cond)
  *
  * @return array The echoed answer, and the session as checkIn() left it.
  */
-function checkInWith($priorState, $clients, $masterNode = 0)
+function checkInWith($priorState, $clients, $masterNode = 0, $siteNode = 0)
 {
     $GLOBALS['fogSessionRow'] = [
         'id' => 1,
         'clients' => $clients,
         'image' => 7,
-        'stateID' => 1
+        'stateID' => 1,
+        // The site node that sends the session, 0 for none (#2892).
+        'nodeID' => $siteNode
     ];
     $Task = new Task();
     $Task->set('id', 41)->set('stateID', $priorState);
+    $GLOBALS['fogTask'] = $Task;
     RejoinBase::$Host = new Host();
     $Probe = new CheckInProbe($Task, $masterNode);
     ob_start();
@@ -813,6 +854,60 @@ RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'warn';
 list($answer) = checkInWith($QUEUED, 0, 6);
 check('warn: an unverified master is let in', '##@GO' === $answer);
 RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+
+// --- a session a site node sends (#2892) ---------------------------------
+// The session names site node 9 (msNodeID); TaskingElement chose the group
+// master, node 6. The task records the site node, and under Require Verified
+// the policy asks about the site node, not the master.
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'a site session: the task records the site node, not the master',
+    '##@GO' === $answer && 9 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+);
+list($answer) = checkInWith($QUEUED, 0, 6, 0);
+check(
+    'a session with no site node: the task records the master, as before',
+    '##@GO' === $answer && 6 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+RejoinDb::$copies = verifiedCopies([9 => 3, 6 => 2]);
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'require: a site session asks about the site node, which is verified, and lets the host in',
+    '##@GO' === $answer && [[9]] === RejoinDb::seen()
+);
+RejoinDb::$copies = verifiedCopies([9 => 2, 6 => 3]);
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'require: an unverified site node is refused even when the master is verified',
+    false !== strpos($answer, 'Node9 is not verified') && [[9]] === RejoinDb::seen()
+);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+// A site node that is disabled is not the node the task records: the master
+// is, as in hostinfo.php, TaskingElement and BootMenuBase (#2892 D1).
+RejoinNode::$disabled = [9];
+list($answer) = checkInWith($QUEUED, 0, 6, 9);
+check(
+    'a disabled site node is not used: the task records the master',
+    '##@GO' === $answer && 6 === (int)$GLOBALS['fogTask']->get('storagenodeID')
+);
+RejoinNode::$disabled = [];
+
+// The stub's siteNode() is a copy of the real rule: it must stay the real body.
+$norm = function ($file) {
+    return preg_match(
+        '/    public function siteNode\(.*?\n    }\n/s',
+        (string)file_get_contents($file),
+        $m
+    ) ? preg_replace('/\s+/', ' ', trim($m[0])) : '';
+};
+check(
+    'the stub siteNode() is the real body',
+    '' !== $norm(__DIR__ . '/../packages/web/src/Items/MulticastSession.php')
+    && $norm(__DIR__ . '/../packages/web/src/Items/MulticastSession.php') === $norm(__FILE__)
+);
 
 // --- report -------------------------------------------------------------
 

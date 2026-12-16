@@ -46,6 +46,7 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
@@ -869,6 +870,14 @@ class Route extends FOGBase
         // that FOS then trusts as the node's.
         'storagenode' => [
             'tlsPin',
+        ],
+        // A site child session and the node that sends it (#2892). Only
+        // MulticastSession::childFor() makes one, under the port lock and
+        // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
+        // the API or by CSV import, would make a child no boot path claims.
+        'multicastsession' => [
+            'nodeID',
+            'parentID',
         ],
         'task' => [
             'pct',
@@ -13045,6 +13054,17 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
+            // The multicast port lock stayed busy (#2892). Nothing was
+            // created and the same request can succeed: answer it the way
+            // ETag answers its own busy lock.
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                self::refuse(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    'server.busy',
+                    $e->getMessage(),
+                    ['Retry-After: 1']
+                );
+            }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
             Problem::logInternal($e, 'task create');

@@ -2456,11 +2456,46 @@ class TaskManagement extends FOGPage
                 )
             );
         }
+        // A site child that no node sends gets a notice (#2892). Plain text:
+        // the grid escapes it when it draws it. The names of the site nodes
+        // come in one query.
+        $siteNodeIDs = array_values(
+            array_unique(
+                array_filter(
+                    array_map(
+                        function ($row) {
+                            return (int)($row['nodeID'] ?? 0);
+                        },
+                        $rows
+                    )
+                )
+            )
+        );
+        $siteNodeNames = [];
+        if (count($siteNodeIDs) > 0) {
+            foreach ((array)Route::getList(
+                'storagenode',
+                ['id' => $siteNodeIDs]
+            ) as $siteNode) {
+                $siteNodeNames[(int)$siteNode->id] = (string)$siteNode->name;
+            }
+        }
+        $sleepSecs = (int)self::getSetting('MULTICASTSLEEPTIME') ?: 10;
+        $now = self::niceDate()->getTimestamp();
         foreach ($rows as $index => $row) {
             $result['data'][$index]['expectedClients'] = self::_expectedClients(
                 (int)($row['sessclients'] ?? 0),
                 $assocCounts[(int)($row['id'] ?? 0)] ?? 0
             );
+            $result['data'][$index]['unclaimed'] = MulticastSession::isUnclaimed(
+                $row,
+                $now,
+                $sleepSecs
+            )
+                ? MulticastSession::unclaimedNotice(
+                    $siteNodeNames[(int)($row['nodeID'] ?? 0)] ?? ''
+                )
+                : '';
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,

@@ -169,6 +169,38 @@ class MulticastManager extends FOGService
         );
     }
     /**
+     * The tasks of a session that now belong to another session (#2892).
+     *
+     * A task's lasting link (multicastSessionID) names the session it is in.
+     * When PXE boot splits a site's hosts into a child session the link moves
+     * to the child. A task with no link is old or never linked, and stays.
+     *
+     * @param array $taskIDs   The session's task ids.
+     * @param int   $sessionID The session.
+     *
+     * @return array The ids among $taskIDs linked to a different session.
+     */
+    public static function movedTaskIDs(array $taskIDs, int $sessionID)
+    {
+        // An empty id list can match every row in a filter, so it is never
+        // passed to one.
+        if (!count($taskIDs)) {
+            return [];
+        }
+        $moved = [];
+        foreach ((array)Route::getIds(
+            'task',
+            ['id' => $taskIDs],
+            ['id', 'multicastSessionID']
+        ) as $row) {
+            $link = (int)($row['multicastSessionID'] ?? 0);
+            if ($link > 0 && $link !== $sessionID) {
+                $moved[] = $row['id'];
+            }
+        }
+        return $moved;
+    }
+    /**
      * Is a running session left with nobody to send to?
      *
      * Tasks are not the whole membership of a session. One with a size
@@ -274,6 +306,67 @@ class MulticastManager extends FOGService
      * @var array
      */
     private $_budgetNoted = [];
+    /**
+     * Session IDs already reported as children no node sends (#2892).
+     *
+     * @var array
+     */
+    private $_unclaimedNoted = [];
+    /**
+     * Logs each site child that no node has claimed, once (#2892).
+     *
+     * The rule is MulticastSession::isUnclaimed(), the one the task list
+     * uses. A child that is claimed, or over, is forgotten, so a later return
+     * of the condition is reported again.
+     *
+     * @return void
+     */
+    private function _noteUnclaimed()
+    {
+        $now = self::niceDate()->getTimestamp();
+        $unclaimed = [];
+        foreach ((array)Route::getList(
+            'multicastsession',
+            ['stateID' => MulticastSession::activeStates()]
+        ) as $Session) {
+            if (!MulticastSession::isUnclaimed(
+                [
+                    'stateID' => $Session->stateID,
+                    'parentID' => $Session->parentID,
+                    'sendernode' => $Session->sendernode,
+                    'starttime' => $Session->starttime
+                ],
+                $now,
+                (int)static::$zzz
+            )) {
+                continue;
+            }
+            $id = (int)$Session->id;
+            $unclaimed[] = $id;
+            $nodeName = '';
+            if ((int)$Session->nodeID > 0) {
+                $Node = Route::getItem('storagenode', $Session->nodeID);
+                $nodeName = $Node ? (string)$Node->name : '';
+            }
+            self::_noteOnce(
+                $this->_unclaimedNoted,
+                $id,
+                sprintf(
+                    ' | %s: %s %s: %s %s',
+                    _('Task ID'),
+                    $id,
+                    _('Name'),
+                    $Session->name,
+                    MulticastSession::unclaimedNotice($nodeName)
+                )
+            );
+        }
+        foreach ($this->_unclaimedNoted as $noted) {
+            if (!in_array($noted, $unclaimed, true)) {
+                self::_forgetNote($this->_unclaimedNoted, $noted);
+            }
+        }
+    }
     /**
      * Whether a new session may start on a node now (#2471).
      *
@@ -476,6 +569,67 @@ class MulticastManager extends FOGService
             || $owner === $curTask->getNodeID();
     }
     /**
+     * The nodes on this machine that send multicast sessions (#2892).
+     *
+     * Today's masters, as checkIfNodeMaster() answers (it runs the
+     * CHECK_NODE_MASTERS hook, so Location's alterMasters() has already
+     * rebuilt the list), plus each enabled local node that is not one of
+     * them and is the site node of an active session (msNodeID) or the
+     * recorded sender of any session (msSenderNode). The second kind keeps
+     * its orphan cleanup after the session ends. checkIfNodeMaster() itself
+     * stays as it is: seven other daemons share it, and a site node must not
+     * become a master for them.
+     *
+     * @throws \Exception When this machine sends no session at all.
+     *
+     * @return array
+     */
+    private function _senderNodes()
+    {
+        $nodes = [];
+        $none = null;
+        try {
+            $nodes = $this->checkIfNodeMaster();
+        } catch (\Exception $e) {
+            $none = $e;
+        }
+        $known = [];
+        foreach ($nodes as $Node) {
+            $known[] = (int)$Node->id;
+        }
+        $active = self::fastmerge(
+            self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+        foreach ((array)Route::getIds('storagenode', ['isEnabled' => 1]) as $id) {
+            if (in_array((int)$id, $known, true)) {
+                continue;
+            }
+            if (!self::isLocalNode($id)) {
+                continue;
+            }
+            $pinned = Route::getIds(
+                'multicastsession',
+                ['nodeID' => (int)$id, 'stateID' => $active]
+            );
+            $sending = Route::getIds(
+                'multicastsession',
+                ['sendernode' => (int)$id]
+            );
+            if (!$pinned && !$sending) {
+                continue;
+            }
+            $Node = Route::getItem('storagenode', $id);
+            if ($Node) {
+                $nodes[] = $Node;
+            }
+        }
+        if ($nodes) {
+            return $nodes;
+        }
+        throw $none ?? new \Exception(_(' | This is not the master node'));
+    }
+    /**
      * Reconciles udp-senders this node owns but no longer tracks.
      *
      * procRef only ever lived in process memory, so a daemon restart lost
@@ -490,7 +644,7 @@ class MulticastManager extends FOGService
      */
     private function _reconcileOrphanedSenders()
     {
-        foreach ($this->checkIfNodeMaster() as $StorageNode) {
+        foreach ($this->_senderNodes() as $StorageNode) {
             $Sessions = Route::getList(
                 'multicastsession',
                 ['sendernode' => $StorageNode->id]
@@ -596,8 +750,8 @@ class MulticastManager extends FOGService
                 // pass.
                 //
                 // Inside the try, because its first act is
-                // checkIfNodeMaster(), which throws when this server masters
-                // no node -- an ordinary configuration for a server running
+                // _senderNodes(), which throws when this server sends no
+                // session -- it masters no node -- an ordinary configuration for a server running
                 // this daemon. Ahead of the loop that throw was uncaught and
                 // killed the child, which Service_persist() then re-forked
                 // into the same throw, so a non-master crash-looped instead
@@ -657,7 +811,13 @@ class MulticastManager extends FOGService
                     );
                 }
 
-                foreach ($this->checkIfNodeMaster() as $StorageNode) {
+                foreach ($this->_senderNodes() as $StorageNode) {
+                    // A master says when a site child has no sender (#2892):
+                    // only the daemon of its own node can send it, and it may
+                    // not be running.
+                    if ((int)$StorageNode->isMaster > 0) {
+                        $this->_noteUnclaimed();
+                    }
                     // Now that tasks are removed, lets check new/current tasks
                     $allTasks = MulticastTask::getAllMulticastTasks(
                         $StorageNode->path,
@@ -696,7 +856,21 @@ class MulticastManager extends FOGService
                         // away the session stays active, and this node
                         // should be free to pick it up on a later tick.
                         if ($new) {
-                            if (!$this->_senderClaimIsFree($curTask)) {
+                            // A session pinned to a site node (#2892) is
+                            // claimed here, on first sight, before the
+                            // policy and budget checks: it is this node's or
+                            // nobody's, and claimSender() lets one node win.
+                            // A session with no node is claimed just before
+                            // its sender starts, below, so a node that fails
+                            // a check never holds it.
+                            $pinned = $curTask->getSess()->isPinned();
+                            $claimIsOurs = $pinned
+                                ? MulticastSession::claimSender(
+                                    (int)$curTask->getID(),
+                                    (int)$StorageNode->id
+                                )
+                                : $this->_senderClaimIsFree($curTask);
+                            if (!$claimIsOurs) {
                                 // Said once, not every tick. The session is
                                 // re-checked on each pass by design, so
                                 // logging unconditionally would write a line
@@ -880,6 +1054,35 @@ class MulticastManager extends FOGService
                                 );
                                 continue;
                             }
+                            // The claim of a session with no node, made as
+                            // one conditional UPDATE: of two nodes that pass
+                            // the free check in the same tick, one wins. A
+                            // loser is not known, so it checks again later.
+                            if (!$pinned
+                                && !MulticastSession::claimSender(
+                                    (int)$curTask->getID(),
+                                    (int)$StorageNode->id
+                                )
+                            ) {
+                                $KnownTasks = self::_removeFromKnownList(
+                                    $KnownTasks,
+                                    $curTask->getID()
+                                );
+                                self::_noteOnce(
+                                    $this->_claimNoted,
+                                    $curTask->getID(),
+                                    sprintf(
+                                        $startStr,
+                                        $curTask->getID(),
+                                        $curTask->getName(),
+                                        _(
+                                            'is already being sent '
+                                            . 'by another node'
+                                        )
+                                    )
+                                );
+                                continue;
+                            }
                             if (!$curTask->startTask()) {
                                 self::outall(
                                     sprintf(
@@ -982,6 +1185,19 @@ class MulticastManager extends FOGService
                             $curTask
                         );
                         $taskIDs = $runningTask->getTaskIDs();
+                        // A task moved to a site child (#2892) has left this
+                        // session: its association row is gone, but the
+                        // known list still holds the id.
+                        $movedIDs = self::movedTaskIDs(
+                            (array)$taskIDs,
+                            (int)$runningTask->getID()
+                        );
+                        if ($movedIDs) {
+                            $taskIDs = array_values(
+                                array_diff((array)$taskIDs, $movedIDs)
+                            );
+                            $runningTask->setTaskIDs($taskIDs);
+                        }
                         $find = [];
                         $find['id'] = $taskIDs;
                         $inTaskDroppedIDs = self::droppedTaskIDs((array)$taskIDs);

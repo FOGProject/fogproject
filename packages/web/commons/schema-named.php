@@ -168,5 +168,88 @@ return [
                 ];
             },
         ],
+        [
+            // #2892: a multicast session can run on a site node.
+            //
+            // msNodeID  the site node that sends the session. NULL keeps
+            //           today's behavior: the group master sends it.
+            // msParentID the session this one was split from, for the
+            //           clients of one site. NULL for an ordinary session.
+            //
+            // Both are nullable foreign keys, ON DELETE SET NULL (the same
+            // rule as msSenderNode): a deleted node or parent must not take
+            // the session with it. The unique key allows one child for each
+            // (parent, site node). Every ALTER reads information_schema
+            // first (DatabaseManager for a column or an index, a direct query
+            // for the foreign key), so a second run changes nothing.
+            'id' => 'gh2892-multicast-site-node',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                // True when the information_schema query finds a row. Only
+                // the foreign key uses it: a column and an index have
+                // DatabaseManager::getColumns() and hasIndex().
+                $exists = static function (string $sql) use ($db): bool {
+                    $res = $db->query($sql);
+                    return 0 < (int)$res->fetch()->get('c');
+                };
+                // Run one ALTER and return true, or the error text.
+                $alter = static function (string $sql) use ($db) {
+                    $res = $db->query($sql);
+                    return false === $res->error ? true : (string)$db->error;
+                };
+                $addColumn = static function (string $column) use ($alter) {
+                    return static function () use ($column, $alter) {
+                        if (DatabaseManager::getColumns('multicastSessions', $column)) {
+                            return true;
+                        }
+                        return $alter(
+                            "ALTER TABLE `multicastSessions` "
+                            . "ADD COLUMN `$column` INT(11) NULL DEFAULT NULL"
+                        );
+                    };
+                };
+                $addForeignKey = static function (string $column, string $parent, string $pcolumn) use ($exists, $alter) {
+                    return static function () use ($column, $parent, $pcolumn, $exists, $alter) {
+                        $name = "fk_multicastSessions_$column";
+                        if ($exists(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'multicastSessions' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = '$name'"
+                        )) {
+                            return true;
+                        }
+                        return $alter(
+                            "ALTER TABLE `multicastSessions` "
+                            . "ADD CONSTRAINT `$name` FOREIGN KEY (`$column`) "
+                            . "REFERENCES `$parent` (`$pcolumn`) ON DELETE SET NULL"
+                        );
+                    };
+                };
+                return [
+                    $addColumn('msNodeID'),
+                    $addColumn('msParentID'),
+                    function () use ($alter) {
+                        if (DatabaseManager::hasIndex(
+                            'multicastSessions',
+                            'uq_multicastSessions_parent_node'
+                        )) {
+                            return true;
+                        }
+                        return $alter(
+                            "ALTER TABLE `multicastSessions` "
+                            . "ADD UNIQUE KEY `uq_multicastSessions_parent_node` "
+                            . "(`msParentID`, `msNodeID`)"
+                        );
+                    },
+                    $addForeignKey('msNodeID', 'nfsGroupMembers', 'ngmID'),
+                    $addForeignKey('msParentID', 'multicastSessions', 'msID'),
+                ];
+            },
+        ],
     ],
 ];

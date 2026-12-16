@@ -424,6 +424,8 @@ multicastsession	23	msAnon5	anon5	-	-
 multicastsession	24	msTransferStart	transferstart	-	-
 multicastsession	25	msFamily	family	-	-
 multicastsession	26	msPredictedSecs	predictedSecs	-	-
+multicastsession	27	msNodeID	nodeID	-	-
+multicastsession	28	msParentID	parentID	-	-
 multicastsessionassociation	0	msaID	id	-	-
 multicastsessionassociation	1	msaID	DT_RowId	f	-
 multicastsessionassociation	2	msID	msID	-	-

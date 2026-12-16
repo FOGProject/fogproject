@@ -391,6 +391,14 @@ foreach ((array)($scenario['nodeLoads'] ?? []) as $nodeID => $load) {
     \FOG\StorageNode::$loads[(int)$nodeID] = (float)$load;
 }
 \FOG\StorageGroup::$eligible = (array)($scenario['scopeEligible'] ?? []);
+\FOG\StorageGroup::$nodeFamilyAddresses = (array)($scenario['nodeFamilyAddresses'] ?? []);
+// The site child of a multicast session (#2892): the nodes that already hold
+// one, the child childFor() makes (null refuses), and whether the move fails.
+\FOG\SiteChildLedger::$heldNodes = (array)($scenario['mcHeldNodes'] ?? []);
+\FOG\SiteChildLedger::$childFixture = isset($scenario['mcChild'])
+    ? (array)$scenario['mcChild']
+    : null;
+\FOG\SiteChildLedger::$moveFails = !empty($scenario['mcMoveFails']);
 
 /*
  * The host row Route::getItem('host', id) returns, which generateIpxeItems()
@@ -768,6 +776,14 @@ register_shutdown_function(
                 json_encode(\FOG\StorageGroup::$overflowAsked), "\n";
             echo '#harness-node-reads ',
                 \FOG\NetworkScopeManager::$nodeReads, "\n";
+        }
+        // The site child calls of a multicast session (#2892): each childFor()
+        // and moveTask() call. Only a scenario that asks prints them.
+        if (!empty($scenario['printSiteChild'])) {
+            echo '#harness-child-calls ',
+                json_encode(\FOG\SiteChildLedger::$childCalls), "\n";
+            echo '#harness-moves ',
+                json_encode(\FOG\SiteChildLedger::$childEvents), "\n";
         }
         // The deploy policy wiring (#2429): which getter ran for which
         // image, the nodes handed to the hand-off check, and the image the

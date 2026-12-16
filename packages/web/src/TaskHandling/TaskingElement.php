@@ -14,6 +14,7 @@
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
@@ -159,6 +160,23 @@ abstract class TaskingElement extends FOGBase
                     $this->StorageNode = $this
                         ->StorageGroup
                         ->getMasterStorageNode();
+                }
+                // A multicast session a site node sends (#2892): that node
+                // serves the task, not the master of the group.
+                if ($this->Task->isMulticast()) {
+                    $msID = self::minId(
+                        Route::getIds(
+                            'multicastsessionassociation',
+                            ['taskID' => $this->Task->get('id')],
+                            'msID'
+                        )
+                    );
+                    $SiteNode = $msID > 0
+                        ? (new MulticastSession($msID))->siteNode()
+                        : null;
+                    if ($SiteNode) {
+                        $this->StorageNode = $SiteNode;
+                    }
                 }
             }
         } catch (\Exception $e) {

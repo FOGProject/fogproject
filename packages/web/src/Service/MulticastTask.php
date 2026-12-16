@@ -33,11 +33,37 @@ use FOG\Router\Route;
 class MulticastTask extends FOGService
 {
     /**
+     * How long a new session with no task is left alone, in seconds.
+     */
+    const NEW_SESSION_GRACE = 60;
+    /**
+     * Whether a session was created under NEW_SESSION_GRACE seconds ago.
+     * starttime is written in FOG's time zone by niceDate(), so it is read
+     * back the same way. An empty or unreadable time is not new.
+     *
+     * @param string $starttime The session's starttime.
+     *
+     * @return bool
+     */
+    private static function _justCreated($starttime)
+    {
+        if ('' === trim($starttime)) {
+            return false;
+        }
+        try {
+            $start = self::niceDate($starttime);
+        } catch (\Exception $e) {
+            return false;
+        }
+        $age = self::niceDate()->getTimestamp() - $start->getTimestamp();
+        return $age >= 0 && $age < self::NEW_SESSION_GRACE;
+    }
+    /**
      * Gets all the multicast tasks
      *
      * @param string $root            root to look for items
      * @param int    $myStorageNodeID this services storage id
-     * @param string $queuedStates    The queued states.
+     * @param string|array $queuedStates The queued states.
      *
      * @return array
      */
@@ -64,7 +90,25 @@ class MulticastTask extends FOGService
                 'FOGServiceClass' => self::shortName(__CLASS__)
             ]
         );
-        if (!$StorageNode->isMaster) {
+        $isMaster = (bool)$StorageNode->isMaster;
+        // Which sessions this node lists (#2892). A session pinned to this
+        // node (nodeID), in any group, is this node's to send, master or
+        // not: it is a site node's. The group's sessions with no node and no
+        // parent are the master's, as they always were. A split child whose
+        // node was deleted (nodeID NULL, parentID set) belongs to neither.
+        // isMaster is read after the CHECK_NODE_MASTER hook, so a node that
+        // Location promoted lists the group's sessions as a master does.
+        $siteSessions = [];
+        if (1 === (int)($StorageNode->isEnabled ?? 0)) {
+            $siteSessions = Route::getList(
+                'multicastsession',
+                [
+                    'stateID' => $queuedStates,
+                    'nodeID' => (int)$myStorageNodeID
+                ]
+            );
+        }
+        if (!$isMaster && !$siteSessions) {
             return;
         }
         // The interface udp-sender binds. Two sources can answer this and
@@ -133,13 +177,26 @@ class MulticastTask extends FOGService
         // master evaluated every session and the only thing standing between
         // two groups and two udp-senders on one session was whether both
         // happened to hold the image file -- which replication makes likely.
-        $Tasks = Route::getList(
-            'multicastsession',
-            [
-                'stateID' => $queuedStates,
-                'storagegroupID' => $myStorageGroupID
-            ]
-        );
+        $Tasks = [];
+        if ($isMaster) {
+            foreach (Route::getList(
+                'multicastsession',
+                [
+                    'stateID' => $queuedStates,
+                    'storagegroupID' => $myStorageGroupID
+                ]
+            ) as $Session) {
+                // A session pinned to a site node, or split from a parent,
+                // is not the master's to send (#2892).
+                if (!empty($Session->nodeID) || !empty($Session->parentID)) {
+                    continue;
+                }
+                $Tasks[$Session->id] = $Session;
+            }
+        }
+        foreach ($siteSessions as $Session) {
+            $Tasks[$Session->id] = $Session;
+        }
         $NewTasks = [];
         foreach ($Tasks as $Task) {
             $find = ['msID' => $Task->id];
@@ -158,6 +215,12 @@ class MulticastTask extends FOGService
                 count($taskIDs ?: []),
                 (int)$Task->sessclients
             );
+            if ($count < 1 && self::_justCreated((string)($Task->starttime ?? ''))) {
+                // Host::createImagePackage() saves a new session before its
+                // task joins it (#2892). Canceling it in that gap would leave
+                // the task in a canceled session; wait for the next cycle.
+                continue;
+            }
             if ($count < 1) {
                 (new MulticastSessionManager())->update(
                     ['id' => $Task->id],
@@ -174,6 +237,17 @@ class MulticastTask extends FOGService
                     _('Or there was no number defined for joining session')
                 );
                 continue;
+            }
+            // A site child (#2892) sends once for the whole family: its
+            // sender waits for the live hosts of the parent and of every
+            // child, because the hosts that have not booted yet may still
+            // move into it. A child with no host of its own was canceled
+            // above, so this never keeps an empty one.
+            if ((int)$Task->parentID > 0) {
+                $count = max(
+                    $count,
+                    count(MulticastSession::familyTaskIDs((int)$Task->parentID))
+                );
             }
             // This guard stays, and it is narrower than it was. getItem()
             // below ends the half of #907 that killed the daemon: a deleted
@@ -204,7 +278,14 @@ class MulticastTask extends FOGService
             );
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             if (!file_exists($fullPath)) {
-                self::outall(_(' | Unable to find image path'));
+                self::outall(
+                    sprintf(
+                        ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),
+                        (int)$Task->id,
+                        $Task->name,
+                        $fullPath
+                    )
+                );
                 continue;
             }
             // Decoded once: it picks the interface and goes to the sender.
@@ -458,7 +539,7 @@ class MulticastTask extends FOGService
     /**
      * The multicast session class
      *
-     * @var object
+     * @var MulticastSession|null
      */
     private $_MultiSess;
     /**
@@ -699,10 +780,18 @@ class MulticastTask extends FOGService
      * ones that apply. A session saved with no valid group falls back to the
      * image's group, which is where every session used to be made.
      *
+     * A session pinned to a site node (nodeID, #2892) is sent by that node,
+     * so its bitrate and hello interval are the ones that apply.
+     *
      * @return object
      */
     private function _senderMaster()
     {
+        // siteNode() needs the node enabled too, as every other reader does.
+        $SiteNode = $this->_MultiSess->siteNode();
+        if ($SiteNode) {
+            return $SiteNode;
+        }
         $StorageGroup = new StorageGroup(
             $this->_MultiSess->get('storagegroupID')
         );
@@ -947,6 +1036,11 @@ class MulticastTask extends FOGService
         $sessionIsV6 = self::isIPv6($this->getInterface());
         $address = self::_dropOtherFamily($address, $sessionIsV6);
         $multicastrdv = self::_dropOtherFamily($multicastrdv, $sessionIsV6);
+        // A session pinned to a site node sends on that node's network: the
+        // rendezvous address belongs to the group master's (#2892).
+        if ($this->_MultiSess && $this->_MultiSess->isPinned()) {
+            $multicastrdv = '';
+        }
         if ($address) {
             // Each concurrent session needs its own data address. With a
             // port pool configured the port's position in that pool gives
@@ -1511,7 +1605,16 @@ class MulticastTask extends FOGService
         $this->_MultiSess
             ->set('stateID', self::getQueuedState())
             ->set('senderpid', $running ? (int)$this->getPID($this->procRef) : 0)
-            ->set('sendernode', $running ? $this->_intNodeID : 0)
+            // A failed spawn releases the claim to NULL, a reference's
+            // "none" (never 0, which the foreign key refuses). A session
+            // pinned to a site node keeps its claim: no other node may
+            // send it (#2892).
+            ->set(
+                'sendernode',
+                ($running || $this->_MultiSess->isPinned())
+                    ? $this->_intNodeID
+                    : null
+            )
             ->set('transferstart', null);
         if ($running) {
             $this->_MultiSess->set(
@@ -1711,6 +1814,12 @@ class MulticastTask extends FOGService
      * the current sender has not started and reports at least that many
      * connections.
      *
+     * A site child (parentID set, #2892) is the other case. Its sender was
+     * launched for the whole family, so "fewer expected than launched" is
+     * always true and tells nothing. The child sends when each of its own
+     * live hosts has arrived and connected, and every task still on the
+     * parent has booted or the parent's window has closed.
+     *
      * @param int    $expected Hosts the session still waits for.
      * @param array  $liveIDs  Task ids still in the session.
      * @param string $senderIP Address udp-sender listens on.
@@ -1720,7 +1829,20 @@ class MulticastTask extends FOGService
     public function startIfAllConnected($expected, $liveIDs, $senderIP)
     {
         $expected = (int)$expected;
-        if ($expected < 1
+        $parentID = (int)$this->getSess()->get('parentID');
+        if ($parentID > 0) {
+            // A site child (#2892): its sender was launched for the whole
+            // family and can never see that many, so it is told to go when
+            // its own live hosts have all connected and no host still on the
+            // parent can move in. The family count passed in is not used.
+            $expected = count($liveIDs);
+            if ($expected < 1
+                || !$senderIP
+                || !MulticastSession::parentLetsChildStart($parentID)
+            ) {
+                return false;
+            }
+        } elseif ($expected < 1
             || $expected >= (int)$this->getClientCount()
             || count($liveIDs) < $expected
             || !$senderIP

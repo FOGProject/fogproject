@@ -215,6 +215,14 @@ try {
                 $StorageGroup->getOptimalStorageNode($deployImageID)
             );
         }
+        // A session a site node sends (#2892): that node is the one FOS
+        // mounts, whatever the recorded node or the hook said.
+        if (isset($MulticastSession)) {
+            $SiteNode = $MulticastSession->siteNode();
+            if ($SiteNode) {
+                $StorageNode = $SiteNode;
+            }
+        }
         $osid = $Image->get('osID');
         $img = $Image
             ->get('path');

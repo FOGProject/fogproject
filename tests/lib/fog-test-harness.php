@@ -85,6 +85,17 @@ class FogFakeStatement
     {
         return true;
     }
+
+    /**
+     * The first column of the first row, as PDOStatement::fetchColumn().
+     *
+     * @return mixed
+     */
+    public function fetchColumn()
+    {
+        $row = reset($this->_rows);
+        return false === $row ? false : reset($row);
+    }
 }
 
 /**
@@ -113,9 +124,36 @@ class FogFakePdo
      */
     public $rowFactory = null;
 
+    /**
+     * The answer to a lock statement, or null for any other statement.
+     *
+     * The multicast port lock (MulticastSession::withPortLock()): this
+     * handle holds no lock, so it grants GET_LOCK at once, says the
+     * connection holds none (IS_USED_LOCK is NULL), and releases. A subclass
+     * that overrides prepare() calls this first.
+     *
+     * @param string $sql the statement
+     *
+     * @return FogFakeStatement|null
+     */
+    public function lockStatement($sql)
+    {
+        if (preg_match('/^\s*SELECT\s+(GET_LOCK|RELEASE_LOCK)\(/i', $sql)) {
+            return new FogFakeStatement([[0 => '1']], $this->bindLog, $sql);
+        }
+        if (preg_match('/^\s*SELECT\s+IS_USED_LOCK\(/i', $sql)) {
+            return new FogFakeStatement([[0 => null]], $this->bindLog, $sql);
+        }
+        return null;
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $lock = $this->lockStatement($sql);
+        if (null !== $lock) {
+            return $lock;
+        }
         if (preg_match('/^\s*SELECT\s+COUNT/i', $sql)) {
             return new FogFakeStatement(
                 [[0 => $this->countValue, 'cnt' => $this->countValue]],

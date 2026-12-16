@@ -2734,6 +2734,10 @@ updateDB() {
         for t in $nodeTables; do
             grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
         done
+        # A site node that sends multicast (#2892) deletes the task links of
+        # the session it finished or canceled. Older installs granted only
+        # INSERT,UPDATE on that table, so the table name alone is not enough.
+        grep -i "\.\`multicastSessionsAssoc\`" <<<"$nodeGrants" | grep -qi "DELETE" || missingTables="${missingTables} multicastSessionsAssoc"
         if [[ -z $missingTables ]]; then
             echo "Skipped"
             return
@@ -2743,11 +2747,18 @@ updateDB() {
         # turn an unattended update into a root password prompt.
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
-            echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
+            echo "fogstorage lacks grants on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
             echo "   * Storage nodes cannot record Image Verify, Storage Sync or software cache"
-            echo "     results until the database root user runs:"
+            echo "     results, or clean up multicast sessions, until the database root user runs:"
             for t in $missingTables; do
-                echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
+                # The log names the same per-table rights the console prints.
+                if [[ $t == multicastSessionsAssoc ]]; then
+                    echo "fogstorage lacks INSERT,UPDATE,DELETE on ${t}" >>$error_log
+                    echo "     GRANT INSERT,UPDATE,DELETE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
+                else
+                    echo "fogstorage lacks INSERT,UPDATE on ${t}" >>$error_log
+                    echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
+                fi
             done
             return
         fi
@@ -2795,7 +2806,7 @@ GRANT SELECT ON ${DB_name}.* TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.hosts TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.inventory TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.multicastSessions TO 'fogstorage'@'%' ;
-GRANT INSERT,UPDATE ON ${DB_name}.multicastSessionsAssoc TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE,DELETE ON ${DB_name}.multicastSessionsAssoc TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.nfsGroupMembers TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.tasks TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.taskStates TO 'fogstorage'@'%' ;

@@ -53,12 +53,12 @@ msgstr "|这不是主节点"
 msgid " | This is not the master node"
 msgstr "|这不是主节点"
 
-#, fuzzy
-msgid " | Unable to find image path"
-msgstr "未能摧毁存储节点"
-
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
+msgstr ""
+
+#, php-format
+msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
 #, php-format
@@ -388,6 +388,10 @@ msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "发现没有图标"
 msgstr[1] "发现没有图标"
+
+#, php-format
+msgid "%d rule(s) still name this manufacturer. Delete or move them first."
+msgstr ""
 
 #. translators: %d is a number of hosts
 #, fuzzy, php-format
@@ -1022,6 +1026,9 @@ msgstr "图像已经存在具有此名称！"
 msgid "A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins."
 msgstr ""
 
+msgid "A host gets this model when its manufacturer string names the manufacturer of a rule and the rule matches the source. An Equals match beats the other modes. Two models that match at the same level give no model."
+msgstr ""
+
 msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
 msgstr ""
 
@@ -1085,6 +1092,10 @@ msgid "A machine client exchanges its client ID and secret for a short-lived Bea
 msgstr ""
 
 #, fuzzy
+msgid "A manufacturer already has this name."
+msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
 msgid "A matching item already exists"
 msgstr "打印机已经存在"
 
@@ -1112,6 +1123,9 @@ msgstr ""
 msgid "A missing name, a bad use count, or an expiry that is not in the future."
 msgstr ""
 
+msgid "A model names a kind of machine. Rules over the inventory strings of a host give it a model when its inventory is read. Editing a rule changes no host until the inventory is read again or you press Apply rules now."
+msgstr ""
+
 #, fuzzy
 msgid "A module already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -1123,6 +1137,9 @@ msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
+msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
@@ -1181,7 +1198,13 @@ msgstr "方法不存在"
 msgid "A permission name is required."
 msgstr "图像名是必需的！"
 
+msgid "A person"
+msgstr ""
+
 msgid "A pinned entry needs a version."
+msgstr ""
+
+msgid "A plain text, with no wildcard character. Letter case and extra spaces do not matter. A mode other than Equals needs at least 4 characters."
 msgstr ""
 
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
@@ -1190,6 +1213,9 @@ msgstr ""
 #, fuzzy
 msgid "A port must be specified"
 msgstr "没有指定的图像"
+
+msgid "A prefix, suffix or contains pattern needs at least 4 characters."
+msgstr ""
 
 #, fuzzy
 msgid "A printer already exists with this name!"
@@ -1720,6 +1746,10 @@ msgid "Active at 5 minutes or more"
 msgstr ""
 
 #, fuzzy
+msgid "Active tasks"
+msgstr "活动任务"
+
+#, fuzzy
 msgid "Activity"
 msgstr "活性"
 
@@ -1766,11 +1796,31 @@ msgid "Add a Server Name"
 msgstr "LDAP服务器名称"
 
 #, fuzzy
+msgid "Add a manufacturer"
+msgstr "机箱制造商"
+
+#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "有此服务器上没有snapins。"
 
+#, fuzzy
+msgid "Add a rule"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add alias"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add alias failed!"
+msgstr "添加管理单元失败！"
+
 msgid "Add an address range before you enable this scope."
 msgstr ""
+
+#, fuzzy
+msgid "Add an alias"
+msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add broadcast failed!"
@@ -1797,6 +1847,10 @@ msgid "Add group failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
+msgid "Add hardware model failed!"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
 msgid "Add host failed!"
 msgstr "添加管理单元失败！"
 
@@ -1806,6 +1860,14 @@ msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add location failed!"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add manufacturer"
+msgstr "CPU制造商"
+
+#, fuzzy
+msgid "Add manufacturer failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
@@ -1852,6 +1914,14 @@ msgstr ""
 
 #, fuzzy
 msgid "Add role failed!"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add rule"
+msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "Add rule failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
@@ -1964,6 +2034,10 @@ msgstr "IP地址"
 
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
+
+#, fuzzy
+msgid "Administration"
+msgstr "修改组"
 
 #, fuzzy
 msgid "Administrative actions"
@@ -2096,6 +2170,30 @@ msgstr ""
 msgid "Alias"
 msgstr ""
 
+#, fuzzy
+msgid "Alias Create Fail"
+msgstr "主机创建失败"
+
+#, fuzzy
+msgid "Alias Create Success"
+msgstr "主机创建"
+
+#, fuzzy
+msgid "Alias Delete Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Alias Delete Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Alias added!"
+msgstr "添加主机"
+
+#, fuzzy
+msgid "Alias removed!"
+msgstr "去除"
+
 msgid "Aliases"
 msgstr ""
 
@@ -2108,6 +2206,10 @@ msgstr "所有主机"
 
 msgid "All Boot Menu Items"
 msgstr ""
+
+#, fuzzy
+msgid "All Hardware Models"
+msgstr "打印机型号"
 
 msgid "All Hosts"
 msgstr "所有主机"
@@ -2295,6 +2397,10 @@ msgstr "%s是必需的"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "An alias already uses this name."
+msgstr "图像已经存在具有此名称！"
+
 msgid "An alias cannot point at itself."
 msgstr ""
 
@@ -2408,6 +2514,14 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another manufacturer has this name."
+msgstr "捐款将被禁用"
+
+#, fuzzy
+msgid "Another multicast session is being created. Try again."
+msgstr "不复存在"
+
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
@@ -2490,6 +2604,20 @@ msgstr ""
 #, fuzzy
 msgid "Apply"
 msgstr "操作"
+
+#, fuzzy
+msgid "Apply Rules Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Apply Rules Success"
+msgstr "访问"
+
+msgid "Apply rules now"
+msgstr ""
+
+msgid "Apply rules now needs the permission to edit hardware models and the permission to edit hosts."
+msgstr ""
 
 #, fuzzy
 msgid "Applying"
@@ -2885,6 +3013,14 @@ msgstr "安装/升级成功！"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, php-format
+msgid "Automatic (now: %s)"
+msgstr ""
+
+#, php-format
+msgid "Automatic (now: none, %s)"
+msgstr ""
+
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
@@ -2974,6 +3110,10 @@ msgstr ""
 
 msgid "Blocked"
 msgstr ""
+
+#, fuzzy
+msgid "Board product name"
+msgstr "主板产品名称"
 
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
@@ -3687,6 +3827,14 @@ msgid "Choose a group."
 msgstr "主存储组"
 
 #, fuzzy
+msgid "Choose a hardware model first."
+msgstr "接口"
+
+#, fuzzy
+msgid "Choose a manufacturer first."
+msgstr "机箱制造商"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "接口"
 
@@ -4128,6 +4276,9 @@ msgstr "登录历史记录"
 msgid "Consecutive Dead"
 msgstr ""
 
+msgid "Contains"
+msgstr ""
+
 msgid "Converged"
 msgstr ""
 
@@ -4458,6 +4609,10 @@ msgid "Create New Group"
 msgstr "新建组"
 
 #, fuzzy
+msgid "Create New Hardware Model"
+msgstr "新建Storage Node"
+
+#, fuzzy
 msgid "Create New Hello World"
 msgstr "新建%s"
 
@@ -4617,6 +4772,10 @@ msgstr "新建%s"
 
 #, fuzzy
 msgid "Create new tasking"
+msgstr "新建%s"
+
+#, fuzzy
+msgid "Create rule"
 msgstr "新建%s"
 
 #, fuzzy
@@ -5047,6 +5206,10 @@ msgid "Delete generation {generation} of this image? It cannot be restored after
 msgstr ""
 
 #, fuzzy
+msgid "Delete manufacturer failed!"
+msgstr "管理单元更新失败"
+
+#, fuzzy
 msgid "Delete permanently"
 msgstr "删除的文件数据"
 
@@ -5072,6 +5235,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "无法读取临时文件"
+
+msgid "Delete this manufacturer and its aliases?"
+msgstr ""
 
 msgid "Delete this server? Its images stay on this server as local images."
 msgstr ""
@@ -5688,6 +5854,9 @@ msgstr ""
 msgid "Endpoints that FOG sends a signed message to when a task completes, fails or is canceled. A secret is shown once, when it is made, and cannot be shown again."
 msgstr ""
 
+msgid "Ends with"
+msgstr ""
+
 msgid "Enforce - firmware identity wins"
 msgstr ""
 
@@ -5742,6 +5911,9 @@ msgstr ""
 #, fuzzy
 msgid "Entry Type"
 msgstr "打印机类型"
+
+msgid "Equals"
+msgstr ""
 
 msgid "Equivalent to storing an empty value."
 msgstr ""
@@ -7329,11 +7501,70 @@ msgid "Hardware Information"
 msgstr "硬件信息"
 
 #, fuzzy
+msgid "Hardware Model Create Fail"
+msgstr "存储节点创建"
+
+#, fuzzy
+msgid "Hardware Model Create Success"
+msgstr "存储节点创建"
+
+#, fuzzy
+msgid "Hardware Model Management"
+msgstr "存储管理"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Hardware Model Rule Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Hardware Model Rule Delete Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Hardware Model Update Fail"
+msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Hardware Model Update Success"
+msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Hardware Models"
+msgstr "打印机型号"
+
+msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
+msgstr ""
+
+#, fuzzy
 msgid "Hardware Report"
 msgstr "硬件信息"
 
 msgid "Hardware facts, sent only when the agent's own content hash for them moved or the server asked. Absent means nothing new, never nothing there."
 msgstr ""
+
+#, fuzzy
+msgid "Hardware model"
+msgstr "打印机型号"
+
+#, fuzzy
+msgid "Hardware model added!"
+msgstr "存储节点名称"
+
+#, fuzzy
+msgid "Hardware model update failed!"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Hardware model updated!"
+msgstr "存储节点更新"
 
 msgid "Hash"
 msgstr ""
@@ -7712,12 +7943,19 @@ msgid "Hosts Assigned"
 msgstr "无关联的节点"
 
 #, fuzzy
+msgid "Hosts Fail"
+msgstr "主机列表"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "系统总览"
 
 #, fuzzy
 msgid "Hosts Targeted"
 msgstr "无关联的节点"
+
+msgid "Hosts With No Model"
+msgstr ""
 
 #, fuzzy
 msgid "Hosts and images"
@@ -7767,6 +8005,10 @@ msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr ""
+
+#, fuzzy
+msgid "Hosts with this model"
+msgstr "不在此"
 
 #, fuzzy
 msgid "Hosts:"
@@ -8577,6 +8819,10 @@ msgstr ""
 msgid "Information"
 msgstr "信息"
 
+#, fuzzy
+msgid "Infrastructure"
+msgstr "CPU制造商"
+
 msgid "Inherit"
 msgstr ""
 
@@ -9013,6 +9259,9 @@ msgstr ""
 
 #, php-format
 msgid "Item %s: %s"
+msgstr ""
+
+msgid "Its site node was deleted, so no node will send this session."
 msgstr ""
 
 msgid "Join"
@@ -9615,6 +9864,10 @@ msgstr "列表中的所有%s"
 msgid "List All Groups"
 msgstr "列表中的所有组s"
 
+#, fuzzy
+msgid "List All Hardware Models"
+msgstr "列表中的所有Storage Nodes"
+
 msgid "List All Hosts"
 msgstr "列表中的所有主办s"
 
@@ -9721,6 +9974,10 @@ msgstr "线"
 
 msgid "Listening on"
 msgstr ""
+
+#, fuzzy
+msgid "Listing hosts needs the permission to view hosts."
+msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "Lists"
@@ -9937,9 +10194,6 @@ msgstr "集团创建失败"
 msgid "MAC or DUID"
 msgstr ""
 
-msgid "MAIN NAVIGATION"
-msgstr ""
-
 #, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "网络打印机"
@@ -9965,6 +10219,10 @@ msgstr ""
 #, fuzzy
 msgid "Mail command"
 msgstr "管理单元命令"
+
+#, fuzzy
+msgid "Main Navigation"
+msgstr "图像协会"
 
 #, fuzzy
 msgid "Main navigation"
@@ -10031,7 +10289,51 @@ msgid "Manufacturer"
 msgstr "CPU制造商"
 
 #, fuzzy
+msgid "Manufacturer Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Manufacturer Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Manufacturer Delete Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Manufacturer Delete Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Manufacturer Update Fail"
+msgstr "集团创建失败"
+
+#, fuzzy
+msgid "Manufacturer Update Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Manufacturer added!"
+msgstr "CPU制造商"
+
+#, fuzzy
+msgid "Manufacturer deleted!"
+msgstr "CPU制造商"
+
+#, fuzzy
+msgid "Manufacturer string"
+msgstr "CPU制造商"
+
+#, fuzzy
+msgid "Manufacturer updated!"
+msgstr "CPU制造商"
+
+#, fuzzy
 msgid "Manufacturers"
+msgstr "CPU制造商"
+
+#, fuzzy
+msgid "Manufacturers and Aliases"
 msgstr "CPU制造商"
 
 #, fuzzy
@@ -10264,6 +10566,10 @@ msgid "Model"
 msgstr "模型"
 
 #, fuzzy
+msgid "Model set by"
+msgstr "模型"
+
+#, fuzzy
 msgid "Models"
 msgstr "模型"
 
@@ -10428,6 +10734,14 @@ msgstr "开始多播会话"
 #, fuzzy
 msgid "Multicast session"
 msgstr "开始多播会话"
+
+#, php-format
+msgid "Multicast session %d: no site child for node %d (%s); the host stays in the session"
+msgstr ""
+
+#, php-format
+msgid "Multicast session %d: the site child for node %d is busy; the host stays in the session"
+msgstr ""
 
 #, fuzzy
 msgid "Multicast sessions"
@@ -10728,6 +11042,10 @@ msgid "No active task found for this host"
 msgstr "发现主机没有活动任务"
 
 #, fuzzy
+msgid "No active tasks"
+msgstr "活动任务"
+
+#, fuzzy
 msgid "No active tasks to cancel for this group"
 msgstr "发现主机没有活动任务"
 
@@ -10744,6 +11062,9 @@ msgstr ""
 #, fuzzy
 msgid "No agent has reported a version yet."
 msgstr "没有与此主机关联snapins"
+
+msgid "No aliases"
+msgstr ""
 
 #, fuzzy
 msgid "No archive was uploaded."
@@ -12227,9 +12548,6 @@ msgstr ""
 msgid "PKI"
 msgstr ""
 
-msgid "PLUGIN OPTIONS"
-msgstr ""
-
 msgid "POST on this collection answers 405 `request.method_not_allowed` with `Allow: GET, HEAD`. Create a task through POST /api/v1/host/{id}/task or POST /api/v1/group/{id}/task."
 msgstr ""
 
@@ -12367,6 +12685,9 @@ msgstr "没有可用的散列"
 #, fuzzy
 msgid "Path not allowed"
 msgstr "这里不允许"
+
+msgid "Pattern"
+msgstr ""
 
 msgid "Pause Reload"
 msgstr ""
@@ -12720,6 +13041,10 @@ msgstr "插件管理"
 
 msgid "Plugin Name"
 msgstr "插件名称"
+
+#, fuzzy
+msgid "Plugin Options"
+msgstr "调试选项"
 
 #, fuzzy
 msgid "Plugin Runner"
@@ -13300,9 +13625,6 @@ msgstr ""
 msgid "Quick tasks"
 msgstr "活动组播任务"
 
-msgid "RESOURCES"
-msgstr ""
-
 msgid "REST API reference"
 msgstr ""
 
@@ -13674,6 +13996,10 @@ msgstr "去掉"
 msgid "Remove agent seat"
 msgstr "去除"
 
+#, fuzzy
+msgid "Remove alias failed!"
+msgstr "去除"
+
 msgid "Remove an agent seat of a host"
 msgstr ""
 
@@ -13706,6 +14032,10 @@ msgid "Remove password"
 msgstr "管理密码"
 
 #, fuzzy
+msgid "Remove rule failed!"
+msgstr "去除"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "删除选定snapins"
 
@@ -13720,6 +14050,13 @@ msgstr ""
 #, fuzzy
 msgid "Remove the node key"
 msgstr "去除"
+
+#, fuzzy
+msgid "Remove this alias?"
+msgstr "去除"
+
+msgid "Remove this rule? Hosts keep their model until the rules run again."
+msgstr ""
 
 msgid "Removed"
 msgstr "去除"
@@ -13778,12 +14115,20 @@ msgstr ""
 msgid "Removing this role would leave no user with administrator access."
 msgstr ""
 
+#, fuzzy
+msgid "Rename"
+msgstr "用户名"
+
 msgid "Rename a filter, or change who it is shared with"
 msgstr ""
 
 #, fuzzy
 msgid "Rename or remove one of them."
 msgstr "无法更新任务"
+
+#, fuzzy
+msgid "Rename the manufacturer"
+msgstr "机箱制造商"
 
 #. translators: %d is a count of roles
 #, php-format
@@ -13955,6 +14300,9 @@ msgid "Reset Token"
 msgstr "访问令牌"
 
 msgid "Resetting encryption data should only be done if you re-installed the FOG Client or are using Debugger"
+msgstr ""
+
+msgid "Resources"
 msgstr ""
 
 msgid "Response"
@@ -14339,6 +14687,18 @@ msgid "Rows whose id is in a range"
 msgstr ""
 
 #, fuzzy
+msgid "Rule added!"
+msgstr "打印机名称"
+
+#, fuzzy
+msgid "Rule removed!"
+msgstr "去除"
+
+#, fuzzy
+msgid "Rules"
+msgstr "模块名称"
+
+#, fuzzy
 msgid "Run History"
 msgstr "登录历史记录"
 
@@ -14362,6 +14722,9 @@ msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
+msgid "Run the rules now over every host that is set to Automatic?"
 msgstr ""
 
 #, fuzzy
@@ -15109,6 +15472,10 @@ msgid "Session %d"
 msgstr "会话名称"
 
 #, php-format
+msgid "Session %d (%s): unable to find the image path %s; skipping"
+msgstr ""
+
+#, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
 
@@ -15479,6 +15846,10 @@ msgid "Site added!"
 msgstr "打印机名称"
 
 msgid "Site delete by a full-access user; the catch-all check failed, so this delete may have cleared the catch-all site"
+msgstr ""
+
+#, php-format
+msgid "Site node %s has not started this session. Either FOGMulticastManager is not running on it, or the image is missing on it. Check its log."
 msgstr ""
 
 #, fuzzy
@@ -16017,6 +16388,10 @@ msgid_plural "Starting now. %d hosts that had not joined were canceled."
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy
+msgid "Starts with"
+msgstr "开始时间"
+
 msgid "State"
 msgstr "州"
 
@@ -16511,6 +16886,14 @@ msgid "System Uptime"
 msgstr "系统正常运行时间"
 
 msgid "System Version"
+msgstr "系统版本"
+
+#, fuzzy
+msgid "System product"
+msgstr "系统产品"
+
+#, fuzzy
+msgid "System version"
 msgstr "系统版本"
 
 msgid "TCP/IP Port Printer"
@@ -17293,6 +17676,18 @@ msgstr "已成功更新"
 msgid "The agent speaks a protocol this server does not."
 msgstr ""
 
+#, fuzzy
+msgid "The alias does not exist."
+msgstr "方法不存在"
+
+#, fuzzy
+msgid "The alias is empty."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The alias is longer than 250 characters."
+msgstr "未能保存"
+
 #, php-format
 msgid "The allowed networks list is longer than %d characters."
 msgstr ""
@@ -17447,6 +17842,10 @@ msgstr "没有文件被上传"
 #, fuzzy
 msgid "The change could not be saved."
 msgstr "已成功更新"
+
+#, fuzzy
+msgid "The change failed. See the server log."
+msgstr "无法读取临时文件"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -17703,6 +18102,9 @@ msgstr ""
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
+msgid "The firmware policy must be empty, off, required or none."
+msgstr ""
+
 msgid "The first 1 KiB of the answer. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -17760,6 +18162,10 @@ msgstr "图像名是必需的！"
 #, fuzzy
 msgid "The grid key."
 msgstr "无法创建任务"
+
+#, fuzzy
+msgid "The hardware model does not exist."
+msgstr "方法不存在"
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -18147,6 +18553,10 @@ msgstr "图片更新"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, fuzzy
+msgid "The manufacturer does not exist."
+msgstr "方法不存在"
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -18166,6 +18576,9 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
+
+msgid "The mode must be exact, prefix, suffix or contains."
+msgstr ""
 
 #, fuzzy
 msgid "The most VLANs are already defined."
@@ -18194,6 +18607,17 @@ msgstr "方法不存在"
 #, fuzzy
 msgid "The name is blank."
 msgstr "用户名"
+
+#, fuzzy
+msgid "The name is empty."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The name is longer than 250 characters."
+msgstr "未能保存"
+
+msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
+msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
@@ -18433,6 +18857,14 @@ msgstr "|文件或无法达成通道"
 msgid "The path requested is already in use by another image!"
 msgstr ""
 
+#, fuzzy
+msgid "The pattern is empty."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The pattern is longer than 250 characters."
+msgstr "未能保存"
+
 msgid "The payload bytes."
 msgstr ""
 
@@ -18653,6 +19085,10 @@ msgstr "不复存在"
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
+
+#, fuzzy
+msgid "The rule does not exist."
+msgstr "方法不存在"
 
 msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr ""
@@ -18956,6 +19392,9 @@ msgstr "|这不是主节点"
 #, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "图像已经存在具有此名称！"
+
+msgid "The source must be sysproduct, sysversion or mbproductname."
+msgstr ""
 
 #, fuzzy
 msgid "The source no longer lists this image."
@@ -19322,6 +19761,9 @@ msgid "These decide what the NEXT installer run does. Nothing here takes effect 
 msgstr ""
 
 msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
+
+msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -20712,6 +21154,10 @@ msgid "Update firmware first"
 msgstr "更新主要组"
 
 #, fuzzy
+msgid "Update manufacturer failed!"
+msgstr "打印机更新失败！"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "图像名是必需的！"
 
@@ -20837,10 +21283,6 @@ msgstr "访问令牌"
 #, fuzzy
 msgid "User API Token"
 msgstr "访问令牌"
-
-#, fuzzy
-msgid "User Administration"
-msgstr "图像协会"
 
 #, fuzzy
 msgid "User Association"
@@ -21117,6 +21559,9 @@ msgid "Versions"
 msgstr "版"
 
 msgid "View"
+msgstr ""
+
+msgid "View all tasks"
 msgstr ""
 
 #, fuzzy
@@ -21396,6 +21841,10 @@ msgstr ""
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr ""
 
+#, fuzzy
+msgid "Why no model"
+msgstr "更新打印机"
+
 msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -21590,6 +22039,10 @@ msgstr ""
 
 #, fuzzy
 msgid "You do not have permission to change OAuth clients."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to change a firmware policy."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -21817,6 +22270,10 @@ msgstr ""
 
 msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
+
+#, fuzzy
+msgid "a rule matches"
+msgstr "主机位置"
 
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
@@ -22498,6 +22955,10 @@ msgstr ""
 msgid "month"
 msgstr "每月一次"
 
+#, fuzzy
+msgid "more not shown"
+msgstr "启动选项："
+
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
@@ -22583,6 +23044,10 @@ msgstr ""
 
 msgid "no row id after save"
 msgstr ""
+
+#, fuzzy
+msgid "no rule matches"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "nodes containing this image"
@@ -22765,6 +23230,9 @@ msgstr ""
 msgid "row(s) converted from 0 to NULL"
 msgstr ""
 
+msgid "rules of more than one model match"
+msgstr ""
+
 msgid "same contents as"
 msgstr ""
 
@@ -22921,8 +23389,15 @@ msgstr ""
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr ""
 
+#, fuzzy
+msgid "the inventory is blank"
+msgstr "用户名"
+
 #, php-format
 msgid "the local login form stays available at %s"
+msgstr ""
+
+msgid "the manufacturer is not in the catalog"
 msgstr ""
 
 #. translators: %d is a number of storage
@@ -23133,6 +23608,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid " to login"
 #~ msgstr "登录失败"
+
+#, fuzzy
+#~ msgid " | Unable to find image path"
+#~ msgstr "未能摧毁存储节点"
 
 #, fuzzy, php-format
 #~ msgid "%d expected"
@@ -24156,6 +24635,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Upload Reports"
 #~ msgstr "上传报告"
+
+#, fuzzy
+#~ msgid "User Administration"
+#~ msgstr "图像协会"
 
 #~ msgid "User Already Exists"
 #~ msgstr "用户已存在"

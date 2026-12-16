@@ -29,6 +29,21 @@ use FOG\Service\MulticastTask;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
+/**
+ * A Unix time as a session writer stores it: niceDate()'s storage zone, not
+ * PHP's date.timezone.
+ *
+ * @param int $ts The Unix time.
+ *
+ * @return string
+ */
+function storeTime(int $ts): string
+{
+    return (new \DateTime('@' . $ts))
+        ->setTimezone(\FOG\Base\FOGBase::storageTimeZone())
+        ->format('Y-m-d H:i:s');
+}
+
 FogTestHarness::boot('multicast-join-closes-at-transfer');
 $db = FogTestHarness::fakeDb();
 
@@ -50,7 +65,7 @@ function waitingSession($transferstart)
         ->set('name', 'lab')
         ->set('senderpid', 4242)
         ->set('sessclients', 2)
-        ->set('senderstart', date('Y-m-d H:i:s', time() - 60))
+        ->set('senderstart', storeTime(time() - 60))
         ->set('maxwait', 600)
         ->set('transferstart', $transferstart);
 }
@@ -62,8 +77,23 @@ $t->check(
 );
 $t->check(
     'a session whose transfer has started cannot be joined',
-    false === waitingSession(date('Y-m-d H:i:s'))->isJoinable()
+    false === waitingSession(storeTime(time()))->isJoinable()
 );
+
+// The window is read in the storage zone, not PHP's. With PHP's zone west
+// of the storage zone, a strtotime() read puts the sender's start hours in
+// the future, and a closed window reads as open.
+$phpZone = date_default_timezone_get();
+date_default_timezone_set(
+    'Pacific/Pago_Pago' === \FOG\Base\FOGBase::storageTimeZone()->getName()
+        ? 'Pacific/Honolulu'
+        : 'Pacific/Pago_Pago'
+);
+$t->check(
+    'a sender started past its max wait cannot be joined, whatever PHP\'s zone is',
+    false === waitingSession('')->set('senderstart', storeTime(time() - 700))->isJoinable()
+);
+date_default_timezone_set($phpZone);
 
 // --- recordTransferStart() ------------------------------------------------
 // udp-sender.c: "Udp-sender %s\n"; udps-negotiate.c: "%sUDP sender for %s
