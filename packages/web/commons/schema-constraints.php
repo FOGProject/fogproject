@@ -642,4 +642,10 @@ return [
     // scope is deleted, with no pin (uses its address). The column is new and
     // NULL, so there is nothing to sweep.
     ['child' => 'hosts', 'column' => 'hostSiteScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The storage group a site scope takes its nodes from
+    // (gh2960-scope-storage-group, #2960). `config` and SET NULL: the row is
+    // the scope, and it stays when the group is deleted, with no group (uses
+    // its node list, or the nodes inside its network). The column is new and
+    // NULL, so there is nothing to sweep.
+    ['child' => 'networkScopes', 'column' => 'nsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
 ];

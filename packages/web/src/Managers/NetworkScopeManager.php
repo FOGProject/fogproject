@@ -62,11 +62,14 @@ class NetworkScopeManager extends NetworkRowManager
     const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
         . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
         . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`';
+        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`,'
+        . '`nsStorageGroupID`';
     /**
      * Turns a table row into the shape the page and the daemon read.
      *
-     * @param array $r the row
+     * @param array $r          the row
+     * @param array $nodeIDs    the explicit site storage nodes
+     * @param array $groupNodes the enabled nodes of the row's storage group
      *
      * @return array id, name, description, vlan (null for none), kind,
      *               interface, network, prefix, rangeStart, rangeEnd, router,
@@ -74,10 +77,17 @@ class NetworkScopeManager extends NetworkRowManager
      *               updatedAt (null for none), regProfileID (null for none),
      *               family (v4 or v6), bootFiles (bool: serve the FOS kernel
      *               and init from site nodes), storageNodeIDs (the explicit
-     *               site storage nodes, ascending; [] for none)
+     *               site storage nodes, ascending; [] for none),
+     *               storageGroupID (the storage group whose enabled nodes
+     *               serve the scope; null for none), storageGroupNodeIDs
+     *               (the enabled nodes of that group read with the row,
+     *               ascending; [] for none)
      */
-    protected function _shape(array $r, array $nodeIDs = [])
-    {
+    protected function _shape(
+        array $r,
+        array $nodeIDs = [],
+        array $groupNodes = []
+    ) {
         return [
             'id' => (int)$r['nsID'],
             'name' => (string)$r['nsName'],
@@ -106,7 +116,60 @@ class NetworkScopeManager extends NetworkRowManager
             'family' => (string)($r['nsFamily'] ?? 'v4'),
             'bootFiles' => 1 === (int)($r['nsBootFiles'] ?? 0),
             'storageNodeIDs' => $nodeIDs,
+            // A fake row without the key reads as no group.
+            'storageGroupID' => null === ($r['nsStorageGroupID'] ?? null)
+                ? null
+                : (int)$r['nsStorageGroupID'],
+            'storageGroupNodeIDs' => $groupNodes,
         ];
+    }
+    /**
+     * The enabled nodes of storage groups, in one query.
+     *
+     * Read with the scope rows, so each boot reads the group as it is now:
+     * a node added to the group later serves the scope with no scope edit.
+     * Enabled means ngmIsEnabled = '1'; max clients is not checked here.
+     *
+     * @param array $groupIDs the storage group ids
+     *
+     * @return array group id => node ids, ascending; a group with no enabled
+     *               node has no key. [] with no query for no ids.
+     */
+    private function _groupNodesOf(array $groupIDs)
+    {
+        $groupIDs = array_filter(array_map('intval', $groupIDs));
+        if ([] === $groupIDs) {
+            return [];
+        }
+        $rows = (array)self::$DB->query(
+            'SELECT `ngmGroupID`,`ngmID` FROM `nfsGroupMembers` '
+            . "WHERE `ngmIsEnabled` = '1' AND `ngmGroupID` IN ("
+            . implode(',', array_unique($groupIDs))
+            . ') ORDER BY `ngmID`'
+        )->fetch('', 'fetch_all')->get();
+        $nodes = [];
+        foreach ($rows as $row) {
+            $nodes[(int)$row['ngmGroupID']][] = (int)$row['ngmID'];
+        }
+        return $nodes;
+    }
+    /**
+     * Refuses a row that names both site node sources.
+     *
+     * @param array $values the row of a write
+     *
+     * @throws \InvalidArgumentException when it has an explicit node list and
+     *                                   a storage group
+     *
+     * @return void
+     */
+    private function _oneSource(array $values)
+    {
+        if ([] !== (array)($values['storageNodeIDs'] ?? [])
+            && !empty($values['storageGroupID'])
+        ) {
+            throw new \InvalidArgumentException('one site node source');
+        }
     }
     /**
      * The explicit site storage nodes of scopes, in one query.
@@ -164,7 +227,8 @@ class NetworkScopeManager extends NetworkRowManager
      *
      * @return array name, description, vlan, kind, interface, network, prefix,
      *               rangeStart, rangeEnd, router, dns, leaseTime,
-     *               regProfileID, family (v4 when the row has none)
+     *               regProfileID, family (v4 when the row has none),
+     *               storageGroupID (null when the row has none)
      */
     private function _bind(array $values)
     {
@@ -183,6 +247,7 @@ class NetworkScopeManager extends NetworkRowManager
             null === $values['leaseTime'] ? null : (int)$values['leaseTime'],
             empty($values['regProfileID']) ? null : (int)$values['regProfileID'],
             'v6' === ($values['family'] ?? 'v4') ? 'v6' : 'v4',
+            empty($values['storageGroupID']) ? null : (int)$values['storageGroupID'],
         ];
     }
     /**
@@ -213,14 +278,23 @@ class NetworkScopeManager extends NetworkRowManager
      * @param array  $values the VALIDATED row, NetworkScopes::validate(), and
      *                       storageNodeIDs (NetworkScopes::storageNodes());
      *                       a row with none names no explicit site nodes.
-     *                       enabled (bool) is optional: absent means true
+     *                       storageGroupID (NetworkScopes::storageGroup())
+     *                       names the group whose enabled nodes serve the
+     *                       scope; a row with none names no group. enabled
+     *                       (bool) is optional: absent means true
      * @param int    $userId the acting user's id, 0 when there is none
      * @param string $now    the storage-zone datetime; only a test passes it
+     *
+     * @throws \InvalidArgumentException when the row names a node list and a
+     *                                   storage group; nothing is written
+     * @throws \PDOException             when a key refuses the row; a deleted
+     *                                   group is 1452 (missingGroup())
      *
      * @return int the id of the new row
      */
     public function add(array $values, $userId, $now = null)
     {
+        $this->_oneSource($values);
         $now = null === $now ? self::storageNow() : (string)$now;
         $db = self::$DB->link();
         // One transaction: the row and its site nodes commit or fail
@@ -231,9 +305,10 @@ class NetworkScopeManager extends NetworkRowManager
                     'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,'
                     . '`nsVLAN`,`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,'
                     . '`nsRangeStart`,`nsRangeEnd`,`nsRouter`,`nsDNS`,'
-                    . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,`nsBootFiles`,'
+                    . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,'
+                    . '`nsStorageGroupID`,`nsBootFiles`,'
                     . '`nsCreatedBy`,`nsCreatedAt`,`nsEnabled`) '
-                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
                 )->execute(
                     array_merge(
                         $this->_bind($values),
@@ -268,13 +343,22 @@ class NetworkScopeManager extends NetworkRowManager
      * @param int    $id     the row id
      * @param array  $values the VALIDATED row; its storageNodeIDs REPLACE the
      *                       scope's explicit site nodes, so every write
-     *                       passes them and an empty list clears them
+     *                       passes them and an empty list clears them. Its
+     *                       storageGroupID REPLACES the group the same way:
+     *                       a row with none clears it
      * @param string $now    the storage-zone datetime; only a test passes it
+     *
+     * @throws \InvalidArgumentException when the row names a node list and a
+     *                                   storage group; nothing is written
+     * @throws \PDOException             when a key refuses the row; a name or
+     *                                   subnet another row holds, or a deleted
+     *                                   group (missingGroup())
      *
      * @return void
      */
     public function edit($id, array $values, $now = null)
     {
+        $this->_oneSource($values);
         $now = null === $now ? self::storageNow() : (string)$now;
         // One transaction: the UPDATE comes first, so a name or subnet the
         // unique key refuses leaves the old site nodes in place.
@@ -288,6 +372,7 @@ class NetworkScopeManager extends NetworkRowManager
                     . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
                     . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
                     . '`nsRegProfileID` = ?,`nsFamily` = ?,'
+                    . '`nsStorageGroupID` = ?,'
                     . '`nsBootFiles` = COALESCE(?, `nsBootFiles`),'
                     . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
                     . self::_nextUpdate() . ' WHERE `nsID` = ?'
@@ -328,7 +413,13 @@ class NetworkScopeManager extends NetworkRowManager
             return null;
         }
         $nodes = $this->_nodesOf([(int)$r['nsID']]);
-        return $this->_shape($r, $nodes[(int)$r['nsID']] ?? []);
+        $group = (int)($r['nsStorageGroupID'] ?? 0);
+        $groupNodes = $this->_groupNodesOf([$group]);
+        return $this->_shape(
+            $r,
+            $nodes[(int)$r['nsID']] ?? [],
+            $groupNodes[$group] ?? []
+        );
     }
     /**
      * Every scope, for the checks of a new or changed one.
@@ -548,6 +639,22 @@ class NetworkScopeManager extends NetworkRowManager
         return $nodes;
     }
     /**
+     * The storage groups a scope can take its nodes from (#2960).
+     *
+     * @return array id => group name, by name
+     */
+    public function storageGroups()
+    {
+        $rows = (array)self::$DB->query(
+            'SELECT `ngID`,`ngName` FROM `nfsGroups` ORDER BY `ngName`'
+        )->fetch('', 'fetch_all')->get();
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[(int)$row['ngID']] = (string)$row['ngName'];
+        }
+        return $groups;
+    }
+    /**
      * Limits a menu entry to the scopes another entry is limited to.
      *
      * @param int $fromID the entry to copy from
@@ -630,9 +737,17 @@ class NetworkScopeManager extends NetworkRowManager
             ->get();
         // One query for the explicit site nodes of every row, not one per row.
         $nodes = $this->_nodesOf(array_column($rows, 'nsID'));
+        // One query for the enabled nodes of every row's group, read live.
+        $groupNodes = $this->_groupNodesOf(
+            array_column($rows, 'nsStorageGroupID')
+        );
         $shaped = [];
         foreach ($rows as $row) {
-            $shaped[] = $this->_shape($row, $nodes[(int)$row['nsID']] ?? []);
+            $shaped[] = $this->_shape(
+                $row,
+                $nodes[(int)$row['nsID']] ?? [],
+                $groupNodes[(int)($row['nsStorageGroupID'] ?? 0)] ?? []
+            );
         }
         return $shaped;
     }
@@ -651,5 +766,22 @@ class NetworkScopeManager extends NetworkRowManager
             return 'name';
         }
         return false !== strpos($text, 'nsNetwork') ? 'network' : '';
+    }
+    /**
+     * Whether an exception says the storage group is gone.
+     *
+     * The page checked the id against the groups that existed, and a group
+     * deleted since then makes the foreign key refuse the write.
+     *
+     * @param \Throwable $e what add() or edit() threw
+     *
+     * @return bool true for a foreign key error (1452) on nsStorageGroupID
+     */
+    public static function missingGroup(\Throwable $e)
+    {
+        return $e instanceof \PDOException
+            && is_array($e->errorInfo)
+            && 1452 === (int)($e->errorInfo[1] ?? 0)
+            && false !== strpos((string)($e->errorInfo[2] ?? ''), 'nsStorageGroupID');
     }
 }

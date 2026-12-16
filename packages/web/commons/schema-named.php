@@ -467,6 +467,67 @@ return [
             },
         ],
         [
+            // The storage group a site scope takes its nodes from (#2960).
+            // networkScopes.nsStorageGroupID names a storage group; the
+            // scope then serves the group's enabled nodes, read at each
+            // boot. NULL (the default) keeps the explicit node list, or the
+            // nodes inside the network, as before. The type matches
+            // nfsGroups.ngID (int(11), signed). The foreign key is ON DELETE
+            // SET NULL: a deleted group clears the column and the scope
+            // stays. No data is written, so no scope changes on upgrade.
+            // Every ALTER reads information_schema first, so a second run
+            // changes nothing. The key has its own guard: on a 1.5 upgrade
+            // the reconcile at step 290 adds the column from the manifest
+            // with no key.
+            'id' => 'gh2960-scope-storage-group',
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('networkScopes', 'nsStorageGroupID')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `networkScopes` "
+                            . "ADD COLUMN `nsStorageGroupID` int(11) NULL DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        if (DatabaseManager::hasIndex('networkScopes', 'nsStorageGroupID')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `networkScopes` ADD KEY `nsStorageGroupID` (`nsStorageGroupID`)"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLE_CONSTRAINTS` "
+                            . "WHERE `CONSTRAINT_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = 'networkScopes' "
+                            . "AND `CONSTRAINT_TYPE` = 'FOREIGN KEY' "
+                            . "AND `CONSTRAINT_NAME` = 'fk_networkScopes_nsStorageGroupID'"
+                        );
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `networkScopes` "
+                            . "ADD CONSTRAINT `fk_networkScopes_nsStorageGroupID` "
+                            . "FOREIGN KEY (`nsStorageGroupID`) "
+                            . "REFERENCES `nfsGroups` (`ngID`) ON DELETE SET NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
             // The group that holds the newest copy of an image (#2961).
             // imageGroupAssoc.igaNewest is 1 (landed) or 2 (landing, until
             // the capture's upload has moved) on the one row whose group got

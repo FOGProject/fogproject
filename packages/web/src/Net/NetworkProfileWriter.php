@@ -53,8 +53,9 @@ interface NetworkProfileWriter
     /**
      * Stores a new scope.
      *
-     * @param array $values the validated row, regProfileID and
-     *                      storageNodeIDs (int[], empty means automatic)
+     * @param array $values the validated row, regProfileID,
+     *                      storageNodeIDs (int[], empty means automatic) and
+     *                      storageGroupID (int|null, null means no group)
      * @param bool  $enabled whether the scope is on
      *
      * @return int the row id
@@ -64,9 +65,10 @@ interface NetworkProfileWriter
      * Changes a scope.
      *
      * @param int   $id             the row id
-     * @param array $values         the validated row, regProfileID and
+     * @param array $values         the validated row, regProfileID,
      *                              storageNodeIDs (int[], empty means
-     *                              automatic)
+     *                              automatic) and storageGroupID (int|null,
+     *                              null means no group)
      * @param bool  $enabled        whether the scope is on
      * @param bool  $enabledChanged whether $enabled differs from the row
      *

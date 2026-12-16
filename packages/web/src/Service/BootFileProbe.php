@@ -479,8 +479,8 @@ class BootFileProbe extends FOGBase
             if (empty($scope['bootFiles'])) {
                 continue;
             }
-            // DNS only for a scope with no explicit node list.
-            if (null === $addresses && [] === (array)($scope['storageNodeIDs'] ?? [])) {
+            // DNS only for a scope with no explicit node list and no group.
+            if (null === $addresses && NetworkScopes::needsAddresses($scope)) {
                 $addresses = NetworkScopes::addressesByNode($manager->storageNodes());
             }
             $ids = array_merge($ids, NetworkScopes::siteNodeIDs($scope, (array)$addresses));

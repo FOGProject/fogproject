@@ -3237,6 +3237,9 @@ class NetworkManagement extends FOGPage
                     . 'VLANs page first.');
             case 'too_many':
                 return _('The most scopes are already defined.');
+            case 'site_source_both':
+                return _('Choose site storage nodes or a storage group, not '
+                    . 'both.');
         }
         return $this->_netSettingsError($code);
     }
@@ -3388,6 +3391,8 @@ class NetworkManagement extends FOGPage
         $nodes = $this->_storageNodes();
         $scopeManager = new NetworkScopeManager();
         $scopeRows = $scopeManager->listing();
+        // The storage groups a scope can take its nodes from, read once.
+        $groups = $scopeManager->storageGroups();
         $primarySubnet6 = NetworkCounts::primarySubnet6($config);
         // Hosts, leases, pool and tasks of each network, in one pass over
         // three reads (the visible hosts, the leases, the active tasks).
@@ -3452,10 +3457,10 @@ class NetworkManagement extends FOGPage
         $menuCounts = $scopeManager->menuCounts();
         // The addresses of each storage node, for the Automatic site nodes of
         // the scopes with no explicit list. Resolved once for the page, and
-        // not at all when every scope names its nodes.
+        // not at all when every scope names its nodes or its storage group.
         $nodeAddresses = [];
         foreach ($scopeRows as $r) {
-            if ([] === $r['storageNodeIDs']) {
+            if (NetworkScopes::needsAddresses($r)) {
                 $nodeAddresses = NetworkScopes::addressesByNode($nodes);
                 break;
             }
@@ -3537,6 +3542,9 @@ class NetworkManagement extends FOGPage
                 . ' data-storagenodeids="'
                 . implode(',', array_map('intval', $r['storageNodeIDs']))
                 . '"'
+                . ' data-storagegroupid="'
+                . (null === $r['storageGroupID'] ? '' : (int)$r['storageGroupID'])
+                . '"'
                 . ' data-bootfiles="' . ($r['bootFiles'] ? 1 : 0) . '"'
                 . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
                 . '<td>' . $e($r['name']) . '</td>'
@@ -3560,8 +3568,12 @@ class NetworkManagement extends FOGPage
                 . '<td>' . (isset($profiles[(int)$r['regProfileID']])
                     ? $e($profiles[(int)$r['regProfileID']]['name'])
                     : '&mdash;') . '</td>'
-                . '<td>' . $this->_siteNodesCell($r, $nodes, $nodeAddresses)
-                    . '</td>'
+                . '<td>' . $this->_siteNodesCell(
+                    $r,
+                    $nodes,
+                    $nodeAddresses,
+                    $groups
+                ) . '</td>'
                 . '<td>' . $this->_bootFilesCell(
                     $r,
                     $nodes,
@@ -3644,7 +3656,13 @@ class NetworkManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             ) . '<div class="clearfix"></div>';
-            $modals = $this->_scopeModals($config, $profiles, $nodes, $siteOnly);
+            $modals = $this->_scopeModals(
+                $config,
+                $profiles,
+                $nodes,
+                $siteOnly,
+                $groups
+            );
         }
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
@@ -3977,19 +3995,25 @@ class NetworkManagement extends FOGPage
     }
     /**
      * The "Site storage nodes" cell of a scope row: the names of the explicit
-     * list, else "Automatic: " and the names of the nodes whose address is
-     * inside the network, else an em dash.
+     * list, else "Storage group NAME:" and the names of its enabled nodes
+     * (or "no enabled nodes"), else "Automatic: " and the names of the nodes
+     * whose address is inside the network, else an em dash.
      *
      * @param array $scope     a NetworkScopeManager row
      * @param array $nodes     _storageNodes(): id => name, group, address
      * @param array $addresses node id => string[], the resolved addresses
      *                         of each node (NetworkScopes::addressesByNode()),
-     *                         [] when every scope names its nodes
+     *                         [] when every scope names its nodes or its group
+     * @param array $groups    storageGroups(): id => name
      *
      * @return string the escaped cell content
      */
-    private function _siteNodesCell(array $scope, array $nodes, array $addresses)
-    {
+    private function _siteNodesCell(
+        array $scope,
+        array $nodes,
+        array $addresses,
+        array $groups = []
+    ) {
         $e = ['Initiator', 'e'];
         $names = function (array $ids) use ($nodes, $e) {
             $out = [];
@@ -4002,6 +4026,20 @@ class NetworkManagement extends FOGPage
         };
         if ([] !== $scope['storageNodeIDs']) {
             return $names($scope['storageNodeIDs']);
+        }
+        $groupID = (int)($scope['storageGroupID'] ?? 0);
+        if ($groupID > 0) {
+            $groupNodes = $names(
+                NetworkScopes::siteNodeIDs($scope, [])
+            );
+            return $e(
+                sprintf(
+                    _('Storage group %s:'),
+                    $groups[$groupID] ?? '#' . $groupID
+                )
+            ) . ' ' . ('' === $groupNodes
+                ? $e(_('no enabled nodes'))
+                : $groupNodes);
         }
         $auto = $names(NetworkScopes::siteNodeIDs($scope, $addresses));
         return '' === $auto
@@ -4062,6 +4100,8 @@ class NetworkManagement extends FOGPage
      *                        has no kind, interface, range, router, DNS or
      *                        lease time field, so the browser cannot send
      *                        DHCP data for a scope here
+     * @param array $groups   storageGroups(): id => name, already read for
+     *                        the table
      *
      * @return string the markup
      */
@@ -4069,7 +4109,8 @@ class NetworkManagement extends FOGPage
         array $config,
         array $profiles,
         array $nodes,
-        bool $siteOnly
+        bool $siteOnly,
+        array $groups = []
     ) {
         $e = ['Initiator', 'e'];
         $labels = [
@@ -4088,6 +4129,7 @@ class NetworkManagement extends FOGPage
             'leaseTime' => _('Lease time (seconds, 300 to 2592000)'),
             'regProfileID' => _('Registration profile'),
             'storageNodeIDs' => _('Site storage nodes'),
+            'storageGroupID' => _('Site nodes from storage group'),
             'bootFiles' => _('Serve boot files from site nodes')
         ];
         $field = function ($name, $control, $help = '', $row = '') use (
@@ -4140,6 +4182,13 @@ class NetworkManagement extends FOGPage
         foreach ($nodes as $id => $node) {
             $nodeOptions .= '<option value="' . (int)$id . '">'
                 . $e($node['group'] . ' / ' . $node['name']) . '</option>';
+        }
+        // The groups by name; the empty option names none.
+        asort($groups, SORT_FLAG_CASE | SORT_STRING);
+        $groupOptions = '<option value="">' . $e(_('(none)')) . '</option>';
+        foreach ($groups as $id => $name) {
+            $groupOptions .= '<option value="' . (int)$id . '">'
+                . $e($name) . '</option>';
         }
         $form = '<form id="scope-form" autocomplete="off">'
             . '<div class="alert alert-danger d-none" id="scope-error"></div>'
@@ -4200,10 +4249,21 @@ class NetworkManagement extends FOGPage
                 '<select multiple class="form-select" name="storageNodeIDs[]"'
                 . ' id="scope-storageNodeIDs">' . $nodeOptions . '</select>',
                 _('Clients that PXE boot from this network deploy from the '
-                    . 'least-loaded of these nodes. Leave empty to use every '
-                    . 'storage node whose address is inside this network. A '
-                    . 'node is used only when the image is assigned to its '
-                    . 'storage group and the node is online.')
+                    . 'least-loaded of these nodes. Leave empty to use the '
+                    . 'storage group below, or else every storage node whose '
+                    . 'address is inside this network. A node is used only '
+                    . 'when the image is assigned to its storage group and '
+                    . 'the node is online.')
+            )
+            // Present in site-only mode too: it is not DHCP data (#2960).
+            . $field(
+                'storageGroupID',
+                '<select class="form-select" name="storageGroupID"'
+                . ' id="scope-storageGroupID">' . $groupOptions . '</select>',
+                _('Clients on this network use the enabled nodes of this '
+                    . 'group, read at each boot. A node you add to the group '
+                    . 'later serves this network with no change here. Leave '
+                    . 'Site storage nodes empty to use a group.')
             )
             // Not DHCP data, so it is in the form in site-only mode too. An
             // unchecked box is not posted, which the server reads as off.
@@ -4435,23 +4495,30 @@ class NetworkManagement extends FOGPage
             FILTER_UNSAFE_RAW,
             FILTER_REQUIRE_ARRAY
         );
-        // false: the field is posted, but not as an array.
-        $nodeCheck = false === $postedNodes
-            ? ['ids' => [], 'error' => 'invalid']
-            : NetworkScopes::storageNodes(
-                $postedNodes,
-                array_keys($this->_storageNodes())
-            );
+        // The storage group is the other site node source (#2960). Absent
+        // reads as null (no group); false: posted, but not as one value.
+        $postedGroup = filter_input(
+            INPUT_POST,
+            'storageGroupID',
+            FILTER_UNSAFE_RAW
+        );
+        // A node list and a group together is refused on the group field.
+        // false for the nodes: the field is posted, but not as an array.
+        $source = NetworkScopes::siteSource(
+            $postedNodes,
+            $postedGroup,
+            array_keys($this->_storageNodes()),
+            array_keys($manager->storageGroups())
+        );
         $errors = $result['errors'];
         if ('' !== $reg['error']) {
             $errors['regProfileID'] = $reg['error'];
         }
-        if ('' !== $nodeCheck['error']) {
-            $errors['storageNodeIDs'] = $nodeCheck['error'];
-        }
+        $errors += $source['errors'];
         $values = $result['values'] + [
             'regProfileID' => $reg['id'],
-            'storageNodeIDs' => $nodeCheck['ids'],
+            'storageNodeIDs' => $source['storageNodeIDs'],
+            'storageGroupID' => $source['storageGroupID'],
             // Not DHCP data, so both modes read it. Only the value "1" turns
             // it on: absent, "on", "0" and an array all store 0.
             'bootFiles' => '1' === $read('bootFiles')
@@ -4469,13 +4536,21 @@ class NetworkManagement extends FOGPage
                     $manager->edit($id, $values);
                 }
             } catch (\Throwable $ex) {
-                // Two saves at once: the unique key refuses the second, and
-                // nothing is overwritten.
-                $field = NetworkScopeManager::duplicateField($ex);
-                if ('' === $field) {
-                    throw $ex;
+                if (NetworkScopeManager::missingGroup($ex)) {
+                    // The group was deleted after the form was read: the
+                    // foreign key refused it, and nothing was written.
+                    $errors['storageGroupID'] = 'invalid';
+                } else {
+                    // Two saves at once: the unique key refuses the second,
+                    // and nothing is overwritten.
+                    $field = NetworkScopeManager::duplicateField($ex);
+                    if ('' === $field) {
+                        throw $ex;
+                    }
+                    $errors[$field] = 'name' === $field
+                        ? 'duplicate'
+                        : 'overlaps';
                 }
-                $errors[$field] = 'name' === $field ? 'duplicate' : 'overlaps';
             }
         }
         if ([] !== $errors) {
@@ -4499,7 +4574,10 @@ class NetworkManagement extends FOGPage
             $id,
             $values['name'] . ' ' . $values['network'] . '/'
             . $values['prefix'] . ' boot files '
-            . ($values['bootFiles'] ? 'on' : 'off')
+            . ($values['bootFiles'] ? 'on' : 'off') . ' site group '
+            . (null === $values['storageGroupID']
+                ? 'none'
+                : (int)$values['storageGroupID'])
         );
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
         $this->_jsonExit(
@@ -6166,6 +6244,7 @@ class NetworkManagement extends FOGPage
             'vlans' => (new NetworkVlanManager())->listing(),
             'regProfiles' => $profiles,
             'storageNodes' => $storageNodes,
+            'storageGroups' => $scopes->storageGroups(),
             'menus' => $menus,
             'managedMenus' => $managed,
             'menuPairs' => $scopes->menuPairs(),
@@ -6264,6 +6343,9 @@ class NetworkManagement extends FOGPage
                 }
                 if ('storageNodes' === $field) {
                     return _('No storage node on this server has this name.');
+                }
+                if ('storageGroup' === $field) {
+                    return _('No storage group on this server has this name.');
                 }
                 return 'menu' === $field
                     ? _('No menu entry on this server has this name.')

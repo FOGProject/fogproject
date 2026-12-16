@@ -123,6 +123,7 @@ $state = [
     ],
     'regProfiles' => [7 => 'Lab Registration', 8 => 'Spare'],
     'storageNodes' => [21 => 'siteb-node', 22 => 'sitea-node'],
+    'storageGroups' => [3 => 'Site A', 4 => 'Empty'],
     'menus' => [3 => 'Boot A', 4 => 'Managed Menu', 5 => 'Boot B'],
     'managedMenus' => [4 => 'Lab Registration'],
     'menuPairs' => [['menuID' => 3, 'scopeID' => 1]],
@@ -216,6 +217,22 @@ $t->check(
 $t->check(
     'A a storage node id the server no longer knows exports no key',
     !array_key_exists('storageNodes', P::export(['scopes' => [$scopeRow(['storageNodeIDs' => [99]])]] + $state, ['settings' => true], 'T', 'V')['scopes'][0])
+);
+$groupDoc = P::export(
+    ['scopes' => [$scopeRow(['storageGroupID' => 3]), $scopeRow(['id' => 2, 'name' => 'Zed', 'network' => '10.21.0.0'])]] + $state,
+    ['settings' => true],
+    'T',
+    'V'
+);
+$t->check(
+    'A a scope with a storage group exports its name, and a scope with none has no key (*)',
+    'Site A' === ($groupDoc['scopes'][0]['storageGroup'] ?? null)
+    && !array_key_exists('storageGroup', $groupDoc['scopes'][1])
+);
+$t->check(
+    'A the first export has no storageGroup key anywhere, and a group id the server no longer knows exports no key',
+    false === strpos(P::encode($doc), 'storageGroup')
+    && !array_key_exists('storageGroup', P::export(['scopes' => [$scopeRow(['storageGroupID' => 99])]] + $state, ['settings' => true], 'T', 'V')['scopes'][0])
 );
 $t->check(
     'A a reservation is keyed by family and client, and carries its state on or off',
@@ -424,6 +441,63 @@ $t->check(
     'C a file with no storageNodes clears the list of a matched scope, shown as old and ""',
     'change' === $item['status'] && [['field' => 'storageNodes', 'old' => 'sitea-node, siteb-node', 'new' => '']] === $item['changes']
     && [] === $item['op']['values']['storageNodeIDs']
+);
+// The storage group of a scope (#2960): a name, never an id.
+$grp = $new;
+unset($grp['storageNodes']);
+$grp['storageGroup'] = 'site a';
+$item = $only($preview(['scopes' => [$grp]]), 'scopes')[0];
+$t->check(
+    'C a storage group is found by name, not by case, and gives its id (*)',
+    'add' === $item['status'] && 3 === $item['op']['values']['storageGroupID'] && [] === $item['op']['values']['storageNodeIDs']
+);
+$bareGrp = $new;
+unset($bareGrp['storageNodes']);
+$item = $only($preview(['scopes' => [$bareGrp]]), 'scopes')[0];
+$t->check(
+    'C a scope with no storageGroup key has no group (*)',
+    'add' === $item['status'] && array_key_exists('storageGroupID', $item['op']['values']) && null === $item['op']['values']['storageGroupID']
+);
+foreach ([null, ''] as $none) {
+    $grp['storageGroup'] = $none;
+    $item = $only($preview(['scopes' => [$grp]]), 'scopes')[0];
+    $t->check('C storageGroup ' . json_encode($none) . ' names no group', 'add' === $item['status'] && null === $item['op']['values']['storageGroupID']);
+}
+$grp['storageGroup'] = 'No Such Group';
+$p = $preview(['scopes' => [$grp, $other]]);
+$item = $only($p, 'scopes')[0];
+$t->check(
+    'C a storage group that does not exist refuses that scope only (*)',
+    'refused' === $item['status'] && ['storageGroup:missing_reference'] === $codes($item) && 'add' === $only($p, 'scopes')[1]['status']
+);
+foreach ([5, ['Site A'], true] as $bad) {
+    $grp['storageGroup'] = $bad;
+    $item = $only($preview(['scopes' => [$grp]]), 'scopes')[0];
+    $t->check('C a storage group of ' . json_encode($bad) . ' is Refused', 'refused' === $item['status'] && ['storageGroup:invalid'] === $codes($item));
+}
+$both = $new;
+$both['storageGroup'] = 'Site A';
+$item = $only($preview(['scopes' => [$both]]), 'scopes')[0];
+$t->check(
+    'C a node list and a group together is refused with site_source_both (*)',
+    'refused' === $item['status'] && ['storageGroup:site_source_both'] === $codes($item)
+);
+$chgGrp = $s[0];
+unset($chgGrp['storageNodes']);
+$chgGrp['storageGroup'] = 'Site A';
+$item = $only($preview(['scopes' => [$chgGrp]]), 'scopes')[0];
+$t->check(
+    'C a changed group is Change, shown by name',
+    'change' === $item['status']
+    && in_array(['field' => 'storageGroup', 'old' => '', 'new' => 'Site A'], $item['changes'], true)
+    && 3 === $item['op']['values']['storageGroupID']
+);
+$groupState = ['scopes' => [$scopeRow(['storageGroupID' => 3, 'storageNodeIDs' => []])]] + $state;
+$groupExport = P::export($groupState, ['settings' => true], 'T', 'V');
+$item = $only(P::preview(['scopes' => $groupExport['scopes']], $groupState, $all, $vlanRequest), 'scopes')[0];
+$t->check(
+    'C the exported group imports back as Same',
+    'same' === $item['status'] && 3 === $item['op']['values']['storageGroupID']
 );
 $bootOn = $s[0];
 $bootOn['bootFiles'] = true;
