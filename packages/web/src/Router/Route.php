@@ -5562,6 +5562,11 @@ class Route extends FOGBase
         // bytes and keeps the rest of the sentence.
         $body = $e->getMessage();
         $decoded = json_decode($body, true);
+        // Row 75: a handler's own 403 for a scope its token lacks.
+        $scopeMiss = Authorization::takeScopeMiss();
+        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code) {
+            Authorization::sendScopeHeader($scopeMiss);
+        }
         self::sendResponse(
             $code,
             is_array($decoded)
@@ -5712,14 +5717,13 @@ class Route extends FOGBase
             self::_mayManageGlobalFilters('create')
         ) + [2 => null];
         if (!$ok) {
-            self::sendResponse(
-                null !== $status
-                    ? $status
-                    : ($global && !self::_mayManageGlobalFilters('create')
-                        ? HTTPResponseCodes::HTTP_FORBIDDEN
-                        : HTTPResponseCodes::HTTP_BAD_REQUEST),
-                json_encode(['error' => $error])
-            );
+            $code = null !== $status
+                ? $status
+                : ($global && !self::_mayManageGlobalFilters('create')
+                    ? HTTPResponseCodes::HTTP_FORBIDDEN
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST);
+            self::_filterScopeHeader($code, 'create');
+            self::sendResponse($code, json_encode(['error' => $error]));
 
             return;
         }
@@ -5791,7 +5795,7 @@ class Route extends FOGBase
                 self::_mayManageGlobalFilters('delete')
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'delete');
 
                 return;
             }
@@ -5814,7 +5818,7 @@ class Route extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'edit');
 
                 return;
             }
@@ -5827,7 +5831,7 @@ class Route extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status);
+                self::_filterDenied($error, $status, 'edit');
 
                 return;
             }
@@ -5895,14 +5899,29 @@ class Route extends FOGBase
      *
      * @return void
      */
-    private static function _filterDenied($error, $status = null)
+    private static function _filterDenied($error, $status = null, $action = '')
     {
-        self::sendResponse(
-            null !== $status ? $status : (false === stripos($error, 'everyone')
-                ? HTTPResponseCodes::HTTP_NOT_FOUND
-                : HTTPResponseCodes::HTTP_FORBIDDEN),
-            json_encode(['error' => $error])
-        );
+        $code = null !== $status ? $status : (false === stripos($error, 'everyone')
+            ? HTTPResponseCodes::HTTP_NOT_FOUND
+            : HTTPResponseCodes::HTTP_FORBIDDEN);
+        self::_filterScopeHeader($code, $action);
+        self::sendResponse($code, json_encode(['error' => $error]));
+    }
+    /**
+     * A saved filter 403 a token's scope list caused names the scope (row 75).
+     *
+     * @param int    $code   the status about to be sent
+     * @param string $action create, edit or delete
+     *
+     * @return void
+     */
+    private static function _filterScopeHeader($code, $action)
+    {
+        if (HTTPResponseCodes::HTTP_FORBIDDEN !== (int)$code || '' === (string)$action) {
+            return;
+        }
+        Authorization::noteScopeMiss('savedfilter.' . $action);
+        Authorization::sendScopeHeader(Authorization::takeScopeMiss());
     }
     /**
      * The request body, decoded, for the routes that take JSON.

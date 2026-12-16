@@ -5707,7 +5707,11 @@ class OpenAPI extends FOGBase
                 'content' => self::_problemContent()
             ],
             '403' => [
-                'description' => _('Authenticated but not permitted.'),
+                'description' => _('Authenticated but not permitted. When '
+                    . 'only a Bearer token\'s scope list is missing the '
+                    . 'permission, the answer also carries a '
+                    . 'WWW-Authenticate: Bearer error="insufficient_scope", '
+                    . 'scope="<permission>" header (RFC 6750 section 3.1).'),
                 'content' => self::_problemContent()
             ],
             '404' => [

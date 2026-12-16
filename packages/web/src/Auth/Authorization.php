@@ -15,6 +15,7 @@ namespace FOG\Auth;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\APIToken;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
@@ -1721,6 +1722,7 @@ class Authorization extends FOGBase
     public static function assertPermission($perm, $message = '')
     {
         if (self::refuses($perm)) {
+            self::noteScopeMiss($perm);
             throw new \Exception(
                 '' !== (string)$message
                     ? (string)$message
@@ -2556,14 +2558,52 @@ class Authorization extends FOGBase
             $need = self::tokenScopeFor($routeName);
             if (null !== $need && !self::_boundTokenHoldsScope($need)) {
                 self::_auditGate($need, Audit::DENIED, 'api', $class, $id);
-                self::_sendForbidden();
+                // Scorecard row 75: a scope miss when the owner holds $need
+                // and the token's scope list does not name it. An owner
+                // without it is not: a wider token would not help.
+                self::_sendForbidden(
+                    self::covers(self::ownerPermissions(TokenScope::boundOwner()), $need)
+                        ? $need
+                        : null
+                );
                 return;
             }
             self::_auditGate($perm, Audit::ALLOWED, 'api', $class, $id);
             return;
         }
         self::_auditGate($perm, Audit::DENIED, 'api', $class, $id);
-        self::_sendForbidden();
+        self::_sendForbidden(
+            self::_deniedByScopeList($perm) ? (string)$perm : null
+        );
+    }
+    /**
+     * Was a permission refused only because of the token's scope list?
+     *
+     * Scorecard row 75. The question is asked again with the same token
+     * bound and no scope list: the OAuth client rule (ADR 0054 D3) and the
+     * action registry still apply, so the answer is yes only when the scope
+     * list is what refused it. An owner who does not hold the permission
+     * is not a scope miss: a wider token would not help. A session, a
+     * legacy header or Basic auth binds no token, so the answer is no.
+     *
+     * @param string|null $perm the permission refused
+     *
+     * @return bool
+     */
+    private static function _deniedByScopeList($perm)
+    {
+        $scopes = TokenScope::boundScopes();
+        if (!TokenScope::bound() || null === $scopes || null === $perm || '' === $perm) {
+            return false;
+        }
+        $owner = TokenScope::boundOwner();
+        $client = TokenScope::isClientToken();
+        TokenScope::bind($owner, null, $client);
+        try {
+            return self::can($perm, $owner);
+        } finally {
+            TokenScope::bind($owner, $scopes, $client);
+        }
     }
     /**
      * The explicit token scope a route needs from a scoped token.
@@ -2617,12 +2657,99 @@ class Authorization extends FOGBase
         return $named && self::covers($held, $need);
     }
     /**
-     * Sends the 403 every API permission denial answers, and ends.
+     * Could a token be issued with this scope? (Scorecard row 75.)
+     *
+     * The header names a scope a client can ask for, so it is left out for
+     * one no token can hold: a permission the scope grammar refuses (an
+     * unmapped or admin-only route), one an OAuth client token is never
+     * given (ADR 0054 D3, reads included), or one with a character a
+     * scope-token may not carry (RFC 6750 section 3).
+     *
+     * @param string $scope the permission
+     *
+     * @return bool
+     */
+    private static function _scopeIsGrantable($scope)
+    {
+        if (1 !== preg_match('/^[A-Za-z0-9._*:-]+$/', $scope)
+            || !APIToken::scopeParses($scope)
+        ) {
+            return false;
+        }
+
+        return !(TokenScope::isClientToken() && APIToken::isScopeExcluded($scope));
+    }
+    /**
+     * The scope a handler's own 403 missed, for Route to name (row 75).
+     *
+     * @var string|null
+     */
+    private static $_scopeMiss = null;
+    /**
+     * Records a refusal a handler is about to answer 403 for itself.
+     *
+     * assertPermission() and assertTaskType() throw, and the router answers
+     * the 403 (Route::_sendCaught()). Neither knows the other, so the scope
+     * is kept here until the router takes it. Only a scope-list refusal is
+     * kept (see _deniedByScopeList()).
+     *
+     * @param string $perm the permission refused
      *
      * @return void
      */
-    private static function _sendForbidden()
+    public static function noteScopeMiss($perm)
     {
+        self::$_scopeMiss = self::_deniedByScopeList($perm) ? (string)$perm : null;
+    }
+    /**
+     * Takes, and clears, the scope noteScopeMiss() kept.
+     *
+     * @return string|null
+     */
+    public static function takeScopeMiss()
+    {
+        $scope = self::$_scopeMiss;
+        self::$_scopeMiss = null;
+
+        return $scope;
+    }
+    /**
+     * Names a missed scope (RFC 6750 section 3.1, scorecard row 75).
+     *
+     * Sends WWW-Authenticate: Bearer error="insufficient_scope" with the
+     * scope, when there is one a token could be issued with. Nothing else
+     * about the response changes.
+     *
+     * @param string|null $scope the scope, or null for none
+     *
+     * @return void
+     */
+    public static function sendScopeHeader($scope)
+    {
+        if (null === $scope || headers_sent() || !self::_scopeIsGrantable((string)$scope)) {
+            return;
+        }
+        header(
+            sprintf(
+                'WWW-Authenticate: Bearer error="insufficient_scope", scope="%s"',
+                $scope
+            )
+        );
+    }
+    /**
+     * Sends the 403 every API permission denial answers, and ends.
+     *
+     * A scope miss also names the scope it needed (RFC 6750 section 3.1,
+     * scorecard row 75). The status and the body do not change.
+     *
+     * @param string|null $scope the permission the token's scope list is
+     *                           missing, or null when it is not a scope miss
+     *
+     * @return void
+     */
+    private static function _sendForbidden($scope = null)
+    {
+        self::sendScopeHeader($scope);
         Route::sendResponse(
             HTTPResponseCodes::HTTP_FORBIDDEN,
             json_encode(
@@ -4288,6 +4415,7 @@ class Authorization extends FOGBase
             $subject,
             (int)$id
         );
+        self::noteScopeMiss('tasktype.' . $typeID);
         $names = self::taskTypeNames();
         throw new \Exception(
             sprintf(
