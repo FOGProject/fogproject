@@ -8474,6 +8474,13 @@ _installNodeWebCert() {
     dots "Requesting a web certificate from the master"
     if _requestNodeCert web "${PKI_web_vhost_key}" "${PKI_web_vhost_cert}" "$chain"; then
         PKI_web_trust_chain="$chain"
+        # Rebuild .webChain.pem (Apache) and .webFullChain.pem (nginx) for the
+        # new leaf. createSSLCA built both much earlier in this run, for the
+        # node's own self-signed leaf, so without this Apache served the
+        # master's leaf under the node's own Web CA (#2911), and nginx held the
+        # old leaf beside the new key. renewal-helper does the same after its
+        # own _requestNodeCert.
+        _writeWebChainFiles
         echo "Done"
         # The vhost already points at these paths, so a reload is all that is
         # needed -- and is needed, or the node keeps serving the old
@@ -15288,6 +15295,13 @@ _webChainCandidates() {
     # exactly the path it always has, and this function needs no branch for it.
     [[ -n ${PKI_web_trust_chain} && -s ${PKI_web_trust_chain} ]] && \
         cat "${PKI_web_trust_chain}" 2>>$error_log
+    # On a storage node, the chain the master returned with the leaf it issued
+    # (_installNodeWebCert). createSSLCA runs before _installNodeWebCert, and
+    # ${PKI_web_trust_chain} arrives from .fogsettings naming the node's own
+    # Web CA, so without this the pool held no issuer for the master's leaf and
+    # every re-install dropped the chain the node serves (#2911).
+    p="$(_pkiZoneDir web)/ca/.nodeChain.pem"
+    [[ ${FOG_install_type} == [Ss] && -s $p ]] && cat "$p" 2>>$error_log
     # And the CA FOG signed the leaf with. The chain file above normally
     # carries it, but a missing chain file left the pool empty and the leaf
     # served alone while this certificate sat on disk. The walk checks
