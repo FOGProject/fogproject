@@ -149,7 +149,9 @@ _enrollNodeIdentity() {
             return 1
         fi
     fi
-    # Every run, for a key made by an older installer too. A failure only
+    # Every enrollment run, for a key made by an older installer too. A run
+    # that returned above cannot enroll the key either, so the root services
+    # cannot sign then; the web path is no worse off. A failure here only
     # warns: the services, which run as root, still sign.
     _nodeKeyWebReadable "$keyfile" "${apacheuser:-}" \
         || echo " * The web server cannot read the node key, so its writes through the master fail until the next installer run."
