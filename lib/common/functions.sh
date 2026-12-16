@@ -353,9 +353,10 @@ offerRevert() {
     # re-run, without saying that, sends old code at a newer schema.
     #
     # Said only when it actually happened. recordPreUpgradeSchema() captures
-    # the version immediately before the migration; if the database still
-    # reports that number, nothing moved and the short message above is the
-    # whole truth.
+    # the schema state immediately before the migration; if the database still
+    # reports that state, nothing moved and the short message above is the
+    # whole truth. The state, not the version alone: a named step (#2894)
+    # changes the database without moving the version.
     #
     # bin/revertfog.sh is deliberately NOT offered here. It restores a
     # pre-upgrade 1.5 dump and _dumpNotFifteenReason() refuses anything that
@@ -366,7 +367,7 @@ offerRevert() {
     # still printed, because the dump path is the one thing worth having in
     # the log if the script is never run.
     local nowSchema
-    nowSchema=$(schemaVersionInDB 2>/dev/null)
+    nowSchema=$(schemaStateInDB)
     if [[ -n $fogPreUpgradeSchema && -n $nowSchema && $nowSchema != "$fogPreUpgradeSchema" ]]; then
         echo " |"
         echo " | THE DATABASE HAS ALREADY BEEN MIGRATED by this run, from schema"
@@ -2060,12 +2061,12 @@ backupDB() {
         echo "Done"
     fi
 }
-# The schema version before updateDB() runs, so offerRevert() can tell a
+# The schema state before updateDB() runs, so offerRevert() can tell a
 # failure that migrated the database from one that did not. Called from
 # installfog.sh immediately before the migration; a value here that differs
 # from the one in the database at exit means the schema moved.
 recordPreUpgradeSchema() {
-    fogPreUpgradeSchema=$(schemaVersionInDB 2>/dev/null)
+    fogPreUpgradeSchema=$(schemaStateInDB)
     return 0
 }
 # Prove the web tier actually renders a page before we trust anything that
@@ -2280,6 +2281,19 @@ schemaNamedAppliedInDB() {
     [[ ${DB_external} == yes ]] && return 1
     [[ -z $sqloptionsuser ]] && return 1
     $sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT snsID FROM \`${DB_name}\`.\`schemaNamedSteps\`" 2>/dev/null
+}
+# The database's schema state as one word (#2894): the version, then "+" and
+# the sorted named step IDs the ledger records, as "570" or "570+gh1-a,gh2-b".
+# A named step never moves the version, so the version alone cannot tell a
+# database that ran one from one that did not. bin/revertupdate.sh compares a
+# commit and a dump in the same shape. Empty when the version cannot be read.
+# A ledger that cannot be read adds no IDs.
+schemaStateInDB() {
+    local schema ids
+    schema=$(schemaVersionInDB 2>/dev/null)
+    [[ -z $schema ]] && return 0
+    ids=$(schemaNamedAppliedInDB 2>/dev/null | LC_ALL=C sort | paste -sd, -)
+    echo "${schema}${ids:+"+$ids"}"
 }
 # Whether every named step this release carries is recorded in the database.
 # 0 = all recorded, or the release carries none. 1 = one is missing, or the

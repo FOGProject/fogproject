@@ -62,17 +62,21 @@ lift() {
 }
 
 snippet="$(lift markInstallCommit)
-$(lift offerRevert)"
+$(lift offerRevert)
+$(lift schemaStateInDB)"
 
-if ! grep -q 'offerRevert()' <<< "$snippet" || ! grep -q 'markInstallCommit()' <<< "$snippet"; then
-    echo "FAIL: could not find markInstallCommit/offerRevert in" >&2
+if ! grep -q 'offerRevert()' <<< "$snippet" || ! grep -q 'markInstallCommit()' <<< "$snippet" \
+    || ! grep -q 'schemaStateInDB()' <<< "$snippet"; then
+    echo "FAIL: could not find markInstallCommit/offerRevert/schemaStateInDB in" >&2
     echo "  lib/common/functions.sh. If they moved or were renamed, point this" >&2
     echo "  test at them -- do not delete the assertions." >&2
     exit 1
 fi
-# offerRevert asks the database what schema it is on. Stubbed: these tests
-# have no mysql, and what is under test is the DECISION, not the query.
+# offerRevert asks the database what schema it is on: the version and the
+# named step ledger (#2894). Both reads are stubbed: these tests have no
+# mysql, and what is under test is the DECISION, not the query.
 schemaVersionInDB() { echo "$FAKE_SCHEMA_NOW"; }
+schemaNamedAppliedInDB() { [[ -n $FAKE_NAMED_NOW ]] && printf '%s\n' $FAKE_NAMED_NOW; return 0; }
 
 # Both read HEAD through repoGit, which functions.sh takes from here (GH-2563).
 . "$root/lib/common/repoowner.sh"
@@ -407,6 +411,22 @@ check "and both schema numbers are named" \
 
 check "and it says the checkout alone is not enough" \
     "$(grep -qi 'NOT enough' <<< "$dbout"; echo $?)"
+
+# A named step (#2894) never moves the version. A run that applied only a
+# named step has still migrated the database, and must say so.
+fogPreUpgradeSchema="570"
+FAKE_SCHEMA_NOW="570"
+FAKE_NAMED_NOW="gh2-b gh1-a"
+dbout=$(offerRevert 1)
+check "a named step alone is reported as a migration" \
+    "$(grep -qi 'DATABASE HAS ALREADY BEEN MIGRATED' <<< "$dbout"; echo $?)"
+check "and the state names the recorded steps, sorted" \
+    "$(grep -q '570 to 570+gh1-a,gh2-b' <<< "$dbout"; echo $?)"
+
+fogPreUpgradeSchema="570+gh1-a,gh2-b"
+check "the same recorded steps mean no database warning" \
+    "$(! grep -qi 'DATABASE HAS ALREADY BEEN MIGRATED' <<< "$(offerRevert 1)"; echo $?)"
+FAKE_NAMED_NOW=""
 
 # With a dump, name it. Without one, say there is none rather than pointing at
 # a file that is not there.
