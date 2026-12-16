@@ -5266,7 +5266,21 @@ $.fn.processForm = function(cb, input) {
     method = form.attr('method'),
     action = form.attr('action');
   form.setContainerDisable(true);
-  if (!form.validateForm(input)) {
+  // A throw in the validator must not leave the form locked with nothing
+  // sent and no message (#2973). Unlock it and call cb, as the invalid path
+  // does: some callers disable their own button before this runs and enable
+  // it again only in cb. Then let the error reach the console.
+  var valid;
+  try {
+    valid = form.validateForm(input);
+  } catch (err) {
+    form.setContainerDisable(false);
+    if (cb && typeof cb === 'function') {
+      cb(err, null);
+    }
+    throw err;
+  }
+  if (!valid) {
     form.setContainerDisable(false);
     if (cb && typeof cb === 'function') {
       cb('invalid', null);
@@ -7119,9 +7133,12 @@ $.fn.validateForm = function(input) {
       //   invalid fields
       parent = $(e).closest('div[class^="form-group"]'),
       required = $(e).prop('required'),
-      // inputmask is not part of the slim (unauthenticated) asset set
+      // inputmask is not part of the slim (unauthenticated) asset set.
+      // For a field with no mask, inputmask answers $(e).val(), which is
+      // null for a <select> with no options. Default it to '' as the other
+      // branch does, or val.length throws and the form stays locked (#2973).
       val = $.fn.inputmask
-        ? $(e).inputmask('unmaskedvalue')
+        ? ($(e).inputmask('unmaskedvalue') || '')
         : String($(e).val() || '');
     if(required) {
       if (val.length == 0) {
