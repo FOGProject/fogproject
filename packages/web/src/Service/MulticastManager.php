@@ -325,27 +325,24 @@ class MulticastManager extends FOGService
     {
         $now = self::niceDate()->getTimestamp();
         $unclaimed = [];
-        foreach ((array)Route::getList(
+        // Read stored values for the same age check as the grid.
+        foreach (Route::getIds(
             'multicastsession',
-            ['stateID' => MulticastSession::activeStates()]
+            ['stateID' => MulticastSession::activeStates()],
+            ['id', 'stateID', 'parentID', 'sendernode', 'starttime', 'nodeID', 'name']
         ) as $Session) {
             if (!MulticastSession::isUnclaimed(
-                [
-                    'stateID' => $Session->stateID,
-                    'parentID' => $Session->parentID,
-                    'sendernode' => $Session->sendernode,
-                    'starttime' => $Session->starttime
-                ],
+                $Session,
                 $now,
                 (int)static::$zzz
             )) {
                 continue;
             }
-            $id = (int)$Session->id;
+            $id = (int)$Session['id'];
             $unclaimed[] = $id;
             $nodeName = '';
-            if ((int)$Session->nodeID > 0) {
-                $Node = Route::getItem('storagenode', $Session->nodeID);
+            if ((int)$Session['nodeID'] > 0) {
+                $Node = Route::getItem('storagenode', $Session['nodeID']);
                 $nodeName = $Node ? (string)$Node->name : '';
             }
             self::_noteOnce(
@@ -356,7 +353,7 @@ class MulticastManager extends FOGService
                     _('Task ID'),
                     $id,
                     _('Name'),
-                    $Session->name,
+                    $Session['name'],
                     MulticastSession::unclaimedNotice($nodeName)
                 )
             );

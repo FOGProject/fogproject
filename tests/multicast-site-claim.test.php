@@ -191,6 +191,32 @@ $GLOBALS['mcSessions'] = $sessionsBefore;
 // A session with no task and no size is canceled as empty -- but not in its
 // first NEW_SESSION_GRACE seconds. Host::createImagePackage() saves the
 // session before its task joins it, and a cancel in that gap strands the task.
+FogTestHarness::setStatic('StorageEpoch', '_row', [
+    'seBoundary' => '2025-01-01 00:00:00', 'seZone' => 'Europe/Berlin'
+]);
+FogTestHarness::setStatic('FOGBase', 'TimeZone', 'Europe/Berlin');
+\FOG\Base\FOGBase::forgetDisplayPreferences();
+$justCreated = new \ReflectionMethod(MulticastTask::class, '_justCreated');
+if (PHP_VERSION_ID < 80100) {
+    $justCreated->setAccessible(true);
+}
+$now = 1800000000;
+foreach ([-1 => false, 0 => true, 59 => true, 60 => false, 61 => false] as $age => $inGrace) {
+    $t->check(
+        "grace decision at age $age seconds",
+        $inGrace === $justCreated->invoke(null, gmdate('Y-m-d H:i:s', $now - $age), $now)
+    );
+}
+foreach ([
+    'missing' => null,
+    'empty' => '',
+    'malformed' => 'not a date',
+    'relative' => 'now',
+    'zero' => '0000-00-00 00:00:00',
+    'calendar rollover' => '2025-02-30 12:00:00',
+] as $label => $invalidStart) {
+    $t->check("$label start gets no new-session grace", false === $justCreated->invoke(null, $invalidStart, $now));
+}
 $at = function ($secondsAgo) {
     return \FOG\Base\FOGBase::niceDate()
         ->modify('-' . (int)$secondsAgo . ' seconds')

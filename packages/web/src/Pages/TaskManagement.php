@@ -2417,6 +2417,13 @@ class TaskManagement extends FOGPage
             ];
             unset($real);
         }
+        // complex() converts the grid's starttime to the viewer's zone.
+        // Read the same selected column under a private key for the age check.
+        $columns[] = [
+            'do' => 'msStartDateTime',
+            'dt' => '_storedStarttime',
+            'removeFromQuery' => true
+        ];
         $result = FOGManagerController::complex(
             $pass_vars,
             'multicastSessions',
@@ -2427,6 +2434,7 @@ class TaskManagement extends FOGPage
             $tasksTotalStr,
             $where
         );
+        unset($result['_searchtypes']['_storedStarttime']);
         // The grid's "Hosts in tasking" column showed 0 / dash for a session
         // with no preset client count (sessclients 0), although its hosts are
         // tasked. Give the grid the preset count when there is one, else the
@@ -2487,8 +2495,9 @@ class TaskManagement extends FOGPage
                 (int)($row['sessclients'] ?? 0),
                 $assocCounts[(int)($row['id'] ?? 0)] ?? 0
             );
+            unset($result['data'][$index]['_storedStarttime']);
             $result['data'][$index]['unclaimed'] = MulticastSession::isUnclaimed(
-                $row,
+                ['starttime' => $row['_storedStarttime']] + $row,
                 $now,
                 $sleepSecs
             )
