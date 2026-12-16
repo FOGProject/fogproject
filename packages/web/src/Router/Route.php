@@ -871,6 +871,14 @@ class Route extends FOGBase
         'storagenode' => [
             'tlsPin',
         ],
+        // A site child session and the node that sends it (#2892). Only
+        // MulticastSession::childFor() makes one, under the port lock and
+        // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
+        // the API or by CSV import, would make a child no boot path claims.
+        'multicastsession' => [
+            'nodeID',
+            'parentID',
+        ],
         'task' => [
             'pct',
             'bpm',

@@ -1770,6 +1770,8 @@ class Host extends FOGController
                 . self::niceDate()->format('Y-m-d H:i:s');
         }
         $serverFault = false;
+        // A session this call created, until a task is associated with it.
+        $newSession = null;
         try {
             if (!$this->isValid()) {
                 throw new \Exception(_('Host is not valid'));
@@ -2100,6 +2102,64 @@ class Host extends FOGController
                         || (bool)$MulticastSession->get('shutdown');
                 }
             }
+            // A multicast task with no session to join gets a new one here,
+            // before anything below is written (#2892). The port is picked
+            // and the session saved under one lock, so no other session
+            // takes the port between the two. A busy lock then throws before
+            // any cancel or task row, so the caller's retry can succeed.
+            if ($TaskType->isMulticast
+                && !($MulticastSession instanceof MulticastSession
+                && $MulticastSession->isValid())
+            ) {
+                $MulticastSession = $newSession = MulticastSession::withPortLock(
+                    function () use (
+                        $taskName,
+                        $StorageNode,
+                        $sessExpected,
+                        $sessMaxwait,
+                        $shutdown,
+                        $family,
+                        &$serverFault
+                    ) {
+                        $Session = (new MulticastSession())
+                            ->set('name', $taskName)
+                            ->set('port', MulticastSession::allocatePort())
+                            ->set('logpath', $this->getImage()->get('path'))
+                            ->set('image', $this->getImage()->get('id'))
+                            ->set('interface', $StorageNode->get('interface'))
+                            // QUEUED, never NULL or 0. Same reason as
+                            // Group::createImagePackage()'s session: the
+                            // daemon selects on stateID IN getQueuedStates(),
+                            // and the NULL schema step 386 introduced matches
+                            // no IN list, so nothing ever started the sender.
+                            // Forum topic 18238.
+                            ->set('stateID', self::getQueuedState())
+                            ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
+                            ->set('percent', 0)
+                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('storagegroupID', $StorageNode->get('storagegroupID'))
+                            ->set('clients', -1)
+                            // sessclients is what makes a session joinable by
+                            // name and what udp-sender holds for; leaving it at
+                            // 0 is why sessions created from a booting machine
+                            // could never be joined by anyone else.
+                            ->set('sessclients', max(0, (int)$sessExpected))
+                            ->set(
+                                'maxwait',
+                                $sessMaxwait > 0
+                                ? (int)$sessMaxwait
+                                : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
+                            )
+                            ->set('shutdown', (int)$shutdown)
+                            ->set('family', (int)$family);
+                        if (!$Session->save()) {
+                            $serverFault = true;
+                            throw new \Exception(_('Failed to create multicast task'));
+                        }
+                        return $Session;
+                    }
+                );
+            }
             // A Deploy starts clean; a capture does only when asked to. Cancel
             // the snapins an earlier task left queued, and drop the cached job
             // so a Deploy with snapins opens a new job instead of appending to
@@ -2188,58 +2248,6 @@ class Host extends FOGController
                     && $MulticastSession->isValid()
                 ) {
                     $assoc = true;
-                } else {
-                    // The port is picked and the session saved under one lock,
-                    // so no other session takes the port between the two.
-                    $MulticastSession = MulticastSession::withPortLock(
-                        function () use (
-                            $taskName,
-                            $StorageNode,
-                            $sessExpected,
-                            $sessMaxwait,
-                            $shutdown,
-                            $family,
-                            &$serverFault
-                        ) {
-                            $Session = (new MulticastSession())
-                                ->set('name', $taskName)
-                                ->set('port', MulticastSession::allocatePort())
-                                ->set('logpath', $this->getImage()->get('path'))
-                                ->set('image', $this->getImage()->get('id'))
-                                ->set('interface', $StorageNode->get('interface'))
-                                // QUEUED, never NULL or 0. Same reason as
-                                // Group::createImagePackage()'s session: the
-                                // daemon selects on stateID IN getQueuedStates(),
-                                // and the NULL schema step 386 introduced matches
-                                // no IN list, so nothing ever started the sender.
-                                // Forum topic 18238.
-                                ->set('stateID', self::getQueuedState())
-                                ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
-                                ->set('percent', 0)
-                                ->set('isDD', $this->getImage()->get('imageTypeID'))
-                                ->set('storagegroupID', $StorageNode->get('storagegroupID'))
-                                ->set('clients', -1)
-                                // sessclients is what makes a session joinable by
-                                // name and what udp-sender holds for; leaving it at
-                                // 0 is why sessions created from a booting machine
-                                // could never be joined by anyone else.
-                                ->set('sessclients', max(0, (int)$sessExpected))
-                                ->set(
-                                    'maxwait',
-                                    $sessMaxwait > 0
-                                    ? (int)$sessMaxwait
-                                    : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
-                                )
-                                ->set('shutdown', (int)$shutdown)
-                                ->set('family', (int)$family);
-                            if (!$Session->save()) {
-                                $serverFault = true;
-                                throw new \Exception(_('Failed to create multicast task'));
-                            }
-                            return $Session;
-                        }
-                    );
-                    $assoc = true;
                 }
                 if ($assoc) {
                     $stat = (new MulticastSessionAssociation())
@@ -2250,6 +2258,7 @@ class Host extends FOGController
                         $serverFault = true;
                         throw new \Exception(_('Unable to create association'));
                     }
+                    $newSession = null;
                     // The lasting link to the session (#2259) is written by
                     // MulticastSessionAssociation::save() on the task row.
                 }
@@ -2273,14 +2282,20 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // A session made above that no task joined would sit queued with
+            // no client; it goes with the failed request.
+            if ($newSession instanceof MulticastSession && $newSession->isValid()) {
+                $newSession->destroy();
+            }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
             $message = $e->getMessage();
             $title = _('Create Task Fail');
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }
-            // The multicast port lock stayed busy (#2892): nothing was
-            // created, and the same request can succeed in a moment.
+            // The multicast port lock stayed busy (#2892). The lock is taken
+            // before any write above, so nothing was created or canceled, and
+            // the same request can succeed in a moment.
             $busy = MulticastSession::PORT_LOCK_BUSY === $e->getCode();
             if ($busy) {
                 $errcode = HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;

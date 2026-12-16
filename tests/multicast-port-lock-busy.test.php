@@ -54,6 +54,26 @@ $t->check(
     )
 );
 
+// The retry Retry-After invites must be able to succeed: the host takes the
+// lock before it cancels anything or writes its task row, or a busy lock
+// leaves a queued task behind and the retry answers "already in a task".
+$lockAt = strpos($create, 'MulticastSession::withPortLock(');
+$t->check(
+    'Host takes the port lock before any cancel or task save',
+    false !== $lockAt
+    && $lockAt < (int)strpos($create, '$staleTask->cancel()')
+    && $lockAt < (int)strpos($create, 'self::cancelQueuedSnapins(')
+    && $lockAt < (int)strpos($create, "_('Failed to create task')")
+);
+$t->check(
+    'a session no task joined is destroyed with the failed request',
+    1 === preg_match(
+        '/catch \(\\\\Exception \$e\) \{.*?\$newSession instanceof MulticastSession && \$newSession->isValid\(\)\) \{\s*\$newSession->destroy\(\);/s',
+        $create
+    )
+    && false !== strpos($create, "_('Unable to create association'));\n                    }\n                    \$newSession = null;")
+);
+
 // The document, built for real.
 $doc = \FOG\Router\OpenAPI::document();
 $busy503 = function ($class) use ($doc) {
