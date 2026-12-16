@@ -1666,6 +1666,9 @@ abstract class FOGController extends FOGBase
                 // the old failed-save log line was the only trace a daemon
                 // or a FOS endpoint left. Keep one, without the value: the
                 // message names the table and the key only.
+                // Only the upsert arm writes this line, on purpose: the UPDATE
+                // and plain-INSERT arms never logged a duplicate, and their
+                // callers answer the DuplicateKey themselves.
                 if (!$isExisting && !$plainInsert) {
                     self::logFault($dup->getMessage());
                 }

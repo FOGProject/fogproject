@@ -463,6 +463,33 @@ $t->check(
     false !== $free->save()
     && 'u3' === $pdo->query('SELECT `imageTypeValue` FROM `imageTypes` WHERE `imageTypeID` = ' . $moverId)->fetchColumn()
 );
+
+// Row 65, built the way a relationship builds it: Task::getImage() is
+// `get('image')`, an Image that FOGController::setQuery() filled from the
+// joined row. It was never load()ed, so `found` is false and its save() is
+// the upsert. Another image now holds the name it is renamed onto.
+$pdo->exec('DELETE FROM `images`');
+$imageIns = $pdo->prepare(
+    'INSERT INTO `images` (`imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (?, ?, 1, 1, 1)'
+);
+$imageIns->execute(['rel-' . bin2hex(random_bytes(3)), '/images/a']);
+$relId = (int)$pdo->lastInsertId();
+$heldName = 'held-' . bin2hex(random_bytes(3));
+$imageIns->execute([$heldName, '/images/b']);
+$relRow = $pdo->query('SELECT * FROM `images` WHERE `imageID` = ' . $relId)->fetch(\PDO::FETCH_ASSOC);
+$relImage = $modelOf('Image');
+$relImage->setQuery($relRow);
+$t->check('relationship image: built by setQuery, not loaded (the upsert arm)', false === $prop($relImage, 'found') && $relId === (int)$relImage->get('id'));
+$relImage->set('name', $heldName);
+$imagesBefore = $dump('images');
+$relOutcome = null;
+try {
+    $relOutcome = $relImage->save();
+} catch (\Exception $e) {
+    $relOutcome = $e;
+}
+$t->check('relationship image: a name another image holds throws DuplicateKey, not false', $relOutcome instanceof DuplicateKey);
+$t->check('relationship image: both rows are byte-identical', $imagesBefore === $dump('images'));
 $t->check('throwOnQueryError: no log line holds the entry value', false === strpos($logText(), $secret));
 $clearLogs();
 @rmdir($logDir);
