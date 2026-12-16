@@ -16,6 +16,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
 use FOG\Router\Route;
+use FOG\Service\NodeRegisterClient;
 
 /**
  * Creates or updates nodes.
@@ -412,15 +413,52 @@ function holdsAddress($ip)
     return false;
 }
 
+/**
+ * Asks the main server to do a command, when this is a storage node install.
+ *
+ * #2987, ADR 0060. A storage node has no right to write its own record in
+ * nfsGroupMembers, so its installer asks the main server, which checks the
+ * proof and the source address (service/noderegister.php). The main server
+ * itself writes the database directly, as it always did: null is returned and
+ * the caller writes.
+ *
+ * A 404 from the main server also returns null. That main server is older
+ * than this node and has no endpoint, so the node writes the database
+ * directly, as it did before. This fallback is for one release, while masters
+ * update before their nodes (#2987). Any other answer is final: a refusal
+ * never falls back to the direct write, and the failure is reported.
+ *
+ * @param string $command newNode, nodePass or nodeIp.
+ * @param array  $fields  The fields the command sends.
+ *
+ * @return array{0: int, 1: string}|null HTTP-like status and reason, or null
+ *                                       when the caller writes directly.
+ */
+function askMaster($command, array $fields)
+{
+    if (!NodeRegisterClient::applies()) {
+        return null;
+    }
+    return NodeRegisterClient::call($command, $fields);
+}
+
 $ip = $stripped['ip'] ?? '';
 $user = $stripped['user'] ?? '';
 $pass = $stripped['pass'] ?? '';
 if ('newNode' === $command) {
-    $result = registerNewNode($stripped);
+    $result = askMaster('newNode', $stripped) ?? registerNewNode($stripped);
 } elseif ('nodePass' === $command) {
-    $result = updateNodeCredentials($ip, $user, $pass);
+    $result = askMaster('nodePass', ['ip' => $ip, 'user' => $user, 'pass' => $pass])
+        ?? updateNodeCredentials($ip, $user, $pass);
 } elseif ('nodeIp' === $command) {
-    $result = moveNodeAddress(
+    $result = askMaster(
+        'nodeIp',
+        [
+            'oldip' => $stripped['oldip'] ?? '',
+            'ip' => $ip,
+            'interface' => $stripped['interface'] ?? '',
+        ]
+    ) ?? moveNodeAddress(
         $stripped['oldip'] ?? '',
         $ip,
         $stripped['interface'] ?? '',

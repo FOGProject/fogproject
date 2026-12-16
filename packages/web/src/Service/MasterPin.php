@@ -102,8 +102,14 @@ class MasterPin extends FOGBase
                 return FosTlsPin::localPin($url);
             },
             // One column, not a StorageNode save(): the record's other
-            // fields are the admin's.
+            // fields are the admin's. A storage node has no right to write
+            // the table (#2987, ADR 0060), so it reports the pin to the main
+            // server, which checks that the record is one of its own.
             'write' => function (int $id, string $pin): void {
+                if (FOGService::onStorageNodeInstall()) {
+                    (new ApiArchiveWrites([$id]))->pin($id, $pin);
+                    return;
+                }
                 self::$DB->link()->prepare(
                     'UPDATE `nfsGroupMembers` SET `ngmTlsPin` = ? WHERE `ngmID` = ?'
                 )->execute([$pin, $id]);

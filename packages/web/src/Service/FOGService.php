@@ -245,6 +245,17 @@ abstract class FOGService extends FOGBase
             );
     }
     /**
+     * The public form of isStorageNodeInstall(), for a caller that is not a
+     * service (the maintenance script, MasterPin). It reads no setting when
+     * no database user is defined.
+     *
+     * @return bool
+     */
+    public static function onStorageNodeInstall()
+    {
+        return defined('DATABASE_USERNAME') && static::isStorageNodeInstall();
+    }
+    /**
      * Is this storage node the machine running the daemon?
      *
      * The node's address is resolved and matched against this machine's

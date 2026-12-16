@@ -394,6 +394,27 @@ class ApiArchiveWrites implements ArchiveWrites
     }
 
     /**
+     * Reports the pin of this machine's web key for one of its node records
+     * (#2987). Not part of ArchiveWrites: only a node needs it, and the main
+     * server writes the column itself (MasterPin).
+     *
+     * @param int    $id  The node record.
+     * @param string $pin The pin.
+     *
+     * @return bool true when the main server took it
+     */
+    public function pin($id, $pin)
+    {
+        try {
+            $result = $this->_now(['op' => 'pin', 'id' => (int)$id, 'pin' => (string)$pin]);
+        } catch (\RuntimeException $e) {
+            // Logged by _send(). The next cycle derives the pin again.
+            return false;
+        }
+        return !empty($result['ok']);
+    }
+
+    /**
      * {@inheritdoc}
      */
     public function failOrphans($message)
