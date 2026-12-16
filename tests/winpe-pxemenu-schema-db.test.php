@@ -115,7 +115,9 @@ $parent = $col('winpeMedia', 'wpmID');
 $t->check(
     'pxeWinpeID is int(11), nullable, no default',
     is_array($mine) && 'int(11)' === $mine['COLUMN_TYPE'] && 'YES' === $mine['IS_NULLABLE']
-    && null === $mine['COLUMN_DEFAULT']
+    // MySQL reports a NULL default as SQL NULL, MariaDB (10.2.7 and later)
+    // as the string 'NULL'.
+    && (null === $mine['COLUMN_DEFAULT'] || 'NULL' === $mine['COLUMN_DEFAULT'])
 );
 $t->check(
     'pxeWinpeID has the type of winpeMedia.wpmID',
