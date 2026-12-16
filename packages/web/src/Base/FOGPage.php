@@ -6643,6 +6643,33 @@ abstract class FOGPage extends FOGBase
                             );
                         }
                     }
+                    /*
+                     * A storage node row with no password (scorecard row 74).
+                     *
+                     * The export leaves the FTP password out, and an import
+                     * only ever adds a node. A new node with no password is
+                     * what StorageNode::targetChangeRefusal() refuses for an
+                     * edit: the address is new and no password came with
+                     * it. The row fails with its own message; the other rows
+                     * import. Checked against a blank node, so in effect a
+                     * row with an address and no password; a row with no
+                     * address already fails on its required fields. Fully
+                     * qualified, so the use block stays as it is on every
+                     * branch this applies to.
+                     */
+                    if ($Item instanceof \FOG\Items\StorageNode
+                        && null !== (new \FOG\Items\StorageNode())->targetChangeRefusal(
+                            '' === trim((string)$Item->get('pass')),
+                            $Item->get('ip'),
+                            $Item->get('user'),
+                            $Item->get('sshport'),
+                            $Item->get('ftpport')
+                        )
+                    ) {
+                        throw new \Exception(
+                            _('No password in this row. An export leaves it out; add the node password in the pass column.')
+                        );
+                    }
                     if ($isHost) {
                         $Item->addPriMAC($primac);
                         // An extra MAC another host owns fails the row, as an
