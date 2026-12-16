@@ -310,16 +310,8 @@ class Snapins extends FOGBase
         if (null !== $hooked) {
             $candidates[(int)$hooked->get('id')] = $hooked;
         } else {
-            $ids = array_intersect(
-                array_map('intval', $io['siteNodeIDs']($ip)),
-                array_map('intval', $io['groupNodeIDs']($Snapin))
-            );
-            foreach ($ids as $id) {
-                $node = $io['node']((int)$id);
-                if (null !== $node) {
-                    $candidates[(int)$id] = $node;
-                }
-            }
+            // The one site-node rule, shared with the legacy paths.
+            $candidates = self::siteNodes($Snapin, $ip, $io);
         }
         ksort($candidates);
         $pick = null;
@@ -355,6 +347,40 @@ class Snapins extends FOGBase
                 $secret
             ),
         ];
+    }
+
+    /**
+     * The site nodes of an address that serve one snapin: the nodes of the
+     * address's scope that are enabled in one of the snapin's storage groups
+     * and valid, ascending by id. One rule, so source(), the legacy client
+     * path and _node() cannot drift apart. A node outside the snapin's groups
+     * holds no copy of the file, so it never counts.
+     *
+     * @param Snapin $Snapin the snapin
+     * @param string $ip     the agent's address
+     * @param array  $io     seams: siteNodeIDs, groupNodeIDs, node
+     *
+     * @return array<int, StorageNode> node id to node
+     */
+    public static function siteNodes(
+        Snapin $Snapin,
+        string $ip,
+        array $io = []
+    ): array {
+        $io += self::_sourceIo();
+        $nodes = [];
+        $ids = array_intersect(
+            array_map('intval', $io['siteNodeIDs']($ip)),
+            array_map('intval', $io['groupNodeIDs']($Snapin))
+        );
+        foreach ($ids as $id) {
+            $node = $io['node']((int)$id);
+            if (null !== $node) {
+                $nodes[(int)$id] = $node;
+            }
+        }
+        ksort($nodes);
+        return $nodes;
     }
 
     /**
@@ -529,7 +555,11 @@ class Snapins extends FOGBase
      */
     public static function openStream(Host $Host, Snapin $Snapin)
     {
-        $StorageNode = self::_node($Host, $Snapin);
+        $StorageNode = self::_node(
+            $Host,
+            $Snapin,
+            (string)self::$remoteaddr
+        );
         $path = sprintf('/%s', trim((string)$StorageNode->get('snapinpath'), '/'));
         $file = (string)$Snapin->get('file');
         $filepath = sprintf('%s/%s', $path, $file);
@@ -930,19 +960,33 @@ class Snapins extends FOGBase
 
     /**
      * The node that serves this snapin to this host: a hook's choice, else
-     * the master of the snapin's storage group.
+     * the lowest-id site node of the host's address that is THIS machine,
+     * else the master of the snapin's storage group.
+     *
+     * This runs on the web tier that streams the bytes, so a site node on
+     * another machine would send them across the WAN twice (node to here, here
+     * to the client). A site node is taken only when it is this machine: that
+     * is the node the legacy client was sent to by SnapinClient.
      *
      * @param Host   $Host   the principal
      * @param Snapin $Snapin the snapin
+     * @param string $ip     the caller's address; '' skips the site node
+     * @param array  $io     seams: hook (event, args, key), siteNodeIDs,
+     *                       groupNodeIDs, node, isLocal
      *
      * @throws \RuntimeException 503 when there is none
      *
      * @return StorageNode
      */
-    private static function _node(Host $Host, Snapin $Snapin)
-    {
+    private static function _node(
+        Host $Host,
+        Snapin $Snapin,
+        string $ip = '',
+        array $io = []
+    ) {
+        $io += ['hook' => [self::class, '_hooked']] + self::_sourceIo();
         $HostName = (string)$Host->get('name');
-        $StorageGroup = self::_hooked(
+        $StorageGroup = $io['hook'](
             'SNAPIN_GROUP',
             [
                 'Host' => &$Host,
@@ -952,7 +996,7 @@ class Snapins extends FOGBase
             ],
             'StorageGroup'
         );
-        $StorageNode = self::_hooked(
+        $StorageNode = $io['hook'](
             'SNAPIN_NODE',
             [
                 'Host' => &$Host,
@@ -961,6 +1005,18 @@ class Snapins extends FOGBase
             ],
             'StorageNode'
         );
+        $hookAnswered = ($StorageGroup instanceof StorageGroup
+            && $StorageGroup->isValid())
+            || ($StorageNode instanceof StorageNode && $StorageNode->isValid());
+        if (!$hookAnswered && '' !== $ip) {
+            // No hook chose: a site node on this machine beats the master.
+            foreach (self::siteNodes($Snapin, $ip, $io) as $siteNode) {
+                $nodeIP = trim((string)$siteNode->get('ip'));
+                if ('' !== $nodeIP && $io['isLocal']($nodeIP)) {
+                    return $siteNode;
+                }
+            }
+        }
         if (!($StorageGroup instanceof StorageGroup && $StorageGroup->isValid())) {
             $StorageGroup = $Snapin->getStorageGroup();
             if (!$StorageGroup->isValid()) {
