@@ -66,6 +66,82 @@ final class SiteBootFiles
     }
 
     /**
+     * The WinPE media pick (#2914): records the call and answers what the
+     * scenario's sbfWinpePick says, [nodeID, base].
+     *
+     * @param string $ip     the client address
+     * @param string $scheme http or https
+     * @param int    $id     the winpeMedia id
+     * @param array  $io     the seams the menu hands over
+     *
+     * @return array|null
+     */
+    public static function pickWinpe(string $ip, string $scheme, int $id, array $io = []): ?array
+    {
+        $scenario = json_decode((string)$GLOBALS['argv'][1], true);
+        // The menu's scope seam, as the real selector calls it, so the log
+        // shows how many times the scopes were read by now.
+        $io['scope']($ip);
+        if (!empty($scenario['sbfLog'])) {
+            file_put_contents(
+                $scenario['sbfLog'],
+                json_encode([
+                    'ip' => $ip,
+                    'scheme' => $scheme,
+                    'winpe' => $id,
+                    'scopeReads' => \FOG\NetworkScopeManager::$allReads,
+                ]) . "\n",
+                FILE_APPEND
+            );
+        }
+        if (empty($scenario['sbfWinpePick'])) {
+            return null;
+        }
+        return [
+            'nodeID' => (int)$scenario['sbfWinpePick'][0],
+            'base' => (string)$scenario['sbfWinpePick'][1],
+        ];
+    }
+
+    /**
+     * The WinPE file name, as the real builder writes it. The real one has
+     * its own check in tests/site-boot-files-winpe-name.test.php.
+     *
+     * @param int    $id  the winpeMedia id
+     * @param string $key bcd, sdi or wim
+     *
+     * @return string
+     */
+    public static function winpeFileName(int $id, string $key): string
+    {
+        return 'winpe/' . $id . '/' . \FOG\Util\WinpeStore::FILENAMES[$key];
+    }
+
+    /**
+     * The URL path of a WinPE file name: its characters need no encoding.
+     *
+     * @param mixed $name the file name
+     *
+     * @return string|null
+     */
+    public static function urlPath($name): ?string
+    {
+        return is_string($name) ? $name : null;
+    }
+
+    /**
+     * Splits a WinPE file name. Never reached by a menu.
+     *
+     * @param mixed $name the file name
+     *
+     * @return array|null
+     */
+    public static function winpeName($name): ?array
+    {
+        return self::_unreachable();
+    }
+
+    /**
      * The per-boot log line, as the real class writes it. The real helper
      * has its own check in tests/site-boot-files-pick.test.php.
      *

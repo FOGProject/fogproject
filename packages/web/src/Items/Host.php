@@ -529,11 +529,17 @@ class Host extends FOGController
             return false;
         }
         if (array_key_exists('mac', $this->data)) {
-            (new MACAddressAssociation())
+            // A failed primary MAC write is a failed save, as the host row's
+            // is above: a caller must not report a host with no primary MAC
+            // as registered (#2968). The host row itself stays written.
+            $primarySaved = (new MACAddressAssociation())
                 ->set('mac', $this->get('mac'))
                 ->set('primary', '1')
                 ->set('hostID', $this->get('id'))
                 ->save();
+            if (!$primarySaved) {
+                return false;
+            }
         }
         if (array_key_exists('powermanagementtasks', $this->data)) {
             $find = ['hostID' => $this->get('id')];

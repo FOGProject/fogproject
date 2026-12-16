@@ -44,6 +44,7 @@ use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
+use FOG\Util\WinpeStore;
 
 /**
  * iPXE boot menu for the FOG PXE system
@@ -79,6 +80,18 @@ class IpxeBootMenu extends BootMenuBase
      * @var string
      */
     private $_kernelFetch = '';
+    /**
+     * The scope and node seams of the WinPE node pick, memoized per request.
+     *
+     * @var array|null
+     */
+    private $_winpeIo = null;
+    /**
+     * WinPE media id => the node pick (an array or null), once made.
+     *
+     * @var array
+     */
+    private $_winpePicks = [];
     /**
      * The two-command init fetch (the node first, this server as the
      * fallback), or '' when the init comes from this server. Kept apart from
@@ -3865,16 +3878,29 @@ class IpxeBootMenu extends BootMenuBase
         $winpeID = (int)($option->winpeID ?? 0);
         if ($winpeID > 0) {
             $base = "$this->_booturl/ipxe/winpe/$winpeID";
-            return self::fastmerge(
-                $Send,
-                [
-                    "kernel $this->_booturl/ipxe/wimboot",
-                    "initrd $base/bcd BCD",
-                    "initrd $base/boot.sdi boot.sdi",
-                    "initrd $base/boot.wim boot.wim",
-                    'boot || goto MENU',
-                ]
-            );
+            $site = $this->_winpeSite($winpeID);
+            $lines = ["kernel $this->_booturl/ipxe/wimboot"];
+            // A site node that the master proved holds all three files
+            // serves them first (#2914). The master URL is the fallback
+            // when the node does not answer, like the kernel and init
+            // lines. wimboot itself stays on the master.
+            foreach (['bcd' => 'BCD', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
+                $master = "$base/" . WinpeStore::FILENAMES[$key];
+                if (null === $site) {
+                    $lines[] = "initrd $master $name";
+                    continue;
+                }
+                $lines[] = sprintf(
+                    'initrd --timeout 10000 %s%s %s || initrd %s %s',
+                    $site['base'],
+                    SiteBootFiles::urlPath(SiteBootFiles::winpeFileName($winpeID, $key)),
+                    $name,
+                    $master,
+                    $name
+                );
+            }
+            $lines[] = 'boot || goto MENU';
+            return self::fastmerge($Send, $lines);
         }
         $params = array_filter(
             array_map(
@@ -4329,6 +4355,57 @@ class IpxeBootMenu extends BootMenuBase
                 }
             )
         );
+    }
+    /**
+     * The site node that serves one WinPE media to this client, or null.
+     *
+     * The scope and node lookups run once per request, whatever the number
+     * of WinPE entries, and each media is picked once.
+     *
+     * @param int $id the winpeMedia id
+     *
+     * @return array|null nodeID and base
+     */
+    private function _winpeSite($id)
+    {
+        if (array_key_exists($id, $this->_winpePicks)) {
+            return $this->_winpePicks[$id];
+        }
+        if (null === $this->_winpeIo) {
+            $scope = null;
+            $nodes = null;
+            $this->_winpeIo = [
+                // A pinned host's scope decides, as for the boot files
+                // (#2959); no host or an invalid one uses the address.
+                'scope' => function ($ip, ?Host $Host = null) use (&$scope) {
+                    if (null === $scope) {
+                        $scope = [NetworkScopes::scopeForHost(
+                            $Host,
+                            $ip,
+                            (new NetworkScopeManager())->all()
+                        )];
+                    }
+                    return $scope[0];
+                },
+                'siteNodes' => function ($ip, ?Host $Host = null) use (&$nodes) {
+                    if (null === $nodes) {
+                        $nodes = NetworkScopes::siteNodesForHost($Host, $ip);
+                    }
+                    return $nodes;
+                },
+            ];
+        }
+        $pick = SiteBootFiles::pickWinpe(
+            (string)self::$remoteaddr,
+            SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
+            (int)$id,
+            $this->_winpeIo,
+            self::$Host
+        );
+        if (null !== $pick) {
+            SiteBootFiles::logPick($pick, (string)self::$remoteaddr);
+        }
+        return $this->_winpePicks[$id] = $pick;
     }
     /**
      * Whether a WinPE media row exists and holds all three files.

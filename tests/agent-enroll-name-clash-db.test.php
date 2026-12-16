@@ -137,4 +137,27 @@ $t->check('retry: the next poll answers pending (got: ' . $answer . ')', 0 === s
 $next = $hostByName('race-agent-1');
 $t->check('retry: a pending host named race-agent-1 exists', false !== $next && 1 === (int)$next['hostPending']);
 
+// The primary MAC row fails to store (#2968): a trigger refuses it. The host
+// row is written; Host::save() reports the failure and no enrollment binds.
+list($poll, $fp) = $client('nomac-agent', '02:00:00:00:48:e1');
+$pdo->exec(
+    'CREATE TRIGGER `fog_test_refuse_primary` BEFORE INSERT ON `hostMAC` FOR EACH ROW '
+    . "BEGIN IF NEW.`hmPrimary` = 1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+);
+$answer = $poll();
+$direct = (new \FOG\Items\Host())
+    ->set('name', 'nomac-direct')
+    ->set('description', '')
+    ->addPriMAC('02:00:00:00:48:e2')
+    ->plainInsert()
+    ->save();
+$pdo->exec('DROP TRIGGER `fog_test_refuse_primary`');
+$t->check('primary MAC fails: Host::save() returns false', false === $direct);
+$t->check(
+    'primary MAC fails: enrollment answers 409 enrollment_host_save_failed (got: ' . $answer . ')',
+    '409 enrollment_host_save_failed' === $answer
+);
+$t->check('primary MAC fails: no enrollment row was stored', 0 === $enrollRows($fp));
+$t->check('primary MAC fails: no MAC-less pending host is left behind', false === $hostByName('nomac-agent'));
+
 $t->finish();

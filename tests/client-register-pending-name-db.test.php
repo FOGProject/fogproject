@@ -154,6 +154,25 @@ namespace {
             return ['error' => 'threw: ' . $e->getMessage()];
         }
     };
+    // The audit rows written since the last call (#2954).
+    $auditSeen = 0;
+    $audit = static function () use ($pdo, &$auditSeen) {
+        $rows = $pdo->query(
+            'SELECT `alID`, `alType`, `alAuthSource`, `alSubjectID`, `alOutcome`, `alAffectedCount`'
+            . ' FROM `auditLog` WHERE `alID` > ' . (int)$auditSeen . ' ORDER BY `alID`'
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $auditSeen = max($auditSeen, (int)$r['alID']);
+        }
+
+        return array_map(static function ($r) {
+            return [
+                (string)$r['alType'], (string)$r['alAuthSource'], (int)$r['alSubjectID'],
+                (string)$r['alOutcome'], (int)$r['alAffectedCount'],
+            ];
+        }, $rows);
+    };
+    $audit();
     $tooMany = ['error' => 'Too many MACs. Only allowed to have 1 additional macs.'];
 
     $p0 = '02:00:00:00:49:a0';
@@ -179,12 +198,18 @@ namespace {
     $sharedHost = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'Host');
     $sharedHost->setAccessible(true);
     $t->check('[A] the caller MAC does not find the host', !$sharedHost->getValue()->isValid());
+    $rows = $audit();
+    $t->check(
+        '[A] one audit row names the host and the MAC count (got ' . json_encode($rows) . ')',
+        [['host.pendingmac', 'anonymous', $P, 'allowed', 1]] === $rows
+    );
 
     // B. The next request is over the limit.
     $before = $macs();
     $payload = $register('pendvic', [$x2]);
     $t->check('[B] over the limit is refused (got ' . json_encode($payload) . ')', $tooMany === $payload);
     $t->check('[B] the MAC is stored nowhere', [] === $mac($x2) && $before === $macs());
+    $t->check('[B] a refused request writes no audit row', [] === $audit());
 
     // C. An approved host with one pending MAC is at the limit.
     $Q = $addHost('apprq', $q0, 0, 'approved');
@@ -207,6 +232,11 @@ namespace {
         '[D] its first MAC is primary and the other confirmed',
         [[$newID, $n1, 1, 0]] === $mac($n1) && [[$newID, $n2, 0, 0]] === $mac($n2)
     );
+    $rows = $audit();
+    $t->check(
+        '[D] one audit row names the new host (got ' . json_encode($rows) . ')',
+        [['host.register', 'anonymous', $newID, 'allowed', 0]] === $rows
+    );
 
     // E. Control: the retry finds the host by its MAC and has nothing new.
     $hostsBefore = $hosts();
@@ -214,6 +244,44 @@ namespace {
     $payload = $register('freepc', [$n1, $n2]);
     $t->check('[E] the retry answers ig (got ' . json_encode($payload) . ')', ['error' => 'ig'] === $payload);
     $t->check('[E] nothing changes', $hostsBefore === $hosts() && $before === $macs());
+    $t->check('[E] a request that writes nothing writes no audit row', [] === $audit());
+
+    // F. The pending MAC insert fails: the audit row says so (#2954). A
+    // trigger refuses any pending hostMAC row.
+    $F = $addHost('trigvic', '02:00:00:00:49:d0', 0, 'approved');
+    $pdo->exec(
+        'CREATE TRIGGER `fog_test_refuse_pending` BEFORE INSERT ON `hostMAC` FOR EACH ROW '
+        . "BEGIN IF NEW.`hmPending` = 1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+    );
+    $payload = $register('trigvic', ['02:00:00:00:49:d1']);
+    $pdo->exec('DROP TRIGGER `fog_test_refuse_pending`');
+    $rows = $audit();
+    $t->check(
+        '[F] a failed pending insert is not answered complete (got ' . json_encode($payload) . ')',
+        ['complete' => true] !== $payload
+    );
+    $t->check(
+        '[F] its audit row is marked failed (got ' . json_encode($rows) . ')',
+        [['host.pendingmac', 'anonymous', $F, 'failed', 1]] === $rows
+    );
+
+    // G. The new host's primary MAC fails to store (#2968): not complete,
+    // and the audit row says the save failed.
+    $pdo->exec(
+        'CREATE TRIGGER `fog_test_refuse_primary` BEFORE INSERT ON `hostMAC` FOR EACH ROW '
+        . "BEGIN IF NEW.`hmPrimary` = 1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+    );
+    $payload = $register('nomacpc', ['02:00:00:00:49:e1']);
+    $pdo->exec('DROP TRIGGER `fog_test_refuse_primary`');
+    $rows = $audit();
+    $t->check(
+        '[G] a host with no primary MAC is not answered complete (got ' . json_encode($payload) . ')',
+        ['error' => 'db'] === $payload
+    );
+    $t->check(
+        '[G] its audit row is marked failed (got ' . json_encode($rows) . ')',
+        1 === count($rows) && 'host.register' === $rows[0][0] && 'failed' === $rows[0][3]
+    );
 
     $t->finish();
 }

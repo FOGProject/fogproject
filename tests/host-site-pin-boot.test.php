@@ -532,6 +532,27 @@ $t->check(
     null === SiteBootFiles::pick('172.30.0.9', 'http', ['bzImage', 'init.xz'], $old, $bootHost)
 );
 
+// --- WinPE media from site nodes follows the pin too (#2914 + #2959) ------
+$scopeSeen->reset();
+$nodesSeen->reset();
+$t->check(
+    'SiteBootFiles::pickWinpe: the scope seam gets the host, and its switch (off) decides',
+    null === SiteBootFiles::pickWinpe('172.30.0.9', 'http', 5, $io, $bootHost)
+        && [$bootHost] === $scopeSeen->all() && [] === $nodesSeen->all()
+);
+SiteBootFiles::pickWinpe('172.30.0.9', 'http', 5, $on, $bootHost);
+$t->check(
+    'SiteBootFiles::pickWinpe: with the switch on, the nodes seam gets the host',
+    [$bootHost] === $nodesSeen->all()
+);
+$winpeCall = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
+$t->check(
+    'IpxeBootMenu passes the host to pickWinpe, and its seams use the host-aware rule',
+    1 === preg_match('/\$this->_winpeIo,\s*self::\$Host\s*\)/', $winpeCall)
+        && false !== strpos($winpeCall, 'NetworkScopes::scopeForHost(')
+        && false !== strpos($winpeCall, 'NetworkScopes::siteNodesForHost($Host, $ip)')
+);
+
 // --- D3: the firmware cache node follows the pin --------------------------
 $fwTask = new class (TaskType::FIRMWARE_UPDATE) {
     private $_type;

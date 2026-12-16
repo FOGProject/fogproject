@@ -20,6 +20,7 @@ use FOG\Items\Host;
 use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Service\AgentReleaseSync;
+use FOG\Util\WinpeStore;
 
 /**
  * Picks a site storage node for the boot files of one client.
@@ -79,6 +80,69 @@ final class SiteBootFiles extends FOGBase
         return is_string($name)
             && 1 === preg_match(self::NAME, $name)
             && false === strpos($name, '..');
+    }
+
+    /**
+     * A WinPE media file name (#2914, ADR 0058 D11): the one name with a
+     * slash. winpe/<id>/<file>, where the file is one of the three fixed
+     * names. winpeName() and winpeFileName() are the only code that reads or
+     * builds it.
+     */
+    const WINPE_NAME = '#^winpe/([1-9][0-9]{0,9})/(bcd|boot\.sdi|boot\.wim)$#D';
+
+    /**
+     * Splits a WinPE media file name.
+     *
+     * @param mixed $name the file name
+     *
+     * @return array|null [id, key] with the WinpeStore key (bcd, sdi, wim),
+     *                    or null for any other text
+     */
+    public static function winpeName($name): ?array
+    {
+        if (!is_string($name) || 1 !== preg_match(self::WINPE_NAME, $name, $m)) {
+            return null;
+        }
+        $id = (int)$m[1];
+        if ($id > 2147483647) {
+            return null;
+        }
+        $key = array_search($m[2], WinpeStore::FILENAMES, true);
+        return false === $key ? null : [$id, (string)$key];
+    }
+
+    /**
+     * The one builder of a WinPE media file name.
+     *
+     * @param int    $id  the winpeMedia id
+     * @param string $key the WinpeStore key (bcd, sdi, wim)
+     *
+     * @throws \InvalidArgumentException for an id or key that has no name
+     *
+     * @return string
+     */
+    public static function winpeFileName(int $id, string $key): string
+    {
+        if ($id < 1 || $id > 2147483647 || !isset(WinpeStore::FILENAMES[$key])) {
+            throw new \InvalidArgumentException('Not a WinPE media file');
+        }
+        return 'winpe/' . $id . '/' . WinpeStore::FILENAMES[$key];
+    }
+
+    /**
+     * The URL path of a file name: each segment encoded, the slashes kept.
+     * Only a name that validName() or winpeName() accepts has one.
+     *
+     * @param mixed $name the file name
+     *
+     * @return string|null null for a name neither rule accepts
+     */
+    public static function urlPath($name): ?string
+    {
+        if (!self::validName($name) && null === self::winpeName($name)) {
+            return null;
+        }
+        return implode('/', array_map('rawurlencode', explode('/', $name)));
     }
 
     /**
@@ -166,32 +230,11 @@ final class SiteBootFiles extends FOGBase
             if ([] === $names) {
                 return null;
             }
-            $family = self::_family($ip);
-            if (null === $family) {
+            $found = self::_candidates($ip, $scheme, $io, $Host);
+            if (null === $found) {
                 return null;
             }
-            $scope = $io['scope']($ip, $Host);
-            if (!is_array($scope) || 1 !== (int)($scope['bootFiles'] ?? 0)) {
-                return null;
-            }
-            $nodes = (array)$io['siteNodes']($ip, $Host);
-            ksort($nodes);
-            $candidates = [];
-            $pins = [];
-            foreach ($nodes as $id => $Node) {
-                $host = trim((string)$Node->get('ip'));
-                if (!self::_usable(self::_info($Node), $host, $family, $scheme)
-                    || $io['isLocal']($host)
-                    || null === self::nodeBase($scheme, $host, (string)$Node->get('webroot'))
-                ) {
-                    continue;
-                }
-                $candidates[(int)$id] = $Node;
-                $pins[(int)$id] = self::normalizePin($Node->get('tlsPin'));
-            }
-            if ([] === $candidates) {
-                return null;
-            }
+            list($candidates, $pins) = $found;
             // The master's own files must still be the ones its checksums
             // describe, or a Kernel Update is in flight.
             if (!$io['masterStatOk']($names)) {
@@ -200,35 +243,154 @@ final class SiteBootFiles extends FOGBase
             $window = (int)$io['window']();
             $rows = (array)$io['held'](array_keys($candidates), $names);
             $ready = self::_ready($rows, $names, $scheme, $window, $pins);
-            $best = null;
-            $bestLoad = 0.0;
-            foreach ($candidates as $id => $Node) {
-                if (empty($ready[$id])) {
-                    continue;
-                }
-                $load = (float)$io['load']($Node);
-                // Ids ascend, so a strict comparison keeps the lowest id on
-                // a tie.
-                if (null === $best || $load < $bestLoad) {
-                    $best = $id;
-                    $bestLoad = $load;
-                }
-            }
-            if (null === $best) {
-                return null;
-            }
-            $base = self::nodeBase(
-                $scheme,
-                trim((string)$candidates[$best]->get('ip')),
-                (string)$candidates[$best]->get('webroot')
-            );
-            return null === $base ? null : ['nodeID' => $best, 'base' => $base];
+            return self::_lightest($candidates, $ready, $scheme, $io);
         } catch (\Throwable $e) {
             // An answer that cannot be built sends no node: the client uses
             // the master, as it always did.
             $io['log']('SiteBootFiles: no site node, ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * The node that serves the three files of one WinPE media (#2914).
+     *
+     * The same usability, pin, age and freshness rules as pick() (the same
+     * helpers). The held rows join winpeMedia, so a row counts only when the
+     * node served the media's current hash. A node qualifies only when all
+     * three files are proven for the scheme. The master's own files are not
+     * stat-checked: winpeMedia holds no mtime, and an edit empties the
+     * hashes, so a media in flight has no ready node.
+     *
+     * Seams ($io) as for pick(), except the held rows come from `heldWinpe`
+     * fn(int[] $nodeIDs, int $id): array, rows as held()'s with `master` the
+     * media's current hash of that file ('' when empty).
+     *
+     * @param string $ip     the client address (REMOTE_ADDR)
+     * @param string $scheme http or https, the scheme of this boot
+     * @param int    $id     the winpeMedia id
+     * @param array  $io     seams that replace the defaults
+     * @param Host|null $Host the host when known: its pinned scope decides,
+     *                        as for pick() (#2959)
+     *
+     * @return array|null nodeID and base, or null to stay on the master
+     */
+    public static function pickWinpe(
+        string $ip,
+        string $scheme,
+        int $id,
+        array $io = [],
+        ?Host $Host = null
+    ): ?array {
+        $io += self::_io();
+        $io['held'] = $io['heldWinpe'] ?? function (array $nodeIDs, int $id): array {
+            return self::_heldWinpeRows($nodeIDs, $id);
+        };
+        try {
+            if (('http' !== $scheme && 'https' !== $scheme) || '' === trim($ip)) {
+                return null;
+            }
+            $names = [];
+            foreach (WinpeStore::KEYS as $key) {
+                $names[] = self::winpeFileName($id, $key);
+            }
+            $found = self::_candidates($ip, $scheme, $io, $Host);
+            if (null === $found) {
+                return null;
+            }
+            list($candidates, $pins) = $found;
+            $rows = (array)$io['held'](array_keys($candidates), $id);
+            $ready = self::_ready(
+                $rows,
+                $names,
+                $scheme,
+                (int)$io['window'](),
+                $pins
+            );
+            return self::_lightest($candidates, $ready, $scheme, $io);
+        } catch (\Throwable $e) {
+            $io['log']('SiteBootFiles: no site node, ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * The nodes of the client's scope that may serve this scheme.
+     *
+     * @param string $ip     the client address
+     * @param string $scheme http or https
+     * @param array  $io     the seams
+     *
+     * @return array|null [candidates by id, pins by id], or null for none
+     */
+    private static function _candidates(
+        string $ip,
+        string $scheme,
+        array $io,
+        ?Host $Host = null
+    ): ?array {
+        $family = self::_family($ip);
+        if (null === $family) {
+            return null;
+        }
+        // A pinned host's scope decides the switch and the nodes (#2959).
+        $scope = $io['scope']($ip, $Host);
+        if (!is_array($scope) || 1 !== (int)($scope['bootFiles'] ?? 0)) {
+            return null;
+        }
+        $nodes = (array)$io['siteNodes']($ip, $Host);
+        ksort($nodes);
+        $candidates = [];
+        $pins = [];
+        foreach ($nodes as $id => $Node) {
+            $host = trim((string)$Node->get('ip'));
+            if (!self::_usable(self::_info($Node), $host, $family, $scheme)
+                || $io['isLocal']($host)
+                || null === self::nodeBase($scheme, $host, (string)$Node->get('webroot'))
+            ) {
+                continue;
+            }
+            $candidates[(int)$id] = $Node;
+            $pins[(int)$id] = self::normalizePin($Node->get('tlsPin'));
+        }
+        return [] === $candidates ? null : [$candidates, $pins];
+    }
+
+    /**
+     * The ready candidate with the lowest load.
+     *
+     * @param array  $candidates node id => node
+     * @param array  $ready      _ready() output
+     * @param string $scheme     http or https
+     * @param array  $io         the seams
+     *
+     * @return array|null nodeID and base
+     */
+    private static function _lightest(array $candidates, array $ready, string $scheme, array $io): ?array
+    {
+        $best = null;
+        $bestLoad = 0.0;
+        foreach ($candidates as $id => $Node) {
+            if (empty($ready[$id])) {
+                continue;
+            }
+            $load = (float)$io['load']($Node);
+            // Ids ascend, so a strict comparison keeps the lowest id on
+            // a tie.
+            if (null === $best || $load < $bestLoad) {
+                $best = $id;
+                $bestLoad = $load;
+            }
+        }
+        if (null === $best) {
+            return null;
+        }
+        $base = self::nodeBase(
+            $scheme,
+            trim((string)$candidates[$best]->get('ip')),
+            (string)$candidates[$best]->get('webroot')
+        );
+        return null === $base ? null : ['nodeID' => $best, 'base' => $base];
     }
 
     /**
@@ -716,6 +878,52 @@ final class SiteBootFiles extends FOGBase
             . 'FROM `bootFileNodes` n JOIN `bootFile` f ON f.`bfName` = n.`bfnName` '
             . 'WHERE n.`bfnNodeID` IN (' . implode(',', $nodeMarks) . ') '
             . 'AND n.`bfnName` IN (' . implode(',', $nameMarks) . ')',
+            [],
+            $params
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows) || !empty(self::$DB->error)) {
+            throw new \RuntimeException(_('A database read failed'));
+        }
+        return $rows;
+    }
+
+    /**
+     * The bootFileNodes rows of some nodes for the three files of one WinPE
+     * media, with the media's current hash of each file and the age of the
+     * check by the database clock.
+     *
+     * @param int[] $nodeIDs the node ids
+     * @param int   $id      the winpeMedia id
+     *
+     * @throws \RuntimeException when the read failed
+     *
+     * @return array
+     */
+    private static function _heldWinpeRows(array $nodeIDs, int $id): array
+    {
+        $params = [];
+        $nodeMarks = self::_inList(':n', $nodeIDs, $params, true);
+        if ([] === $nodeMarks) {
+            return [];
+        }
+        $params[':id'] = $id;
+        // A named placeholder is used once, so each name has two.
+        foreach (['bcd' => 'b', 'sdi' => 's', 'wim' => 'w'] as $key => $mark) {
+            $params[':n' . $mark] = self::winpeFileName($id, $key);
+            $params[':i' . $mark] = self::winpeFileName($id, $key);
+        }
+        $rows = self::$DB->query(
+            'SELECT n.`bfnNodeID` AS `node`, n.`bfnName` AS `name`, '
+            . 'n.`bfnSHA256` AS `sha`, '
+            . 'CASE n.`bfnName` WHEN :nb THEN m.`wpmBcdSHA256` '
+            . 'WHEN :ns THEN m.`wpmSdiSHA256` '
+            . 'WHEN :nw THEN m.`wpmWimSHA256` ELSE \'\' END AS `master`, '
+            . 'n.`bfnHttp` AS `http`, n.`bfnHttps` AS `https`, '
+            . 'n.`bfnTlsPin` AS `pin`, '
+            . 'TIMESTAMPDIFF(SECOND, n.`bfnCheckedAt`, UTC_TIMESTAMP()) AS `age` '
+            . 'FROM `bootFileNodes` n JOIN `winpeMedia` m ON m.`wpmID` = :id '
+            . 'WHERE n.`bfnNodeID` IN (' . implode(',', $nodeMarks) . ') '
+            . 'AND n.`bfnName` IN (:ib, :is, :iw)',
             [],
             $params
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();

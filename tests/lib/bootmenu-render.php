@@ -405,6 +405,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkScopes.php';
 if (!class_exists('FOG\\Net\\SiteBootFiles', false)) {
     require_once dirname(__DIR__, 2) . '/packages/web/src/Net/SiteBootFiles.php';
 }
+// The WinPE file names of SiteBootFiles::winpeName() and a WinPE entry's
+// initrd lines (#2914).
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/WinpeStore.php';
 \FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
 \FOG\NetworkScopeManager::$limits = (array)($scenario['menuLimits'] ?? []);
 \FOG\NetworkScopeManager::$nodes = [];
