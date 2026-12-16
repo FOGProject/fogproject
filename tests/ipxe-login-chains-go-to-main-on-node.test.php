@@ -140,6 +140,14 @@ $pinItem = "echo -n Please enter the session PIN > \nread bootpin\nparams\nparam
     . "isset \${net1/mac} && param mac1 \${net1/mac} || goto bootme";
 $pn = implode("\n", $sc->invoke($m, item($pinItem), '', [':fog.pin']));
 $t->check('node: a boot PIN item goes to :bootlogin', false !== strpos($pn, 'goto bootlogin') && false === strpos($pn, 'goto bootme'));
+// A login written inline, and an item that passes the account itself.
+$inline = "login || goto MENU\nparams\nparam mac0 \${net0/mac}\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme";
+$il = implode("\n", $sc->invoke($m, item($inline), '', [':fog.custom']));
+$t->check('node: an inline `login ||` item goes to :bootlogin', false !== strpos($il, 'goto bootlogin') && false === strpos($il, 'goto bootme'));
+$acct = "read username\nread password\nparams\nparam username \${username}\nparam password \${password}\n"
+    . "isset \${net1/mac} && param mac1 \${net1/mac} || goto bootme";
+$ac = implode("\n", $sc->invoke($m, item($acct), '', [':fog.custom']));
+$t->check('node: an item that passes the account itself goes to :bootlogin', false !== strpos($ac, 'goto bootlogin') && false === strpos($ac, 'goto bootme'));
 $pl = implode("\n", $sc->invoke($m, item($plainItem), '', [':fog.custom']));
 $t->check('node: an item without a login still goes to :bootme', false !== strpos($pl, 'goto bootme') && false === strpos($pl, 'bootlogin'));
 $mb = new \ReflectionMethod(IpxeBootMenu::class, '_menuBootme');
@@ -164,6 +172,17 @@ $lg = implode("\n", $sc->invoke(newNodeMenu(), item($loginItem), '', [':fog.cust
 $t->check('main: an item with a login still goes to :bootme', false !== strpos($lg, 'goto bootme') && false === strpos($lg, 'bootlogin'));
 $tail = implode("\n", $mb->invoke(newNodeMenu()));
 $t->check('main: no :bootlogin label is emitted', false === strpos($tail, 'bootlogin') && false !== strpos($tail, LOCAL));
+// A plugin hook (Location) moved the web server to a node: the second hop
+// of a login flow rendered by the main server must not land on that node.
+$moved = newNodeMenu();
+$mv = new \ReflectionProperty(IpxeBootMenu::class, '_hookMovedWeb');
+$mv->setAccessible(true);
+$mv->setValue($moved, true);
+$bc = new \ReflectionMethod(IpxeBootMenu::class, '_bootChain');
+$bc->setAccessible(true);
+$t->check('main, hook moved the web server: a login chain goes to ${boot-url}', MAIN === $bc->invoke($moved, true));
+$t->check('main, hook moved the web server: a plain chain stays where the hook put it', false !== strpos($bc->invoke($moved, false), NODE_URL));
+$t->check('main, no hook: a login chain is unchanged', LOCAL === $bc->invoke(newNodeMenu(), true));
 
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');

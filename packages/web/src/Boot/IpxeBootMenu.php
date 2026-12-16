@@ -126,6 +126,12 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_booturl;
     /**
+     * Whether a BOOT_ITEM_NEW_SETTINGS hook moved the web server (#2988).
+     *
+     * @var bool
+     */
+    private $_hookMovedWeb = false;
+    /**
      * The mem disk string
      *
      * @var string
@@ -1113,6 +1119,7 @@ class IpxeBootMenu extends BootMenuBase
         $this->_KS = new KeySequence($keySequence);
         $this->_booturl = self::$httpproto
             . '://' . self::urlHost($webserver) . '/fog/service';
+        $this->_hookMovedWeb = ($webserver !== $beforeHook[3]);
         $this->_memdisk = "kernel $memdisk initrd=$memtest";
         // The bare file, not "initrd $memtest": _memtestChoice() boots it
         // with kernel or chain, and memdisk is no longer part of that path.
@@ -1516,7 +1523,11 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _bootChain($toMain = false)
     {
-        $base = ($toMain && NodeWrites::active())
+        // A plugin hook that moved the web server (the Location plugin sends
+        // a host to its node) makes _booturl a node even on the main server,
+        // so the second hop of a login flow would land on the node: send it
+        // to ${boot-url} there too.
+        $base = ($toMain && (NodeWrites::active() || $this->_hookMovedWeb))
             ? '${boot-url}/service'
             : $this->_booturl;
         return "chain -ar $base/ipxe/boot.php##params";
@@ -4015,8 +4026,14 @@ class IpxeBootMenu extends BootMenuBase
             // line) or for a boot PIN (`read bootpin`) chains to the main
             // server on a storage node, so the account or the PIN is
             // checked and the tasking is made there (#2988).
+            // Match the command anywhere on a line (`login || goto MENU`)
+            // and an item that reads or passes the account or PIN itself.
             $toMain = NodeWrites::active()
-                && ([] !== array_intersect(['login', 'read bootpin'], $params));
+                && (bool)preg_grep(
+                    '/(^|[\s;|&])login(\s|$)|\bread\s+bootpin\b'
+                    . '|\bparam\s+(username|password|bootpin)\b/',
+                    (array)$params
+                );
             $params = trim(implode("\n", (array)$params));
             if ($toMain) {
                 $params = str_replace('goto bootme', 'goto bootlogin', $params);
