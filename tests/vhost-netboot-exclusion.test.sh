@@ -112,8 +112,11 @@ fi
 #    the REDIRECT, and the redirect is its own setting now -- comparing against
 #    httpproto stopped meaning anything once httpproto became https for
 #    everyone regardless of whether a redirect is emitted.
-want 2 'if [[ ${BOOT_url_proto} != https ]]; then' \
-    "both exclusion sets are guarded on netboot not already being https"
+#
+#    The third guard is nginx's :80 WinPE media location (#2914): it sits under
+#    service/ipxe/, so it follows the same rule as that exemption.
+want 3 'if [[ ${BOOT_url_proto} != https ]]; then' \
+    "both exclusion sets, and the nginx :80 winpe location, are guarded on netboot not already being https"
 
 # 5. The redirect itself, and HSTS with it, are gated on httpsRedirect -- not
 #    on httpproto, which is now https on every install.
@@ -167,8 +170,10 @@ want 2 'RewriteRule ^${webrootre}softwarecache/ - [L]' \
 
 # SetHandler None inside the cache <Directory> is what stops the vhost-level
 # php FilesMatch from running a file under the Alias.
-want 1 'echo "            SetHandler None" >> "$etcconf"' \
-    "apache turns the php handler off inside the cache directory"
+# The other three are the WinPE media <Directory> blocks (#2914): the :80 vhost
+# and both :443 vhosts.
+want 4 'echo "            SetHandler None" >> "$etcconf"' \
+    "apache turns the php handler off inside the cache directory and the three winpe directories"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1

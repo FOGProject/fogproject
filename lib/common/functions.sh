@@ -3800,6 +3800,21 @@ installFOGServices() {
     chmod 0755 $fogprogramdir/softwarecache-work >>$error_log 2>&1
     errorStat $?
     setSELinuxContext "$fogprogramdir/softwarecache-work" httpd_sys_rw_content_t
+    # WinPE boot media (FOGProject/fogproject#2914): winpe/<id>/{bcd,boot.sdi,
+    # boot.wim}. The web server serves it read-only as
+    # ${WEB_root}service/ipxe/winpe/. Same handling as softwarecache/ above
+    # (mkdir -p, chown/chmod on the directory only, never -R, so uploaded media
+    # survives every re-run), except the owner: the files arrive over SFTP as
+    # the storage account, not from PHP, so ${SVC_user} owns it and the web
+    # server's group only reads it. It runs on a storage node too, since
+    # installFOGServices is called for both install types.
+    dots "Creating FOG WinPE media directory"
+    mkdir -p $fogprogramdir/winpe >>$error_log 2>&1
+    chown ${SVC_user}:${apacheuser} $fogprogramdir/winpe >>$error_log 2>&1
+    chmod 0755 $fogprogramdir/winpe >>$error_log 2>&1
+    errorStat $?
+    # The web server only reads it, so the read-only label, not the rw one.
+    setSELinuxContext "$fogprogramdir/winpe" httpd_sys_content_t
     # FOG's own PHP session store (FOG_SESSION_DIR in commons/init.php, which
     # points session.save_path here at runtime). FOG used to share the distro's
     # session directory, where session.gc_maxlifetime is 1440 -- 24 minutes on
@@ -16179,9 +16194,23 @@ _leafChainsToFogRoot() {
     for webca in "${PKI_web_ca_cert}" "${webzone}/ca/.fogWebCA.pem" "${webzone}/.fogWebCA.pem"; do
         [[ -n $webca && -s $webca ]] && webcas+=(-untrusted "$webca")
     done
-    openssl verify -trusted "${PKI_root_ca_cert}" \
+    # -no_check_time: the question is who issued the leaf, not whether it is
+    # still valid. An expired FOG-issued leaf is exactly the one FOG must
+    # re-issue, and calling it foreign stopped that (#2925).
+    openssl verify -no_check_time -trusted "${PKI_root_ca_cert}" \
         ${PKI_web_trust_chain:+-untrusted "${PKI_web_trust_chain}"} "${webcas[@]}" \
         -untrusted "$leaf" "$leaf" >/dev/null 2>&1 && return 0
+    # A storage node's web leaf is issued by the MASTER's Web CA (#2592), so it
+    # never chains to the node's own root. The master's Web CA and root are in
+    # .nodeChain.pem, which _requestNodeCert writes only from an answer the
+    # master signed (#2916). Without this, every node re-install called its own
+    # master-issued leaf "managed outside FOG" and relinked the canonical paths
+    # (#2925). Storage nodes only, as in _webChainCandidates.
+    local nodechain="${webzone}/ca/.nodeChain.pem"
+    if [[ ${FOG_install_type} == [Ss] && -s $nodechain ]]; then
+        openssl verify -no_check_time -trusted "$nodechain" -untrusted "$nodechain" \
+            -untrusted "$leaf" "$leaf" >/dev/null 2>&1 && return 0
+    fi
     return 1
 }
 _detectExternalCertManagement() {
@@ -16745,6 +16774,15 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
+                        # WinPE boot media (#2914), outside the docroot. `^~` stops
+                        # the regex locations, so the php handler never applies.
+                        # The storage account writes the folder, so symlinks in it
+                        # are refused.
+                        echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
+                        echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
+                        echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
+                        echo "    }" >> "$etcconf"
                         # maintenance/ holds installer-only command-line scripts.
                         # GH-2529: the installer runs them with php, as the web user,
                         # so nothing in the directory is a web page any more and this
@@ -16853,6 +16891,14 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
+                        # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
+                        # files over BOOT_url_proto. The software cache stays HTTP-only.
+                        # Symlinks are refused, as on :80.
+                        echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
+                        echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
+                        echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
+                        echo "    }" >> "$etcconf"
                         # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
                         echo "        return 404;" >> "$etcconf"
@@ -16948,6 +16994,20 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
+                        # WinPE boot media (#2914). On :80 only when the boot URL
+                        # is plain HTTP, the same rule as the service/ipxe/ exemption
+                        # above; with https boot it redirects, as on Apache. nginx
+                        # picks the longest `^~` prefix, so this wins over
+                        # service/ipxe/ whatever the order. The folder is written by
+                        # the storage account, not the web user, so a symlink there
+                        # must not reach a file outside it.
+                        if [[ ${BOOT_url_proto} != https ]]; then
+                            echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
+                            echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
+                            echo "        autoindex off;" >> "$etcconf"
+                            echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
+                            echo "    }" >> "$etcconf"
+                        fi
                         # PHP still runs here for the netboot paths above.
                         emitNginxSendLocation "$etcconf"
                         # The redirect is a `location`, NOT a server-level
@@ -17057,6 +17117,14 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
+                        # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
+                        # files over BOOT_url_proto. The software cache stays HTTP-only.
+                        # Symlinks are refused, as on :80.
+                        echo "    location ^~ ${WEB_root}service/ipxe/winpe/ {" >> "$etcconf"
+                        echo "        alias ${fogprogramdir}/winpe/;" >> "$etcconf"
+                        echo "        autoindex off;" >> "$etcconf"
+                        echo "        disable_symlinks on from=${fogprogramdir}/winpe;" >> "$etcconf"
+                        echo "    }" >> "$etcconf"
                         # See the first server block -- maintenance/ answers 404 to all (GH-2529).
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
                         echo "        return 404;" >> "$etcconf"
@@ -17217,6 +17285,19 @@ createSSLCA() {
                     echo "            SetHandler None" >> "$etcconf"
                     echo "        </FilesMatch>" >> "$etcconf"
                     echo "    </Directory>" >> "$etcconf"
+                    # WinPE boot media (#2914), same handling as the cache above.
+                    # Options None also leaves directory listing off.
+                    echo "    Alias ${WEB_root}service/ipxe/winpe/ ${fogprogramdir}/winpe/" >> "$etcconf"
+                    echo "    <Directory ${fogprogramdir}/winpe>" >> "$etcconf"
+                    echo "        Require all granted" >> "$etcconf"
+                    echo "        Options None" >> "$etcconf"
+                    echo "        AllowOverride None" >> "$etcconf"
+                    echo "        RemoveHandler .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                    echo "        RemoveType .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                    echo "        <FilesMatch \".+\">" >> "$etcconf"
+                    echo "            SetHandler None" >> "$etcconf"
+                    echo "        </FilesMatch>" >> "$etcconf"
+                    echo "    </Directory>" >> "$etcconf"
                     # See the nginx branch: the redirect is its own setting now.
                     if [[ ${WEB_https_redirect} == yes ]]; then
                         echo "    RewriteEngine On" >> "$etcconf"
@@ -17283,6 +17364,20 @@ createSSLCA() {
                         echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
+                        # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
+                        # files over BOOT_url_proto. Same block as the :80 vhost. The
+                        # software cache stays HTTP-only, so it is not repeated here.
+                        echo "    Alias ${WEB_root}service/ipxe/winpe/ ${fogprogramdir}/winpe/" >> "$etcconf"
+                        echo "    <Directory ${fogprogramdir}/winpe>" >> "$etcconf"
+                        echo "        Require all granted" >> "$etcconf"
+                        echo "        Options None" >> "$etcconf"
+                        echo "        AllowOverride None" >> "$etcconf"
+                        echo "        RemoveHandler .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                        echo "        RemoveType .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                        echo "        <FilesMatch \".+\">" >> "$etcconf"
+                        echo "            SetHandler None" >> "$etcconf"
+                        echo "        </FilesMatch>" >> "$etcconf"
+                        echo "    </Directory>" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"
                         echo "    SSLProtocol -all +TLSv1.2" >> "$etcconf"
                         echo "    SSLCipherSuite HIGH:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305:!MEDIUM:!LOW" >> "$etcconf"
@@ -17371,6 +17466,8 @@ createSSLCA() {
                         echo "    RewriteEngine On" >> "$etcconf"
                         echo "    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK)" >> "$etcconf"
                         echo "    RewriteRule .* - [F]" >> "$etcconf"
+                        # winpe/ is outside the docroot; see the :80 vhost.
+                        echo "    RewriteRule ^${webrootre}service/ipxe/winpe/ - [L]" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-f" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-d" >> "$etcconf"
                         echo "    RewriteRule ^${webrootre}(.*)$ ${WEB_root}api/index.php [QSA,L]" >> "$etcconf"
@@ -17413,6 +17510,7 @@ createSSLCA() {
                         # request to the API router. mod_rewrite runs before
                         # mod_alias, so skip it explicitly.
                         echo "    RewriteRule ^${webrootre}softwarecache/ - [L]" >> "$etcconf"
+                        echo "    RewriteRule ^${webrootre}service/ipxe/winpe/ - [L]" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-f" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-d" >> "$etcconf"
                         echo "    RewriteRule ^${webrootre}(.*)$ ${WEB_root}api/index.php [QSA,L]" >> "$etcconf"
@@ -17438,6 +17536,20 @@ createSSLCA() {
                         echo "        Require all denied" >> "$etcconf"
                         echo "    </LocationMatch>" >> "$etcconf"
                         echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
+                        # WinPE boot media (#2914) over HTTPS too: iPXE fetches boot
+                        # files over BOOT_url_proto. Same block as the :80 vhost. The
+                        # software cache stays HTTP-only, so it is not repeated here.
+                        echo "    Alias ${WEB_root}service/ipxe/winpe/ ${fogprogramdir}/winpe/" >> "$etcconf"
+                        echo "    <Directory ${fogprogramdir}/winpe>" >> "$etcconf"
+                        echo "        Require all granted" >> "$etcconf"
+                        echo "        Options None" >> "$etcconf"
+                        echo "        AllowOverride None" >> "$etcconf"
+                        echo "        RemoveHandler .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                        echo "        RemoveType .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                        echo "        <FilesMatch \".+\">" >> "$etcconf"
+                        echo "            SetHandler None" >> "$etcconf"
+                        echo "        </FilesMatch>" >> "$etcconf"
+                        echo "    </Directory>" >> "$etcconf"
                         echo "    SSLEngine On" >> "$etcconf"
                         echo "    SSLProtocol -all +TLSv1.2" >> "$etcconf"
                         echo "    SSLCipherSuite HIGH:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305:!MEDIUM:!LOW" >> "$etcconf"
@@ -17506,6 +17618,8 @@ createSSLCA() {
                         echo "    RewriteEngine On" >> "$etcconf"
                         echo "    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK)" >> "$etcconf"
                         echo "    RewriteRule .* - [F]" >> "$etcconf"
+                        # winpe/ is outside the docroot; see the :80 vhost.
+                        echo "    RewriteRule ^${webrootre}service/ipxe/winpe/ - [L]" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-f" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-d" >> "$etcconf"
                         echo "    RewriteRule ^${webrootre}(.*)$ ${WEB_root}api/index.php [QSA,L]" >> "$etcconf"
@@ -20119,7 +20233,11 @@ _resignKernels() {
     # once per run. The signatures never stack. The firmware and shim (15.3 and
     # later) accept a PE when any of its signatures chains to a trusted
     # certificate.
-    for kernel in bzImage bzImage32 arm_Image mt86plus_x86_64 mt86plus_i586; do
+    # wimboot (#2914) rides along too: it is the same kind of file, a bzImage
+    # that is also a PE, and iPXE chains it as a PE on a UEFI client. It ships
+    # unsigned, and the shipped file is copied over the deployed one every run,
+    # so it takes the same .unsigned snapshot path as the rest.
+    for kernel in bzImage bzImage32 arm_Image mt86plus_x86_64 mt86plus_i586 wimboot; do
         kpath="${webdirdest}/service/ipxe/${kernel}"
         [[ -f $kpath ]] || continue
         # Already carrying our signature means nothing was re-downloaded since

@@ -328,12 +328,6 @@ abstract class FOGBase
      */
     protected static $ips = [];
     /**
-     * The current server's Interface information.
-     *
-     * @var array
-     */
-    protected static $interface = [];
-    /**
      * Names that did not resolve, and the time to stop believing that.
      *
      * name => unix timestamp the entry expires at. Only FAILURES are held --
@@ -4838,42 +4832,57 @@ abstract class FOGBase
         return true;
     }
     /**
-     * Gets the master interface based on the ip found.
+     * Gets the interface whose kernel route has the given address as src.
      *
-     * @param string $ip_find the interface ip's to find
+     * The address never reaches a shell (#2931). It used to be pasted into
+     * `ip route | grep '<ip>'`, and resolveHostname() hands back a name it
+     * cannot resolve unchanged, so a storage node address holding a quote
+     * ran as a command in the multicast daemon, as root. `ip route` now runs
+     * with a fixed command line and the match is an exact compare in PHP:
+     * the grep was also a substring match, so 10.0.0.1 hit 10.0.0.10's
+     * route, and a route list with no line for the address read past the
+     * end of the array ("Undefined array key 0").
      *
-     * @return string
+     * @param string $ip_find The address to find.
+     *
+     * @return string|false The interface name, or false when no kernel
+     *                      route has that address as its source.
      */
     public static function getMasterInterface($ip_find)
     {
-        if (count(self::$interface ?: []) > 0) {
-            return self::$interface;
-        }
-        self::getIPAddress();
-        exec(
-            "/sbin/ip route | grep '$ip_find' | awk -F'[ /]+' '/kernel.*src/ {print $4}'",
-            $Interfaces,
-            $retVal
-        );
-        $ip_find = trim($ip_find);
-        if (!$ip_find) {
-            return;
-        }
-        self::$interface = [];
-        $index = 0;
-        foreach ((array) self::$ips as &$ip) {
-            $ip = trim($ip);
-            if ($ip_find !== $ip) {
-                continue;
-            }
-            self::$interface[] = $Interfaces[$index++];
-            unset($ip);
-        }
-        if (count(self::$interface ?: []) < 1) {
+        $ip_find = trim((string)$ip_find);
+        if ('' === $ip_find) {
             return false;
         }
-
-        return array_shift(self::$interface);
+        $routes = [];
+        exec('/sbin/ip route 2>/dev/null', $routes);
+        return self::interfaceForSource($routes, $ip_find);
+    }
+    /**
+     * The device of the first kernel route whose src is exactly $ip.
+     *
+     * @param string[] $routes Lines of `ip route` output.
+     * @param string   $ip     The source address to match.
+     *
+     * @return string|false
+     */
+    public static function interfaceForSource(array $routes, $ip)
+    {
+        foreach ($routes as $line) {
+            $words = preg_split('/\s+/', trim((string)$line));
+            $proto = array_search('proto', $words, true);
+            $src = array_search('src', $words, true);
+            $dev = array_search('dev', $words, true);
+            if (false === $proto || false === $src || false === $dev
+                || 'kernel' !== ($words[$proto + 1] ?? '')
+                || $ip !== ($words[$src + 1] ?? '')
+                || '' === ($words[$dev + 1] ?? '')
+            ) {
+                continue;
+            }
+            return $words[$dev + 1];
+        }
+        return false;
     }
     /**
      * Get IP Addresses of the server.
