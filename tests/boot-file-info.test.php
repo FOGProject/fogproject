@@ -296,6 +296,25 @@ $t->check(
     $writesAfter > $writesBefore
 );
 
+/**
+ * #2914. wimboot is MZ, a real PE and HdrS, like a kernel. A stored kernel
+ * row for it must heal to a payload on read, as the Memtest86+ one does. The
+ * file is the real shipped binary.
+ */
+copy(
+    dirname(__DIR__) . '/packages/web/service/ipxe/wimboot',
+    $dir . '/wimboot'
+);
+$rowFile = 'wimboot';
+$rowVersion = 'v2.9.0';
+FogTestHarness::setStatic($page, '_bootFileRows', null);
+$wimboot = $page::bootFileInfo($dir . '/wimboot');
+$t->check(
+    'a stored kernel role for wimboot is re-inspected as a payload',
+    'payload' === $wimboot['role']
+    && hash_file('sha256', $dir . '/wimboot') === $wimboot['checksum']
+);
+
 // --- the panel no longer hardcodes six names or drops stderr -------------
 
 $panel = file_get_contents(

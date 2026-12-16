@@ -13865,10 +13865,10 @@ class Route extends FOGBase
      * Closes #823.
      *
      * Multi-file: pass files as snapinfiles[]=@file1 snapinfiles[]=@file2.
-     * Collision: existing files with the same basename are overwritten,
-     * including a file that another snapin names at the same place.
-     * createwithfile and the Add Snapin page refuse that with a 409
-     * (scorecard row 22); this route does not (scorecard row 62).
+     * Collision: a file that a snapin row names at the same place is
+     * refused with 409 resource.duplicate, field snapinfiles, and nothing is
+     * written (scorecard row 62), by the rule createwithfile uses (row 22).
+     * A file at that name that no snapin row names is overwritten.
      *
      * @param int $id Storage Group ID
      *
@@ -13912,10 +13912,17 @@ class Route extends FOGBase
                 );
                 return;
             }
-            Snapin::uploadFilesToNode($StorageNode, $_FILES['snapinfiles']);
+            Snapin::uploadFilesToNode(
+                $StorageNode,
+                $_FILES['snapinfiles'],
+                (int)$StorageGroup->get('id')
+            );
             // sendResponse exits, so printer() doesn't run and override
             // the status / emit a null body. 204 = success, no body.
             self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
+        } catch (DuplicateKey $e) {
+            // Scorecard row 62: a snapin names one of the files here.
+            self::_sendDuplicate($e);
         } catch (\InvalidArgumentException $e) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

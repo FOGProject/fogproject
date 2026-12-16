@@ -224,6 +224,18 @@ $fixtures = [
         ),
         'payload'
     ],
+    /**
+     * #2914: the real wimboot v2.9.0 FOG ships, pinned by
+     * tests/wimboot-binary-pinned.test.sh. MZ, a real PE and HdrS, so every
+     * header test reads it as a kernel. Only its "v2.9.0" banner, which is
+     * not a Linux release, makes it a payload.
+     */
+    'wimboot' => [
+        file_get_contents(
+            dirname(__DIR__) . '/packages/web/service/ipxe/wimboot'
+        ),
+        'payload'
+    ],
     // Plain text left by a backup script. Not bootable, so not a payload.
     'refind.conf.new' => ["timeout 20\nscanfor manual\n", 'unclassified'],
     'refind.efi' => [fixturePeBinary(), 'payload'],
@@ -286,7 +298,7 @@ $payloads = $page::kernelFileList('payload');
  * kernels; three of them deliberately, because one list served both the boot
  * kernel fields and FOG_MEMTEST_KERNEL.
  */
-foreach (['memdisk', 'memtest.bin', 'grub.exe', 'refind.efi.new'] as $notK) {
+foreach (['memdisk', 'memtest.bin', 'grub.exe', 'refind.efi.new', 'wimboot'] as $notK) {
     $t->check(
         $notK . ' is not offered as a kernel',
         !in_array($notK, $kernels, true)
@@ -365,6 +377,11 @@ $t->check(
     'the payload field offers the shipped Memtest86+ binaries',
     in_array('mt86plus_x86_64', $payloads, true)
     && in_array('mt86plus_i586', $payloads, true)
+);
+$t->check(
+    'the payload field offers wimboot, and the init field does not',
+    in_array('wimboot', $payloads, true)
+    && !in_array('wimboot', $inits, true)
 );
 $t->check(
     'refind.efi.new is a payload, not hidden -- it can still be chained',
