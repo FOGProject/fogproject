@@ -125,13 +125,18 @@ class UbootBootMenu extends BootMenuBase
      * @param bool $tftp render `kernel`/`initrd` as TFTP-relative paths
      *                   (fog-uboot/<name>) rather than HTTP URLs -- see the
      *                   constructor
+     * @param bool $renderOnly a file render with no client behind it: the
+     *                         task keeps its recorded node and nothing is
+     *                         saved or armed (#2991)
      *
      * @return array{content: string, files: string[]}
      */
-    public static function buildForHost(Host $Host, $tftp = false)
+    public static function buildForHost(Host $Host, $tftp = false, $renderOnly = false)
     {
         $previousHost = self::$Host;
+        $previousRenderOnly = self::$renderOnly;
         self::$Host = $Host;
+        self::$renderOnly = (bool)$renderOnly;
         try {
             $menu = new self(false, $tftp);
 
@@ -141,6 +146,7 @@ class UbootBootMenu extends BootMenuBase
             ];
         } finally {
             self::$Host = $previousHost;
+            self::$renderOnly = $previousRenderOnly;
         }
     }
 

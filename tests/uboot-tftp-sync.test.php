@@ -534,7 +534,7 @@ $t->check(
     '_syncOne() renders in TFTP mode and stages the boot files before writing',
     (bool)preg_match(
         '#if \(\$Host->isValid\(\) && \$Host->get\(.task.\)->isValid\(\)\) \{'
-        . '\s*\$built = UbootBootMenu::buildForHost\(\$Host, true\);'
+        . '\s*(?://[^\n]*\s*)?\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);'
         . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
         $syncSource
     )
@@ -543,8 +543,21 @@ $t->check(
     'reconcile() renders in TFTP mode and stages the boot files before writing',
     (bool)preg_match(
         '#\$Host = new Host\(\$hostID\);.{0,300}?'
-        . '\$built = UbootBootMenu::buildForHost\(\$Host, true\);'
+        . '\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);'
         . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
+        $syncSource
+    )
+);
+// #2991: both entry points render in render-only mode (third argument true),
+// so a TFTP file never moves or saves the task's node.
+$t->check(
+    'materialize and reconcile both reach buildForHost in render-only mode (#2991)',
+    2 === preg_match_all(
+        '#UbootBootMenu::buildForHost\(\$Host, true, true\)#',
+        $syncSource
+    )
+    && !preg_match(
+        '#UbootBootMenu::buildForHost\(\$Host, true\)#',
         $syncSource
     )
 );
@@ -570,7 +583,7 @@ $t->check(
     '_syncOne() writes only when the host and its task are both valid',
     (bool)preg_match(
         '#if \(\$Host->isValid\(\) && \$Host->get\(.task.\)->isValid\(\)\) \{'
-        . '\s*\$built = UbootBootMenu::buildForHost\(\$Host, true\);#s',
+        . '\s*(?://[^\n]*\s*)?\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);#s',
         $syncSource
     )
 );
