@@ -8776,9 +8776,21 @@ class OpenAPI extends FOGBase
                 . 'files to attach later. The field name must be snapinfiles[] '
                 . 'even for a single file. Every file is validated before any '
                 . 'transfer begins, but a failure part way through a batch '
-                . 'leaves the earlier files in place.'),
+                . 'leaves the earlier files in place. A file that a snapin '
+                . 'names in the same place is refused before any transfer '
+                . '(409 `resource.duplicate`, field `snapinfiles`), and then '
+                . 'no file is written; a file that no snapin names is replaced.'),
             [
                 '204' => ['description' => _('Every file was uploaded.')],
+                '409' => [
+                    'description' => _('`resource.duplicate`: a snapin names '
+                        . 'one of the files in the same place (the same '
+                        . 'storage group, or a group with a node at the same '
+                        . 'address and snapin path). The field in `errors` is '
+                        . '`snapinfiles`. No file was written. Upload under '
+                        . 'another name, or change that snapin first.'),
+                    'content' => self::_problemContent()
+                ],
                 '500' => [
                     'description' => _('Transport failed, or the group has no '
                         . 'reachable master node.'),
