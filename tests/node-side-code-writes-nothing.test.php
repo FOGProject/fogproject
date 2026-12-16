@@ -66,8 +66,9 @@ const WIDENED = [
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
-    'web/src/Boot/IpxeBootMenu.php' => [7, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The product key change is not routed: it needs an account that only the main server can check, so keyset() refuses on a node'],
-    'web/src/TaskHandling/BootToken.php' => [3, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
+    'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
+    'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
+    'web/src/TaskHandling/BootToken.php' => [4, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
@@ -77,8 +78,8 @@ const WIDENED = [
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
-    'web/src/TaskHandling/TaskError.php' => [2, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/TaskQueue.php' => [13, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
+    'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
     'web/src/Net/ReportToken.php' => [1, false, 'mints a report token in hostinfo.php, main server'],
     'web/src/Net/ContentToken.php' => [1, false, 'mints a read token in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
@@ -94,7 +95,7 @@ const WIDENED = [
     'web/src/Agent/DirectoryPlacementIntent.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryPlacement.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryRejoin.php' => [1, false, 'the agent API, main server'],
-    'web/src/Agent/Enrollment.php' => [16, false, 'the agent API, main server'],
+    'web/src/Agent/Enrollment.php' => [17, false, 'the agent API, main server'],
     'web/src/Agent/InventoryFacts.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/NetworkFacts.php' => [2, false, 'the agent API, main server'],
     'web/src/Agent/PrinterFacts.php' => [3, false, 'the agent API, main server'],
@@ -111,7 +112,7 @@ const WIDENED = [
     'web/src/Agent/WakeRelay.php' => [3, false, 'the agent API, main server'],
     // Registration runs only in service/auto.register.php and service/man.hostexists.php:
     // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
-    'web/src/Boot/Registration.php' => [8, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
+    'web/src/Boot/Registration.php' => [15, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
 ];
 
 $files = [];
@@ -136,7 +137,9 @@ foreach ([
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+// The methods of src/Items that save, as a write: the call is a write at its
+// call site, not only inside the model (which the scan does not read).
 $counts = [];
 $seen = 0;
 foreach ($files as $file) {
@@ -254,13 +257,68 @@ foreach ([
         }
     }
 }
-// The product key change needs an account only the main server can check: on a
-// node, keyset() refuses before the write.
+// The writes of the boot menu that follow a sign-in (a tasking, a product key)
+// need an account only the main server can check. On a node, every chain that
+// leads to them goes to the main server (IpxeBootMenu::_bootChain()). Each
+// createImagePackage() caller is "main server only: login-gated, redirected":
+// it is in this list, and each of its callers is a login or PIN entry point.
 $menu = (string)file_get_contents($root . '/web/src/Boot/IpxeBootMenu.php');
-$posActive = strpos($menu, 'if (NodeWrites::active()) {');
-$posKey = strpos($menu, "['productKey' => self::productKeyFormat(\$key)]");
-if (false === $posActive || false === $posKey || $posActive > $posKey) {
-    $fail[] = 'IpxeBootMenu::keyset() writes the product key without refusing on a storage node first';
+$menuCode = (string)preg_replace('#/\*.*?\*/#s', '', $menu);
+$menuCode = (string)preg_replace('#^\s*(//|\*|\#).*$#m', '', $menuCode);
+/**
+ * The method that holds a byte offset of the class source.
+ *
+ * @param string $code   the source
+ * @param int    $offset the offset
+ *
+ * @return string
+ */
+$methodAt = static function (string $code, int $offset): string {
+    $head = substr($code, 0, $offset);
+    return 0 < preg_match_all('/\n    (?:public|private|protected) (?:static )?function (\w+)/', $head, $m)
+        ? end($m[1])
+        : '';
+};
+// main server only: login-gated, redirected.
+$mainOnly = [
+    'sesscreate' => ['sesscheck'],
+    'multijoin' => ['sesscheck', 'bootPin'],
+    'deployImagePin' => ['bootPinImage'],
+    '_firmwareTasking' => ['verifyCreds'],
+    'setTasking' => ['verifyCreds'],
+];
+preg_match_all('/->\s*createImagePackage\s*\(/', $menuCode, $calls, PREG_OFFSET_CAPTURE);
+if (5 !== count($calls[0])) {
+    $fail[] = 'IpxeBootMenu holds ' . count($calls[0]) . ' createImagePackage() calls, not the 5 this test knows';
+}
+foreach ($calls[0] as $call) {
+    $in = $methodAt($menuCode, $call[1]);
+    if (!isset($mainOnly[$in])) {
+        $fail[] = "IpxeBootMenu::$in() calls createImagePackage() and is not main server only: login-gated, redirected";
+    }
+}
+foreach ($mainOnly + ['sesscheck' => []] as $name => $callers) {
+    preg_match_all('/(?:->|self::)\s*' . preg_quote($name, '/') . '\s*\(/', $menuCode, $uses, PREG_OFFSET_CAPTURE);
+    foreach ($uses[0] as $use) {
+        $in = $methodAt($menuCode, $use[1]);
+        $allowed = $mainOnly[$name] ?? ['verifyCreds'];
+        if ($in !== $name && !in_array($in, $allowed, true)) {
+            $fail[] = "IpxeBootMenu::$name() is called from $in(), which is not a login or PIN entry point";
+        }
+    }
+}
+// The redirect itself: the chain helper, the login-item label and the callers.
+if (1 !== preg_match('/function _bootChain\(.*?NodeWrites::active\(\).*?\$\{boot-url\}\/service/s', $menuCode)
+    || false === strpos($menuCode, "'goto bootlogin'")
+    || false === strpos($menuCode, ':bootlogin')
+    || substr_count($menuCode, '$this->_bootChain(true)') < 4
+    // The hidden menu login, the product key form and the session join.
+    || 3 > preg_match_all('/[\]\)],\n\s+true,\n\s+true\n/', $menuCode)
+) {
+    $fail[] = 'IpxeBootMenu does not send its login chains to the main server on a storage node';
+}
+if (false !== strpos($menuCode, 'set it from the main server')) {
+    $fail[] = 'IpxeBootMenu::keyset() still refuses on a node: the key hop goes to the main server instead';
 }
 // The multicast daemon reaches the session only through MulticastSessionWrites.
 foreach (['web/src/Service/MulticastTask.php', 'web/src/Service/MulticastManager.php'] as $short) {

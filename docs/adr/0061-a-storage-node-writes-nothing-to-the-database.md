@@ -114,12 +114,30 @@ and fail on a node: see "Known gaps".
     booting address. The answer carries the token and nothing else. The token
     goes on the kernel line to FOS, as it does when the main server renders
     the menu.
-  - The product key change (`keyset()`) is not an operation. The main server
-    applies it only for an account that signed in on that request, with
-    `host.edit`, the menu password and the site scope, and only the main
-    server can check the account. A node would have to forward the password,
-    and no operation does. On a node `keyset()` logs one line and answers
-    "Failed to change key". An admin sets the key from the main server.
+  - A menu action that follows a sign-in is not an operation. These are the
+    five `Host::createImagePackage()` callers (the session create and join,
+    the boot PIN deploy, the firmware tasking and Deploy Image) and the
+    product key change (`keyset()`). The main server runs them only for an
+    account that signed in on that request, and only the main server can
+    check an account: after #2998 a node cannot read `users` or `apiTokens`.
+    No operation forwards a password. Instead, a menu that a storage node
+    renders sends each chain that leads to a login to the main server:
+    `_bootChain()` writes `${boot-url}/service/ipxe/boot.php` (the main
+    server's `FOG_WEB_HOST` and web root, in the scheme of the request, as
+    the header of every menu sets it before a plugin can move the host)
+    instead of the node's own URL. The client posts the account to the main
+    server, which checks it (audited, by its normal path) and makes the
+    tasking or the key change. The chains are the hidden menu login, the
+    product key form, the session join, the boot PIN join and deploy, the
+    image list of Deploy Image, and every menu item whose script holds a
+    `login` or `read bootpin` line (`goto bootlogin`). A chain without a
+    login (a plain menu fetch, Quick Registration launching FOS, the
+    hostless deploy by `bootToken`) stays on the node. A menu that the main
+    server renders is unchanged. `tests/node-side-code-writes-nothing.test.php`
+    lists the callers as "main server only: login-gated, redirected" and
+    refuses a new `createImagePackage()` call, or a call from another entry
+    point. `tests/ipxe-login-chains-go-to-main-on-node.test.php` renders both
+    ways.
   - Registration (`Registration.php`) is not an operation. It runs in
     `service/auto.register.php` and `service/man.hostexists.php`, which are
     FOS endpoints. FOS takes `web=` from the kernel line, and the line names
@@ -162,9 +180,14 @@ A stolen node can still:
   main server's own `boot.php` does the same for any client that passes the
   menu login or the boot PIN. A node never receives a token it did not ask
   for, and the main server keeps only the hash;
-- not change a product key: that menu action fails closed on a node. A site
-  node of another group than the image (a network scope node) also fails
-  closed on `bootToken`, and the machine boots without a token;
+- send a client that signs in at its menu to itself. The sign-in chains of a
+  node's menu go to the main server (D3), but the client posts the account in
+  the scheme of its request. A node's `default.ipxe` that uses http sends the
+  account to the main server over http. That is the path of the main server's
+  own http netboot, and it is no worse than the menu of today. An older node
+  keeps the old chains. A node of another group than the image (a network
+  scope node) also fails closed on `bootToken`, and the machine boots without
+  a token;
 - register a new record at its own address, change its own credentials and its
   own pin (ADR 0060).
 

@@ -1443,10 +1443,12 @@ class IpxeBootMenu extends BootMenuBase
      * @param bool  $tail   emit the :bootme label and the chain itself.
      *                      False where the caller shares one :bootme across
      *                      several blocks.
+     * @param bool  $toMain the chain carries a login or makes a write: see
+     *                      _bootChain()
      *
      * @return array
      */
-    private function _chainParams(array $params = [], $tail = true)
+    private function _chainParams(array $params = [], $tail = true, $toMain = false)
     {
         // The passwords this request proved, posted on (#2254). One line
         // each, and none that the caller already wrote.
@@ -1492,9 +1494,32 @@ class IpxeBootMenu extends BootMenuBase
             [
                 'goto bootme',
                 ':bootme',
-                "chain -ar $this->_booturl/ipxe/boot.php##params",
+                $this->_bootChain($toMain),
             ]
         );
+    }
+    /**
+     * The chain back into boot.php.
+     *
+     * A storage node writes nothing to the database and cannot check an
+     * account (#2988, ADR 0062), so a chain that carries a login, or that
+     * ends in a tasking or another write, goes to the main server, not to the
+     * node that rendered the menu. The client posts the account there and
+     * the main server checks it, as it always does, and makes the write.
+     * ${boot-url} is the main server's FOG_WEB_HOST and web root, set at the
+     * top of every script before any plugin can move the host, in the scheme
+     * of the request. A chain without a login stays where it was.
+     *
+     * @param bool $toMain true for a login or a write
+     *
+     * @return string
+     */
+    private function _bootChain($toMain = false)
+    {
+        $base = ($toMain && NodeWrites::active())
+            ? '${boot-url}/service'
+            : $this->_booturl;
+        return "chain -ar $base/ipxe/boot.php##params";
     }
     /**
      * Sets the default menu item
@@ -1620,7 +1645,9 @@ class IpxeBootMenu extends BootMenuBase
                         'param password ${password}',
                         'param menuaccess 1',
                         "param debug $debug",
-                    ]
+                    ],
+                    true,
+                    true
                 )
             );
         }
@@ -1743,10 +1770,13 @@ class IpxeBootMenu extends BootMenuBase
                     'param key ${key}',
                     // The key hop carries the login the way a session join
                     // does (_sessChain), so keyset() can check the account
-                    // (#2645).
+                    // (#2645). It goes to the main server, which checks the
+                    // account and changes the key (#2988).
                     'param username ${username}',
                     'param password ${password}',
-                ]
+                ],
+                true,
+                true
             )
         );
         $this->_parseMe($Send);
@@ -1860,7 +1890,9 @@ class IpxeBootMenu extends BootMenuBase
                         'param password ${password}',
                     ],
                     $extraParams
-                )
+                ),
+                true,
+                true
             )
         );
         $this->_parseMe($Send);
@@ -2400,7 +2432,8 @@ class IpxeBootMenu extends BootMenuBase
             $this->_chainParams([], false),
             [
                 ':bootme',
-                "chain -ar $this->_booturl/ipxe/boot.php##params",
+                // The PIN session join makes a tasking: the main server does.
+                $this->_bootChain(true),
             ]
         );
         $this->_parseMe($Send);
@@ -2691,7 +2724,8 @@ class IpxeBootMenu extends BootMenuBase
             $this->_chainParams([], false),
             [
                 ':bootme',
-                "chain -ar $this->_booturl/ipxe/boot.php##params",
+                // The PIN deploy makes a tasking: the main server does.
+                $this->_bootChain(true),
             ]
         );
         $this->_parseMe($Send);
@@ -3094,7 +3128,8 @@ class IpxeBootMenu extends BootMenuBase
             );
             $Send['bootmefunc'] = [
                 ':bootme',
-                "chain -ar $this->_booturl/ipxe/boot.php##params",
+                // The session list carries the login: the main server.
+                $this->_bootChain(true),
                 'goto MENU',
             ];
             $this->_parseMe($Send);
@@ -3237,19 +3272,9 @@ class IpxeBootMenu extends BootMenuBase
             $this->_say('keychangefail', ['echo Failed to change key']);
             return;
         }
-        // A storage node writes nothing (#2988, ADR 0061), and this write
-        // needs the account and the menu password of this request. Only the
-        // main server can check an account, and no operation sends one, so a
-        // node does not make the change. The line tells an admin where to do
-        // it.
-        if (NodeWrites::active()) {
-            error_log(
-                'FOG storage node: the product key of host ' . (int)self::$Host->get('id')
-                . ' was not changed; set it from the main server'
-            );
-            $this->_say('keychangefail', ['echo Failed to change key']);
-            return;
-        }
+        // A storage node writes nothing (#2988, ADR 0062). The key hop of
+        // fog.keyreg carries the login, and on a node it chains to the main
+        // server (keyreg(), _bootChain()), so this write runs there.
         $update = self::$Host->getManager()->update(
             ['id' => self::$Host->get('id')],
             '',
@@ -3986,7 +4011,16 @@ class IpxeBootMenu extends BootMenuBase
                 }
             }
             $params = $withPass;
+            // An item that asks for a login (its script holds a `login`
+            // line) or for a boot PIN (`read bootpin`) chains to the main
+            // server on a storage node, so the account or the PIN is
+            // checked and the tasking is made there (#2988).
+            $toMain = NodeWrites::active()
+                && ([] !== array_intersect(['login', 'read bootpin'], $params));
             $params = trim(implode("\n", (array)$params));
+            if ($toMain) {
+                $params = str_replace('goto bootme', 'goto bootlogin', $params);
+            }
             // Real newlines, one command per line. This used to be written
             // with '\n' inside SINGLE quotes, which PHP emits as a literal
             // backslash-n, so iPXE received one line -- `param sysuuid
@@ -4000,7 +4034,7 @@ class IpxeBootMenu extends BootMenuBase
                 . 'param mbserial ${board-serial}' . "\n"
                 . 'param caseasset ${asset}' . "\n"
                 . implode("\n", self::_memserialParams()) . "\n"
-                . 'goto bootme';
+                . ($toMain ? 'goto bootlogin' : 'goto bootme');
             $Send = self::fastmerge($Send, [$params]);
         }
         // Keyed on pxeName, NOT pxeID.
@@ -5322,12 +5356,25 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuBootme()
     {
-        return [
+        $lines = [
             ':bootme',
             "chain -ar $this->_booturl/ipxe/boot.php##params ||",
             'goto MENU',
-            'autoboot',
         ];
+        // The label of an item that asks for a login: the chain goes to the
+        // main server on a storage node (#2988, _bootChain()).
+        if (NodeWrites::active()) {
+            $lines = array_merge(
+                $lines,
+                [
+                    ':bootlogin',
+                    $this->_bootChain(true) . ' ||',
+                    'goto MENU',
+                ]
+            );
+        }
+        $lines[] = 'autoboot';
+        return $lines;
     }
     /**
      * The params a request for a submenu, or for the top menu, carries.
