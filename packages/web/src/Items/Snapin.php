@@ -845,6 +845,66 @@ class Snapin extends FOGController
         return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
     }
     /**
+     * Finds another snapin that names a file at a node's location (#2949).
+     *
+     * FOGFileDeleter asks this before it deletes a snapin file on a node. It
+     * is the location part of fileNamedAtLocation() (the write-time rule) and
+     * of replicaOwner() (the replication rule), with the same SQL shape: the
+     * other snapin counts when it names the same file and is on the node's
+     * group, or on a group with a node at the same address and snapin path. A
+     * snapin with no group row is on the lowest group id. Every snapin row
+     * counts: disabled, hidden, any site. The same hash is no exemption: the
+     * delete removes the shared bytes. A failed read throws, so the caller
+     * refuses (fails closed).
+     *
+     * @param string $file     the file the delete would remove
+     * @param int    $exceptId a snapin id that does not count (the deleted
+     *                         snapin); 0 excludes nothing
+     * @param int    $groupId  the node's group
+     * @param string $ip       the node's address
+     * @param string $path     the node's snapin path, trimmed of '/'
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest match,
+     *                    or null
+     */
+    public static function fileNamedByOtherAt(
+        string $file,
+        int $exceptId,
+        int $groupId,
+        string $ip,
+        string $path
+    ): ?array {
+        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
+        $statement = self::$DB->link()->prepare(
+            'SELECT `s`.`sID`, `s`.`sName` FROM `snapins` `s` '
+            . 'LEFT JOIN `snapinGroupAssoc` `sga` '
+            . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
+            . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self '
+            . 'AND (COALESCE(`sga`.`sgaStorageGroupID`, ' . $lowest . ') = :group '
+            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
+            . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
+            . $lowest . ') '
+            . 'AND `n`.`ngmHostname` = :ip '
+            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path)) "
+            . 'ORDER BY `s`.`sID` LIMIT 1'
+        );
+        $statement->execute(
+            [
+                ':file' => $file,
+                ':self' => $exceptId,
+                ':group' => $groupId,
+                ':ip' => $ip,
+                ':path' => trim($path, '/')
+            ]
+        );
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
+        }
+        return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
+    }
+    /**
      * Removes the temporary file uploadAndCreate() put on a node, after its
      * create was refused or failed. Best effort: the refusal is the answer.
      * The path is the temporary name only, never a file a snapin row owns.
