@@ -113,7 +113,8 @@ class HardwareModelManagement extends FOGPage
      */
     private function _requireHostView()
     {
-        if (self::canSeeHosts()) {
+        // refuses() records the inline DENIED row (#2559).
+        if (!Authorization::refuses('host.view')) {
             return;
         }
         header('Content-type: application/json');
@@ -1321,19 +1322,10 @@ class HardwareModelManagement extends FOGPage
      */
     public function unassigned()
     {
-        // A page, not a data call: a refusal goes home with a message, the
-        // way the dispatcher refuses any page (Authorization::
-        // _redirectHomeAndEnd). The data subs answer a JSON 403 instead.
-        if (!self::canSeeHosts()) {
-            self::setMessage(
-                _('Listing hosts needs the permission to view hosts.'),
-                _('Permission denied'),
-                'warning'
-            );
-            self::redirect('?node=home');
-            http_response_code(HTTPResponseCodes::HTTP_FORBIDDEN);
-            exit;
-        }
+        // A page, not a data call: refused by the dispatcher's own page gate
+        // for the host list (host.view), so it is audited and ends the way
+        // every page refusal does. The data subs answer a JSON 403 instead.
+        Authorization::requirePagePermission('host', 'list');
         $this->title = _('Hosts With No Model');
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header"><h4 class="card-title">'
