@@ -168,9 +168,9 @@ namespace {
         'SELECT `alType`, `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1'
     )->fetch(\PDO::FETCH_ASSOC);
     $t->check(
-        'race: the audit row says the name was taken (got ' . json_encode($last) . ')',
+        'race: the audit row says the name or MAC was taken (got ' . json_encode($last) . ')',
         is_array($last) && 'host.register' === $last['alType'] && 'failed' === $last['alOutcome']
-        && 'host name taken' === $last['alText']
+        && 'host name or MAC taken' === $last['alText']
     );
 
     $t->finish();

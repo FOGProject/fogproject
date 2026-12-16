@@ -110,8 +110,9 @@ class RegisterClient extends FOGClient
                 } catch (DuplicateKey $e) {
                     // A host took the name between the lookup and the
                     // insert: the answer the client already gets for a
-                    // failed save.
-                    Audit::markOutcome(Audit::FAILED, 'host name taken');
+                    // failed save. Host::save() also throws this for the
+                    // primary MAC's row, so the reason names both.
+                    Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
                     return ['error' => 'db'];
                 }
                 if (!self::$Host->isValid()) {
