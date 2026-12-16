@@ -31,16 +31,28 @@ final class SiteBootFiles
      * @param string   $scheme http or https
      * @param string[] $files  the files asked for
      * @param array    $io     unused
+     * @param \FOG\Items\Host|null $Host the host the menu knows (#2959)
      *
      * @return array|null
      */
-    public static function pick(string $ip, string $scheme, array $files, array $io = []): ?array
-    {
+    public static function pick(
+        string $ip,
+        string $scheme,
+        array $files,
+        array $io = [],
+        ?\FOG\Items\Host $Host = null
+    ): ?array {
         $scenario = json_decode((string)$GLOBALS['argv'][1], true);
         if (!empty($scenario['sbfLog'])) {
+            $line = ['ip' => $ip, 'scheme' => $scheme, 'files' => $files];
+            // Only when the scenario asks (`sbfLogHost`), so the other
+            // tests' log lines are unchanged.
+            if (!empty($scenario['sbfLogHost']) && null !== $Host) {
+                $line['hostScope'] = (int)$Host->get('siteScopeID');
+            }
             file_put_contents(
                 $scenario['sbfLog'],
-                json_encode(['ip' => $ip, 'scheme' => $scheme, 'files' => $files]) . "\n",
+                json_encode($line) . "\n",
                 FILE_APPEND
             );
         }

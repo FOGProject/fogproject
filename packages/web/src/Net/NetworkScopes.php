@@ -14,6 +14,7 @@
 namespace FOG\Net;
 
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Host;
 use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 
@@ -1266,6 +1267,61 @@ class NetworkScopes
         if (null === $scope) {
             return [];
         }
+        return self::_siteNodeIDsOf($scope);
+    }
+    /**
+     * The scope a host is pinned to (#2959), else the scope of its address.
+     *
+     * A pin that names a scope wins, enabled or not: a site-only scope is
+     * stored disabled. A pin whose row is gone (a delete race) or a host
+     * with no pin falls back to the address.
+     *
+     * @param Host   $Host the host
+     * @param string $ip   the client's address
+     * @param array  $rows scopes as NetworkScopeManager::all() returns them
+     *
+     * @return array|null the scope row, null for none
+     */
+    public static function scopeForHost(Host $Host, string $ip, array $rows): ?array
+    {
+        $pin = (int)$Host->get('siteScopeID');
+        if ($pin > 0) {
+            foreach ($rows as $row) {
+                if ((int)($row['id'] ?? 0) === $pin) {
+                    return $row;
+                }
+            }
+        }
+        return self::scopeForAddress($ip, $rows);
+    }
+    /**
+     * The site node ids that serve a host (#2959): the set of the scope the
+     * host is pinned to, even when that set is empty, else the set of the
+     * scope that holds its address (siteNodeIDsForAddress()).
+     *
+     * @param Host   $Host the host
+     * @param string $ip   the client's address
+     *
+     * @return int[] node ids, ascending
+     */
+    public static function siteNodeIDsForHost(Host $Host, string $ip): array
+    {
+        $scope = self::scopeForHost(
+            $Host,
+            $ip,
+            (new NetworkScopeManager())->all()
+        );
+        return null === $scope ? [] : self::_siteNodeIDsOf($scope);
+    }
+    /**
+     * The site node ids of one scope row.
+     *
+     * @param array $scope the scope row
+     *
+     * @return int[] node ids, ascending
+     */
+    private static function _siteNodeIDsOf(array $scope): array
+    {
         // DNS only when the scope has no explicit list: an explicit list
         // is the set as it stands, so no name is resolved.
         $addresses = [];
@@ -1319,6 +1375,25 @@ class NetworkScopes
         }
         ksort($nodes);
         return $nodes;
+    }
+    /**
+     * siteNodesFor() for a known host (#2959): the nodes of the scope the
+     * host is pinned to, else of its address. A siteNodeIDs seam in $io wins.
+     *
+     * @param Host   $Host the host
+     * @param string $ip   the client's address
+     * @param array  $io   seams, as siteNodesFor()
+     *
+     * @return StorageNode[] nodes by id, ascending
+     */
+    public static function siteNodesForHost(Host $Host, string $ip, array $io = []): array
+    {
+        $io += [
+            'siteNodeIDs' => function (string $ip) use ($Host): array {
+                return self::siteNodeIDsForHost($Host, $ip);
+            },
+        ];
+        return self::siteNodesFor($ip, $io);
     }
     /**
      * Whether a site storage node of a scope can serve a storage group.

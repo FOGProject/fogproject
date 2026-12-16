@@ -1063,7 +1063,9 @@ class IpxeBootMenu extends BootMenuBase
             $siteBoot = SiteBootFiles::pick(
                 (string)self::$remoteaddr,
                 SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
-                [$bzImage, $initrd]
+                [$bzImage, $initrd],
+                [],
+                self::$Host
             );
             if (null !== $siteBoot) {
                 SiteBootFiles::logPick($siteBoot, (string)self::$remoteaddr);
@@ -2735,7 +2737,13 @@ class IpxeBootMenu extends BootMenuBase
         // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
         // for a boot that is always an imaging deploy.
         if (!$mc) {
-            $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
+            $scopeHit = self::scopeNode(
+                $Image,
+                (string)self::$remoteaddr,
+                [],
+                null,
+                self::$Host
+            );
             if ($scopeHit) {
                 list($StorageGroup, $StorageNode) = $scopeHit;
             }

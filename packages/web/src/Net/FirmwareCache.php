@@ -16,6 +16,7 @@ namespace FOG\Net;
 use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Host;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Util\FirmwareApproval;
@@ -383,19 +384,28 @@ final class FirmwareCache
      * @param object|null $Task the host's task
      * @param string      $ip   the address FOS asked from
      * @param array       $io   seams that replace the defaults
+     * @param Host|null   $Host the host when known: the scope it is pinned
+     *                          to wins over its address (#2959); the `nodes`
+     *                          seam is then called as fn($ip, ?Host)
      *
      * @return array fwcacheurl and fwcachepin
      */
-    public static function hostinfoFields($Task, string $ip, array $io = []): array
-    {
+    public static function hostinfoFields(
+        $Task,
+        string $ip,
+        array $io = [],
+        ?Host $Host = null
+    ): array {
         $none = array_fill_keys(self::FIELDS, '');
         try {
             $io += [
                 'switch' => function (): string {
                     return (string)FOGBase::getSetting(self::NODE_SETTING);
                 },
-                'nodes' => function (string $ip): array {
-                    return NetworkScopes::siteNodesFor($ip);
+                'nodes' => function (string $ip, ?Host $Host = null): array {
+                    return null !== $Host && $Host->isValid()
+                        ? NetworkScopes::siteNodesForHost($Host, $ip)
+                        : NetworkScopes::siteNodesFor($ip);
                 },
                 'url' => function (string $ip, string $webroot): string {
                     return ContentToken::serviceUrl(
@@ -415,7 +425,7 @@ final class FirmwareCache
             ) {
                 return $none;
             }
-            $nodes = (array)$io['nodes']($ip);
+            $nodes = (array)$io['nodes']($ip, $Host);
             ksort($nodes);
             foreach ($nodes as $Node) {
                 $host = (string)$Node->get('ip');

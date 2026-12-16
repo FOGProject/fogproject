@@ -15,6 +15,7 @@ namespace FOG\Client;
 
 use FOG\Agent\Snapins;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Host;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
@@ -52,6 +53,8 @@ class SnapinClient extends FOGClient
      * @param string $ip     the client's address
      * @param bool   $https  whether the request came in over https
      * @param array  $io     seams for Snapins::siteNodes()
+     * @param Host|null $Host the client's host: its site scope pin wins over
+     *                        its address (#2959)
      *
      * @return StorageNode|null
      */
@@ -59,12 +62,13 @@ class SnapinClient extends FOGClient
         Snapin $Snapin,
         string $ip,
         bool $https,
-        array $io = []
+        array $io = [],
+        ?Host $Host = null
     ) {
         if ('' === $ip) {
             return null;
         }
-        foreach (Snapins::siteNodes($Snapin, $ip, $io) as $node) {
+        foreach (Snapins::siteNodes($Snapin, $ip, $io, $Host) as $node) {
             if ('' === trim((string)$node->get('ip'))) {
                 continue;
             }
@@ -240,7 +244,9 @@ class SnapinClient extends FOGClient
                         $StorageNode = self::siteNode(
                             $Snapin,
                             (string)self::$remoteaddr,
-                            'https' === self::$httpproto
+                            'https' === self::$httpproto,
+                            [],
+                            self::$Host
                         );
                     }
                     if (!($StorageNode instanceof StorageNode

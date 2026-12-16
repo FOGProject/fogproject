@@ -176,7 +176,8 @@ try {
                     $Task,
                     $TaskType,
                     $Image,
-                    (string)FOGCore::$remoteaddr
+                    (string)FOGCore::$remoteaddr,
+                    FOGCore::$Host
                 );
                 if ($scopeHit) {
                     list($StorageGroup, $StorageNode) = $scopeHit;
@@ -512,7 +513,9 @@ try {
     // always sent, empty unless the task, the setting and a site node allow.
     foreach (FirmwareCache::hostinfoFields(
         $Task,
-        (string)FOGCore::$remoteaddr
+        (string)FOGCore::$remoteaddr,
+        [],
+        FOGCore::$Host
     ) as $key => $val) {
         $repFields[$key] = $val;
     }

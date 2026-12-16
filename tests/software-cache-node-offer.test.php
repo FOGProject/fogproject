@@ -91,9 +91,22 @@ $row = [
     'scCheckedAt' => '2026-11-30 07:00:00', 'scCachedAt' => '2026-11-30 07:00:00'
 ];
 $holderRows = [];
-$db->responder = function ($sql, $params) use (&$settings, &$row, &$holderRows) {
+// The network scopes and their explicit site nodes (#2959): rows as the
+// tables hold them. Empty unless a case below fills them.
+$scopeRows = [];
+$scopeNodeRows = [];
+$db->responder = function ($sql, $params) use (&$settings, &$row, &$holderRows, &$scopeRows, &$scopeNodeRows) {
     if (false !== strpos($sql, 'FROM `softwareCacheNodes`')) {
         return $holderRows;
+    }
+    if (false !== strpos($sql, 'FROM `networkScopes`')) {
+        return $scopeRows;
+    }
+    if (false !== strpos($sql, 'FROM `networkScopeNodes`')) {
+        return $scopeNodeRows;
+    }
+    if (false !== strpos($sql, 'FROM `nfsGroupMembers`')) {
+        return [];
     }
     if (false !== strpos($sql, 'globalSettings')) {
         $out = [];
@@ -255,6 +268,84 @@ $eq(
     [1, 6],
     array_keys(SoftwareCache::nodeCandidates('10.0.0.50', $io([6, 1])))
 );
+
+// A host pinned to a site scope takes that scope's nodes (#2959). The scope
+// and node seams are the real rule over the scope rows below; only the node
+// records and isLocal stay seams. The siteNodeIDs seam is left out, so the
+// default of each path runs.
+$scopeRow = function (int $id, string $network, int $prefix) {
+    return [
+        'nsID' => $id, 'nsName' => 'S' . $id, 'nsDescription' => '', 'nsVLAN' => null,
+        'nsKind' => 'dhcp', 'nsInterface' => '', 'nsNetwork' => $network,
+        'nsPrefix' => $prefix, 'nsRangeStart' => '', 'nsRangeEnd' => '',
+        'nsRouter' => '', 'nsDNS' => '', 'nsLeaseTime' => null, 'nsEnabled' => 1,
+        'nsState' => '', 'nsMessage' => '', 'nsUpdatedAt' => null,
+        'nsRegProfileID' => null, 'nsFamily' => 'v4', 'nsBootFiles' => 0,
+    ];
+};
+// Scope 1 holds the host's address and names node 1. Scope 2 is elsewhere
+// and names node 6. Scope 3 names no node.
+$scopeRows = [
+    $scopeRow(1, '10.0.0.0', 24),
+    $scopeRow(2, '10.9.0.0', 16),
+    $scopeRow(3, '10.7.0.0', 16),
+];
+$scopeNodeRows = [
+    ['nsnScopeID' => 1, 'nsnNodeID' => 1],
+    ['nsnScopeID' => 2, 'nsnNodeID' => 6],
+];
+$noIDs = function () use ($io) {
+    return array_diff_key($io([]), ['siteNodeIDs' => true]);
+};
+$hostOf = function ($pin) {
+    return new class($pin) extends \FOG\Items\Host {
+        private $_pin;
+        public function __construct($pin)
+        {
+            $this->_pin = $pin;
+        }
+        public function get($key = '')
+        {
+            return 'siteScopeID' === $key ? $this->_pin : 5;
+        }
+        public function isValid()
+        {
+            return true;
+        }
+    };
+};
+$candidates = function ($host) use ($on, $noIDs) {
+    return array_keys(
+        SoftwareCache::nodeCandidates('10.0.0.50', $on + $noIDs(), $host)
+    );
+};
+$eq('no host: the address scope node', [1], $candidates(null));
+$eq('a host with no pin: the address scope node', [1], $candidates($hostOf(null)));
+$eq('a host pinned to scope 2: its node, not the address scope\'s', [6], $candidates($hostOf(2)));
+$eq('a host pinned to a scope with no node: none', [], $candidates($hostOf(3)));
+$eq('a pin with no scope row: the address scope node', [1], $candidates($hostOf(99)));
+$eq(
+    'a pinned host with the siteNodeIDs seam given: the seam wins',
+    [1, 6],
+    array_keys(SoftwareCache::nodeCandidates('10.0.0.50', $on + $io([6, 1]), $hostOf(2)))
+);
+$eq(
+    'a pinned host with an empty address: no candidate',
+    [],
+    SoftwareCache::nodeCandidates('', $on + $noIDs(), $hostOf(2))
+);
+// The one caller, SoftwareSet::desired(), hands over the host it was given.
+// Its own tests reach no node (the switch is off), so the call text is pinned.
+$eq(
+    'SoftwareSet::desired passes the host to nodeCandidates',
+    1,
+    preg_match(
+        '/SoftwareCache::nodeCandidates\(\$ip, \[\], \$Host\)/',
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Agent/SoftwareSet.php')
+    )
+);
+$scopeRows = [];
+$scopeNodeRows = [];
 unset($settings['FOG_SOFTWARECACHE_NODES']);
 $resetSettings();
 

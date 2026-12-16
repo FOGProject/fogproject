@@ -250,7 +250,9 @@ class UbootBootMenu extends BootMenuBase
             $siteBoot = $emitOutput ? SiteBootFiles::pick(
                 (string)self::$remoteaddr,
                 SiteBootFiles::isHttpsBoot() ? 'https' : 'http',
-                $this->_kernelFiles
+                $this->_kernelFiles,
+                [],
+                self::$Host
             ) : null;
             if (null !== $siteBoot) {
                 $this->_masterUrls = [$this->_kernelUrl, $this->_initrdUrl];

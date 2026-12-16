@@ -15,6 +15,7 @@ namespace FOG\Boot;
 
 use FOG\Base\FOGBase;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
@@ -184,7 +185,8 @@ abstract class BootMenuBase extends FOGBase
                         $TaskType,
                         $Image,
                         isset($MulticastSession) ? $MulticastSession : null,
-                        (string)self::$remoteaddr
+                        (string)self::$remoteaddr,
+                        self::$Host
                     );
                     if ($childHit) {
                         list($StorageGroup, $StorageNode, $MulticastSession) = $childHit;
@@ -237,7 +239,8 @@ abstract class BootMenuBase extends FOGBase
                         $Task,
                         $TaskType,
                         $Image,
-                        (string)self::$remoteaddr
+                        (string)self::$remoteaddr,
+                        self::$Host
                     );
                     if ($scopeHit) {
                         list($StorageGroup, $StorageNode) = $scopeHit;
@@ -389,6 +392,9 @@ abstract class BootMenuBase extends FOGBase
      *                              one of them is eligible (#2892)
      * @param callable|null $accept fn(StorageGroup, StorageNode): bool, a
      *                              candidate it refuses is dropped (#2892)
+     * @param Host|null     $Host   the booting host when known: the scope it
+     *                              is pinned to wins over its address
+     *                              (#2959)
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
      *                    holds the address, its set is empty, or no group
@@ -398,9 +404,12 @@ abstract class BootMenuBase extends FOGBase
         Image $Image,
         string $ip,
         array $prefer = [],
-        ?callable $accept = null
+        ?callable $accept = null,
+        ?Host $Host = null
     ): ?array {
-        $siteNodeIDs = NetworkScopes::siteNodeIDsForAddress($ip);
+        $siteNodeIDs = null !== $Host && $Host->isValid()
+            ? NetworkScopes::siteNodeIDsForHost($Host, $ip)
+            : NetworkScopes::siteNodeIDsForAddress($ip);
         // No scope, or an empty set: no scope hit, and no verification query.
         if ([] === $siteNodeIDs) {
             return null;
@@ -473,6 +482,8 @@ abstract class BootMenuBase extends FOGBase
      * @param Image  $Image            the session's image
      * @param object|null $MulticastSession the session the task is in now
      * @param string $ip               the booting client's address
+     * @param Host|null $Host          the booting host when known: the scope
+     *                                 it is pinned to wins (#2959)
      *
      * @return array|null [StorageGroup, StorageNode, child session]; null
      *                    keeps the client in the session it is in
@@ -482,7 +493,8 @@ abstract class BootMenuBase extends FOGBase
         $TaskType,
         Image $Image,
         $MulticastSession,
-        string $ip
+        string $ip,
+        ?Host $Host = null
     ): ?array {
         if (!$TaskType->isMulticast()
             || !$TaskType->isImagingTask()
@@ -531,7 +543,8 @@ abstract class BootMenuBase extends FOGBase
                     return false;
                 }
                 return true;
-            }
+            },
+            $Host
         );
         if (!$hit) {
             return null;
@@ -563,6 +576,8 @@ abstract class BootMenuBase extends FOGBase
      * @param object $TaskType the task's type
      * @param Image  $Image    the image to deploy
      * @param string $ip       the booting client's address
+     * @param Host|null $Host  the booting host when known: the scope it is
+     *                         pinned to wins (#2959)
      *
      * @return array|null [StorageGroup, StorageNode], null when the type
      *                    takes no site node or scopeNode() finds none
@@ -571,7 +586,8 @@ abstract class BootMenuBase extends FOGBase
         $Task,
         $TaskType,
         Image $Image,
-        string $ip
+        string $ip,
+        ?Host $Host = null
     ): ?array {
         if (!$TaskType->isImagingTask()
             || $Task->isCapture()
@@ -580,7 +596,7 @@ abstract class BootMenuBase extends FOGBase
         ) {
             return null;
         }
-        return self::scopeNode($Image, $ip);
+        return self::scopeNode($Image, $ip, [], null, $Host);
     }
 
     /**
