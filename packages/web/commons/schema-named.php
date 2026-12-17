@@ -684,5 +684,26 @@ return [
                 ];
             },
         ],
+        [
+            // The page that lists deleted iPXE menu items is named Deleted
+            // Menu Items now (#3040), so the retention setting's description
+            // names it too. The UPDATE matches the exact old text, so it
+            // changes nothing on a row that holds any other text, and a
+            // second run finds no row to change.
+            'id' => 'gh3040-recyclebin-desc-deleted-menu-items',
+            'run' => function (): array {
+                return [
+                    "UPDATE `globalSettings` SET `settingDesc` = "
+                    . "'How many days a deleted item stays in Deleted Menu "
+                    . "Items before it is removed for good. 0 keeps it until "
+                    . "someone deletes it permanently. (Default 30)' "
+                    . "WHERE `settingKey` = 'FOG_RECYCLEBIN_RETENTION_DAYS' "
+                    . "AND `settingDesc` = 'How many days a deleted item "
+                    . "stays in Recently Deleted before it is removed for "
+                    . "good. 0 keeps it until someone deletes it "
+                    . "permanently. (Default 30)'",
+                ];
+            },
+        ],
     ],
 ];
