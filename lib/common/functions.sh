@@ -2850,6 +2850,18 @@ updateDB() {
                 echo "   * The views in ${DB_name}_node do not answer, so storage nodes read all of ${DB_name}."
                 echo "     The PHP error log names the cause (\"FOG node views:\"). Fix it, then run this installer again."
             fi
+            # #3057: once root has socket sign-in, every later run (also -y)
+            # does these steps on its own. The password stays valid.
+            if dbRootSocketPossible; then
+                # The same SQL dbRootUseSocket runs: it copies the hash, so the
+                # admin types no password into a statement (or its history).
+                echo "   * To let later updates do this on their own, the database root user runs once"
+                echo "     (for a root on mysql_native_password; it keeps the same password):"
+                echo "     SET @h = (SELECT authentication_string FROM mysql.user WHERE User='root' AND Host='localhost');"
+                echo "     SET @s = CONCAT('ALTER USER ''root''@''localhost'' IDENTIFIED VIA unix_socket OR mysql_native_password USING ''', @h, '''');"
+                echo "     PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;"
+                echo "     An interactive run of this installer (without -y) offers to do it for you."
+            fi
             return
         fi
     fi
@@ -2974,6 +2986,80 @@ fogMasterDbAccount() {
     host=${acct##*@}
     [[ -z $user || $user == "$acct" ]] && { user="${DB_user}"; host="localhost"; }
     echo "'${user}'@'${host}'"
+}
+# #3057: can the database root account sign in through the local socket?
+# Only when the installer runs as Linux root (socket sign-in maps the Linux
+# user), the database is on this host (no TCP), and MariaDB's unix_socket
+# plugin is active, on MariaDB 10.4 or later (the switch uses
+# "IDENTIFIED VIA a OR b", which 10.3 does not parse). Any account may run the
+# query: root with the password this run has, else the master account.
+# Otherwise (MySQL, an older MariaDB, a remote database) the installer keeps
+# its password flow.
+dbRootSocketPossible() {
+    local state="" query=""
+    [[ $(id -u) -eq 0 ]] || return 1
+    [[ -z ${DB_host} || ${DB_host} == localhost ]] || return 1
+    query="SELECT CONCAT((SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME='unix_socket'), IF(VERSION() LIKE '%MariaDB%' AND CAST(SUBSTRING_INDEX(VERSION(), '.', 1) AS UNSIGNED) * 1000 + CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(VERSION(), '.', 2), '.', -1) AS UNSIGNED) >= 10004, ' OR', ''))"
+    state=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="$query" 2>>$error_log | tail -1)
+    [[ -z $state ]] && state=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="$query" 2>>$error_log | tail -1)
+    [[ $state == 'ACTIVE OR' ]]
+}
+# #3057: does root sign in through the socket? It connects over the socket
+# with a password that is never right: a password login fails, so only socket
+# sign-in passes. A client config (/root/.my.cnf, protocol=tcp) cannot make it
+# pass.
+dbRootSocketWorks() {
+    $sqlclient $sqloptionsroot --protocol=socket --password="fog-socket-probe-not-a-password" -N -B --execute="SELECT 1" >>$error_log 2>&1
+}
+# #3057: switches 'root'@'localhost' to socket sign-in. $1 is its password
+# this run, empty when it has none.
+# With none: only a root whose stored password really is blank is changed (a
+# password in /root/.my.cnf makes a root with one look blank to the probe).
+# Root first gets "socket OR the blank password", so a failed step leaves it as
+# it was; the blank password is dropped only after socket sign-in is proven.
+# With one, root keeps the same password hash as a second way in, copied
+# inside SQL so it never passes through a command line; only a
+# mysql_native_password root is changed that way, as the hash is copied under
+# that plugin. Returns 0 when socket sign-in works at the end.
+dbRootUseSocket() {
+    local sql="" plugin="" out=""
+    if [[ -z $1 ]]; then
+        # The stored value, not what the client sent: blank means plugin
+        # mysql_native_password (or none, before 10.4) and no hash.
+        plugin=$($sqlclient $sqloptionsroot -N -B --execute="SELECT CONCAT(plugin, ':', authentication_string = '') FROM mysql.user WHERE User='root' AND Host='localhost'" 2>>$error_log | tail -1)
+        if [[ $plugin != 'mysql_native_password:1' && $plugin != ':1' ]]; then
+            echo "Database root has a stored password or another plugin; socket sign-in not set" >>$error_log
+            return 1
+        fi
+        if ! out=$($sqlclient $sqloptionsroot <<<"ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('') ;" 2>&1); then
+            echo "Database root socket switch failed: ${out%%:*}" >>$error_log
+            return 1
+        fi
+        # Not proven: root keeps the blank password, as before this run.
+        dbRootSocketWorks || return 1
+        # Proven over the socket, so this runs over the socket too.
+        $sqlclient $sqloptionsroot --protocol=socket --password="fog-socket-probe-not-a-password" --execute="ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket ;" >>$error_log 2>&1 || return 1
+        dbRootSocketWorks
+        return
+    else
+        plugin=$($sqlclient $sqloptionsroot --password="$1" -N -B --execute="SELECT plugin FROM mysql.user WHERE User='root' AND Host='localhost'" 2>>$error_log | tail -1)
+        if [[ $plugin != mysql_native_password ]]; then
+            echo "Database root uses the ${plugin:-unknown} plugin; socket sign-in not added" >>$error_log
+            return 1
+        fi
+        sql="SET @h = (SELECT authentication_string FROM mysql.user WHERE User='root' AND Host='localhost') ;
+SET @s = CONCAT('ALTER USER ''root''@''localhost'' IDENTIFIED VIA unix_socket OR mysql_native_password USING ''', @h, '''') ;
+PREPARE st FROM @s ;
+EXECUTE st ;
+DEALLOCATE PREPARE st ;"
+    fi
+    # A failed statement quotes itself ("near '...'"), and the statement holds
+    # the root hash: log only the error code, never the client's text.
+    if ! out=$($sqlclient $sqloptionsroot --password="$1" <<<"$sql" 2>&1); then
+        echo "Database root socket switch failed: ${out%%:*}" >>$error_log
+        return 1
+    fi
+    dbRootSocketWorks
 }
 # #2998: makes ${DB_name}_node, gives the master account every right on it (it
 # owns the views, SQL SECURITY DEFINER), and gives fogstorage SELECT on it.
@@ -7955,6 +8041,31 @@ configureMySql() {
         # in charge. So we need to check that first.
         mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
         [[ -z $mysqlrootauth ]] && mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
+        # #3057: root has a blank password. Let only the Linux root user sign
+        # in, through the socket, and set no password: there is nothing to
+        # store or to tell, and every later run (also -y) signs in as root.
+        # -y does it without a question; an interactive run asks, default Yes.
+        # No, or a server that cannot, keeps the password flow below.
+        if [[ -z $mysqlrootauth ]] && dbRootSocketPossible; then
+            local dbRootSocketAnswer="Y"
+            if [[ -z $autoaccept ]]; then
+                echo
+                echo "   The database account root@localhost has no password. The installer"
+                echo "   can make the Linux root user the only one who signs in to it, with"
+                echo "   no password (MariaDB socket sign-in). Updates then run their root"
+                echo "   steps on their own, and there is no root password to keep."
+                echo -n "   Use socket sign-in for the database root account? [Y/n] "
+                read -r dbRootSocketAnswer
+                dbRootSocketAnswer=${dbRootSocketAnswer:-Y}
+            fi
+            if [[ ${dbRootSocketAnswer^^} == Y* ]]; then
+                if dbRootUseSocket ""; then
+                    mysqlrootauth="unix_socket"
+                else
+                    echo "   Could not switch the database root account to socket sign-in; see $error_log"
+                fi
+            fi
+        fi
         if [[ -z $mysqlrootauth && -z $autoaccept ]]; then
             echo
             echo "   The installer detected a blank database *root* password. This"
@@ -7995,6 +8106,32 @@ configureMySql() {
         fi
         snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     else
+        # #3057: root needs a password, which the installer does not store.
+        # An interactive run asks for it once (Enter skips). With it, root
+        # also gets socket sign-in and keeps the same password, so later runs
+        # (also -y) need none. This run uses it for its own root steps.
+        if [[ -z $autoaccept ]] && dbRootSocketPossible; then
+            echo
+            echo "   The database *root* account needs a password, and the installer"
+            echo "   does not store it. Type it once now, and the installer also lets"
+            echo "   the Linux root user sign in to the database with no password."
+            echo "   Your password keeps working. Press [Enter] to skip."
+            echo -n "   Database root password: "
+            local dbRootTyped=""
+            read -rs dbRootTyped
+            echo
+            if [[ -n $dbRootTyped ]]; then
+                if $sqlclient $sqloptionsroot --password="${dbRootTyped}" --execute="SELECT 1" >>$error_log 2>&1; then
+                    snmysqlrootpass="${dbRootTyped}"
+                    connect_as_root=0
+                    dbRootUseSocket "${dbRootTyped}" || echo "   Could not add socket sign-in for the database root account; see $error_log"
+                else
+                    echo "   That password does not sign in. Skipped; the steps that need it print what to run."
+                fi
+            fi
+            dbRootTyped=""
+            echo
+        fi
         snmysqlstoragepass=$($sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     fi
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
