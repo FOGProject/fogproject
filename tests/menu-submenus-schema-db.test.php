@@ -74,7 +74,7 @@ if (null === $step) {
     $t->finish();
 }
 
-$dbs = ['fog_named_' . getmypid() . '_c0'];
+$dbs = ['fog_named_' . getmypid()];
 register_shutdown_function(static function () use ($pdo, &$dbs) {
     foreach ($dbs as $name) {
         $pdo->exec("DROP DATABASE IF EXISTS `$name`");
@@ -395,6 +395,59 @@ $t->check(
 $t->check(
     '9. a hand-edited profile entry stays on top',
     in_array('fog.reg.hand', $got['top'], true)
+);
+
+// 10. CRLF params (#3054). The edit form stored CRLF line ends, so a login
+// chain row that only got a menu password holds the stock lines with CRLF.
+$fresh();
+$pdo->exec(
+    "UPDATE `pxeMenu` SET `pxeParams` = REPLACE(`pxeParams`, CHAR(10), CONCAT(CHAR(13), CHAR(10))) "
+    . "WHERE `pxeName` IN ('fog.deployimage', 'fog.deployimagepin', 'fog.debug', 'fog.fwupdate')"
+);
+$crRows = (int)$pdo->query(
+    "SELECT COUNT(*) FROM `pxeMenu` WHERE `pxeParams` LIKE CONCAT('%', CHAR(13), '%')"
+)->fetchColumn();
+$pdo->exec(
+    "INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) "
+    . "SELECT `pxeID`, 'x' FROM `pxeMenu` WHERE `pxeName` = 'fog.deployimage'"
+);
+$err = $runSteps([$step]);
+$got = $tree();
+$t->check('10. the step runs: ' . (string)$err, null === $err);
+$t->check(
+    '10. the fixture really holds CRLF in four rows',
+    4 === $crRows
+);
+$t->check(
+    '10. login-chain rows stored with CRLF move, one with a menu password too',
+    ['fog.deployimage', 'fog.deployimagepin', 'fog.multijoin', 'fog.multijoinpin']
+        === ($got['fog.menu.imaging'] ?? null)
+    && 2 === count(array_intersect(
+        ['fog.debug', 'fog.fwupdate'],
+        (array)($got['fog.menu.tools'] ?? [])
+    ))
+);
+
+// 11. Profile entries follow fog.reg: when it stays, they stay.
+$fresh();
+$pdo->exec("UPDATE `pxeMenu` SET `pxeDesc` = 'Register quickly' WHERE `pxeName` = 'fog.reg'");
+$pdo->exec(
+    "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, `pxeRegOnly`, `pxeArgs`, `pxeOrder`) VALUES "
+    . "('fog.reg.lab', 'Register: Lab', '', 0, 'mode=autoreg regprofile=lab', 32)"
+);
+$labId = (int)$pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+$pdo->exec(
+    "INSERT INTO `regProfiles` (`rpName`, `rpSlug`, `rpMask`, `rpEnabled`, `rpMenuID`) VALUES "
+    . "('Lab', 'lab', 'LAB-', 1, $labId)"
+);
+$err = $runSteps([$step]);
+$got = $tree();
+$t->check('11. the step runs: ' . (string)$err, null === $err);
+$t->check(
+    '11. with fog.reg edited, it and the profile entry stay on top, fog.reginput moves',
+    in_array('fog.reg', $got['top'], true)
+    && in_array('fog.reg.lab', $got['top'], true)
+    && ['fog.reginput'] === ($got['fog.menu.registration'] ?? null)
 );
 
 $t->finish();

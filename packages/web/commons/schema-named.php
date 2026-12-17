@@ -772,89 +772,140 @@ return [
                         . $flag . "\n"
                         . $nicTail;
                 };
-                // name => [description, params, args, regMenu, order]
+                // The stock row of one entry: description, parameters,
+                // arguments (null for none), regMenu and order.
+                $stock = function (
+                    string $desc,
+                    string $params,
+                    ?string $args,
+                    int $regMenu,
+                    int $order
+                ): array {
+                    return [
+                        'desc' => $desc,
+                        'params' => $params,
+                        'args' => $args,
+                        'regMenu' => $regMenu,
+                        'order' => $order,
+                    ];
+                };
                 $groups = [
                     'registration' => [
                         'name' => 'fog.menu.registration',
                         'desc' => 'Registration',
                         'items' => [
-                            'fog.reginput' => [
+                            'fog.reginput' => $stock(
                                 'Perform Full Host Registration and Inventory',
-                                '', 'mode=manreg', 0, 10,
-                            ],
-                            'fog.reg' => [
+                                '',
+                                'mode=manreg',
+                                0,
+                                10
+                            ),
+                            'fog.reg' => $stock(
                                 'Quick Registration and Inventory',
-                                '', 'mode=autoreg', 0, 30,
-                            ],
+                                '',
+                                'mode=autoreg',
+                                0,
+                                30
+                            ),
                         ],
                     ],
                     'imaging' => [
                         'name' => 'fog.menu.imaging',
                         'desc' => 'Imaging',
                         'items' => [
-                            'fog.deployimage' => [
+                            'fog.deployimage' => $stock(
                                 'Deploy Image',
-                                $login('param qihost 1'), null, 2, 10,
-                            ],
-                            'fog.deployimagepin' => [
+                                $login('param qihost 1'),
+                                null,
+                                2,
+                                10
+                            ),
+                            'fog.deployimagepin' => $stock(
                                 'Deploy Image by PIN',
                                 $pin('image', 'param imagePinDeploy 1'),
-                                null, 2, 20,
-                            ],
-                            'fog.multijoin' => [
+                                null,
+                                2,
+                                20
+                            ),
+                            'fog.multijoin' => $stock(
                                 'Join Multicast Session',
-                                $login('param sessionJoin 1'), null, 2, 30,
-                            ],
-                            'fog.multijoinpin' => [
+                                $login('param sessionJoin 1'),
+                                null,
+                                2,
+                                30
+                            ),
+                            'fog.multijoinpin' => $stock(
                                 'Join Multicast Session by PIN',
                                 $pin('session', 'param sessionPinJoin 1'),
-                                null, 2, 40,
-                            ],
+                                null,
+                                2,
+                                40
+                            ),
                         ],
                     ],
                     'secureboot' => [
                         'name' => 'fog.menu.secureboot',
                         'desc' => 'Secure Boot Enrollment',
                         'items' => [
-                            'fog.enrollsecureboot' => [
+                            'fog.enrollsecureboot' => $stock(
                                 'Enroll Secure Boot Key (MOK attended setup)',
-                                '', null, 2, 10,
-                            ],
-                            'fog.enrollsecurebootunattended' => [
+                                '',
+                                null,
+                                2,
+                                10
+                            ),
+                            'fog.enrollsecurebootunattended' => $stock(
                                 'Enroll Secure Boot Key (Unattended - secure '
                                 . 'boot in setup mode required)',
-                                '', 'mode=enrollsb', 2, 20,
-                            ],
+                                '',
+                                'mode=enrollsb',
+                                2,
+                                20
+                            ),
                         ],
                     ],
                     'tools' => [
                         'name' => 'fog.menu.tools',
                         'desc' => 'Tools',
                         'items' => [
-                            'fog.sysinfo' => [
+                            'fog.sysinfo' => $stock(
                                 'Client System Information (Compatibility)',
-                                '', 'mode=sysinfo', 2, 10,
-                            ],
-                            'fog.memtest' => [
-                                'Run Memtest86+', '', null, 2, 20,
-                            ],
-                            'fog.debug' => [
+                                '',
+                                'mode=sysinfo',
+                                2,
+                                10
+                            ),
+                            'fog.memtest' => $stock(
+                                'Run Memtest86+',
+                                '',
+                                null,
+                                2,
+                                20
+                            ),
+                            'fog.debug' => $stock(
                                 'Debug Mode',
                                 $login('param debugAccess 1'),
-                                'mode=onlydebug', 3, 30,
-                            ],
-                            'fog.fwinventory' => [
+                                'mode=onlydebug',
+                                3,
+                                30
+                            ),
+                            'fog.fwinventory' => $stock(
                                 'Firmware Inventory',
                                 $login('param fwTask 1' . "\n"
                                     . 'param fwtype inventory'),
-                                null, 1, 40,
-                            ],
-                            'fog.fwupdate' => [
+                                null,
+                                1,
+                                40
+                            ),
+                            'fog.fwupdate' => $stock(
                                 'Firmware Update',
                                 $login('param fwTask 1' . "\n"
                                     . 'param fwtype update'),
-                                null, 1, 50,
-                            ],
+                                null,
+                                1,
+                                50
+                            ),
                         ],
                     ],
                 ];
@@ -883,17 +934,22 @@ return [
                 // Whether a row is the stock row: every value that decides
                 // what the entry does, and nothing an admin may set by the
                 // menu's own controls (a password, a network limit, order).
+                // The parameters are compared with every CR removed: the edit
+                // form posted them with CRLF line ends (#3054), so a row an
+                // administrator only gave a password or a network limit
+                // holds the same lines with another line end.
                 $unchanged = function (
                     array $row,
                     array $stock
                 ): bool {
-                    return (string)$row['pxeDesc'] === $stock[0]
-                        && (string)$row['pxeParams'] === $stock[1]
-                        && (null === $stock[2]
+                    return (string)$row['pxeDesc'] === $stock['desc']
+                        && str_replace("\r", '', (string)$row['pxeParams'])
+                            === $stock['params']
+                        && (null === $stock['args']
                             ? null === $row['pxeArgs']
-                            : (string)$row['pxeArgs'] === $stock[2]
+                            : (string)$row['pxeArgs'] === $stock['args']
                                 && null !== $row['pxeArgs'])
-                        && (int)$row['pxeRegOnly'] === $stock[3]
+                        && (int)$row['pxeRegOnly'] === $stock['regMenu']
                         && 0 === (int)$row['pxeDefault']
                         && '0' === (string)$row['hotkey']
                         && '' === (string)$row['pxeKeySequence']
@@ -911,6 +967,24 @@ return [
                         && (string)$row['pxeDesc'] === $group['desc']
                         && 2 === (int)$row['pxeRegOnly'];
                 };
+                // Whether a row with a submenu's name blocks the group: more
+                // than one, or one that cannot be reused, is an
+                // administrator's. No second row is made and nothing moves.
+                $blocked = function (array $there, array $group) use ($usableSubmenu): bool {
+                    return count($there) > 1
+                        || (1 === count($there)
+                            && !$usableSubmenu($there[0], $group));
+                };
+                // A read that fails fails the step: it must never plan no
+                // moves and be recorded as run.
+                $failWith = function () use ($db): array {
+                    $error = (string)$db->error;
+                    return [
+                        function () use ($error) {
+                            return $error;
+                        },
+                    ];
+                };
                 // The registration profiles' entries: each profile names the
                 // entry it owns by id.
                 $res = $db->query(
@@ -918,12 +992,18 @@ return [
                     . "WHERE `TABLE_SCHEMA` = DATABASE() "
                     . "AND `TABLE_NAME` = 'regProfiles'"
                 );
+                if (false !== $res->error) {
+                    return $failWith();
+                }
                 $profiles = [];
                 if (0 < (int)$res->fetch()->get('c')) {
                     $res = $db->query(
                         "SELECT `rpName`, `rpSlug`, `rpEnabled`, `rpMenuID` "
                         . "FROM `regProfiles` WHERE `rpMenuID` IS NOT NULL"
                     );
+                    if (false !== $res->error) {
+                        return $failWith();
+                    }
                     $profiles = (array)$res->fetch(
                         \PDO::FETCH_ASSOC,
                         'fetch_all'
@@ -933,46 +1013,52 @@ return [
                 $statements = [];
                 foreach ($groups as $key => $group) {
                     $moves = [];
-                    foreach ($group['items'] as $name => $stock) {
+                    $there = $byName[$group['name']] ?? [];
+                    $quickRegMoves = false;
+                    foreach ($group['items'] as $name => $item) {
                         $found = $byName[$name] ?? [];
                         if (1 === count($found)
-                            && $unchanged($found[0], $stock)
+                            && $unchanged($found[0], $item)
                         ) {
-                            $moves[] = [(int)$found[0]['pxeID'], $stock];
+                            $moves[] = [(int)$found[0]['pxeID'], $item];
+                            $quickRegMoves = $quickRegMoves || 'fog.reg' === $name;
                         }
                     }
                     if ('registration' === $key) {
-                        foreach ($profiles as $profile) {
+                        // The profile entries follow fog.reg: they move when
+                        // it moves in this run, or when it is already in the
+                        // Registration submenu this step owns. If it stays
+                        // (edited, renamed, or in an administrator's
+                        // submenu), they stay.
+                        $quickReg = $byName['fog.reg'] ?? [];
+                        $follows = $quickRegMoves
+                            || (1 === count($quickReg)
+                                && 1 === count($there)
+                                && !$blocked($there, $group)
+                                && (int)$quickReg[0]['pxeParentID']
+                                    === (int)$there[0]['pxeID']);
+                        foreach ($follows ? $profiles : [] as $profile) {
                             $row = $byID[(int)$profile['rpMenuID']] ?? null;
-                            $stock = [
+                            $item = $stock(
                                 'Register: ' . $profile['rpName'],
                                 '',
                                 'mode=autoreg regprofile=' . $profile['rpSlug'],
                                 (int)$profile['rpEnabled'] ? 0 : 7,
-                                31,
-                            ];
+                                31
+                            );
                             if (null !== $row
                                 && 'fog.reg.' . $profile['rpSlug']
                                     === (string)$row['pxeName']
-                                && $unchanged($row, $stock)
+                                && $unchanged($row, $item)
                             ) {
-                                $moves[] = [(int)$row['pxeID'], $stock];
+                                $moves[] = [(int)$row['pxeID'], $item];
                             }
                         }
                     }
-                    if ([] === $moves) {
+                    if ([] === $moves || $blocked($there, $group)) {
                         continue;
                     }
-                    // A row with the submenu's name that cannot be reused is
-                    // an administrator's: no second row, nothing moves.
-                    $there = $byName[$group['name']] ?? [];
-                    if (count($there) > 1
-                        || (1 === count($there)
-                            && !$usableSubmenu($there[0], $group))
-                    ) {
-                        continue;
-                    }
-                    $statements[] = function () use ($db, $group, $key, &$ids, $usableSubmenu) {
+                    $statements[] = function () use ($db, $group, $key, &$ids, $blocked) {
                         $res = $db->query(
                             "SELECT `pxeID`, `pxeDesc`, `pxeRegOnly`, "
                             . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID` "
@@ -987,10 +1073,7 @@ return [
                             \PDO::FETCH_ASSOC,
                             'fetch_all'
                         )->get();
-                        if (count($there) > 1
-                            || (1 === count($there)
-                                && !$usableSubmenu($there[0], $group))
-                        ) {
+                        if ($blocked($there, $group)) {
                             $ids[$key] = null;
                             return true;
                         }
@@ -1020,34 +1103,37 @@ return [
                             if (empty($ids[$key])) {
                                 return true;
                             }
-                            $stock = $move[1];
+                            $item = $move[1];
                             $params = [
                                 ':sub' => $ids[$key],
-                                ':ord' => $stock[4],
+                                ':ord' => $item['order'],
                                 ':id' => $move[0],
-                                ':desc' => $stock[0],
-                                ':params' => $stock[1],
-                                ':reg' => $stock[3],
+                                ':desc' => $item['desc'],
+                                ':params' => $item['params'],
+                                ':reg' => $item['regMenu'],
                             ];
-                            if (null !== $stock[2]) {
-                                $params[':args'] = $stock[2];
+                            if (null !== $item['args']) {
+                                $params[':args'] = $item['args'];
                             }
                             // Compare-and-set: the row moves only while it
-                            // still is the stock row at the top level.
+                            // still is the stock row at the top level. The
+                            // parameters are compared with every CR removed,
+                            // as in $unchanged.
                             $res = $db->query(
                                 "UPDATE `pxeMenu` SET `pxeParentID` = :sub, "
                                 . "`pxeOrder` = :ord WHERE `pxeID` = :id "
                                 . "AND (`pxeParentID` IS NULL "
                                 . "OR `pxeParentID` = 0) "
-                                . "AND BINARY `pxeParams` = :params "
+                                . "AND BINARY REPLACE(`pxeParams`, "
+                                . "CHAR(13), '') = :params "
                                 . "AND BINARY `pxeDesc` = :desc "
                                 . "AND `pxeRegOnly` = :reg AND "
-                                . (null === $stock[2]
+                                . (null === $item['args']
                                     ? "`pxeArgs` IS NULL"
                                     : "BINARY `pxeArgs` = :args")
                                 . " AND `pxeDefault` = 0 "
                                 . "AND CAST(`pxeHotKeyEnable` AS CHAR) = '0' "
-                                . "AND `pxeKeySequence` = '' "
+                                . "AND BINARY `pxeKeySequence` = '' "
                                 . "AND `pxeWinpeID` IS NULL "
                                 . "AND `pxeSubmenu` = 0",
                                 [],
