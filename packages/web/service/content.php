@@ -24,6 +24,12 @@ use FOG\Router\Route;
  * the header `Authorization: Bearer <token>`, the token that hostinfo.php sent
  * in fogcontenttoken. A query string would put it in the access log.
  *
+ * A capture uploads over the same entry point (#3028): PUT ?op=put&task=N
+ * &path=P&offset=O appends a piece, POST ?op=reset&task=N clears the staging
+ * folder, and POST ?op=commit&task=N&path=P&size=S&sha256=H names the file
+ * once its size and SHA-256 match. The credential is the upload token that
+ * hostinfo.php sent in fogcontentuptoken.
+ *
  * Thin on purpose: ContentEndpoint::handle() decides everything, so a test
  * drives every status code without a web server.
  *
@@ -54,8 +60,20 @@ try {
             'path' => filter_input(INPUT_GET, 'path'),
             'kind' => filter_input(INPUT_GET, 'kind'),
             'task' => filter_input(INPUT_GET, 'task'),
+            'offset' => filter_input(INPUT_GET, 'offset'),
+            'size' => filter_input(INPUT_GET, 'size'),
+            'sha256' => filter_input(INPUT_GET, 'sha256'),
         ],
-        [],
+        // A capture upload (#3028) needs the method and the Content-Length
+        // text. The body reader is the default of ContentEndpoint.
+        [
+            'method' => function (): string {
+                return (string)filter_input(INPUT_SERVER, 'REQUEST_METHOD');
+            },
+            'length' => function (): string {
+                return (string)filter_input(INPUT_SERVER, 'CONTENT_LENGTH');
+            },
+        ],
         [
             'id' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_ID'),
             'time' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_TIME'),

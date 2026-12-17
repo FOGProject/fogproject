@@ -373,3 +373,101 @@ decides:
 
 An older FOS ignores `fwcacheurl` and `fwcachepin` and keeps using the main
 server.
+
+## Amended 2026-12-17
+
+This amends the read-only scope above for image capture (#3028). A capture
+can now write its image files to the storage node over HTTPS, with a per-task
+upload token. NFS stays the default. Tom approved the trust change on
+2026-12-17: a token-gated write path to a node, off by default for each node.
+This slice decides:
+
+- **A separate token.** `UploadToken::forTask()` mints it, after
+  `ContentToken::forTask()` and before `ReportToken::forTask()`. The hash is in
+  `tasks.taskUploadTokenHash`. The read token cannot carry it. The read token
+  hash is empty for every capture. An older FOS must never receive a write
+  token. `hostinfo.php` always sends `fogcontentupurl`, `fogcontentuppin` and
+  `fogcontentuptoken`. They are empty unless FOS asked with `contentup=1`.
+- **Eligibility.** The task is a unicast capture. The node is the task's own
+  node. The node has "Accept captures over HTTPS" (`ngmAcceptUpload`) on, and
+  "Serve images over HTTPS" (`ngmServeHttps`) on. The node has a valid pin.
+  The node's FTP path and root path name the same folder. The endpoint writes
+  under the root path. The main server prepares and moves under the FTP path.
+  "Accept captures over HTTPS" is off by default, so a default install
+  uploads over NFS.
+- **The asking call decides the hash.** FOS calls `hostinfo.php` several times
+  per boot. Only one call sends `contentup=1`. A call that does not ask
+  returns the three values empty and writes nothing. The call that asks
+  either mints a token and stores its hash, or clears the hash. So a stored
+  hash always means "this boot captures over HTTPS". A failed store or clear
+  throws, and `hostinfo.php` fails. All tokens of a task end with the task.
+- **A folder that NFS cannot write.** The files go to
+  `<root>/dev-https/<host MAC>/`. The `dev/` export is read-write for every
+  NFS client, so a client could swap `dev/<mac>` for a symlink between a check
+  and a write. `dev-https/` sits under the read-only `/images` export. At mint
+  time the main server creates both folders over the SFTP login that
+  `TaskQueue::_moveUpload()` uses. The storage user owns them, so the move
+  needs no permission change.
+- **Empty at mint.** The same SFTP step deletes every entry in
+  `dev-https/<host MAC>/`. The folder is empty after each successful mint.
+  The step treats a link or a directory inside the folder as a failure. A
+  listing or a delete that fails is also a failure. When the SFTP step fails,
+  no token is minted, the stored hash stays, and FOS uses NFS.
+- **Three operations on `service/content.php`.** `reset` removes the regular
+  files in the folder. `put` appends one piece of at most 32 MiB to
+  `<name>.part`, only at the current size of that file. `commit` reads the
+  file once, compares its size and SHA-256, and renames it to `<name>`. A
+  mismatch deletes the `.part` file and answers 409. No operation creates the
+  folder.
+- **Access.** The token must match the hash of a live capture task whose node
+  is this machine, and `task=` must name that task. The read operations never
+  accept an upload token. The upload operations never accept a read,
+  transfer, snapin or node credential. The folder name comes from the task's
+  host on the server, never from the request.
+- **No symlinks.** The endpoint runs `lstat` on `dev-https/`, the folder and
+  the file before each operation. A symlink, or an entry of the wrong kind,
+  answers 409. The `.part` file is created with `fopen($p, 'x')`. After each
+  open, the endpoint checks that `/proc/self/fd/<n>` reads back under the
+  folder. Files get mode 0664 from `umask(0002)`, never from `chmod`.
+- **Two requests at once.** A `put` and a `commit` take `flock` on the
+  `.part` file without waiting. A request that finds it taken answers 409 and
+  writes nothing.
+- **The move.** `TaskQueue::_moveUpload()` takes its source from
+  `dev-https/<mac>` when the task's `taskUploadTokenHash` is not empty.
+  Otherwise it takes `dev/<mac>`. There is no fallback between the two. A
+  stale NFS capture must never land as the image. The move writes nothing to
+  the database and deletes nothing before the rename. The endpoint never
+  creates the staging folder, so after the rename no `put` or `commit` can
+  add to it. The move then deletes each `*.part` file in the image folder.
+  A failed delete is recorded as a partial outcome and does not fail the
+  move, because the capture has landed. A checkout retry after a failed
+  rename finds the same hash and the same folder. ImageVerify records the
+  manifest as before.
+- **Web server limits.** Each request carries at most 32 MiB with a known
+  length. The installer caps the `content.php` location at 40 MiB: nginx
+  `client_max_body_size 40m`, Apache `LimitRequestBody 41943040`. The rest of
+  the vhost keeps its limit.
+
+Paths around the property "only the holder of a live capture task's upload
+token writes to that task's folder over HTTPS, and nothing follows a symlink":
+
+- **NFS stays open (today's behavior).** The `dev/` export stays read-write
+  while NFS is the fallback. Any client that reaches it can write any `dev/`
+  folder. That does not reach an HTTPS capture, because `dev-https/` and the
+  image folder sit under the read-only export.
+- **The host key (today's behavior).** With `FOG_HOSTKEY_ALLOWED_SOURCES`
+  empty, any client that knows a host MAC can get that host's key and mint its
+  upload token. That replaces the real token. Over NFS, that client can
+  already write `dev/<mac>/`.
+- **The reply channel.** The token is only as private as the `hostinfo.php`
+  reply. FOS uses the upload values only from a reply fetched over TLS pinned
+  with `fogpin=`.
+- **Local users of the node.** A local user can still swap a path under
+  `dev-https/`. They are outside this threat model.
+- **A token after the move.** The move sets the hash to ''. A finished task
+  also answers 401 through the live-state check.
+- **Disk use (today's behavior).** A token holder can fill `/images`, as an
+  NFS client can.
+
+An older FOS never sends `contentup=1`, so it gets the three values empty and
+keeps uploading over NFS.

@@ -132,8 +132,12 @@ for redirect in no yes; do
         "nginx/$redirect: every PHP location passes FOG_SEND_HEADER"
     is "$(count "$php" 'fastcgi_param FOG_SEND_ROOT /images;')" "$passes" \
         "nginx/$redirect: every PHP location passes FOG_SEND_ROOT"
-    is "$(count "$PHPLOC" 'fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;')" "1" \
+    # Two locations: service/content.php (its own 40m body cap, #3028) and
+    # the generic \.php$ one.
+    is "$(count "$PHPLOC" 'fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;')" "2" \
         "nginx/$redirect: the shared php.loc passes FOG_SEND_HEADER"
+    is "$(count "$PHPLOC" 'client_max_body_size 40m;')" "1" \
+        "nginx/$redirect: only the content.php location carries the 40m body cap"
     # nginx cuts a FastCGI reply at 60 s, and the schema POST runs longer.
     is "$(count "$php" 'fastcgi_read_timeout 600;')" "$passes" \
         "nginx/$redirect: every PHP location waits up to 600 s for PHP"
@@ -171,6 +175,11 @@ for redirect in no yes; do
             is "$(count "$sendblk" '        SetEnv FOG_SEND_HEADER X-Sendfile')" "1" "apache/$redirect/$osid: $tag sets FOG_SEND_HEADER"
             is "$(count "$sendblk" '        SetEnv FOG_SEND_ROOT /images')" "1" "apache/$redirect/$osid: $tag sets FOG_SEND_ROOT"
             is "$(count "$sendblk" '    </IfModule>')" "1" "apache/$redirect/$osid: $tag closes the guard"
+            # The 40 MiB cap of a capture upload (#3028) is on the content.php
+            # URL only, not on the vhost.
+            capblk=$(sed -n '/<LocationMatch "\^.*service\/content\\.php\$">/,/<\/LocationMatch>/p' <<< "$blk")
+            is "$(count "$capblk" '        LimitRequestBody 41943040')" "1" "apache/$redirect/$osid: $tag caps content.php at 40 MiB"
+            is "$(count "$blk" 'LimitRequestBody 41943040')" "1" "apache/$redirect/$osid: $tag has the 40 MiB cap once"
         done
         a2=$(cat "$WORK/a2enmod.calls")
         if [[ $osid == 2 ]]; then

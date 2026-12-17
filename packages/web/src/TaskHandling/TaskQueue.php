@@ -29,6 +29,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Net\UploadToken;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
@@ -798,11 +799,35 @@ class TaskQueue extends TaskingElement
                 basename(self::requestParam('mac'))
             )
         );
+        // A capture that holds an upload token (#3028) wrote over HTTPS into
+        // dev-https/<host MAC>, a folder no NFS client can write. Any other
+        // capture wrote over NFS into dev/<MAC>. The hash is the whole test:
+        // the one hostinfo.php call that asks for a token clears it when it
+        // mints none, and FOS never falls back to NFS once it holds a token.
+        // So there is no NFS fallback here, and a missing staging folder
+        // fails the rename below, as a missing dev/<MAC> does.
         $src = sprintf(
             '%s/dev/%s',
             $this->StorageNode->get('ftppath'),
             $macftp
         );
+        $staged = '' !== (string)$this->Task->get('uploadTokenHash');
+        $isPart = function ($entry): bool {
+            $suffix = UploadToken::PART_SUFFIX;
+            return substr((string)$entry, -strlen($suffix)) === $suffix;
+        };
+        if ($staged) {
+            $hostDir = UploadToken::macDir((string)self::$Host->get('mac'));
+            if ('' === $hostDir) {
+                throw new \Exception(_('Unable to find the capture folder of the host'));
+            }
+            $src = sprintf(
+                '%s/%s/%s',
+                $this->StorageNode->get('ftppath'),
+                UploadToken::STAGING,
+                $hostDir
+            );
+        }
         $dest = sprintf(
             '%s/%s',
             $this->StorageNode->get('ftppath'),
@@ -860,6 +885,28 @@ class TaskQueue extends TaskingElement
                     _('Check the capture folder is owned by and writable to the storage node user')
                 )
             );
+        }
+        // A .part file is a piece that was never committed. It is swept only
+        // after the rename: the endpoint never recreates the staging folder,
+        // so once it has moved no put or commit can add to it, and a sweep
+        // before the rename would race a commit still in flight. The capture
+        // has landed by now, so a failed delete is logged, not thrown: a
+        // throw here would make the checkout retry move a folder that is gone.
+        if ($staged) {
+            foreach ((array)self::$FOGSSH->listDir($dest) as $entry) {
+                if ($isPart($entry)
+                    && !self::$FOGSSH->unlinkFile($dest . '/' . $entry)
+                ) {
+                    Audit::markOutcome(
+                        Audit::PARTIAL,
+                        sprintf(
+                            '%s: %s',
+                            'Image captured; an uncommitted upload file was not deleted',
+                            $dest . '/' . $entry
+                        )
+                    );
+                }
+            }
         }
         // The archive tier (#2331): with the image's keep number above 0 (its
         // own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) the

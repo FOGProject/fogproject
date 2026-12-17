@@ -31,6 +31,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
 // And ReportToken::forTask() (#2549). With report=1 its UPDATE goes to the
 // harness database, whose query() answers, so the token is minted.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
+// And UploadToken::forTask() (#3028): without contentup=1 it sends three
+// empty values and runs no query.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/UploadToken.php';
 // And FirmwareApproval::hostinfoFields() (#2457, phase 3). It reads the
 // decision rows through the harness database below.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php';
@@ -758,6 +761,7 @@ register_shutdown_function(
                 . "use FOG\\Net\\FirmwareCache;\n"
                 . "use FOG\\Net\\ReportToken;\n"
                 . "use FOG\\Net\\TaskBootArm;\n"
+                . "use FOG\\Net\\UploadToken;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"

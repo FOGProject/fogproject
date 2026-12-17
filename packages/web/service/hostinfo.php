@@ -19,6 +19,7 @@ use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\Net\TaskBootArm;
+use FOG\Net\UploadToken;
 use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
@@ -476,6 +477,20 @@ try {
         $Image,
         $StorageNode ?? null,
         '1' === (string)FOGCore::requestParam('content', '')
+    ) as $key => $val) {
+        $repFields[$key] = $val;
+    }
+    // The upload token that lets a capture write to its node over HTTPS
+    // (#3028). After the content values and before the report token. Always
+    // sent, empty unless FOS asked with contentup=1 and the task, the node
+    // and the node's staging folder allow it: no listener and no kernel
+    // argument decides them. An older FOS never asks, so it gets them empty.
+    // Minting it replaces the task's stored hash.
+    foreach (UploadToken::forTask(
+        $Task,
+        $TaskType,
+        $StorageNode ?? null,
+        '1' === (string)FOGCore::requestParam('contentup', '')
     ) as $key => $val) {
         $repFields[$key] = $val;
     }

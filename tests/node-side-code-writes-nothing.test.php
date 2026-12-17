@@ -81,6 +81,7 @@ const WIDENED = [
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
     'web/src/Net/ReportToken.php' => [1, false, 'mints a report token in hostinfo.php, main server'],
+    'web/src/Net/UploadToken.php' => [1, false, 'mints an upload token in hostinfo.php, main server'],
     'web/src/Net/ContentToken.php' => [1, false, 'mints a read token in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],

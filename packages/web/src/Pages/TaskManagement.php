@@ -2194,6 +2194,7 @@ class TaskManagement extends FOGPage
             if ('tokenHash' === $common
                 || 'readTokenHash' === $common
                 || 'reportTokenHash' === $common
+                || 'uploadTokenHash' === $common
             ) {
                 unset($real);
                 continue;
