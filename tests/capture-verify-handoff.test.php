@@ -75,6 +75,10 @@ eval(
     . '  public function save() { Q::$events[] = "save"; return true; }'
     . '  public function sshPort() { return 22; }'
     . '}'
+    // _moveUpload() asks whether this is a storage node install: it is not.
+    . 'class NodeWrites {'
+    . '  public static function active() { return false; }'
+    . '}'
     . 'class Task {'
     . '  public static $capture = true;'
     . '  public function isCapture() { return self::$capture; }'

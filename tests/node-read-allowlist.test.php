@@ -46,8 +46,14 @@ if (!preg_match("#const SENSITIVE_SETTING_PATTERN = '" . preg_quote($pattern, '#
 }
 preg_match('#public static \$sensitiveSettings = \[(.*?)\];#s', $routeSrc, $sm);
 preg_match_all("#'([A-Z0-9_]+)'#", $sm[1] ?? '', $sk);
+// Names that match KEY and are not secrets: the keyboard layout and the iPXE hot
+// key sequence of the boot menu, and the switch that reads the product key from
+// the BIOS during quick registration (a flag, not a key).
+$keyNotSecret = ['FOG_KEYMAP', 'FOG_KEY_SEQUENCE', 'FOG_QUICKREG_PROD_KEY_BIOS'];
 foreach ($settingsList as $key) {
-    if (1 === preg_match($pattern, $key) || in_array($key, $sk[1], true) || 1 === preg_match('/KEY|CIPHER|PASS|SECRET|TOKEN/', $key)) {
+    if (1 === preg_match($pattern, $key) || in_array($key, $sk[1], true)
+        || (1 === preg_match('/KEY|CIPHER|PASS|SECRET|TOKEN/', $key) && !in_array($key, $keyNotSecret, true))
+    ) {
         $fails[] = "the allowlist holds a secret-looking setting: $key";
     }
 }
@@ -82,6 +88,11 @@ foreach ([
     $root . '/packages/service',
     $root . '/packages/web/src/Service',
     $root . '/packages/web/src/Net',
+    // The PXE boot menu runs on a node (service/ipxe/boot.php).
+    $root . '/packages/web/src/Boot',
+    $root . '/packages/web/service/ipxe',
+    // The task a booting host gets is made and read on a node.
+    $root . '/packages/web/src/TaskHandling',
 ] as $dir) {
     $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {

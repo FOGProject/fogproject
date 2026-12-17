@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
 
 /**
@@ -191,6 +192,26 @@ class StorageNode extends FOGController
         FROM `%s`
         LEFT OUTER JOIN `nfsGroups`
         ON `nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID`";
+    /**
+     * Whether the record is valid. A storage node reads the record through a
+     * view that returns the password as '' (#2998, ADR 0063), so the password
+     * is not required on a node. The main server still requires it.
+     *
+     * @return bool
+     */
+    public function isValid()
+    {
+        if (!NodeWrites::active()) {
+            return parent::isValid();
+        }
+        $required = $this->databaseFieldsRequired;
+        $this->databaseFieldsRequired = array_values(array_diff($required, ['pass']));
+        try {
+            return parent::isValid();
+        } finally {
+            $this->databaseFieldsRequired = $required;
+        }
+    }
     /**
      * Gets an item from the key sent, if no key all object data is returned.
      *

@@ -1457,6 +1457,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _chainParams(array $params = [], $tail = true, $toMain = false)
     {
+        // A chain that posts a menu password goes to the main server on a
+        // node: the node cannot verify it (ADR 0063).
+        $withPass = $this->_postsPass($params);
+        $toMain = $toMain || $withPass;
         // The passwords this request proved, posted on (#2254). One line
         // each, and none that the caller already wrote.
         $params = array_merge(
@@ -1493,16 +1497,22 @@ class IpxeBootMenu extends BootMenuBase
             ]
         );
         if (!$tail) {
-            return $block;
+            // The caller's shared :bootme stays local, so a chain with a
+            // password jumps to :bootlogin, the label of the main server.
+            return $withPass
+                ? str_replace('goto bootme', 'goto bootlogin', $block)
+                : $block;
         }
 
         return array_merge(
             $block,
-            [
-                'goto bootme',
-                ':bootme',
-                $this->_bootChain($toMain),
-            ]
+            array_merge(
+                ['goto bootme', ':bootme'],
+                // The page has no shared :bootlogin: an item script that
+                // posts a password jumps to this one.
+                $withPass ? [':bootlogin'] : [],
+                [$this->_bootChain($toMain)]
+            )
         );
     }
     /**
@@ -1527,10 +1537,61 @@ class IpxeBootMenu extends BootMenuBase
         // a host to its node) makes _booturl a node even on the main server,
         // so the second hop of a login flow would land on the node: send it
         // to ${boot-url} there too.
-        $base = ($toMain && $this->_loginToMain())
+        $base = $this->_serviceBase($toMain);
+        return "chain -ar $base/ipxe/boot.php##params";
+    }
+    /**
+     * The base URL of a chain: the main server on a node (or when a plugin
+     * moved the web server) for a chain that carries a login, a menu
+     * password or a boot PIN, else this server's own _booturl.
+     *
+     * @param bool $toMain true when the chain carries one of those
+     *
+     * @return string
+     */
+    private function _serviceBase($toMain)
+    {
+        return ($toMain && $this->_loginToMain())
             ? '${boot-url}/service'
             : $this->_booturl;
-        return "chain -ar $base/ipxe/boot.php##params";
+    }
+    /**
+     * Whether a list of iPXE lines posts a menu password.
+     *
+     * @param array $lines the lines
+     *
+     * @return bool
+     */
+    private static function _hasPassLine(array $lines)
+    {
+        return (bool)preg_grep('/^param menupass\d+\b/', $lines);
+    }
+    /**
+     * The jump after a chain block built without a tail: the label of the
+     * main server when the block posts a password on a node.
+     *
+     * @param array $params the call-specific param lines
+     *
+     * @return string
+     */
+    private function _bootTarget(array $params)
+    {
+        return $this->_postsPass($params) ? 'goto bootlogin' : 'goto bootme';
+    }
+    /**
+     * Whether a chain block posts a menu password that the main server must
+     * check: on a node (or when a plugin moved the web server), with a
+     * carried or a typed password. The one test for _chainParams() and
+     * _bootTarget(), so a block's chain and its jump cannot split.
+     *
+     * @param array $params the call-specific param lines
+     *
+     * @return bool
+     */
+    private function _postsPass(array $params)
+    {
+        return $this->_loginToMain()
+            && (count($this->_carry) > 0 || self::_hasPassLine($params));
     }
     /**
      * Whether a chain that carries a login goes to ${boot-url}, the main
@@ -3401,7 +3462,8 @@ class IpxeBootMenu extends BootMenuBase
             $Send['advancedlogin'] = array_merge(
                 ['params', 'param mac0 ${net0/mac}'],
                 self::_passLines($this->_carry),
-                ["chain -ar $this->_booturl/ipxe/advanced.php##params"]
+                ["chain -ar " . $this->_serviceBase(true)
+                    . "/ipxe/advanced.php##params"]
             );
         }
         $this->_parseMe($Send);
@@ -3927,7 +3989,7 @@ class IpxeBootMenu extends BootMenuBase
                     $this->_submenuParams($id, $path),
                     false
                 ),
-                ['goto bootme']
+                [$this->_bootTarget($this->_submenuParams($id, $path))]
             );
         }
         if ((int)($option->submenu ?? 0) === 1) {
@@ -3941,7 +4003,7 @@ class IpxeBootMenu extends BootMenuBase
                     $this->_submenuParams($id, $path),
                     false
                 ),
-                ['goto bootme']
+                [$this->_bootTarget($this->_submenuParams($id, $path))]
             );
         }
         // The script of an item that runs: it posts the passwords it was
@@ -4044,7 +4106,7 @@ class IpxeBootMenu extends BootMenuBase
             $toMain = $this->_loginToMain()
                 && (bool)preg_grep(
                     '/(^|[\s;|&])login(\s|$)|\bread\s+bootpin\b'
-                    . '|\bparam\s+(username|password|bootpin)\b/',
+                    . '|\bparam\s+(username|password|bootpin|menupass\d+)\b/',
                     (array)$params
                 );
             $params = trim(implode("\n", (array)$params));
@@ -4108,8 +4170,8 @@ class IpxeBootMenu extends BootMenuBase
                         ['params', 'param mac0 ${net0/mac}'],
                         self::_passLines($this->_carry),
                         [
-                            "chain -ar $this->_booturl/ipxe/advanced.php"
-                            . '##params || goto MENU'
+                            'chain -ar ' . $this->_serviceBase(true)
+                            . '/ipxe/advanced.php##params || goto MENU'
                         ]
                     )
                     : [
@@ -4209,7 +4271,7 @@ class IpxeBootMenu extends BootMenuBase
 
         return array_merge(
             $this->_chainParams(['param sbenroll 1'], false),
-            ['goto bootme']
+            [$this->_bootTarget(['param sbenroll 1'])]
         );
     }
     /**
@@ -5807,7 +5869,7 @@ class IpxeBootMenu extends BootMenuBase
                     $this->_submenuParams($backTo, $above),
                     false
                 ),
-                ['goto bootme']
+                [$this->_bootTarget($this->_submenuParams($backTo, $above))]
             );
         }
     }

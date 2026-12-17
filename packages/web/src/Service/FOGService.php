@@ -545,6 +545,11 @@ abstract class FOGService extends FOGBase
      */
     protected static function wlog($string, $path)
     {
+        // An empty path has nowhere to write (PHP 8: file_exists('') and
+        // fopen('') throw ValueError).
+        if ('' === (string)$path) {
+            return;
+        }
         if (file_exists($path)) {
             $filesize = (float)self::getFilesize($path);
             $max_size = (float)self::getSetting('SERVICE_LOG_SIZE');
