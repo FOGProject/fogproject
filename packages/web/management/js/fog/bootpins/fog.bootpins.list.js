@@ -1,5 +1,5 @@
 (function($) {
-  // The Boot PINs list under FOG Configuration. Auto-loaded by the
+  // The Boot PINs list (node=bootpins). Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
   // file. Driven by registerTable() like the API token grid, and for the same
   // reason: the rows come from sub=bootpinlist, not from sub=list.
@@ -21,7 +21,7 @@
     order: [[3, 'desc']],
     rowId: 'id',
     ajax: {
-      url: '../management/index.php?node=about&sub=bootpinlist',
+      url: '../management/index.php?node=' + Common.node + '&sub=bootpinlist',
       type: 'post'
     },
     // Every column is plain text, and the session name and the requester's
@@ -69,7 +69,7 @@
     btn.prop('disabled', true);
     $.apiCall(
       'post',
-      '../management/index.php?node=about&sub=bootpinreveal',
+      '../management/index.php?node=' + Common.node + '&sub=bootpinreveal',
       {pinid: btn.data('id')},
       function(err, data) {
         btn.prop('disabled', false);
@@ -101,8 +101,9 @@
         disableButtons(false);
       }
     }, {
-      node: 'about',
-      url: '../management/index.php?node=about&sub=bootpinrevoke',
+      node: Common.node,
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=bootpinrevoke',
       modal: '#bootpinRevokeModal',
       confirmSel: '#confirmBootPinRevoke',
       noun: 'boot PIN'

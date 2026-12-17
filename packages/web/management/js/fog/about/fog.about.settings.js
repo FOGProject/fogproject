@@ -9,8 +9,15 @@
   // Relayout sliders that live in a now-visible panel. bootstrap-slider
   // measures width at init time, so any slider built while its panel was
   // hidden renders at zero width until relaid out.
+  // The instance lives on the original input, which bootstrap-slider hides
+  // behind its own div.slider; calling relayout on that div logged "cannot
+  // call methods on slider prior to initialization" for every slider shown.
   function relayoutVisibleSliders() {
-    $('#settings-content .slider:visible').each(function() {
+    $('#settings-content input.slider').each(function() {
+      if (!$(this).data('slider')
+        || !$(this).closest('.settings-row').is(':visible')) {
+        return;
+      }
       try {
         $(this).slider('relayout');
       } catch (e) {}
@@ -316,7 +323,9 @@
   });
 
   initSettings();
-  showCategory(null);
+  // ?cat= opens one category (the old iPXE Menu Configuration URL lands on
+  // FOG Boot Settings); an unknown or absent one falls back to the first.
+  showCategory($_GET['cat'] || null);
   if (Common.search && Common.search.length > 0) {
     $('#settings-search').val(Common.search);
     applySearch(Common.search);

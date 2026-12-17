@@ -94,7 +94,33 @@ class Authorization extends FOGBase
         // pages in the sidebar changes nobody's access. A permission node of
         // its own would be a new grantable permission, which is an access
         // decision and not part of a move.
-        'network' => 'settings'
+        'network' => 'settings',
+        // The license page moved from the About page into the sidebar's
+        // Resources section. Same reasoning as the log viewer: it maps onto
+        // the SAME gate `about` does, so the move changes nobody's access.
+        'license' => 'settings',
+        // API Tokens and Webhooks moved out of the About page into nodes of
+        // their own, in the sidebar's API group. They map onto the
+        // permission nodes their old URLs resolved to through
+        // GLOBAL_SUB_OVERRIDES. The page nodes are plural so that FOGPage's
+        // ucfirst(node).'Manager' never finds APITokenManager.
+        'apitokens' => 'apitoken',
+        'webhooks' => 'webhook',
+        // Kernels & Inits and Secure Boot moved out of the About page into
+        // nodes of their own, in the sidebar's Imaging section. Same
+        // reasoning as the log viewer: they map onto the SAME gate `about`
+        // does, so the move changes nobody's access. The node-scoped
+        // SUB_OVERRIDES['settings'] entries for the bootfile* subs follow
+        // the alias.
+        'kernels' => 'settings',
+        'secureboot' => 'settings',
+        // Boot PINs moved out of the About page into a node of its own. The
+        // page node is plural so that FOGPage's ucfirst(node).'Manager' never
+        // finds BootPinManager. The permission node is `bootpin`, whose
+        // default page has no permission of its own: SUB_OVERRIDES['bootpin']
+        // keeps it on task.task, which is what the old bootpins sub
+        // resolved to through GLOBAL_SUB_OVERRIDES.
+        'bootpins' => 'bootpin'
     ];
     /**
      * Report class => registry node (or full permission), for reports whose
@@ -443,8 +469,8 @@ class Authorization extends FOGBase
              * Node-scoped, NOT in GLOBAL_SUB_OVERRIDES. The download subs
              * are global only because the download JS requests them with no
              * node at all and they dispatch under the exempt 'home' node --
-             * a shape worth not repeating, so these post with node=about and
-             * resolve here.
+             * a shape worth not repeating, so these post with node=kernels
+             * (an alias of settings) and resolve here.
              *
              * Three subs rather than one endpoint taking an action
              * parameter, for the reason the API token grid gives: separate
@@ -456,6 +482,16 @@ class Authorization extends FOGBase
             'bootfilekeep' => 'settings.edit',
             'bootfiledefault' => 'settings.edit',
             'bootfiledelete' => 'settings.edit'
+        ],
+        // Boot PINs: the `bootpins` page node aliases onto `bootpin`, whose
+        // registry entry has only the reveal action, so the default page
+        // would resolve to bootpin.view, which nobody can be granted. '' is
+        // what the sidebar asks for; 'list' is what FOGPage's constructor
+        // turns an empty sub into. Both stay on the permission the old
+        // about&sub=bootpins page used.
+        'bootpin' => [
+            '' => 'task.task',
+            'list' => 'task.task'
         ],
         'user' => [
             'userapitokenlist' => 'apitoken.view',
@@ -485,13 +521,20 @@ class Authorization extends FOGBase
     const GLOBAL_SUB_OVERRIDES = [
         'kernelfetch' => 'settings.edit',
         'initrdfetch' => 'settings.edit',
-        // The API token pane lives under FOG Configuration for where an
-        // administrator looks, not for who may see it: it is gated on
-        // apitoken.*, not on that node's own permission. Overridden here
-        // rather than by moving the page, because the alternative is
-        // settings.edit deciding who can read a census of every credential
-        // on the server -- and SIX page nodes already map onto that one
-        // permission.
+        // The release lists on the Kernels & Inits pages. Their JS requests
+        // them with no node, so they dispatch under the exempt 'home' node
+        // and nothing gated them. They list the downloadable releases the
+        // update pages offer, so they need what those pages need.
+        'getkernels' => 'settings.view',
+        'getinitrds' => 'settings.view',
+        // The API token pane is gated on apitoken.*, not on the permission of
+        // the About node it used to sit under (it is now the `apitokens`
+        // node; the old about&sub= URL redirects to it). The override stays
+        // because the sub names are what the old about&sub= redirect and the
+        // grid's action subs resolve through. Without it they would fall to
+        // settings.*, which would let settings.edit decide who can read a
+        // census of every credential on the server -- and SIX page nodes
+        // already map onto that one permission.
         //
         // apitokens resolves to view for BOTH verbs; a global override
         // cannot vary by method. The grid's own actions are separate subs
@@ -502,10 +545,10 @@ class Authorization extends FOGBase
         'apitokenenable' => 'apitoken.edit',
         'apitokendelete' => 'apitoken.delete',
         'issueapitokenfor' => 'apitoken.create',
-        // The Webhooks pane lives under the About page for where an
-        // administrator looks, not for who may see it: it is gated on
-        // webhook.*, not on settings. Each sub is its own permission so one
-        // POST endpoint never decides internally which grant it needs.
+        // The Webhooks pane (now the `webhooks` node, formerly under the
+        // About page) is gated on webhook.*, not on settings. Each sub is
+        // its own permission so one POST endpoint never decides internally
+        // which grant it needs.
         // Rotate, test and redeliver change or use the signing secret or
         // send a request from the server, so they need edit.
         'webhooks' => 'webhook.view',
@@ -517,20 +560,21 @@ class Authorization extends FOGBase
         'webhooktest' => 'webhook.edit',
         'webhookredeliver' => 'webhook.edit',
         'webhookdelete' => 'webhook.delete',
-        // The Boot PINs list lives under FOG Configuration for where an
-        // administrator looks, not for who may see it, the same as the API
-        // token pane above: it names who requested a PIN for which session,
-        // and Revoke ends one. task.task is what requesting one needs.
+        // The Boot PINs list (now the `bootpins` node, formerly under FOG
+        // Configuration) is gated on what requesting a PIN needs, not on
+        // settings, the same as the API token pane above: it names who
+        // requested a PIN for which session, and Revoke ends one. task.task
+        // is what requesting one needs.
         'bootpins' => 'task.task',
         'bootpinlist' => 'task.task',
         'bootpinrevoke' => 'task.task',
         // Reveal PIN: its own permission, not task.task. The row's site
         // scope is checked in the handler (BootPinManager::canSee()).
         'bootpinreveal' => 'bootpin.reveal',
-        // Recently Deleted (#2445) lives under FOG Configuration for where
-        // an administrator looks, not for who may see it: it holds deleted
-        // iPXE menu items, so it follows the ipxe.* permissions. Restore
-        // creates an item, so it needs ipxe.create. No new permission key.
+        // Deleted Menu Items (#2445, sub=recentlydeleted of the ipxe node;
+        // formerly under FOG Configuration) holds deleted iPXE menu items,
+        // so it follows the ipxe.* permissions. Restore creates an item, so
+        // it needs ipxe.create. No new permission key.
         'recentlydeleted' => 'ipxe.view',
         'recentlydeletedlist' => 'ipxe.view',
         'recentlydeletedrestore' => 'ipxe.create',
@@ -1183,7 +1227,7 @@ class Authorization extends FOGBase
             // grant for both would price them the same.
             //
             // create is issuing on behalf of another user -- see
-            // FOGConfigurationPage::apitokens(), which hands the plaintext
+            // ApiTokenManagement::index(), which hands the plaintext
             // to the issuer rather than the owner, which is why it is not
             // folded into edit.
             'apitoken' => ['view', 'create', 'edit', 'delete'],

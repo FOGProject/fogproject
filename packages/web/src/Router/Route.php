@@ -749,6 +749,8 @@ class Route extends FOGBase
             'readTokenHash',
             // The per-task report token's hash for the report endpoints.
             'reportTokenHash',
+            // The per-task upload token's hash for a capture upload (#3028).
+            'uploadTokenHash',
         ],
         'storagenode' => [
             'pass',
@@ -910,6 +912,9 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that the report endpoints accept.
             'reportTokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that a capture upload accepts (#3028).
+            'uploadTokenHash',
             // Only FOG\Net\TaskBootArm and FosSecretsEndpoint set them
             // (#2607). A REST caller choosing bootIP could own a task's
             // secrets, and one resetting secretsServed could release them
@@ -19255,7 +19260,7 @@ class Route extends FOGBase
                             . $k_i_type
                             . '</span>';
                     }
-                    $download = "../management/index.php?node=about&sub=$type"
+                    $download = "../management/index.php?node=kernels&sub=$type"
                         . "&file=$download_url&arch=$arch_short";
                     $jsonData[] = [
                         'id' => $id,

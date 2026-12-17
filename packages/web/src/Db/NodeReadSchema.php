@@ -151,6 +151,7 @@ class NodeReadSchema
     const EXEMPT = [
         'nodeIdentities.niPublicKey' => 'A public key. The serving node checks a node pull against it',
         'tasks.taskReadTokenHash' => 'The SHA-256 of a random 256-bit token. content.php finds the task by it',
+        'tasks.taskUploadTokenHash' => 'The SHA-256 of a random 256-bit token. content.php finds the task by it for a capture upload',
         'contentTransfers.ctTokenHash' => 'The SHA-256 of a random 256-bit token. content.php finds the grant by it',
         'fileHashes.fhPathHash' => 'The hash of a path, not of a secret',
         'fileHashes.fhHashedAt' => 'A time, not a hash',

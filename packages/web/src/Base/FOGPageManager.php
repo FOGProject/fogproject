@@ -224,6 +224,7 @@ class FOGPageManager extends FOGBase
             return;
         }
         $method = $this->methodValue;
+        $fellBackToIndex = false;
         try {
             if (!array_key_exists($this->classValue, $this->_nodes)) {
                 // Dispatch owns the unknown-node case.
@@ -253,6 +254,7 @@ class FOGPageManager extends FOGBase
                 || empty($method)
             ) {
                 $method = 'index';
+                $fellBackToIndex = true;
                 (new Page())
                     ->addJavascript("js/fog/{$node}/fog.{$node}.list.js");
             }
@@ -314,6 +316,23 @@ class FOGPageManager extends FOGBase
             // (not the Ajax/Post-suffixed method) plus the actual request
             // method. Denial responds/redirects and exits.
             if (!$schemaBootstrap) {
+                // A sub that is not a method falls back to the node's index
+                // page above, but the check below is for the REQUESTED sub.
+                // A global sub override (apitokens, bootpinlist, ...) gives
+                // that sub the same permission on every node, so a holder of
+                // only that permission reached any node's index page, which
+                // needs the node's own default permission (#3035). Require
+                // that one too. It only narrows: a request that reaches a
+                // real method is unchanged.
+                //
+                // Checked FIRST, so a refused fallback writes no audit row
+                // that says the requested sub's permission was allowed.
+                if ($fellBackToIndex) {
+                    Authorization::requirePagePermission(
+                        $this->classValue,
+                        ''
+                    );
+                }
                 Authorization::requirePagePermission(
                     $this->classValue,
                     $this->methodValue

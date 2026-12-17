@@ -81,6 +81,14 @@ $pages = [
     'src/Base/FOGPage.php',
     'src/Pages/HostManagement.php',
     'src/Pages/FOGConfigurationPage.php',
+    // Moved out of FOGConfigurationPage: the token and webhook delete dialogs.
+    'src/Pages/ApiTokenManagement.php',
+    'src/Pages/WebhookManagement.php',
+    // Moved out of FOGConfigurationPage: the Boot PIN revoke dialog and the
+    // boot file actions.
+    'src/Pages/BootPinManagement.php',
+    'src/Pages/KernelManagement.php',
+    'src/Pages/SecureBootPage.php',
     'src/Pages/UserManagement.php',
 ];
 foreach ($pages as $rel) {
@@ -149,6 +157,11 @@ foreach ([
     'src/Base/FOGCore.php',
     'src/Base/FOGBase.php',
     'src/Pages/FOGConfigurationPage.php',
+    'src/Pages/ApiTokenManagement.php',
+    'src/Pages/WebhookManagement.php',
+    'src/Pages/BootPinManagement.php',
+    'src/Pages/KernelManagement.php',
+    'src/Pages/SecureBootPage.php',
     'management/other/index.php',
 ] as $rel) {
     $src = $read($rel);

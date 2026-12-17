@@ -83,6 +83,11 @@ class Task extends TaskType
         // endpoints require (#2549). Server-owned: only service/hostinfo.php
         // sets it, through ReportToken::forTask().
         'reportTokenHash' => 'taskReportTokenHash',
+        // sha256 of the per-task upload token that service/content.php takes
+        // for a capture over HTTPS (#3028). Server-owned: only
+        // service/hostinfo.php sets it, through UploadToken::forTask(), and
+        // TaskQueue::_moveUpload() reads it to pick the source folder.
+        'uploadTokenHash' => 'taskUploadTokenHash',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is
@@ -119,6 +124,7 @@ class Task extends TaskType
     protected $databaseFieldsInsertOnly = [
         'readTokenHash',
         'reportTokenHash',
+        'uploadTokenHash',
         'bootIP',
         'bootTime',
         'secretsServed'

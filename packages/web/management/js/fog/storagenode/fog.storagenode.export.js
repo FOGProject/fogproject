@@ -23,6 +23,7 @@
         {data: 'ftpport', visible: false},
         {data: 'imagingBudget', visible: false},
         {data: 'serveHttps', visible: false},
-        {data: 'pullHttps', visible: false}
+        {data: 'pullHttps', visible: false},
+        {data: 'acceptUpload', visible: false}
     ]);
 })(jQuery);

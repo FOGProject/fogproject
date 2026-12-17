@@ -4,8 +4,8 @@
 #
 #   tests/kernel-initrd-js-in-sync.test.sh
 #
-# fog.about.kernel.js and fog.about.initrd.js drive the same page shape
-# (FOGConfigurationPage::_downloadView()). Each file sets its role on one
+# fog.kernels.kernel.js and fog.kernels.initrd.js drive the same page shape
+# (KernelManagement::_downloadView()). Each file sets its role on one
 # line, `var role = 'kernel';` or `var role = 'initrd';`, and every other line
 # is identical. #2344 made them identical; a fix made to one copy only is how
 # they drifted before, so this test refuses any difference outside that line.
@@ -19,9 +19,9 @@
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-DIR="$REPO/packages/web/management/js/fog/about"
-KERNEL_JS="${KERNEL_JS:-$DIR/fog.about.kernel.js}"
-INITRD_JS="${INITRD_JS:-$DIR/fog.about.initrd.js}"
+DIR="$REPO/packages/web/management/js/fog/kernels"
+KERNEL_JS="${KERNEL_JS:-$DIR/fog.kernels.kernel.js}"
+INITRD_JS="${INITRD_JS:-$DIR/fog.kernels.initrd.js}"
 
 PASS=0
 FAIL=0

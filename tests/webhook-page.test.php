@@ -42,8 +42,8 @@ $strip = function ($src) {
     $src = preg_replace('#/\*.*?\*/#s', '', $src);
     return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
 };
-$page = $strip((string)file_get_contents($web . '/src/Pages/FOGConfigurationPage.php'));
-$js = $strip((string)file_get_contents($web . '/management/js/fog/about/fog.about.webhooks.js'));
+$page = $strip((string)file_get_contents($web . '/src/Pages/WebhookManagement.php'));
+$js = $strip((string)file_get_contents($web . '/management/js/fog/webhooks/fog.webhooks.list.js'));
 $menu = (string)file_get_contents($web . '/src/Base/FOGPage.php');
 $dead = (string)file_get_contents($web . '/src/Hooks/SubMenuData.php');
 
@@ -59,7 +59,11 @@ $t->check('the nine webhook subs are gated', 9 === count($subs));
 
 // A handler body, from its signature to the next method signature.
 $body = function ($name) use ($page) {
-    if (!preg_match('/function ' . $name . '\([^)]*\)\s*\{(.*?)\n    (?:public |private |protected )/s', $page, $m)) {
+    // The page body of the `webhooks` sub is index() on its own node now.
+    if ('webhooks' === $name) {
+        $name = 'index';
+    }
+    if (!preg_match('/function ' . $name . '\([^)]*\)\s*\{(.*?)(?:\n    (?:public |private |protected )|\n\}\s*$)/s', $page, $m)) {
         return null;
     }
 
@@ -125,7 +129,9 @@ $t->check('the delivery log shows the response snippet column only with edit', f
 
 // The delivery log: one msgid for each confirm label, the redeliver flag the
 // server sends, toast titles from the texts block, and the attempt history.
-$t->check('the delete and revoke confirm labels are one msgid each', 3 <= substr_count($page, "_('Delete {0} {node}')") + substr_count($page, "_('Revoke {0} {node}')") && !preg_match("/_\('(?:Delete|Revoke)'\) \. ' \{0\} '/", $page));
+// The Revoke label belongs to the Boot PINs page, which is no longer in this
+// file; the webhook page holds the Delete one.
+$t->check('the delete confirm label is one msgid', 1 <= substr_count($page, "_('Delete {0} {node}')") && !preg_match("/_\('(?:Delete|Revoke)'\) \. ' \{0\} '/", $page));
 $t->check('the deleted count uses ngettext', false !== strpos($page, "'%d webhook deleted.'") && false !== strpos($page, "'%d webhooks deleted.'") && false === strpos($page, 'webhook(s)'));
 $t->check('the script reads canRedeliver before it draws Redeliver', false !== strpos($js, 'canRedeliver'));
 $t->check('no toast title is English in the script', !preg_match("/title:\s*'/", $js));
@@ -136,7 +142,9 @@ $t->check('the delivery log expands a row into its attempts, all escaped', false
 $t->check('the grid column is the attempt count, not the attempts array', false !== strpos($js, "{data: 'attemptCount'}") && false === strpos($js, "{data: 'attempts'}"));
 
 // The menu.
-$t->check('the live About menu lists Webhooks', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $menu));
-$t->check('and so does the dead copy, so they do not drift', (bool)preg_match("/'webhooks' => _\('Webhooks'\)/", $dead));
+// Webhooks is its own sidebar node now, in the live menu and in no copy of
+// the About list.
+$t->check('the live menu lists Webhooks as a node of its own', (bool)preg_match("/'webhooks' => \[\s*_\('Webhooks'\),/", $menu));
+$t->check('and neither copy of the About list carries it any more', 0 === preg_match("/'webhooks' => _\('Webhooks'\)/", $menu) && 0 === preg_match("/'webhooks' => _\('Webhooks'\)/", $dead));
 
 $t->finish();

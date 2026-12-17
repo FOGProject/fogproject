@@ -627,8 +627,8 @@ $t->check(
 $t->check(
     'recentlydeletedrestorePost() restores in restoreOrder()',
     false !== strpos(
-        (string)file_get_contents($root . '/packages/web/src/Pages/FOGConfigurationPage.php'),
-        'RecycleBin::restoreOrder(self::_postedRemItems())'
+        (string)file_get_contents($root . '/packages/web/src/Pages/IpxeManagement.php'),
+        'RecycleBin::restoreOrder(self::postedRemItems())'
     )
 );
 
@@ -904,10 +904,10 @@ $t->check(
         && 'ipxe.create' === ($map['recentlydeletedrestore'] ?? '')
         && 'ipxe.delete' === ($map['recentlydeletedpurge'] ?? '')
 );
-$cfgSrc = (string)file_get_contents($web . '/src/Pages/FOGConfigurationPage.php');
-$methodBody = function ($name) use ($cfgSrc) {
-    $at = strpos($cfgSrc, 'public function ' . $name . '()');
-    return false === $at ? '' : substr($cfgSrc, $at, 2500);
+$ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
+$methodBody = function ($name) use ($ipxeSrc) {
+    $at = strpos($ipxeSrc, 'public function ' . $name . '()');
+    return false === $at ? '' : substr($ipxeSrc, $at, 2500);
 };
 $t->check(
     'each Post method checks the permission itself',
@@ -916,9 +916,13 @@ $t->check(
         && false !== strpos($methodBody('recentlydeletedpurgePost'), "Authorization::refuses('ipxe.delete')")
 );
 $t->check(
-    'the menu label is in both sub menu lists',
-    false !== strpos((string)file_get_contents($web . '/src/Base/FOGPage.php'), "'recentlydeleted' => _('Recently Deleted')")
-        && false !== strpos((string)file_get_contents($web . '/src/Hooks/SubMenuData.php'), "'recentlydeleted' => _('Recently Deleted')")
+    // Under the ipxe node's sub menu now. SubMenuData::subMenu() has no ipxe
+    // case, so the menu that runs is the only copy, and neither About list
+    // offers the page any more.
+    'the menu label is in the ipxe sub menu and in no About list',
+    false !== strpos((string)file_get_contents($web . '/src/Base/FOGPage.php'), "\$menu['recentlydeleted'] = _('Deleted Menu Items');")
+        && false === strpos((string)file_get_contents($web . '/src/Base/FOGPage.php'), "'recentlydeleted' => _(")
+        && false === strpos((string)file_get_contents($web . '/src/Hooks/SubMenuData.php'), "'recentlydeleted'")
 );
 $t->check(
     'the buttons follow the house rule: delete left in danger, restore right in primary',

@@ -954,6 +954,14 @@ class StorageNodeManagement extends FOGPage
         } else {
             $pullHttps = '';
         }
+        // POST only, like serveHttps.
+        $acceptUpload = null !== filter_input(INPUT_POST, 'acceptUpload') ?:
+            $this->obj->get('acceptUpload');
+        if ($acceptUpload) {
+            $acceptUpload = ' checked';
+        } else {
+            $acceptUpload = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -1191,6 +1199,25 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $serveHttps . self::fogField('serveHttps')
+            ),
+            // Takes effect only with Serve images over HTTPS and a pin
+            // (#3028).
+            self::makeLabel(
+                $labelClass,
+                'acceptUpload',
+                _('Accept captures over HTTPS')
+            ) => self::makeInput(
+                'storagenodeacceptupload-input',
+                'acceptUpload',
+                '',
+                'checkbox',
+                'acceptUpload',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $acceptUpload . self::fogField('acceptUpload')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1692,6 +1719,7 @@ class StorageNodeManagement extends FOGPage
         $isMaster = (int)isset($_POST['isMaster']);
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
+        $acceptUpload = (int)(null !== filter_input(INPUT_POST, 'acceptUpload'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1794,6 +1822,7 @@ class StorageNodeManagement extends FOGPage
             ->set('isGraphEnabled', $isgren)
             ->set('serveHttps', $serveHttps)
             ->set('pullHttps', $pullHttps)
+            ->set('acceptUpload', $acceptUpload)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)
