@@ -31,6 +31,7 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
+use FOG\Service\NodeWrites;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
@@ -807,8 +808,20 @@ class TaskQueue extends TaskingElement
             $this->StorageNode->get('ftppath'),
             $this->Image->get('path')
         );
-        self::$FOGSSH->username = $this->StorageNode->get('user');
-        self::$FOGSSH->password = $this->StorageNode->get('pass');
+        $sshUser = $this->StorageNode->get('user');
+        $sshPass = $this->StorageNode->get('pass');
+        // A storage node reads no password from the database (#2998, ADR
+        // 0063): its own storage account is in its config (TFTP_FTP_*).
+        if (NodeWrites::active()
+            && defined('TFTP_FTP_USERNAME')
+            && defined('TFTP_FTP_PASSWORD')
+            && '' !== (string)TFTP_FTP_PASSWORD
+        ) {
+            $sshUser = (string)TFTP_FTP_USERNAME;
+            $sshPass = (string)TFTP_FTP_PASSWORD;
+        }
+        self::$FOGSSH->username = $sshUser;
+        self::$FOGSSH->password = $sshPass;
         self::$FOGSSH->host = $this->StorageNode->get('ip');
         // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
         if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {

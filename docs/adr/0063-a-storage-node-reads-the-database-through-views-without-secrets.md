@@ -82,6 +82,23 @@ the scheduler, the status page and `content.php`.
   No answer is a denial. The installer fetches `nodeCreds` right after the
   report key is enrolled, so a new node holds its own key before its first
   daemon pass.
+- **D11. A node record is valid without its password.** The view returns
+  `ngmPass` as an empty string, so `StorageNode::isValid()` does not require
+  `pass` on a node install (`NodeWrites::active()`); the main server still
+  requires it. Without this, `Route::getItem('storagenode')` threw "No such
+  route" for every record on a node, and the PXE boot and image verify of the
+  node failed.
+- **D12. The views cover the boot menu.** The tables of the PXE boot menu
+  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`) and the MAC
+  vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
+  string: a node knows which items have a password and never verifies one.
+- **D13. The allowlist holds the settings of the boot menu.** The node boot
+  reads the kernel arguments, the init file, the menu timeouts and colors, and
+  the registration switches (`SETTINGS`). A setting that is not in the list reads
+  as absent on a node and takes its default. `node-boot-reads-views-db.test.php`
+  fails when a boot, content or service read asks for an installer setting that
+  is neither listed nor held. `TaskQueue::_moveUpload()` takes the login of the
+  node from `TFTP_FTP_*` on a node, as `BootFileMirror` does.
 
 ## Gaps
 
@@ -94,6 +111,10 @@ A stolen node can still:
   (the password is still the same on every node; the rights it holds are
   smaller);
 - learn the key of its own record and the push target logins.
+
+A node does not verify a menu item password or a Boot PIN: the hash tables
+(`bootPins`, `bootPinFailures`) have no view and `pmpHash` is empty, so a node
+refuses every password and PIN. The main server verifies them.
 
 A node that never calls `nodeCreds` (an old main server) keeps the old reads.
 On a first install the views do not exist when the grants run. The installer
@@ -108,7 +129,9 @@ deploy, run the installer again to revoke it.
   database admin runs the printed `CREATE DATABASE` and `GRANT` lines. Without
   them the views are missing, the node falls back to `<db>` with a warning, and
   `SELECT` on `<db>` stays.
-- **Tests.** `node-read-views-db.test.php` (a node account reads every path),
+- **Tests.** `node-boot-reads-views-db.test.php` (the boot menu, a deploy task,
+  content.php and the service reads, run as the node account),
+  `node-read-views-db.test.php` (a node account reads every path),
   `node-read-allowlist.test.php` (allowlist and masks),
   `node-creds-ownership-db.test.php`, `node-creds-cache.test.php`,
   `master-only-services.test.php`, `installer-node-views.test.php`.

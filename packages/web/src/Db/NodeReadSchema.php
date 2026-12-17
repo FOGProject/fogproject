@@ -117,6 +117,11 @@ class NodeReadSchema
         'siteGroupMembers' => 'The site scope of the router (group ids only)',
         'hookEvents' => 'The hook event names the router reads',
         'architectures' => 'The architecture of an image (joined by the image load)',
+        'pxeMenu' => 'The items of the PXE boot menu (service/ipxe/boot.php runs on a node)',
+        'pxeMenuPasswords' => 'Which menu items have a password (the hash is masked: a node never verifies one)',
+        'pxeMenuScopes' => 'The networks a menu item shows on',
+        'oui' => 'The MAC vendor names a host record load looks up',
+        'regProfiles' => 'The registration profiles a network scope names (the boot menu hides the entry of one)',
     ];
     /**
      * The columns returned as '', by table. SECRET_PATTERN adds to these.
@@ -155,6 +160,9 @@ class NodeReadSchema
         'globalSettings.settingKey' => 'The name of the setting, not a key',
         'tasks.taskPassreset' => 'A flag of the task, not a password',
         'tasks.taskBypassBitlocker' => 'A flag of the task, not a password',
+        'regProfiles.rpProductKey' => 'A flag: the profile asks for a product key, not a key',
+        'pxeMenu.pxeHotKeyEnable' => 'A flag: the menu item has a hot key',
+        'pxeMenu.pxeKeySequence' => 'The hot key of a menu item, not a secret',
     ];
     /**
      * The keys of globalSettings a node sees. A key that holds a secret is
@@ -181,6 +189,23 @@ class NodeReadSchema
         'SYNCREPLICATORIMAGESENABLED', 'SYNCREPSLEEPTIME', 'SYNCREPDEVICEOUTPUT', 'SYNCREPLOGFILENAME',
         'AGENTRELEASESYNCGLOBALENABLED', 'AGENTRELEASESYNCSLEEPTIME',
         'AGENTRELEASESYNCDEVICEOUTPUT', 'AGENTRELEASESYNCLOGFILENAME',
+        // The PXE boot menu and the boot script of a task (service/ipxe/boot.php
+        // runs on a node). Without them the node draws the menu and the kernel
+        // line from defaults: no kernel arguments, no init file, no ramdisk size.
+        'FOG_TFTP_HOST', 'FOG_KERNEL_ARGS', 'FOG_KERNEL_DEBUG', 'FOG_KERNEL_LOGLEVEL',
+        'FOG_KERNEL_RAMDISK_SIZE', 'FOG_KEYMAP', 'FOG_KEY_SEQUENCE', 'FOG_MEMTEST_KERNEL',
+        'FOG_PXE_BOOT_IMAGE', 'FOG_PXE_BOOT_IMAGE_32', 'FOG_PXE_BOOT_IMAGE_ARM',
+        'FOG_PXE_ADVANCED', 'FOG_PXE_MENU_HIDDEN', 'FOG_PXE_MENU_TIMEOUT', 'FOG_PXE_HIDDENMENU_TIMEOUT',
+        'FOG_BOOT_EXIT_TYPE', 'FOG_EFI_BOOT_EXIT_TYPE', 'FOG_NO_MENU', 'FOG_IMAGE_LIST_MENU',
+        'FOG_ADVANCED_MENU_LOGIN', 'FOG_REGISTRATION_ENABLED', 'FOG_HOST_IDENTIFY_SMBIOS',
+        'FOG_QUICKREG_AUTOPOP', 'FOG_QUICKREG_PROD_KEY_BIOS', 'FOG_QUICKREG_PENDING_MAC_FILTER',
+        'FOG_IPXE_BG_FILE', 'FOG_IPXE_HOST_CPAIRS', 'FOG_IPXE_INVALID_HOST_COLOURS',
+        'FOG_IPXE_MAIN_COLOURS', 'FOG_IPXE_MAIN_CPAIRS', 'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
+        'FOG_IPXE_VALID_HOST_COLOURS',
+        'FOG_CAPTUREIGNOREPAGEHIBER', 'FOG_CAPTURERESIZEPCT', 'FOG_CHANGE_HOSTNAME_EARLY',
+        'FOG_DISABLE_CHKDSK', 'FOG_DISK_HEALTH_CHECK', 'FOG_DISKSELECT_CONSOLE', 'FOG_PIGZ_COMP',
+        'FOG_WIPE_TIMEOUT', 'FOG_UNICAST_BUDGET_ADMISSION', 'IMAGEVERIFYDEPLOYPOLICY',
+        'FOG_URL_AVAILABLE_TIMEOUT', 'FOG_URL_BASE_CONNECT_TIMEOUT', 'FOG_URL_BASE_TIMEOUT',
     ];
     /**
      * Settings a node must not have, though node code names them, and why.

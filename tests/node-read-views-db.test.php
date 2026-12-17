@@ -239,6 +239,9 @@ $name->setValue(null, $nodeDb);
 $db = new PDODB();
 FogTestHarness::setStatic('FOGBase', 'DB', $db);
 FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
+// LoadGlobals makes this in production. A node record is valid on a node now,
+// so its online probe runs.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
 // Replacing the old PDODB ran its destructor, which closes the shared link.
 $link->setValue(null, $node);
 $name->setValue(null, $nodeDb);
