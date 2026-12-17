@@ -80,3 +80,4 @@ Status is summarized here and stated in full in each file.
 | 0061 | [A storage node changes its record only through the master](0061-a-storage-node-changes-its-record-only-through-the-master.md) | accepted |
 | 0062 | [A storage node writes nothing to the database](0062-a-storage-node-writes-nothing-to-the-database.md) | accepted |
 | 0063 | [A storage node reads the database through views without secrets](0063-a-storage-node-reads-the-database-through-views-without-secrets.md) | accepted |
+| 0064 | [A schema step after 570 is named, and the database records each ID](0064-a-schema-step-after-570-is-named-and-the-database-records-each-id.md) | accepted |
