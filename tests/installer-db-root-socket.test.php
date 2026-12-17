@@ -24,7 +24,7 @@
 $src = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 $fails = [];
 $funcs = '';
-foreach (['dbRootSocketPossible', 'dbRootSocketWorks', 'dbRootUseSocket', 'dbRootOpenHosts', 'dbRootLockHosts'] as $name) {
+foreach (['dbRootSocketPossible', 'dbRootSocketWorks', 'dbRootUseSocket', 'dbRootOpenHosts', 'dbRootLockHost'] as $name) {
     if (preg_match('#^' . $name . '\(\) \{.*?\n\}#ms', $src, $fm)) {
         $funcs .= $fm[0] . "\n";
     } else {
@@ -48,6 +48,8 @@ file_put_contents($dir . '/fakesql', <<<'SH'
 echo "ARGS $*" >>"$FAKE_LOG"
 case "$*" in
     *global_priv*account_locked*) printf '%s' "$FAKE_OPEN_HOSTS" ;;
+    # A lock of the host in $FAKE_LOCK_FAIL fails.
+    *"ACCOUNT LOCK"*) [[ -n $FAKE_LOCK_FAIL && $* == *"'root'@'$FAKE_LOCK_FAIL'"* ]] && exit 1 ;;
     *PLUGIN_STATUS*) echo "$FAKE_PLUGIN_STATUS" ;;
     *'SELECT plugin FROM mysql.user'*) echo "$FAKE_ROOT_PLUGIN" ;;
     *"CONCAT(plugin, ':', authentication_string = '')"*) echo "$FAKE_ROOT_BLANK" ;;
@@ -144,14 +146,15 @@ false === strpos($log, 'ALTER USER') || $fails[] = 'ed25519 root: an ALTER USER 
 
 // 6. #3058: root accounts for other hosts with no password get locked.
 [$rc, $log] = $run('dbRootOpenHosts', []);
-foreach (["User='root' AND Host<>'localhost'", "account_locked'), '0') NOT IN ('1', 'true')", "authentication_string'), '') = ''"] as $part) {
+// The account this connection signed in as is never listed: locking it would
+// end the run's own root steps (no root@localhost row, or .my.cnf host=127.0.0.1).
+foreach (["User='root' AND Host<>'localhost'", "CONCAT(User, '@', Host) <> CURRENT_USER()", "account_locked'), '0') NOT IN ('1', 'true')", "authentication_string'), '') = ''", ' -r '] as $part) {
     false !== strpos($log, $part) || $fails[] = "open hosts query: missing $part";
 }
-[$rc, $log] = $run('dbRootLockHosts 127.0.0.1 "h\'q" \'a\\b\' %', []);
-$want = "ALTER USER 'root'@'127.0.0.1' ACCOUNT LOCK;ALTER USER 'root'@'h''q' ACCOUNT LOCK;ALTER USER 'root'@'a\\\\b' ACCOUNT LOCK;ALTER USER 'root'@'%' ACCOUNT LOCK;";
-false !== strpos($log, $want) || $fails[] = 'lock: the statements are wrong or the host is not quoted';
-[$rc, $log] = $run('dbRootLockHosts', []);
-false === strpos($log, 'ALTER USER') || $fails[] = 'lock with no hosts: an ALTER USER ran';
+foreach (["127.0.0.1" => "'127.0.0.1'", "h'q" => "'h''q'", 'a\\b' => "'a\\\\b'"] as $in => $quoted) {
+    [$rc, $log] = $run('dbRootLockHost ' . escapeshellarg($in), []);
+    false !== strpos($log, "ALTER USER 'root'@$quoted ACCOUNT LOCK;") || $fails[] = "lock $in: the host is not quoted as $quoted";
+}
 // The block in configureMySql, run as written: -y locks, an interactive Enter
 // locks, n does not, and no root access does not even look.
 if (preg_match('#\n(    \# \#3058: root accounts for other hosts.*?\n    fi\n)    \$sqlclient \$sqloptionsuser#s', $src, $bm)) {
@@ -160,11 +163,15 @@ if (preg_match('#\n(    \# \#3058: root accounts for other hosts.*?\n    fi\n)  
     };
     $open = ['FAKE_OPEN_HOSTS' => "127.0.0.1\n%"];
     [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), $open);
-    if (false === strpos($log, "ALTER USER 'root'@'127.0.0.1' ACCOUNT LOCK;ALTER USER 'root'@'%' ACCOUNT LOCK;")) {
+    if (false === strpos($log, "ALTER USER 'root'@'127.0.0.1' ACCOUNT LOCK;") || false === strpos($log, "ALTER USER 'root'@'%' ACCOUNT LOCK;")) {
         $fails[] = '-y: the open root accounts are not locked';
     }
     false !== strpos($log, 'Locked the database accounts root@127.0.0.1 root@%') || $fails[] = '-y: the lock is not said on the console';
     false !== strpos($log, 'kb/troubleshooting/db-root-access-denied-after-update') || $fails[] = '-y: the lock notice has no KB link';
+    // One lock fails: the console names the locked and the failed apart.
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), ['FAKE_LOCK_FAIL' => '%'] + $open);
+    false !== strpos($log, 'Locked the database accounts root@127.0.0.1:') || $fails[] = 'one lock fails: the locked account is not named alone';
+    false !== strpos($log, 'Could not lock the database accounts root@%;') || $fails[] = 'one lock fails: the failed account is not named alone';
     [$rc, $log] = $run($block('connect_as_root=0 autoaccept=', ''), $open);
     false !== strpos($log, 'ACCOUNT LOCK') || $fails[] = 'interactive, Enter: not locked (default is Yes)';
     [$rc, $log] = $run($block('connect_as_root=0 autoaccept=', 'n'), $open);

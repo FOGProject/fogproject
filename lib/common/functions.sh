@@ -3014,22 +3014,21 @@ dbRootSocketWorks() {
 # #3058: root accounts for hosts other than localhost (root@127.0.0.1,
 # root@::1, root@%) that have no password let anyone who reaches the database
 # over TCP in as root; socket sign-in cannot apply to them. Prints the host of
-# each such account that is not locked yet, one per line. It reads the
+# each such account that is not locked yet, one per line. Never the account
+# this connection signed in as (CURRENT_USER()): with no root@localhost row,
+# or a /root/.my.cnf that sets host=127.0.0.1, that is root@% or
+# root@127.0.0.1, and locking it would end this run's root steps. It reads the
 # account's own (last) sign-in method; a hand-made chain with a blank method
 # earlier in it is not detected. MariaDB 10.4 and later (mysql.global_priv).
+# -r: a raw value, so dbRootLockHost escapes a backslash only once.
 dbRootOpenHosts() {
-    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT Host FROM mysql.global_priv WHERE User='root' AND Host<>'localhost' AND IFNULL(JSON_VALUE(Priv, '\$.account_locked'), '0') NOT IN ('1', 'true') AND IFNULL(JSON_VALUE(Priv, '\$.plugin'), 'mysql_native_password') IN ('mysql_native_password', '') AND IFNULL(JSON_VALUE(Priv, '\$.authentication_string'), '') = ''" 2>>$error_log
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B -r --execute="SELECT Host FROM mysql.global_priv WHERE User='root' AND Host<>'localhost' AND CONCAT(User, '@', Host) <> CURRENT_USER() AND IFNULL(JSON_VALUE(Priv, '\$.account_locked'), '0') NOT IN ('1', 'true') AND IFNULL(JSON_VALUE(Priv, '\$.plugin'), 'mysql_native_password') IN ('mysql_native_password', 'mysql_old_password', '') AND IFNULL(JSON_VALUE(Priv, '\$.authentication_string'), '') = ''" 2>>$error_log
 }
-# #3058: locks 'root'@'<host>' for each host given. ACCOUNT UNLOCK undoes it;
-# the account, its grants and its password stay.
-dbRootLockHosts() {
-    local host="" sql=""
-    for host in "$@"; do
-        host=${host//\\/\\\\}
-        sql+="ALTER USER 'root'@'${host//\'/\'\'}' ACCOUNT LOCK;"
-    done
-    [[ -n $sql ]] || return 0
-    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="$sql" >>$error_log 2>&1
+# #3058: locks 'root'@'$1'. ACCOUNT UNLOCK undoes it; the account, its grants
+# and its password stay. One host per call, so a failure names its account.
+dbRootLockHost() {
+    local host=${1//\\/\\\\}
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="ALTER USER 'root'@'${host//\'/\'\'}' ACCOUNT LOCK;" >>$error_log 2>&1
 }
 # #3057: switches 'root'@'localhost' to socket sign-in. $1 is its password
 # this run, empty when it has none.
@@ -8182,15 +8181,24 @@ configureMySql() {
                 dbRootLockAnswer=${dbRootLockAnswer:-Y}
             fi
             if [[ ${dbRootLockAnswer^^} == Y* ]]; then
-                if dbRootLockHosts "${dbRootOpen[@]}"; then
+                local dbRootHost="" dbRootLocked="" dbRootFailed=""
+                for dbRootHost in "${dbRootOpen[@]}"; do
+                    if dbRootLockHost "$dbRootHost"; then
+                        dbRootLocked+=" root@${dbRootHost}"
+                    else
+                        dbRootFailed+=" root@${dbRootHost}"
+                    fi
+                done
+                if [[ -n $dbRootLocked ]]; then
                     # Said on every run that locks, -y included, as above.
                     echo
-                    echo "   * Locked the database accounts ${dbRootNames}: they had no"
+                    echo "   * Locked the database accounts${dbRootLocked}: they had no"
                     echo "     password. A program that signed in with one now gets"
                     echo "     Access denied. What to do:"
                     echo "     https://docs.fogproject.org/kb/troubleshooting/db-root-access-denied-after-update"
-                else
-                    echo "   Could not lock the database accounts ${dbRootNames}; see $error_log"
+                fi
+                if [[ -n $dbRootFailed ]]; then
+                    echo "   Could not lock the database accounts${dbRootFailed}; see $error_log"
                 fi
             fi
         fi
