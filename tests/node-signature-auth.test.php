@@ -159,6 +159,13 @@ eval(
     . ' class NodeCredsCache { public static $own = [];'
     . ' public static function ownKeys() { return self::$own; } }'
 );
+// Sets the stubs above. Defined in eval so static analysis, which sees the
+// real FOGService, does not read the stub-only properties.
+$nodeSigAsNode = eval(
+    'return function (bool $node, array $own) {'
+    . ' \FOG\Service\FOGService::$node = $node;'
+    . ' \FOG\Service\NodeCredsCache::$own = $own; };'
+);
 eval(
     'class NodeSigProbe {'
     . ' const NODE_API_KEY_SETTING = ' . $consts['NODE_API_KEY_SETTING'] . ';'
@@ -537,6 +544,42 @@ if (!preg_match(
             . ' IGNORE; setSetting() cannot create it, and a plain INSERT'
             . ' makes concurrent generation a lost update';
     }
+}
+
+/*
+ * A storage node signs a request to the main server (#2998 follow-up). Its
+ * views mask FOG_NODE_API_KEY and every ngmKey, so the global key and the
+ * per-peer key both read ''. It signs with its own ngmKey, which nodeCreds
+ * cached, and the main server verifies that against the node's row. A KVM
+ * rig found the node sending the wake request unsigned: main answered 403.
+ */
+$ownKey = str_repeat('c3', 32);
+$nodeSigAsNode(true, [$ownKey]);
+NodeSigProbe::$key = '';
+NodeSigFakeDb::$nodes = [['ngmHostname' => '10.0.0.5', 'ngmKey' => '']];
+$nodeUrl = 'https://10.0.0.5/fog/service/wakeEmUp.php';
+$nodeHeaders = NodeSigProbe::nodeSignatureHeaders($nodeUrl, 'POST');
+if (count($nodeHeaders) !== 2) {
+    $fails[] = 'a storage node with masked keys sends its request unsigned;'
+        . ' it must sign with its own cached ngmKey';
+}
+// The main server: the global key and the node's row, as it really reads.
+$nodeSigAsNode(false, []);
+NodeSigProbe::$key = str_repeat('d4', 32);
+NodeSigFakeDb::$nodes = [['ngmHostname' => 'node1', 'ngmKey' => $ownKey]];
+nodeSigPresent('POST', '/fog/service/wakeEmUp.php', $nodeHeaders);
+if (!NodeSigProbe::validNodeSignature()) {
+    $fails[] = 'the main server refuses a request a storage node signed with'
+        . ' its own ngmKey';
+}
+NodeSigProbe::$key = $key;
+NodeSigFakeDb::$nodes = [];
+// A node never makes a generated secret: it holds SELECT only (#2988).
+if (isset($mk[0])
+    && false === strpos($mk[0], 'FOGService::onStorageNodeInstall()')
+) {
+    $fails[] = 'generatedSecret() tries to INSERT on a storage node, which'
+        . ' holds SELECT only and logs a 1142 for every signed request';
 }
 
 /*
