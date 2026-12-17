@@ -2472,11 +2472,14 @@ class IpxeManagement extends FOGPage
      */
     public function recentlydeleted()
     {
-        $this->title = _('Recently Deleted');
+        // "Deleted Menu Items", not "Recently Deleted": the page holds iPXE
+        // menu items only, and #3034 keeps the broader name for a recycle bin
+        // that covers every record.
+        $this->title = _('Deleted Menu Items');
 
         if (!Authorization::can('ipxe.view')) {
             echo $this->_box(
-                _('Recently Deleted'),
+                _('Deleted Menu Items'),
                 '<p>' . _('You do not have permission to view deleted iPXE menu items.')
                 . '</p>',
                 ['color' => 'warning']
@@ -2544,7 +2547,7 @@ class IpxeManagement extends FOGPage
         }
 
         echo $this->_box(
-            _('Recently Deleted'),
+            _('Deleted Menu Items'),
             '<p>'
             . _('Deleted iPXE menu items stay here for the number of days '
                 . 'in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). '
@@ -2620,7 +2623,7 @@ class IpxeManagement extends FOGPage
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 [
                     'error' => _('You do not have permission to view deleted iPXE menu items.'),
-                    'title' => _('Recently Deleted Failed')
+                    'title' => _('Deleted Menu Items Failed')
                 ]
             );
         }
@@ -2757,7 +2760,7 @@ class IpxeManagement extends FOGPage
             HTTPResponseCodes::HTTP_SUCCESS,
             [
                 'msg' => sprintf(_('%d item(s) deleted permanently.'), $purged),
-                'title' => _('Recently Deleted')
+                'title' => _('Deleted Menu Items')
             ]
         );
     }
