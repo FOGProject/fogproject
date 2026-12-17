@@ -2737,10 +2737,10 @@ updateDB() {
     local staleGrantNote2="result to the main server, so the storage account keeps SELECT only."
     local staleGrantTables="" staleTable="" staleCols="" masterAcct=""
     staleGrantTables=$(fogstorageStaleGrantTables)
-    # The master account as the server names it, for the GRANT lines printed
-    # below. It needs no root: the master reads its own name.
-    masterAcct=$(fogMasterDbAccount)
     if [[ ${DB_external} == yes ]]; then
+        # The master account as the server names it, for the GRANT line
+        # below. It needs no root: the master reads its own name.
+        masterAcct=$(fogMasterDbAccount)
         echo " * Skipping fogstorage DB user management (External Database Mode)"
         # The installer changes no grant here, so the operator revokes them.
         # An earlier install can hold the column-level form, the table-level
@@ -2795,8 +2795,8 @@ updateDB() {
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         # Skip only when SELECT on the whole database is held and none of the
-        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
-        # (the #2964 archive rights and the node write rights of #2988), and
+        # stale rights is: any right on one table of ${DB_name} (the #2964
+        # archive rights, the node write rights of #2988, imagingLog), and
         # any privilege but SELECT on the whole database. An account with ALL
         # PRIVILEGES on the database is not skipped. SELECT is checked on the
         # node views (#2998), as SELECT on the main database is revoked.
@@ -2822,6 +2822,7 @@ updateDB() {
             # A node falls back to reading the whole main database while
             # ${DB_name}_node is not usable (PDODB), so nothing stops working.
             if [[ -n $missingGrants ]]; then
+                masterAcct=$(fogMasterDbAccount)
                 echo "   * Storage nodes read all of ${DB_name}, secrets included, until the database root user runs:"
                 echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
                 echo "     GRANT ALL ON \`${DB_name}_node\`.* TO ${masterAcct};"
