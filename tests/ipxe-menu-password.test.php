@@ -540,6 +540,7 @@ $passParams = function ($text) {
  *     102 sub.c    submenu, no password
  *       103 leaf.d   leaf, no password                      D_BODY
  *       104 sub.e    submenu, protected "gamma"
+ *         105 leaf.f   leaf, no password                    F_BODY
  *       106 leaf.q   leaf, protected "delta"                Q_BODY
  *   110 item.top  plain item                                TOP_BODY
  *   130 leaf.top  leaf at the top, protected "omega"        OMEGA_BODY
@@ -556,6 +557,7 @@ $rows = [
         'description' => 'More tools'],
     ['id' => 103, 'name' => 'leaf.d', 'parent' => 102, 'params' => 'echo D_BODY'],
     ['id' => 104, 'name' => 'sub.e', 'parent' => 102, 'submenu' => 1],
+    ['id' => 105, 'name' => 'leaf.f', 'parent' => 104, 'params' => 'echo F_BODY'],
     ['id' => 106, 'name' => 'leaf.q', 'parent' => 102, 'params' => 'echo Q_BODY'],
     ['id' => 110, 'name' => 'item.top', 'params' => 'echo TOP_BODY'],
     ['id' => 130, 'name' => 'leaf.top', 'params' => 'echo OMEGA_BODY'],

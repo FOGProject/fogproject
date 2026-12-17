@@ -427,26 +427,41 @@ class RegProfile extends FOGController
         return $row->isValid() ? $row : null;
     }
     /**
-     * The display order for a new entry: directly after Quick Registration.
+     * Where a new entry goes: directly after Quick Registration (#3052).
      *
-     * One more than the built-in entry's order. Ties are allowed, because the
-     * menu sorts by order and then by id (#2200). Null when that entry has no
-     * order, which puts the new entry after every numbered one.
+     * The order is one more than the built-in entry's order. Ties are
+     * allowed, because the menu sorts by order and then by id (#2200). It is
+     * null when that entry has no order, which puts the new entry after every
+     * numbered one. The parent is the submenu that holds Quick Registration,
+     * so the new entry sits beside it. It is null when there is not exactly
+     * one Quick Registration entry, or when it is on the top menu.
      *
-     * @return int|null
+     * @return array{order: int|null, parent: int|null}
      */
-    private static function _orderAfterQuickReg()
+    private static function _quickRegPlacement()
     {
         $rows = self::$DB->query(
-            'SELECT `pxeOrder` FROM `pxeMenu` WHERE `pxeName`=:name',
+            'SELECT `pxeOrder`,`pxeParentID` FROM `pxeMenu` WHERE `pxeName`=:name',
             [],
             [':name' => self::QUICKREG_MENU_NAME]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $order = $rows[0]['pxeOrder'] ?? null;
-        if (null === $order || '' === $order) {
-            return null;
+        $placement = [
+            'order' => null === $order || '' === $order
+                ? null
+                : min(PxeMenuOrder::MAX, (int) $order + 1),
+            'parent' => null,
+        ];
+        $parentID = 1 === count((array) $rows)
+            ? (int) ($rows[0]['pxeParentID'] ?? 0)
+            : 0;
+        if ($parentID > 0) {
+            $parent = self::_menuRow($parentID);
+            if ($parent && (int) $parent->get('submenu') === 1) {
+                $placement['parent'] = $parentID;
+            }
         }
-        return min(PxeMenuOrder::MAX, (int) $order + 1);
+        return $placement;
     }
     /**
      * The regMenu value for the profile's enabled state.
@@ -524,12 +539,16 @@ class RegProfile extends FOGController
             }
             return;
         }
+        $placement = self::_quickRegPlacement();
         $item = (new PXEMenuOptions())
             ->set('name', $name)
             ->set('description', $description)
             ->set('args', $args)
             ->set('regMenu', self::_menuVisibility($enabled))
-            ->set('order', self::_orderAfterQuickReg());
+            ->set('order', $placement['order']);
+        if (null !== $placement['parent']) {
+            $item->set('parent', $placement['parent']);
+        }
         if (!$item->save()) {
             throw new \Exception($failure);
         }
