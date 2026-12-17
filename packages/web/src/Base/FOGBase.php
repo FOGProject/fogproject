@@ -5945,7 +5945,11 @@ abstract class FOGBase
         bool $create = true
     ): string {
         $value = trim((string) self::getSetting($key));
-        if ($value !== '' || !$create) {
+        // A storage node holds SELECT only (#2988): it never makes the row,
+        // and its masked view value is not a reason to try.
+        if ($value !== '' || !$create
+            || \FOG\Service\FOGService::onStorageNodeInstall()
+        ) {
             return $value;
         }
         try {
@@ -6128,6 +6132,13 @@ abstract class FOGBase
         // no key of its own" is not the same as "this installation has no
         // key" and only the second is a reason to give up.
         $key = self::nodeSigningKeyFor($parts['host'] ?? '');
+        // A storage node reads views with no key in them (#2998, ADR 0063),
+        // so it signs with its own ngmKey, which nodeCreds cached. The main
+        // server already accepts every node's ngmKey (_nodeVerificationKeys).
+        if ($key === '' && \FOG\Service\FOGService::onStorageNodeInstall()) {
+            $own = \FOG\Service\NodeCredsCache::ownKeys();
+            $key = (string)($own[0] ?? '');
+        }
         if ($key === '') {
             $key = self::nodeApiKey();
         }
