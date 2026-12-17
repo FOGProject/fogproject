@@ -171,9 +171,14 @@ $rows = [
     // A POST that falls back. apitokendelete needs apitoken.delete, which is
     // all this user holds, and is not a Network method.
     ['network', 'apitokendelete', DFP_TOKENDEL, 'POST', true, true],
-    // The About node's own override subs are real methods there, so the
+    // The API Tokens node's own override subs are real methods there, so the
     // request does not fall back and is unchanged.
-    ['about', 'apitokenlist', DFP_APITOKEN, 'GET', true, false],
+    ['apitokens', 'apitokenlist', DFP_APITOKEN, 'GET', true, false],
+    ['webhooks', 'webhooklist', DFP_WEBHOOK, 'GET', true, false],
+    // The old About URL of those subs is gone with the move: it is no longer
+    // a method there, so it falls back and needs settings.view, which this
+    // user does not hold. A cached old script gets a refusal, not a page.
+    ['about', 'apitokenlist', DFP_APITOKEN, 'GET', true, true],
     // Whoever holds the node's own permission still reaches the index page,
     // with an empty sub and with a sub that is not a method.
     ['network', '', DFP_SETTINGS, 'GET', true, false],

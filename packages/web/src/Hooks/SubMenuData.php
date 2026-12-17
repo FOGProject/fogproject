@@ -82,12 +82,14 @@ class SubMenuData extends Hook
             case 'schema':
             case 'service':
             case 'hwinfo':
+            case 'license':
+            case 'apitokens':
+            case 'webhooks':
                 $arguments['menu'] = [];
                 break;
             case 'about':
                 $arguments['menu'] = [
                     'home' => _('Home'),
-                    'license' => _('License'),
                     'kernel' => _('Kernel Update'),
                     'initrd' => _('Initrd Update'),
                     // Sits beside the two things it acts on: Secure Boot
@@ -98,13 +100,6 @@ class SubMenuData extends Hook
                     'customizepxe' => _('iPXE Menu Item Settings'),
                     'newMenu' => _('iPXE New Menu Entry'),
                     'maclist' => _('MAC Address List'),
-                    // Beside FOG Settings, which is where the server-wide
-                    // fog-api-token lives -- so both halves of API
-                    // credentials are found in one place.
-                    'apitokens' => _('API Tokens'),
-                    // Outbound webhooks (ADR 0051). In FOGPage too, which is
-                    // the copy that runs.
-                    'webhooks' => _('Webhooks'),
                     'bootpins' => _('Boot PINs'),
                     // Deleted iPXE menu items, which can be restored (#2445).
                     // In FOGPage too, which is the copy that runs.

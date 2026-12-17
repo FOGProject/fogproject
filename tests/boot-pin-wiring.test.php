@@ -463,13 +463,18 @@ $t->check(
     'FOGConfigurationPage reads remitems from no raw superglobal',
     0 === preg_match('/\$_(POST|GET|REQUEST)\[\'remitems\'\]/', $confSrc)
 );
+// The one reader is FOGPage::postedRemItems(), hoisted there when the API
+// token and webhook pages left FOGConfigurationPage. Its callers are spread
+// over three files now: the Boot PIN handler and the two Recently Deleted
+// handlers (restore and delete permanently, #2445) on FOGConfigurationPage,
+// the two API token handlers, and the webhook delete handler.
 $t->check(
     'remitems is read with FILTER_REQUIRE_ARRAY, once, for all six handlers',
-    1 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
-    // Three API token and Boot PIN handlers, and the two Recently Deleted
-    // handlers (restore and delete permanently, #2445), and the webhook
-    // delete handler.
-    && 6 === substr_count($confSrc, 'self::_postedRemItems()')
+    1 === substr_count($src('src/Base/FOGPage.php'), "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
+    && 0 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
+    && 6 === substr_count($confSrc, 'self::postedRemItems()')
+        + substr_count($src('src/Pages/ApiTokenManagement.php'), 'self::postedRemItems()')
+        + substr_count($src('src/Pages/WebhookManagement.php'), 'self::postedRemItems()')
 );
 
 // Revoking must not go through the capped list.

@@ -73,7 +73,7 @@
     // BEARER API TOKEN CARD
     //
     // A DataTable, wired the same way the central pane at
-    // ?node=about&sub=apitokens is, so the two surfaces behave identically:
+    // ?node=apitokens is, so the two surfaces behave identically:
     // select rows, act on the selection, and the grid reloads itself.
     //
     // Not registerListPage(), which hardwires its ajax url to

@@ -43,11 +43,12 @@ $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 $mgrSrc = file_get_contents($web . '/src/Managers/APITokenManager.php');
 $tokSrc = file_get_contents($web . '/src/Items/APIToken.php');
-$cfgSrc = file_get_contents($web . '/src/Pages/FOGConfigurationPage.php');
+// The token pages moved out of FOGConfigurationPage into their own node.
+$cfgSrc = file_get_contents($web . '/src/Pages/ApiTokenManagement.php');
 $usrSrc = file_get_contents($web . '/src/Pages/UserManagement.php');
 $authSrc = file_get_contents($web . '/src/Auth/Authorization.php');
 $jsSrc = file_get_contents(
-    $web . '/management/js/fog/about/fog.about.apitokens.js'
+    $web . '/management/js/fog/apitokens/fog.apitokens.list.js'
 );
 $sysSrc = file_get_contents($web . '/src/Base/System.php');
 
@@ -282,7 +283,7 @@ $t->check(
 // Asserted by REFLECTION, not by grepping for the word 'function'. The
 // question is exactly the one the dispatcher asks.
 // ---------------------------------------------------------------------------
-$cfgPage = $web . '/src/Pages/FOGConfigurationPage.php';
+$cfgPage = $web . '/src/Pages/ApiTokenManagement.php';
 $postSubs = [];
 if (preg_match_all(
     '/public function ([A-Za-z][A-Za-z0-9_]*)Post\(/',
@@ -317,19 +318,26 @@ $t->check(
         $cfg
     )
 );
-// Counts every POST-only anchor on the page, not only this pane's three, so
-// it moves whenever FOG Configuration gains another one. Eight since the
-// Local files tab added bootfilekeep, bootfiledefault and bootfiledelete.
-// Nine since FOG Email Settings added testEmail.
+// Counts every POST-only anchor, so it moves whenever one is added. Three on
+// the token page (the delete, enable and issue anchors) and six left on FOG
+// Configuration: bootfilekeep, bootfiledefault and bootfiledelete, cacheFlush
+// and cacheRefresh, and testEmail. Nine in all, as before the token page
+// moved. They call FOGPage::_postOnlyRefusal().
 $t->check(
     'every mutating anchor refuses the verb instead of doing the work',
-    9 === preg_match_all('/\$this->_postOnly\(\);/', $cfg)
+    3 === preg_match_all('/\$this->_postOnlyRefusal\(\);/', $cfg)
+    && 6 === preg_match_all(
+        '/\$this->_postOnlyRefusal\(\);/',
+        $strip(
+            file_get_contents($web . '/src/Pages/FOGConfigurationPage.php')
+        )
+    )
 );
 $t->check(
     'refusing means 405, not a silent 200',
     (bool)preg_match(
         '/HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED/',
-        $cfg
+        $strip(file_get_contents($web . '/src/Base/FOGPage.php'))
     )
 );
 
@@ -394,7 +402,7 @@ $t->check(
 $t->check(
     'the central pane deliberately passes NO owner id',
     (bool)preg_match(
-        '/revokeMany\(\s*self::_postedRemItems\(\),\s*\(int\)self::\$FOGUser->get\(.id.\)\s*\)/s',
+        '/revokeMany\(\s*self::postedRemItems\(\),\s*\(int\)self::\$FOGUser->get\(.id.\)\s*\)/s',
         $cfg
     )
 );

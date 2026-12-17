@@ -334,8 +334,10 @@ $t->check('...and neither writes a DENIED row', 0 === $subsetRows('oauthclient.r
 // ---- D1 and T4, by source: the FOG Configuration token grid marks a client
 // token as the user tab does, and the TTL bounds have one owner.
 $cfg = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/FOGConfigurationPage.php');
-$cfgJs = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/about/fog.about.apitokens.js');
-$t->check("the FOG Configuration token grid sends the 'oauth' mark and its script draws it (D1)", false !== strpos($cfg, "'oauth' => \$token['clientID'] > 0 ? 1 : 0") && false !== strpos($cfgJs, 'text-bg-info">OAuth</span>'));
+$cfgJs = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/apitokens/fog.apitokens.list.js');
+// The token grid moved out of FOGConfigurationPage into its own page class.
+$tokPage = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/ApiTokenManagement.php');
+$t->check("the API Tokens grid sends the 'oauth' mark and its script draws it (D1)", false !== strpos($tokPage, "'oauth' => \$token['clientID'] > 0 ? 1 : 0") && false !== strpos($cfgJs, 'text-bg-info">OAuth</span>'));
 $t->check('the TTL bounds in the settings page are the OAuthClient constants (T4)', false !== strpos($cfg, "'min' => OAuthClient::MIN_TTL") && false !== strpos($cfg, "'max' => OAuthClient::MAX_TTL"));
 $tokenSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/OAuthToken.php');
 $t->check('OAuthToken holds no copy of the 60 second floor (T4)', false === strpos($tokenSrc, 'MIN_LIFETIME') && false !== strpos($tokenSrc, 'OAuthClient::MIN_TTL'));

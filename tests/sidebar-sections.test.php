@@ -52,7 +52,8 @@ $nodeOrder = [
     'storagegroup', 'storagenode', 'syncpath', 'remoteserver', 'network',
     'service', 'module', 'bundle', 'software', 'snapin', 'printer', 'client',
     'report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity',
-    'about', 'user', 'usergroup', 'role', 'site', 'plugin',
+    'about', 'apidocs', 'apitokens', 'webhooks', 'user', 'usergroup', 'role',
+    'site', 'plugin',
 ];
 $headings = [
     'Inventory', 'Imaging', 'Infrastructure', 'Agent', 'Reports',
@@ -92,7 +93,8 @@ $t->check(
 $t->check(
     'a menu with no plugin node still shows the Plugins management entry '
     . 'under Administration, not under Plugins',
-    ['about', 'user', 'usergroup', 'role', 'site', 'plugin']
+    ['about', 'apidocs', 'apitokens', 'webhooks', 'user', 'usergroup', 'role',
+        'site', 'plugin']
     === array_keys(
         FOGPage::sectionMenu(array_diff_key($menu, ['zz-plugin-node' => 1]))[6]['nodes']
     )
@@ -203,7 +205,8 @@ foreach (array_slice(preg_split('#<li class="nav-header">[^<]*</li>#', $hostOnly
 $t->check('every heading that is rendered has an entry under it', !$empty);
 
 /*
- * 3. API Documentation heads the Resources section, not a main heading.
+ * 3. The License page heads the Resources section, not a main heading.
+ *    API Documentation left it for the API group under Administration.
  */
 /**
  * Builds the sidebar and returns its Resources entries.
@@ -224,18 +227,23 @@ function sidebarWithResources(array $perms)
 }
 list($main, $resources) = sidebarWithResources(['*']);
 $t->check(
-    'API Documentation renders in the Resources entries',
-    false !== strpos($resources, 'node=apidocs')
+    'License renders in the Resources entries',
+    false !== strpos($resources, 'node=license')
     && false === strpos($resources, 'nav-header')
 );
 $t->check(
-    'API Documentation is no longer under a main heading',
-    false === strpos($main, 'node=apidocs')
+    'License is no longer under a main heading',
+    false === strpos($main, 'node=license')
+);
+$t->check(
+    'API Documentation is no longer in Resources, and is in the main menu',
+    false === strpos($resources, 'node=apidocs')
+    && false !== strpos($main, 'node=apidocs')
 );
 list($main, $resources) = sidebarWithResources(['host.view']);
 $t->check(
-    'a user who may not open API Documentation does not see it',
-    false === strpos($resources . $main, 'node=apidocs')
+    'a user who may not open the License page does not see it',
+    false === strpos($resources . $main, 'node=license')
 );
 
 /*

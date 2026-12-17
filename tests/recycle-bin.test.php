@@ -628,7 +628,7 @@ $t->check(
     'recentlydeletedrestorePost() restores in restoreOrder()',
     false !== strpos(
         (string)file_get_contents($root . '/packages/web/src/Pages/FOGConfigurationPage.php'),
-        'RecycleBin::restoreOrder(self::_postedRemItems())'
+        'RecycleBin::restoreOrder(self::postedRemItems())'
     )
 );
 

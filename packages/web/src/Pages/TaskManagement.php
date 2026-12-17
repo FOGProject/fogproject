@@ -947,7 +947,7 @@ class TaskManagement extends FOGPage
      *
      * FOGPageManager::render() looks the BASE method up first, so a sub that
      * exists only as requestpinPost() would fall through to the node's
-     * default page and answer 200 (see FOGConfigurationPage::_postOnly()).
+     * default page and answer 200 (see FOGPage::_postOnlyRefusal()).
      *
      * @return void
      */
