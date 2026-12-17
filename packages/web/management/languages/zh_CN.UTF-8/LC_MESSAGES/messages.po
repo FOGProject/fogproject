@@ -1550,7 +1550,7 @@ msgstr "使用此名称的主机名已经存在。"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
 
-msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
 
 #, fuzzy
@@ -3212,6 +3212,10 @@ msgstr ""
 
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
+
+#, fuzzy
+msgid "Boot"
+msgstr "启动选项："
 
 #, fuzzy
 msgid "Boot File Deleted"
@@ -5431,6 +5435,14 @@ msgstr "已删除"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
+
+#, fuzzy
+msgid "Deleted Menu Items"
+msgstr "已删除"
+
+#, fuzzy
+msgid "Deleted Menu Items Failed"
+msgstr "主机注册"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -9578,6 +9590,10 @@ msgstr "内核更新"
 #, fuzzy
 msgid "Kernel Update Fail"
 msgstr "内核更新"
+
+#, fuzzy
+msgid "Kernels & Inits"
+msgstr "内核参数"
 
 #, fuzzy
 msgid "Kernels."
@@ -14135,14 +14151,6 @@ msgid "Recent requests"
 msgstr "%s是必需的"
 
 #, fuzzy
-msgid "Recently Deleted"
-msgstr "删除所选"
-
-#, fuzzy
-msgid "Recently Deleted Failed"
-msgstr "删除的文件数据"
-
-#, fuzzy
 msgid "Recommended line:"
 msgstr "未发现记录，错误： %s"
 
@@ -17766,7 +17774,7 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr ""
 
 #, fuzzy
-msgid "That item is not in Recently Deleted."
+msgid "That item is not in Deleted Menu Items."
 msgstr "图片未启用"
 
 #, fuzzy
@@ -20857,7 +20865,7 @@ msgid "This reservation does not exist."
 msgstr "方法不存在"
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -21358,8 +21366,9 @@ msgstr "无法更新任务"
 msgid "Unable to find the capture folder of the host"
 msgstr "无法更新任务"
 
-msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
-msgstr ""
+#, fuzzy
+msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
@@ -25123,6 +25132,14 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "主机产品密钥"
+
+#, fuzzy
+#~ msgid "Recently Deleted"
+#~ msgstr "删除所选"
+
+#, fuzzy
+#~ msgid "Recently Deleted Failed"
+#~ msgstr "删除的文件数据"
 
 #, fuzzy
 #~ msgid "Recorded."

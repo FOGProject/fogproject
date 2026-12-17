@@ -1509,7 +1509,7 @@ msgstr "Un groupe d'utilisateurs portant ce nom existe déjà !"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Un utilisateur se connectant via ce serveur hérite de tous les rôles et groupes d'utilisateurs attribués par le groupe d'annuaire auquel il appartient. Sélectionnez un groupe pour modifier ses droits."
 
-msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
 
 msgid "A username already exists with this name!"
@@ -3051,6 +3051,10 @@ msgstr "Le corps de la requête accepte taskTypeID (obligatoire), taskName, shut
 #, fuzzy
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "Le corps de la requête accepte taskTypeID (obligatoire), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, passreset, sessionjoin et wol. En cas de succès, le serveur renvoie HTTP 200 avec un corps de réponse vide : consultez la liste des tâches pour retrouver la tâche mise en file d’attente. Le Wake-on-LAN passe par cette même route avec wol activé, et non par une route distincte. L’appelant doit également disposer de l’autorisation tasktype.{taskTypeID} (ou tasktype.*) ; sinon, le serveur renvoie HTTP 403. Les routes génériques de création et de mise à jour de task et scheduledtask contrôlent cette même autorisation selon le type de tâche."
+
+#, fuzzy
+msgid "Boot"
+msgstr "Charge utile de démarrage"
 
 msgid "Boot File Deleted"
 msgstr "Fichier de démarrage supprimé"
@@ -5093,6 +5097,14 @@ msgstr "supprimé"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
+
+#, fuzzy
+msgid "Deleted Menu Items"
+msgstr "Tous les éléments du menu de démarrage"
+
+#, fuzzy
+msgid "Deleted Menu Items Failed"
+msgstr "Enregistrement de l'hôte"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -8848,6 +8860,10 @@ msgstr "Mise à jour du noyau"
 
 msgid "Kernel Update Fail"
 msgstr "Échec de la mise à jour du noyau"
+
+#, fuzzy
+msgid "Kernels & Inits"
+msgstr "Arguments du noyau"
 
 msgid "Kernels."
 msgstr "Noyaux."
@@ -13056,14 +13072,6 @@ msgid "Recent requests"
 msgstr "cette demande"
 
 #, fuzzy
-msgid "Recently Deleted"
-msgstr "Supprimer la sélection"
-
-#, fuzzy
-msgid "Recently Deleted Failed"
-msgstr "Échec de la suppression"
-
-#, fuzzy
 msgid "Recommended line:"
 msgstr "recommandé"
 
@@ -16378,7 +16386,7 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr "Il s'agit de la chaîne signée utilisée par le programme d'installation ; le fichier de démarrage par défaut n'est pas signé et un client Secure Boot le refusera. Ceci s'applique au démarrage réseau HTTP et au démarrage réseau HTTPS avec un certificat public (voir ci-dessous pour une autorité de certification privée)."
 
 #, fuzzy
-msgid "That item is not in Recently Deleted."
+msgid "That item is not in Deleted Menu Items."
 msgstr "L'image n'est pas activée."
 
 #, fuzzy
@@ -19449,7 +19457,7 @@ msgid "This reservation does not exist."
 msgstr "Le fichier n'existe pas."
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -19930,8 +19938,9 @@ msgstr "Impossible de mettre à jour la tâche"
 msgid "Unable to find the capture folder of the host"
 msgstr "Impossible de déterminer le véritable hôte présumé"
 
-msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
-msgstr ""
+#, fuzzy
+msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr "Le compte rendu n'a pas pu être établi."
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
@@ -23538,6 +23547,14 @@ msgstr[1] "Problème"
 
 #~ msgid "RESOURCES"
 #~ msgstr "RESSOURCES"
+
+#, fuzzy
+#~ msgid "Recently Deleted"
+#~ msgstr "Supprimer la sélection"
+
+#, fuzzy
+#~ msgid "Recently Deleted Failed"
+#~ msgstr "Échec de la suppression"
 
 #, fuzzy
 #~ msgid "Recorded."
