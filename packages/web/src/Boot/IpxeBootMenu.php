@@ -5539,12 +5539,59 @@ class IpxeBootMenu extends BootMenuBase
         // the filter, which keeps the relative order of what it leaves.
         $Menus = PxeMenuOrder::sort($Menus);
         $scopes = new NetworkScopeManager();
-        return self::_dropLimitedMenus(
-            self::_dropBoundProfileMenus(
-                $this->_filterMenus($Menus),
-                $scopes->bound()
-            ),
-            $scopes->menuLimits()
+        return self::_dropEmptySubmenus(
+            self::_dropLimitedMenus(
+                self::_dropBoundProfileMenus(
+                    $this->_filterMenus($Menus),
+                    $scopes->bound()
+                ),
+                $scopes->menuLimits()
+            )
+        );
+    }
+    /**
+     * Drops a submenu with nothing visible inside it (#3052).
+     *
+     * A submenu stays only when at least one row in the list names it as
+     * parent and is a leaf, or is a submenu that stays. So a submenu that
+     * holds only empty submenus goes too, and so does a loop of submenus
+     * that name each other. It runs last in _visibleMenus(), so the drawn
+     * menu and the refusal in menuItem() agree. It applies to a submenu an
+     * admin made, as to a stock one. The list order is kept.
+     *
+     * @param array $Menus the rows the earlier filters kept
+     *
+     * @return array
+     */
+    private static function _dropEmptySubmenus(array $Menus)
+    {
+        $kept = [];
+        for ($pass = 0; $pass <= PXEMenuOptions::MAX_DEPTH + 1; $pass++) {
+            $grew = false;
+            foreach ($Menus as $Menu) {
+                $parentID = self::_menuParent($Menu);
+                $id = (int)$Menu->id;
+                if ($parentID < 1 || isset($kept[$parentID])) {
+                    continue;
+                }
+                if ((int)($Menu->submenu ?? 0) === 1 && !isset($kept[$id])) {
+                    continue;
+                }
+                $kept[$parentID] = true;
+                $grew = true;
+            }
+            if (!$grew) {
+                break;
+            }
+        }
+        return array_values(
+            array_filter(
+                $Menus,
+                function ($Menu) use ($kept) {
+                    return (int)($Menu->submenu ?? 0) !== 1
+                        || isset($kept[(int)$Menu->id]);
+                }
+            )
         );
     }
     /**
