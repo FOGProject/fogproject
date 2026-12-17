@@ -25,7 +25,7 @@ FOG Project is an open-source network imaging and endpoint management system. It
 
 **All work lands on `dev-branch`.** `dev-branch` is the patch line for the
 release on `stable`. It is not tied to one version: after 1.6.0 it carried
-1.6.x, and it now carries 1.7.x. Base every branch and every pull request on
+1.6.x, then 1.7.x, and since 1.8.0 (2026-12-17) it carries 1.8.x. Base every branch and every pull request on
 it, for features and fixes alike.
 
 `working-1.6` was deleted on 2026-12-16, with its `frozen after 1.6.0`
@@ -37,6 +37,10 @@ Each beta line gets its own `working-*` name.
 
 The old rule, "features land on `working-1.6` first, then port back", made
 every feature land twice. A doc or a memory that still says it is out of date.
+
+1.8.0 was released on 2026-12-17 from `working-1.8`: `master`, `stable` and
+`dev-branch` fast-forwarded to its release merge (`95c91a0aff`, tag `1.8.0`).
+`working-1.9` was cut from the same commit and is the Beta line.
 
 ---
 
@@ -159,7 +163,7 @@ carrying `write-version-file.sh`.
 
 `working-1.6` is deleted (see **Feature development order**). Its gate, the
 ruleset `long-lived branches: pull request gate` (it was named `working-1.6
-pull request gate`), now covers `dev-branch` and `working-1.8`. This section
+pull request gate`), now covers `dev-branch`, `working-1.8` and `working-1.9`. This section
 records how the gate works. It was written for `working-1.6`, so its examples
 name that branch.
 
