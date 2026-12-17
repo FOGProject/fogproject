@@ -2790,7 +2790,7 @@ updateDB() {
     # would fail on a correct account and send the installer off to ask for
     # the database root password. A connection that fails is read as "the
     # grants need redoing".
-    local nodeGrants="" missingGrants="" staleRevokes=""
+    local nodeGrants="" missingGrants="" staleRevokes="" viewsUnread=""
     nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
@@ -2808,8 +2808,13 @@ updateDB() {
             local staleMain=""
             staleMain=$(fogstorageMainSelectRevoke "${DB_name}" <<<"$nodeGrants")
             [[ -n $staleMain ]] && staleRevokes="${staleRevokes:+${staleRevokes}$'\n'}${staleMain}"
+        elif [[ -z $missingGrants ]]; then
+            # SELECT on the views is held but they do not answer: the view
+            # build failed (the reason is in the PHP error log). Nodes still
+            # read all of ${DB_name}, so this is not a skip.
+            viewsUnread=1
         fi
-        if [[ -z $missingGrants && -z $staleRevokes ]]; then
+        if [[ -z $missingGrants && -z $staleRevokes && -z $viewsUnread ]]; then
             echo "Skipped"
             return
         fi
@@ -2840,6 +2845,10 @@ updateDB() {
             # every installer run) and then lists REVOKE SELECT on ${DB_name}.
             if [[ -n $missingGrants ]]; then
                 echo "   * Then run this installer again. It builds the views and lists the last REVOKE."
+            fi
+            if [[ -n $viewsUnread ]]; then
+                echo "   * The views in ${DB_name}_node do not answer, so storage nodes read all of ${DB_name}."
+                echo "     The PHP error log names the cause (\"FOG node views:\"). Fix it, then run this installer again."
             fi
             return
         fi
@@ -2942,7 +2951,8 @@ updateDB() {
         echo "   * The views in ${DB_name}_node do not exist, so SELECT on ${DB_name} was not revoked"
         # The schema deploy of the next run builds them: it rebuilds the views
         # also when the schema is current, and the grant above now holds.
-        echo "     from 'fogstorage'@'%'. Run this installer again: it builds the views."
+        echo "     from 'fogstorage'@'%'. Run this installer again: it builds the views,"
+        echo "     then revokes SELECT, or prints the REVOKE for the database root user."
     fi
 }
 # Prints the main server's database account as the server names it, quoted
@@ -3092,8 +3102,12 @@ fogstorageStaleGrantRevokes() {
         # holds SELECT on ${DB_name}_node only (#2998). Not only the listed
         # tables: an install from 1.5.8 on granted imagingLog, which ADR 0022
         # dropped, and the grant outlives the table. A REVOKE of a held grant
-        # on a dropped table succeeds.
-        echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        # on a dropped table succeeds, in the column-level form too.
+        # A line that holds only the grant option prints as USAGE: REVOKE
+        # USAGE removes nothing, so revoke the option by name.
+        [[ ${privs^^} != USAGE ]] && echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+            && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done
 }
 validip() {

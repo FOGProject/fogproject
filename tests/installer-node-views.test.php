@@ -86,6 +86,11 @@ if (false !== strpos($src, "<its host>")) {
 if (false !== strpos($src, 'Install/Update in the web UI')) {
     $fails[] = 'a message still sends the admin to the web UI to build the views';
 }
+// SELECT on the views held but the views do not answer (the build failed):
+// that is not a skip, as nodes still read the whole main database.
+if (false === strpos($src, 'if [[ -z $missingGrants && -z $staleRevokes && -z $viewsUnread ]]; then')) {
+    $fails[] = 'the probe prints Skipped when the views do not answer';
+}
 if (false === strpos($src, 'Then run this installer again. It builds the views')) {
     $fails[] = 'the failed root probe does not tell the admin to run the installer again';
 }

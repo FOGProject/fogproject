@@ -77,7 +77,7 @@ if (!preg_match(
         . ' the root password prompt';
 }
 // The lines between the REVOKE list and the return only echo (the re-run note).
-if (!preg_match('#done <<<"\$staleRevokes"\s*\n\s*fi\s*\n(?:\s*(?:\#|if \[\[ -n \$missingGrants|echo |fi\b)[^\n]*\n){0,6}\s*return#', $block)) {
+if (!preg_match('#done <<<"\$staleRevokes"\s*\n\s*fi\s*\n(?:\s*(?:\#|if \[\[ -n \$(?:missingGrants|viewsUnread)|echo |fi\b)[^\n]*\n){0,10}\s*return#', $block)) {
     $fails[] = 'a server with only stale rights, whose root probe fails, does not'
         . ' print the REVOKE lines and return';
 }

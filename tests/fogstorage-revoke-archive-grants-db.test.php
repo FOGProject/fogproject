@@ -252,12 +252,29 @@ try {
         'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`localhost`',
         "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'localhost'",
     ]));
+    // A table line that holds only the grant option prints as USAGE. REVOKE
+    // USAGE removes nothing, so the option is revoked by name, run for real.
+    $pdo->exec("GRANT SELECT ON `$db`.`globalSettings` TO $acct WITH GRANT OPTION");
+    $pdo->exec("REVOKE SELECT ON `$db`.`globalSettings` FROM $acct");
+    $optStmts = $revokes($grants($pdo));
+    $check('a grant-option-only table line prints only REVOKE GRANT OPTION', [
+        "REVOKE GRANT OPTION ON `$db`.`globalSettings` FROM '$user'@'%' ;",
+    ] === $optStmts);
+    foreach ($optStmts as $s) {
+        $pdo->exec($s);
+    }
+    $check('after it, SHOW GRANTS no longer lists globalSettings', !$mentions($grants($pdo), 'globalSettings'));
     $check('a grant to fogstorage@% prints the REVOKE', 1 === count($revokes([
         'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`%`',
     ])));
-    $check("a single-quoted grantee 'fogstorage'@'%' is matched", 1 === count($revokes([
+    // Matched, and the grant option goes too: a REVOKE of the rights alone
+    // leaves it held.
+    $check("a single-quoted grantee 'fogstorage'@'%' is matched", [
+        "REVOKE INSERT, DELETE ON `$db`.`imageArchiveStats` FROM '$user'@'%' ;",
+        "REVOKE GRANT OPTION ON `$db`.`imageArchiveStats` FROM '$user'@'%' ;",
+    ] === $revokes([
         "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'%' WITH GRANT OPTION",
-    ])));
+    ]));
 
     // ANSI_QUOTES: the server prints double quotes. The REVOKE gets backticks
     // and runs on a server in the default mode.
