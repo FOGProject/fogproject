@@ -538,6 +538,11 @@ $world->grantStatus = 409;
 list($status) = $call('pickPost', $pick);
 $t->check('pick: a source that refuses the grant creates nothing', 409 === $status && 1 === $count('images'));
 $world->grantStatus = 201;
+// #3050: the grant's image row carries the architecture (by name), sector
+// size, size and capture time.
+$pdo->exec("INSERT IGNORE INTO `architectures` (`archName`) VALUES ('arm64')");
+$armID = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName` = 'arm64'")->fetchColumn();
+$imageDef += ['archID' => 'arm64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07'];
 
 $seen->reset();
 list($status, $body) = $call('pickPost', $pick);
@@ -550,6 +555,11 @@ $t->check(
     'pick: the image is disabled, does not allow a remote pull, and takes the source definition',
     'win11' === $img['imageName'] && 'win11' === $img['imagePath'] && 0 === (int)$img['imageEnabled'] && 0 === (int)$img['imageAllowRemotePull']
     && 'the source description' === $img['imageDesc'] && 2 === (int)$img['imageOSID']
+);
+$t->check(
+    'pick: the architecture is resolved by name, and the sector size, size and capture time are copied (' . json_encode($img) . ')',
+    $armID === (int)$img['imageArchID'] && 4096 === (int)$img['imageSectorSize'] && '1:2:3' === $img['imageSize']
+    && '2026-03-04 05:06:07' === $img['imageDateTime']
 );
 $t->check(
     'pick: the link is requested and auto, keeps the source enabled flag, and is new',

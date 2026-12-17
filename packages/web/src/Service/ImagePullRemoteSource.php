@@ -366,6 +366,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $manifests->replace($imageID, $local, $files, null, true);
                 $manifests->purgeOlder($imageID, $local);
                 RemotePull::set('images', 'imageID', $imageID, ['imageGeneration' => $local]);
+                // The source's own architecture, sector size, size and
+                // capture time follow its new generation (#3050).
+                $meta = [];
+                foreach (RemotePull::imageMetadata((array)($this->_grant['image'] ?? [])) as $key => $value) {
+                    $meta[RemotePull::IMAGE_METADATA[$key]] = $value;
+                }
+                if ([] !== $meta) {
+                    RemotePull::set('images', 'imageID', $imageID, $meta);
+                }
                 // The files landed on the master of the group the server is
                 // set to pull into. When that is not the image's primary
                 // group, it holds the newest copy, and replication copies

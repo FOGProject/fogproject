@@ -984,6 +984,12 @@ class RemoteServerManagement extends FOGPage
                         ->set('isEnabled', 0)
                         ->set('allowRemotePull', 0)
                         ->addGroup([$groupID]);
+                    // The architecture, sector size, size and capture time of
+                    // the source image (#3050). A key the source did not send
+                    // stays unset.
+                    foreach (RemotePull::imageMetadata($definition) as $key => $value) {
+                        $Image->set($key, $value);
+                    }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                     }
