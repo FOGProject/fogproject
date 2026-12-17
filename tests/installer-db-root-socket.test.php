@@ -24,7 +24,7 @@
 $src = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 $fails = [];
 $funcs = '';
-foreach (['dbRootSocketPossible', 'dbRootSocketWorks', 'dbRootUseSocket'] as $name) {
+foreach (['dbRootSocketPossible', 'dbRootSocketWorks', 'dbRootUseSocket', 'dbRootOpenHosts', 'dbRootLockHost'] as $name) {
     if (preg_match('#^' . $name . '\(\) \{.*?\n\}#ms', $src, $fm)) {
         $funcs .= $fm[0] . "\n";
     } else {
@@ -47,6 +47,9 @@ file_put_contents($dir . '/fakesql', <<<'SH'
 #!/bin/bash
 echo "ARGS $*" >>"$FAKE_LOG"
 case "$*" in
+    *global_priv*account_locked*) printf '%s' "$FAKE_OPEN_HOSTS" ;;
+    # A lock of the host in $FAKE_LOCK_FAIL fails.
+    *"ACCOUNT LOCK"*) [[ -n $FAKE_LOCK_FAIL && $* == *"'root'@'$FAKE_LOCK_FAIL'"* ]] && exit 1 ;;
     *PLUGIN_STATUS*) echo "$FAKE_PLUGIN_STATUS" ;;
     *'SELECT plugin FROM mysql.user'*) echo "$FAKE_ROOT_PLUGIN" ;;
     *"CONCAT(plugin, ':', authentication_string = '')"*) echo "$FAKE_ROOT_BLANK" ;;
@@ -140,6 +143,48 @@ if (false !== strpos($stmts, $secret)) {
 [$rc, $log] = $run('dbRootUseSocket ' . escapeshellarg($secret), ['FAKE_ROOT_PLUGIN' => 'ed25519']);
 $rc !== 0 || $fails[] = 'ed25519 root: reported as switched';
 false === strpos($log, 'ALTER USER') || $fails[] = 'ed25519 root: an ALTER USER ran';
+
+// 6. #3058: root accounts for other hosts with no password get locked.
+[$rc, $log] = $run('dbRootOpenHosts', []);
+// The account this connection signed in as is never listed: locking it would
+// end the run's own root steps (no root@localhost row, or .my.cnf host=127.0.0.1).
+foreach (["User='root' AND Host<>'localhost'", "CONCAT(User, '@', Host) <> CURRENT_USER()", "account_locked'), '0') NOT IN ('1', 'true')", "authentication_string'), '') = ''", ' -r '] as $part) {
+    false !== strpos($log, $part) || $fails[] = "open hosts query: missing $part";
+}
+foreach (["127.0.0.1" => "'127.0.0.1'", "h'q" => "'h''q'", 'a\\b' => "'a\\\\b'"] as $in => $quoted) {
+    [$rc, $log] = $run('dbRootLockHost ' . escapeshellarg($in), []);
+    false !== strpos($log, "ALTER USER 'root'@$quoted ACCOUNT LOCK;") || $fails[] = "lock $in: the host is not quoted as $quoted";
+}
+// The block in configureMySql, run as written: -y locks, an interactive Enter
+// locks, n does not, and no root access does not even look.
+if (preg_match('#\n(    \# \#3058: root accounts for other hosts.*?\n    fi\n)    \$sqlclient \$sqloptionsuser#s', $src, $bm)) {
+    $block = static function (string $setup, string $answer) use ($bm): string {
+        return 'f() { ' . $setup . "\n" . $bm[1] . '}; f <<<' . escapeshellarg($answer) . ' >>"$FAKE_LOG" 2>&1';
+    };
+    $open = ['FAKE_OPEN_HOSTS' => "127.0.0.1\n%"];
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), $open);
+    if (false === strpos($log, "ALTER USER 'root'@'127.0.0.1' ACCOUNT LOCK;") || false === strpos($log, "ALTER USER 'root'@'%' ACCOUNT LOCK;")) {
+        $fails[] = '-y: the open root accounts are not locked';
+    }
+    false !== strpos($log, 'Locked the database accounts root@127.0.0.1 root@%') || $fails[] = '-y: the lock is not said on the console';
+    false !== strpos($log, 'kb/troubleshooting/db-root-access-denied-after-update') || $fails[] = '-y: the lock notice has no KB link';
+    // One lock fails: the console names the locked and the failed apart.
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), ['FAKE_LOCK_FAIL' => '%'] + $open);
+    false !== strpos($log, 'Locked the database accounts root@127.0.0.1:') || $fails[] = 'one lock fails: the locked account is not named alone';
+    false !== strpos($log, 'Could not lock the database accounts root@%;') || $fails[] = 'one lock fails: the failed account is not named alone';
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=', ''), $open);
+    false !== strpos($log, 'ACCOUNT LOCK') || $fails[] = 'interactive, Enter: not locked (default is Yes)';
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=', 'n'), $open);
+    false === strpos($log, 'ACCOUNT LOCK') || $fails[] = 'interactive, n: locked anyway';
+    [$rc, $log] = $run($block('connect_as_root=1 autoaccept=yes', ''), $open);
+    false === strpos($log, 'global_priv') || $fails[] = 'no root access: the open accounts were queried';
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), ['FAKE_PLUGIN_STATUS' => 'ACTIVE'] + $open);
+    false === strpos($log, 'ACCOUNT LOCK') || $fails[] = 'MariaDB before 10.4: locked (no ACCOUNT LOCK there)';
+    [$rc, $log] = $run($block('connect_as_root=0 autoaccept=yes', ''), ['FAKE_OPEN_HOSTS' => '']);
+    false === strpos($log, 'ALTER USER') || $fails[] = 'no open accounts: an ALTER USER ran';
+} else {
+    $fails[] = 'cannot find the #3058 lock block before the fogmaster check in configureMySql';
+}
 
 // 5. Wiring.
 // A blank root: Y by default, asked only without -y, and a Y reaches the switch.
