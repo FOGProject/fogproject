@@ -35,11 +35,17 @@ one version: after 1.6.0 it carried 1.6.x, then 1.7.x, and since 1.8.0
 (2026-12-17) it carries 1.8.x. `stable` is a store of `dev-branch`, so more
 people test the fixes.
 
-**A fix reaches the `working-*` line too.** Branch the fix from `dev-branch`
-and merge it there. Then open a second pull request of the same branch into
-`working-*`. `working-*` was cut from `dev-branch`, so that branch merges
-cleanly and the Beta line gets the fix. A bug found only in `working-*` code is
-fixed on `working-*`.
+**Fixes flow forward by a merge-up.** `dev-branch` is merged into `working-*`
+with one pull request (`dev-branch` → `working-*`) after fixes land, so the
+Beta line has every fix without a second pull request for each one. This is
+the maintenance-branch model Git (`maint` → `master`) and Mercurial (`stable`
+→ `default`) use. Named schema steps (ADR 0064) are what make it safe: two
+lines can each add steps without a number collision. A fix the Beta line
+needs before the next merge-up can also go in as a second pull request of the
+same branch into `working-*`; it merges cleanly because `working-*` was cut
+from `dev-branch`. A bug found only in `working-*` code is fixed on
+`working-*`. Never merge `working-*` into `dev-branch`: that would ship Beta
+features to `stable`.
 
 A milestone names the release a change ships in, not its base: a bug fix on the
 1.9 milestone still goes to `dev-branch`.
