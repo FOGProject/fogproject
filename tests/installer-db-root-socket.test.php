@@ -24,7 +24,7 @@
 $src = file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
 $fails = [];
 $funcs = '';
-foreach (['dbRootSocketPossible', 'dbRootUseSocket'] as $name) {
+foreach (['dbRootSocketPossible', 'dbRootSocketWorks', 'dbRootUseSocket'] as $name) {
     if (preg_match('#^' . $name . '\(\) \{.*?\n\}#ms', $src, $fm)) {
         $funcs .= $fm[0] . "\n";
     } else {
@@ -49,6 +49,10 @@ echo "ARGS $*" >>"$FAKE_LOG"
 case "$*" in
     *PLUGIN_STATUS*) echo "$FAKE_PLUGIN_STATUS" ;;
     *'SELECT plugin FROM mysql.user'*) echo "$FAKE_ROOT_PLUGIN" ;;
+    *"CONCAT(plugin, ':', authentication_string = '')"*) echo "$FAKE_ROOT_BLANK" ;;
+    # The socket probe: a wrong password over the socket passes only
+    # when socket sign-in works.
+    *--protocol=socket*'SELECT 1'*) [[ $FAKE_SOCKET_OK == 1 ]] || exit 1 ;;
     *--execute=*) ;;
     *) cat >>"$FAKE_LOG" ;;
 esac
@@ -74,7 +78,7 @@ $run = static function (string $snippet, array $env) use ($dir, $funcs): array {
         . "DB_password=x snmysqlrootpass= error_log=" . escapeshellarg($dir . '/err') . "\n"
         . $snippet . "\n"
     );
-    $envs = ['FAKE_LOG' => $log, 'FAKE_UID' => '0', 'FAKE_PLUGIN_STATUS' => 'ACTIVE', 'FAKE_ROOT_PLUGIN' => 'mysql_native_password', 'DB_host' => ''];
+    $envs = ['FAKE_LOG' => $log, 'FAKE_UID' => '0', 'FAKE_PLUGIN_STATUS' => 'ACTIVE OR', 'FAKE_ROOT_PLUGIN' => 'mysql_native_password', 'FAKE_ROOT_BLANK' => 'mysql_native_password:1', 'FAKE_SOCKET_OK' => '1', 'DB_host' => ''];
     $envs = array_merge($envs, $env);
     $prefix = '';
     foreach ($envs as $k => $v) {
@@ -96,16 +100,29 @@ $rc !== 0 || $fails[] = 'not Linux root: possible';
 $rc !== 0 || $fails[] = 'a remote database: possible';
 [$rc] = $run($possible, ['FAKE_PLUGIN_STATUS' => '']);
 $rc !== 0 || $fails[] = 'no unix_socket plugin (MySQL): possible';
+[$rc] = $run($possible, ['FAKE_PLUGIN_STATUS' => 'ACTIVE']);
+$rc !== 0 || $fails[] = 'MariaDB before 10.4 (no IDENTIFIED VIA ... OR): possible';
 
-// 2. No password: socket-only, nothing set.
+// 2. No password: socket OR blank first, socket-only once the socket is proven.
 [$rc, $log] = $run('dbRootUseSocket ""', []);
 $rc === 0 || $fails[] = 'blank root: the switch reports failure';
-if (false === strpos($log, "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket ;")) {
-    $fails[] = 'blank root: no socket-only ALTER USER';
+$keep = strpos($log, "IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('') ;");
+$only = strpos($log, "IDENTIFIED VIA unix_socket ;");
+if (false === $keep || false === $only || $keep > $only) {
+    $fails[] = 'blank root: not "socket OR blank" first, then socket-only';
 }
-if (false !== stripos($log, 'PASSWORD(') || false !== strpos($log, 'mysql_native_password USING')) {
-    $fails[] = 'blank root: a password is set';
+if (!preg_match("#ARGS [^\n]*--protocol=socket[^\n]*IDENTIFIED VIA unix_socket ;#", $log)) {
+    $fails[] = 'blank root: the blank password is dropped over a connection not proven to be the socket';
 }
+// A password in /root/.my.cnf makes a root with one look blank: not changed.
+[$rc, $log] = $run('dbRootUseSocket ""', ['FAKE_ROOT_BLANK' => 'mysql_native_password:0']);
+$rc !== 0 || $fails[] = 'root with a stored password, probe signed in by .my.cnf: reported as switched';
+false === strpos($log, 'ALTER USER') || $fails[] = 'root with a stored password, probe signed in by .my.cnf: an ALTER USER ran';
+// Socket sign-in does not work (the client reaches the server over TCP):
+// root keeps its blank password, never socket-only, so it is not locked out.
+[$rc, $log] = $run('dbRootUseSocket ""', ['FAKE_SOCKET_OK' => '0']);
+$rc !== 0 || $fails[] = 'socket not working: reported as switched';
+false === strpos($log, "IDENTIFIED VIA unix_socket ;") || $fails[] = 'socket not working: root became socket-only (locked out)';
 
 // 3. A password: the hash is kept, the password is not in any statement.
 $secret = 'S3cretValue';
@@ -125,14 +142,24 @@ $rc !== 0 || $fails[] = 'ed25519 root: reported as switched';
 false === strpos($log, 'ALTER USER') || $fails[] = 'ed25519 root: an ALTER USER ran';
 
 // 5. Wiring.
-if (!preg_match('#if \[\[ -z \$mysqlrootauth \]\] && dbRootSocketPossible; then\s*\n\s*dbRootSocketAnswer="Y"\s*\n\s*if \[\[ -z \$autoaccept \]\]; then#', $src)) {
-    $fails[] = 'a blank root does not default to socket sign-in, asking only when not -y';
+// A blank root: Y by default, asked only without -y, and a Y reaches the switch.
+if (!preg_match('#if \[\[ -z \$mysqlrootauth \]\] && dbRootSocketPossible; then\s*\n\s*local dbRootSocketAnswer="Y"\s*\n\s*if \[\[ -z \$autoaccept \]\]; then\s*\n(?:[^\n]*\n){1,10}?\s*fi\s*\n\s*if \[\[ \$\{dbRootSocketAnswer\^\^\} == Y\* \]\]; then\s*\n\s*if dbRootUseSocket ""; then#', $src)) {
+    $fails[] = 'a blank root does not default to socket sign-in (asked only without -y) and switch';
 }
-if (false === strpos($src, "IDENTIFIED VIA mysql_native_password USING PASSWORD('<your root password>') OR unix_socket;")) {
-    $fails[] = 'the Incomplete text does not carry the one-time ALTER USER';
+// The Incomplete text: an echo of the hash-copy SQL, so no password is typed.
+if (!preg_match('#^\s*echo "\s*SET @s = CONCAT\(\'ALTER USER \'\'root\'\'@\'\'localhost\'\' IDENTIFIED VIA unix_socket OR mysql_native_password USING#m', $src)) {
+    $fails[] = 'the Incomplete text does not print the one-time hash-copy ALTER USER';
 }
-if (!preg_match('#if \[\[ -z \$autoaccept \]\] && dbRootSocketPossible; then\s*\n(?:[^\n]*\n){1,8}?\s*read -rs dbRootTyped#', $src)) {
-    $fails[] = 'an interactive run on a password root does not offer to type it once';
+if (false !== strpos($src, "PASSWORD('<your root password>')")) {
+    $fails[] = 'the Incomplete text asks the admin to type the root password into a statement';
+}
+// A password root, interactive: typed once, and a working one reaches the switch.
+if (!preg_match('#if \[\[ -z \$autoaccept \]\] && dbRootSocketPossible; then\s*\n(?:[^\n]*\n){1,10}?\s*read -rs dbRootTyped\s*\n(?:[^\n]*\n){1,8}?\s*dbRootUseSocket "\$\{dbRootTyped\}"#', $src)) {
+    $fails[] = 'an interactive run on a password root does not offer to type it once and switch';
+}
+// A failed switch logs the error code only: the statement holds the hash.
+if (!preg_match('#^dbRootUseSocket\(\) \{.*?echo "Database root socket switch failed: \$\{out%%:\*\}" >>\$error_log.*?\n\}#ms', $src)) {
+    $fails[] = 'a failed switch can log the statement, which holds the root hash';
 }
 
 if (count($fails) > 0) {
