@@ -1550,7 +1550,7 @@ msgstr "Um nome de host com esse nome já existe."
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
 
-msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
 
 #, fuzzy
@@ -3214,6 +3214,10 @@ msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnap
 msgstr ""
 
 #, fuzzy
+msgid "Boot"
+msgstr "Opções de inicialização:"
+
+#, fuzzy
 msgid "Boot File Deleted"
 msgstr "Falha ao excluir arquivo"
 
@@ -4325,13 +4329,6 @@ msgid "Config File"
 msgstr "Printer Arquivo de Configuração"
 
 #, fuzzy
-msgid "Configuration Import/Export"
-msgstr "Configuração"
-
-msgid "Configuration Save"
-msgstr "Guardar configuração"
-
-#, fuzzy
 msgid "Confirm"
 msgstr "tarefa inválido"
 
@@ -5159,6 +5156,10 @@ msgid "Data"
 msgstr "No Data"
 
 #, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Atualização de banco de dados falhou"
+
+#, fuzzy
 msgid "Database Error"
 msgstr "Atualização de banco de dados falhou"
 
@@ -5431,6 +5432,14 @@ msgstr "excluídos"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
+
+#, fuzzy
+msgid "Deleted Menu Items"
+msgstr "excluídos"
+
+#, fuzzy
+msgid "Deleted Menu Items Failed"
+msgstr "Registro de acolhimento"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -7182,9 +7191,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -9578,6 +9584,10 @@ msgstr "Kernel Atualização"
 #, fuzzy
 msgid "Kernel Update Fail"
 msgstr "Kernel Atualização"
+
+#, fuzzy
+msgid "Kernels & Inits"
+msgstr "Argumentos de kernel"
 
 #, fuzzy
 msgid "Kernels."
@@ -14135,14 +14145,6 @@ msgid "Recent requests"
 msgstr "%s é necessária"
 
 #, fuzzy
-msgid "Recently Deleted"
-msgstr "Delete Selected"
-
-#, fuzzy
-msgid "Recently Deleted Failed"
-msgstr "Apagar dados de arquivo"
-
-#, fuzzy
 msgid "Recommended line:"
 msgstr "Registro não encontrado, erro: %s"
 
@@ -17766,7 +17768,7 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr ""
 
 #, fuzzy
-msgid "That item is not in Recently Deleted."
+msgid "That item is not in Deleted Menu Items."
 msgstr "A imagem não está habilitado"
 
 #, fuzzy
@@ -20857,7 +20859,7 @@ msgid "This reservation does not exist."
 msgstr "O método não existe"
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -21358,8 +21360,9 @@ msgstr "Falha ao atualizar tarefa"
 msgid "Unable to find the capture folder of the host"
 msgstr "Falha ao atualizar tarefa"
 
-msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
-msgstr ""
+#, fuzzy
+msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
@@ -23443,24 +23446,12 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "atualização Snapin falhou"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "Instalar / Atualizar sucesso!"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "Gestão LDAP"
 
 #, fuzzy
 msgid "iPXE Menu"
 msgstr "gpxe nova opção no menu"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "Configuração do menu gpxe"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23480,10 +23471,6 @@ msgstr "gpxe nova opção no menu"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "gpxe nova opção no menu"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "foi atualizado com sucesso"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24537,6 +24524,13 @@ msgstr[1] "Não é um número"
 #~ msgstr "Configuração"
 
 #, fuzzy
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Configuração"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Guardar configuração"
+
+#, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "Gerenciamento de senha"
 
@@ -25125,6 +25119,14 @@ msgstr[1] "Não é um número"
 #~ msgstr "Hospedar de Chave de Produto"
 
 #, fuzzy
+#~ msgid "Recently Deleted"
+#~ msgstr "Delete Selected"
+
+#, fuzzy
+#~ msgid "Recently Deleted Failed"
+#~ msgstr "Apagar dados de arquivo"
+
+#, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Registros atuais"
 
@@ -25460,8 +25462,24 @@ msgstr[1] "Não é um número"
 #~ msgid "has failed to destroy"
 #~ msgstr "falhou para ser destruído"
 
+#, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "atualização Snapin falhou"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Configuração do menu gpxe"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "gpxe Menu Customization"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "foi atualizado com sucesso"
 
 #, fuzzy
 #~ msgid "min (all)"

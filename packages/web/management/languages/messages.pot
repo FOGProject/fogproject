@@ -1463,7 +1463,7 @@ msgstr ""
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
 
-msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
 
 msgid "A username already exists with this name!"
@@ -2908,6 +2908,9 @@ msgstr ""
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
+msgid "Boot"
+msgstr ""
+
 msgid "Boot File Deleted"
 msgstr ""
 
@@ -3859,12 +3862,6 @@ msgstr ""
 msgid "Config File"
 msgstr ""
 
-msgid "Configuration Import/Export"
-msgstr ""
-
-msgid "Configuration Save"
-msgstr ""
-
 msgid "Confirm"
 msgstr ""
 
@@ -4570,6 +4567,9 @@ msgstr ""
 msgid "Data"
 msgstr ""
 
+msgid "Database Backup & Restore"
+msgstr ""
+
 msgid "Database Error"
 msgstr ""
 
@@ -4797,6 +4797,12 @@ msgstr ""
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+msgid "Deleted Menu Items"
+msgstr ""
+
+msgid "Deleted Menu Items Failed"
 msgstr ""
 
 #, php-format
@@ -6317,9 +6323,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -8362,6 +8365,9 @@ msgid "Kernel Update"
 msgstr ""
 
 msgid "Kernel Update Fail"
+msgstr ""
+
+msgid "Kernels & Inits"
 msgstr ""
 
 msgid "Kernels."
@@ -12279,12 +12285,6 @@ msgstr ""
 msgid "Recent requests"
 msgstr ""
 
-msgid "Recently Deleted"
-msgstr ""
-
-msgid "Recently Deleted Failed"
-msgstr ""
-
 msgid "Recommended line:"
 msgstr ""
 
@@ -15353,7 +15353,7 @@ msgstr ""
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr ""
 
-msgid "That item is not in Recently Deleted."
+msgid "That item is not in Deleted Menu Items."
 msgstr ""
 
 msgid "That multicast session can no longer be joined."
@@ -18148,7 +18148,7 @@ msgid "This reservation does not exist."
 msgstr ""
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -18599,7 +18599,7 @@ msgstr ""
 msgid "Unable to find the capture folder of the host"
 msgstr ""
 
-msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
+msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
 msgid "Unable to load the generations of this image."
@@ -20413,19 +20413,10 @@ msgstr[1] ""
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr ""
-
-msgid "iPXE Config Update Success"
-msgstr ""
-
 msgid "iPXE Management"
 msgstr ""
 
 msgid "iPXE Menu"
-msgstr ""
-
-msgid "iPXE Menu Configuration"
 msgstr ""
 
 msgid "iPXE Menu Create Fail"
@@ -20441,9 +20432,6 @@ msgid "iPXE New Menu Entry"
 msgstr ""
 
 msgid "iPXE boot menu"
-msgstr ""
-
-msgid "iPXE config successfully stored!"
 msgstr ""
 
 msgid "iPXE menu item"

@@ -1484,7 +1484,7 @@ msgstr "この名前のユーザーグループは既に存在します！"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "このサーバー経由でサインインするユーザーには、所属するディレクトリグループに付与されたすべてのロールとユーザーグループが適用されます。グループを選択すると、そのグループが付与する権限を変更できます。"
 
-msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgid "A user with the Reveal PIN permission can show it again from Boot PINs, while it is still active."
 msgstr ""
 
 msgid "A username already exists with this name!"
@@ -3034,6 +3034,10 @@ msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、d
 msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, firmwareFirst (Deploy only), imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 201 with `tasks`, one `{id, url}` entry for each task made. A group deploy lists every task, and a multicast lists the task of every host in every session. `Location` names the task only when exactly one was made. A snapin task on a host that already holds a task converts it: that answers 200 with the held task, and no `Location`, because nothing was created. A request that makes no task, such as a group wake-up, answers 200 with an empty `tasks`. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、deploySnapins、passreset、sessionjoin、wol を指定できます。Wake-on-LAN は独立したルートではなく、このルートで wol を指定して実行します。呼び出し元には tasktype.{taskTypeID}（または tasktype.*）の権限も必要です。この権限がない場合は 403 が返されます。task および scheduledtask の汎用作成・更新ルートでも、対象レコードのタスクタイプに対して同じ権限を確認します。"
 
+#, fuzzy
+msgid "Boot"
+msgstr "ブートペイロード"
+
 msgid "Boot File Deleted"
 msgstr "ブートファイルを削除しました"
 
@@ -4067,12 +4071,6 @@ msgstr "コンピューターモデル"
 msgid "Config File"
 msgstr "構成ファイル"
 
-msgid "Configuration Import/Export"
-msgstr "構成のインポート/エクスポート"
-
-msgid "Configuration Save"
-msgstr "構成を保存"
-
 msgid "Confirm"
 msgstr "確認"
 
@@ -4831,6 +4829,10 @@ msgstr "ダッシュボード"
 msgid "Data"
 msgstr "データなし"
 
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "データベース障害"
+
 msgid "Database Error"
 msgstr "データベースエラー"
 
@@ -5076,6 +5078,14 @@ msgstr "削除済み"
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
+
+#, fuzzy
+msgid "Deleted Menu Items"
+msgstr "選択した項目を削除"
+
+#, fuzzy
+msgid "Deleted Menu Items Failed"
+msgstr "ホスト登録"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -6693,9 +6703,6 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
-msgstr "iPXE コマンド関連の項目（colour、cpair など）については、こちらをクリック: "
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "サービスアカウントや無人運用の連携向けです。トークンは対象ユーザーのロールに基づく権限で動作し、そのユーザー向けに発行したことが監査ログに記録されます。"
@@ -8842,6 +8849,10 @@ msgstr "カーネル更新"
 
 msgid "Kernel Update Fail"
 msgstr "カーネルの更新に失敗しました"
+
+#, fuzzy
+msgid "Kernels & Inits"
+msgstr "カーネル引数"
 
 msgid "Kernels."
 msgstr "カーネル。"
@@ -13064,14 +13075,6 @@ msgid "Recent requests"
 msgstr "このリクエスト"
 
 #, fuzzy
-msgid "Recently Deleted"
-msgstr "選択項目を削除"
-
-#, fuzzy
-msgid "Recently Deleted Failed"
-msgstr "削除に失敗しました"
-
-#, fuzzy
 msgid "Recommended line:"
 msgstr "推奨"
 
@@ -16395,7 +16398,7 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr "これはインストーラーが配置した署名済みのブートチェーンです。既定のブートファイルには署名がなく、Secure Boot が有効なクライアントでは起動が拒否されます"
 
 #, fuzzy
-msgid "That item is not in Recently Deleted."
+msgid "That item is not in Deleted Menu Items."
 msgstr "イメージが有効ではありません"
 
 #, fuzzy
@@ -19465,7 +19468,7 @@ msgid "This reservation does not exist."
 msgstr "ファイルが存在しません"
 
 #, php-format
-msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -19946,8 +19949,9 @@ msgstr "タスクを更新できません"
 msgid "Unable to find the capture folder of the host"
 msgstr "実際のホストと推定される対象を特定できません"
 
-msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
-msgstr ""
+#, fuzzy
+msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
@@ -21882,20 +21886,11 @@ msgstr[0] "時間"
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr "iPXE 構成の更新に失敗しました"
-
-msgid "iPXE Config Update Success"
-msgstr "iPXE 構成を更新しました"
-
 msgid "iPXE Management"
 msgstr "iPXE 管理"
 
 msgid "iPXE Menu"
 msgstr "iPXE メニュー"
-
-msgid "iPXE Menu Configuration"
-msgstr "iPXE メニュー設定"
 
 msgid "iPXE Menu Create Fail"
 msgstr "iPXE メニューの作成に失敗しました"
@@ -21912,9 +21907,6 @@ msgstr "新しい iPXE メニューエントリ"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "iPXE メニュー"
-
-msgid "iPXE config successfully stored!"
-msgstr "iPXE 構成を保存しました！"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -23018,6 +23010,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Configuration"
 #~ msgstr "構成"
 
+#~ msgid "Configuration Import/Export"
+#~ msgstr "構成のインポート/エクスポート"
+
+#~ msgid "Configuration Save"
+#~ msgstr "構成を保存"
+
 #~ msgid "Confirm password"
 #~ msgstr "パスワードの確認"
 
@@ -23061,9 +23059,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Data must be an array or a callable item."
 #~ msgstr "データは配列または呼び出し可能な項目である必要があります。"
 
-#~ msgid "Database Failure"
-#~ msgstr "データベース障害"
-
 #~ msgid "Database Reverted"
 #~ msgstr "データベースを元に戻しました"
 
@@ -23093,9 +23088,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Delete All Powermanagement Items"
 #~ msgstr "すべての電源管理項目を削除"
-
-#~ msgid "Delete Selected Items"
-#~ msgstr "選択した項目を削除"
 
 #~ msgid "Delete Selected MACs"
 #~ msgstr "選択した MAC アドレスを削除"
@@ -23415,6 +23407,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "For example, a GPO policy to push"
 #~ msgstr "たとえば、配布用の GPO ポリシー"
+
+#~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
+#~ msgstr "iPXE コマンド関連の項目（colour、cpair など）については、こちらをクリック: "
 
 #~ msgid "Found login information"
 #~ msgstr "ログイン情報が見つかりました"
@@ -24413,6 +24408,14 @@ msgstr[0] "数値ではありません"
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
+#, fuzzy
+#~ msgid "Recently Deleted"
+#~ msgstr "選択項目を削除"
+
+#, fuzzy
+#~ msgid "Recently Deleted Failed"
+#~ msgstr "削除に失敗しました"
+
 #~ msgid "Recorded."
 #~ msgstr "記録しました。"
 
@@ -25211,17 +25214,29 @@ msgstr[0] "数値ではありません"
 #~ msgid "help with any aspect of FOG"
 #~ msgstr "FOG に関するあらゆるサポート"
 
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "iPXE 構成の更新に失敗しました"
+
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "iPXE 構成を更新しました"
+
 #~ msgid "iPXE Item Remove Success"
 #~ msgstr "iPXE 項目を削除しました"
 
 #~ msgid "iPXE Item create failed!"
 #~ msgstr "iPXE 項目の作成に失敗しました！"
 
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "iPXE メニュー設定"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "iPXE メニューのカスタマイズ"
 
 #~ msgid "iPXE Menu Settings"
 #~ msgstr "iPXE メニュー設定"
+
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "iPXE 構成を保存しました！"
 
 #~ msgid "iPXE syntax is very finicky when it comes to editing"
 #~ msgstr "iPXE 構文は編集時の判定が非常に厳密です"
