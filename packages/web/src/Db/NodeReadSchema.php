@@ -298,13 +298,17 @@ class NodeReadSchema
                 );
                 $list[] = ($text ? "''" : 'NULL') . ' AS `' . $name . '`';
             } elseif ('pxeMenu' === $table && 'pxeParams' === $name) {
-                // The script of a password-protected item is gated content:
+                // The script of a password-protected item, and of every item
+                // inside a protected submenu at any depth, is gated content:
                 // the main server serves it only after the password, and a
                 // node sends that chain to the main server. So the node
-                // never needs it, and a stolen node must not read it.
-                $list[] = "IF(EXISTS(SELECT 1 FROM `" . $db . "`.`pxeMenuPasswords` `p`"
-                    . " WHERE `p`.`pmpMenuID` = `" . $db . "`.`pxeMenu`.`pxeID`), '', `pxeParams`)"
-                    . ' AS `pxeParams`';
+                // never needs it, and a stolen node must not read it. The
+                // CTE has no outer reference; UNION (not ALL) stops a loop.
+                $list[] = "IF(`pxeID` IN (WITH RECURSIVE `g` (`id`) AS ("
+                    . "SELECT `pmpMenuID` FROM `" . $db . "`.`pxeMenuPasswords`"
+                    . " UNION SELECT `m`.`pxeID` FROM `" . $db . "`.`pxeMenu` `m`"
+                    . " JOIN `g` ON `m`.`pxeParentID` = `g`.`id`"
+                    . ") SELECT `id` FROM `g`), '', `pxeParams`) AS `pxeParams`";
             } else {
                 $list[] = '`' . $name . '`';
             }

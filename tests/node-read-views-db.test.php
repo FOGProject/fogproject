@@ -181,12 +181,18 @@ $pdo->exec(
     "INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeDesc`, `pxeParams`) VALUES"
     . " (901, 'fog.gated', 'g', 'secret-gated-script'), (902, 'fog.open', 'o', 'open-script')"
 );
+// A submenu item two levels below the protected item is gated as well.
+$pdo->exec(
+    "INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeDesc`, `pxeParams`, `pxeParentID`) VALUES"
+    . " (903, 'fog.child', 'c', 'child-script', 901), (904, 'fog.grandchild', 'gc', 'grandchild-script', 903)"
+);
 $pdo->exec("INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (901, 'hash-901')");
 $scripts = [];
-foreach ($node->query('SELECT `pxeID`, `pxeParams` FROM `pxeMenu` WHERE `pxeID` IN (901, 902)')->fetchAll() as $r) {
+foreach ($node->query('SELECT `pxeID`, `pxeParams` FROM `pxeMenu` WHERE `pxeID` IN (901, 902, 903, 904)')->fetchAll() as $r) {
     $scripts[(int)$r['pxeID']] = (string)$r['pxeParams'];
 }
 $t->check('a protected menu item script is empty in the node view', '' === ($scripts[901] ?? 'missing'));
+$t->check('an item inside a protected submenu has an empty script in the node view', '' === ($scripts[903] ?? 'missing') && '' === ($scripts[904] ?? 'missing'));
 $t->check('an unprotected menu item script is readable in the node view', 'open-script' === ($scripts[902] ?? 'missing'));
 $denied = function (string $sql) use ($node): bool {
     try {
