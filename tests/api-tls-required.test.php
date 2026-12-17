@@ -7,8 +7,8 @@
  *   with FOG_API_ALLOW_HTTP=1.
  * - Any other /api/v1 route over plain HTTP that carries an API credential
  *   (a Bearer token, Basic auth, or the fog-api-token or fog-user-token
- *   header): 403 auth.tls_required, unless FOG_API_ALLOW_HTTP is '1'. A
- *   session cookie on its own is not refused.
+ *   header), or a PHP session cookie: 403 auth.tls_required, unless
+ *   FOG_API_ALLOW_HTTP is '1'.
  * - Unversioned routes over plain HTTP: the same answer as before, plus a
  *   Deprecation header and a Link to the docs.
  *
@@ -86,6 +86,10 @@ function apiTlsRunChild($encoded)
     ) {
         FogTestHarness::setStatic('FOGBase', $property, $value);
     }
+    if (!empty($case['cookie'])) {
+        // The PHP session cookie as the browser sends it.
+        $_COOKIE[session_name()] = $case['cookie'];
+    }
     if (!empty($case['session'])) {
         // A browser session: LoadGlobals would have bound this user from the
         // cookie before Route ran.
@@ -127,11 +131,12 @@ function apiTlsRunChild($encoded)
  *
  * @return array [int status, int other statements, string body, string headers]
  */
-function apiTlsChild(array $settings, array $server, $uri, $method = 'GET', $session = false)
+function apiTlsChild(array $settings, array $server, $uri, $method = 'GET', $session = false, $cookie = '')
 {
     $case = base64_encode(
         (string)json_encode(
             [
+                'cookie' => $cookie,
                 'settings' => $settings,
                 'server' => $server,
                 'uri' => $uri,
@@ -221,7 +226,29 @@ $t->check(
 list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/host');
 $t->check("v1 + HTTP + nothing is the usual 401 (got $code)", 401 === $code && false === strpos($body, 'tls_required'));
 list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/host', 'GET', true);
-$t->check("v1 + HTTP + a session is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
+$t->check("v1 + HTTP + a bound user but no cookie is not refused for TLS (got $code)", false === strpos($body, 'tls_required'));
+
+// A session cookie over plain HTTP is refused like an API credential, before
+// the session is read (scorecard session row): it is the cookie that is
+// tested, never the session behind it.
+$sid = 'abcdef0123456789abcdef0123';
+list($code, $other, $body) = apiTlsChild([], $plain, '/fog/api/v1/host', 'GET', false, $sid);
+$t->check("v1 + HTTP + a session cookie is 403 auth.tls_required (got $code $body)", 403 === $code && false !== strpos($body, $tls));
+$t->check("v1 + HTTP + a session cookie: the refusal touches no table ($other)", 0 === $other);
+list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/host', 'GET', true, $sid);
+$t->check("v1 + HTTP + a signed-in session cookie is 403 auth.tls_required (got $code)", 403 === $code && false !== strpos($body, $tls));
+list($code, $other, $body) = apiTlsChild([], $plain + ['HTTPS' => 'on'], '/fog/api/v1/host', 'GET', false, $sid);
+$t->check("control: v1 + HTTPS + a session cookie is not refused for TLS (got $code, $other)", false === strpos($body, 'tls_required'));
+list($code, , $body) = apiTlsChild($allow, $plain, '/fog/api/v1/host', 'GET', false, $sid);
+$t->check("ALLOW_HTTP=1: v1 + HTTP + a session cookie is past the gate (got $code)", false === strpos($body, 'tls_required'));
+list($code, , $body) = apiTlsChild(['FOG_API_TRUSTED_PROXIES' => '10.0.0.5'],['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_PROTO' => 'https'], '/fog/api/v1/host', 'GET', false, $sid);
+$t->check("v1 + a session cookie via a listed proxy with XFP https is past the gate (got $code)", false === strpos($body, 'tls_required'));
+list($code, , $body) = apiTlsChild([], ['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_PROTO' => 'https'], '/fog/api/v1/host', 'GET', false, $sid);
+$t->check("v1 + a session cookie via an unlisted proxy is refused (got $code)", 403 === $code && false !== strpos($body, $tls));
+list($code, , $body, $headers) = apiTlsChild([], $plain, '/fog/host', 'GET', false, $sid);
+$t->check("unversioned + HTTP + a session cookie keeps its answer (got $code)", false === strpos($body, 'tls_required') && false !== strpos($headers, $dep));
+list($code, , $body) = apiTlsChild([], $plain, '/fog/api/v1/oauth/token', 'POST', false, $sid);
+$t->check("oauth/token + HTTP + a session cookie is still the 400 (got $code)", 400 === $code);
 
 // Every other credential type is refused the same way as Bearer: before any
 // lookup, the opt-out lifts it, HTTPS and a listed proxy reach the

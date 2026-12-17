@@ -1423,8 +1423,9 @@ class OpenAPI extends FOGBase
                 'still answer over plain HTTP, and every such response',
                 'carries a `Deprecation` header (RFC 9745) and a `Link` to',
                 'the migration page. `<base>/api/v1` refuses every API',
-                'credential over plain HTTP (a Bearer token, Basic auth, or',
-                'the `fog-api-token` or `fog-user-token` header) with 403',
+                'credential over plain HTTP (a Bearer token, Basic auth, the',
+                '`fog-api-token` or `fog-user-token` header) or a session',
+                'cookie with 403',
                 '`auth.tls_required`, and its token endpoint refuses plain',
                 'HTTP outright.',
                 '',
@@ -2171,8 +2172,9 @@ class OpenAPI extends FOGBase
                 // `auth.tls_required` unless FOG_API_ALLOW_HTTP is on. The
                 // token endpoint answers its own 400 for plain HTTP.
                 if (self::$_v1 && '/oauth/token' !== $path) {
-                    $tls = _('An API credential (Bearer, Basic, or the '
-                        . 'fog-api-token or fog-user-token header) sent over '
+                    $tls = _('An API credential (Bearer, Basic, the '
+                        . 'fog-api-token or fog-user-token header) or a session '
+                        . 'cookie sent over '
                         . 'plain HTTP is refused (`auth.tls_required`), unless '
                         . 'FOG_API_ALLOW_HTTP is on.');
                     if (isset($responses['403'])) {
@@ -3808,7 +3810,8 @@ class OpenAPI extends FOGBase
                     self::_idsResponse()
                     + self::_errorResponse(
                         self::$_v1 ? '422' : '400',
-                        self::_joinHostsInvalid()
+                        self::_joinHostsInvalid() . ' '
+                        . self::_joinNamesInvalid()
                     )
                     + self::_errorResponse(
                         '409',
@@ -5362,6 +5365,19 @@ class OpenAPI extends FOGBase
             . 'true or an object answers `validation.invalid`, with `hosts` '
             . 'in `errors`. Nothing is written, and no group is created. '
             . '`null`, `false`, `""`, `0`, `"0"` and `[]` are a no-op.');
+    }
+    /**
+     * The refusal of a `names` that is not a list of strings (scorecard row
+     * 64), for the POST /group/join error response beside the `hosts` one.
+     *
+     * @return string
+     */
+    private static function _joinNamesInvalid()
+    {
+        return _('`names` is sent and is not a list of strings: a string, a '
+            . 'number, true, an object, or a list with an element that is '
+            . 'not a string answers `validation.invalid`, with `names` in '
+            . '`errors`. Nothing is written, and no group is created.');
     }
     /**
      * The sentence a host write adds for a MAC another host owns (#2763).
