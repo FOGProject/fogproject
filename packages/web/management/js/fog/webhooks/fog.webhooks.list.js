@@ -1,5 +1,5 @@
 (function($) {
-  // The Webhooks pane under FOG Configuration. Auto-loaded by the
+  // The Webhooks page (node `webhooks`, under API in the sidebar). Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
   // file. Driven by registerTable() like the API token grid, and for the same
   // reason: the rows come from sub=webhooklist, not from sub=list.

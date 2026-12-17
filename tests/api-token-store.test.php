@@ -380,7 +380,7 @@ $t->check(
 // below, each of which fails silently if it regresses.
 // ---------------------------------------------------------------------------
 $authSrc = file_get_contents($web . '/src/Auth/Authorization.php');
-$configSrc = file_get_contents(
+$pageSrc = file_get_contents(
     $web . '/src/Pages/ApiTokenManagement.php'
 );
 $auditSrc = file_get_contents($web . '/src/Audit/Audit.php');
@@ -413,12 +413,12 @@ $t->check(
 // this shipped broken once already.
 $t->check(
     'issueAPITokenFor has a base method so its Post half dispatches',
-    (bool)preg_match('/public function issueAPITokenFor\(\)/', $configSrc)
-    && (bool)preg_match('/public function issueAPITokenForPost\(\)/', $configSrc)
+    (bool)preg_match('/public function issueAPITokenFor\(\)/', $pageSrc)
+    && (bool)preg_match('/public function issueAPITokenForPost\(\)/', $pageSrc)
 );
 $t->check(
     'the page has an index() so render() loads its own list script',
-    (bool)preg_match('/public function index\(\.\.\.\$args\)/', $configSrc)
+    (bool)preg_match('/public function index\(\.\.\.\$args\)/', $pageSrc)
 );
 
 // Object scope. This USED to ask SiteScope::isUnscoped() directly, which
@@ -452,7 +452,7 @@ $t->check(
         '/private function _resolve\(.*?\$token = \$this->visibleToken\(/s',
         $mgrSrc
     )
-    && !preg_match('/new APIToken\(\s*\$tokenID/', $configSrc)
+    && !preg_match('/new APIToken\(\s*\$tokenID/', $pageSrc)
 );
 
 // ---------------------------------------------------------------------------

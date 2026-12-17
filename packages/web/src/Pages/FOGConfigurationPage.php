@@ -31,7 +31,6 @@ use FOG\Items\RecycleBin;
 use FOG\Items\Role;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
-use FOG\Items\User;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
 use FOG\Managers\OUIManager;
@@ -4074,7 +4073,7 @@ class FOGConfigurationPage extends FOGPage
      * The Boot PINs list: every PIN requested for a multicast session or an
      * image.
      *
-     * Same shape as apitokens(), for the same reasons: a registerTable() grid
+     * Same shape as ApiTokenManagement::index(), for the same reasons: a registerTable() grid
      * fed by ajax, client-side paging, and a confirm modal of its own for the
      * revoke. It lists and revokes. A session PIN is stored only as a hash and
      * cannot be shown again. An active image PIN with an encrypted copy can be
@@ -4308,7 +4307,7 @@ class FOGConfigurationPage extends FOGPage
      * Revokes every selected boot PIN the acting user may see.
      *
      * Shaped as remitems[] so the shared $.deleteSelected can drive it, as
-     * apitokendeletePost() is.
+     * ApiTokenManagement::apitokendeletePost() is.
      *
      * @return void
      */

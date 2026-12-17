@@ -134,7 +134,7 @@ if (false !== $aspMutant && '' !== $aspMutant) {
 
 $t = new FogChecks();
 
-$t->check('the table is not empty', count(aspRows()) > 15);
+$t->check('the table has at least 16 rows', count(aspRows()) > 15);
 $bad = aspFailures();
 $t->check(
     'every old URL and its new URL resolve to the same literal permission'

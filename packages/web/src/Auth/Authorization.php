@@ -498,11 +498,12 @@ class Authorization extends FOGBase
         'initrdfetch' => 'settings.edit',
         // The API token pane is gated on apitoken.*, not on the permission of
         // the About node it used to sit under (it is now the `apitokens`
-        // node; the old about&sub= URL redirects to it). Overridden here
-        // rather than by a node of its own, because the alternative is
-        // settings.edit deciding who can read a census of every credential
-        // on the server -- and SIX page nodes already map onto that one
-        // permission.
+        // node; the old about&sub= URL redirects to it). The override stays
+        // because the sub names are what the old about&sub= redirect and the
+        // grid's action subs resolve through. Without it they would fall to
+        // settings.*, which would let settings.edit decide who can read a
+        // census of every credential on the server -- and SIX page nodes
+        // already map onto that one permission.
         //
         // apitokens resolves to view for BOTH verbs; a global override
         // cannot vary by method. The grid's own actions are separate subs

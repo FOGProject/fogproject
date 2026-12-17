@@ -50,8 +50,8 @@ class LicensePage extends FOGPage
     /**
      * Display the fog license information
      *
-     * Variadic to match FOGPage::index(...$args). It is index() so render()
-     * loads this node's fog.license.list.js rule like any other page.
+     * Variadic to match FOGPage::index(...$args). It is index() because that
+     * is the node's default entry point; the page has no script of its own.
      *
      * @param mixed ...$args unused, present for signature compatibility
      *
