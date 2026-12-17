@@ -49,6 +49,7 @@ $nodeOrder = [
     'home',
     'host', 'group', 'task', 'regprofile', 'hardwaremodel',
     'image', 'postdownload', 'fossecret', 'ipxe', 'winpe',
+    'kernels', 'secureboot', 'bootpins',
     'storagegroup', 'storagenode', 'syncpath', 'remoteserver', 'network',
     'service', 'module', 'bundle', 'software', 'snapin', 'printer', 'client',
     'report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity',

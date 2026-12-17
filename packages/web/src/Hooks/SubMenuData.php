@@ -85,25 +85,26 @@ class SubMenuData extends Hook
             case 'license':
             case 'apitokens':
             case 'webhooks':
+            case 'secureboot':
+            case 'bootpins':
                 $arguments['menu'] = [];
+                break;
+                // Moved out of the 'about' list below. Kept in step with the
+                // 'kernels' case in FOGPage, which is the copy that runs.
+            case 'kernels':
+                $arguments['menu'] = [
+                    'kernel' => _('Kernel Update'),
+                    'initrd' => _('Initrd Update')
+                ];
                 break;
             case 'about':
                 $arguments['menu'] = [
                     'home' => _('Home'),
-                    'kernel' => _('Kernel Update'),
-                    'initrd' => _('Initrd Update'),
-                    // Sits beside the two things it acts on: Secure Boot
-                    // signing is a property of the kernel this server serves.
-                    'secureBoot' => _('Secure Boot'),
                     'certificates' => _('Certificates'),
                     'pxemenu' => _('iPXE Menu Configuration'),
                     'customizepxe' => _('iPXE Menu Item Settings'),
                     'newMenu' => _('iPXE New Menu Entry'),
                     'maclist' => _('MAC Address List'),
-                    'bootpins' => _('Boot PINs'),
-                    // Deleted iPXE menu items, which can be restored (#2445).
-                    // In FOGPage too, which is the copy that runs.
-                    'recentlydeleted' => _('Recently Deleted'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
                 ];

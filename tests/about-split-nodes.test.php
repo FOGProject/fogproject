@@ -202,4 +202,236 @@ $t->check(
     !preg_match('/function (_postOnly|_postOnlyRefusal|_postedRemItems|postedRemItems)\(/', $conf)
 );
 
+// ---------------------------------------------------------------------------
+// The Boot group: Kernels & Inits, Secure Boot and Boot PINs.
+//
+// node => [class, alias target, label, JS files, old JS names, the stubs left
+// on FOGConfigurationPage => where each redirects, About list keys that left,
+// whether the node is in the no-sub-menu group of _buildSubMenuItems()].
+// ---------------------------------------------------------------------------
+$boot = [
+    'kernels' => [
+        'KernelManagement',
+        'settings',
+        'Kernels & Inits',
+        ['kernels/fog.kernels.kernel.js', 'kernels/fog.kernels.initrd.js'],
+        ['fog.about.kernel.js', 'fog.about.initrd.js'],
+        ['kernel' => '?node=kernels&sub=kernel', 'initrd' => '?node=kernels&sub=initrd'],
+        ['kernel', 'initrd'],
+        false,
+    ],
+    'secureboot' => [
+        'SecureBootPage',
+        'settings',
+        'Secure Boot',
+        [],
+        [],
+        ['secureBoot' => '?node=secureboot'],
+        ['secureBoot'],
+        true,
+    ],
+    'bootpins' => [
+        'BootPinManagement',
+        'bootpin',
+        'Boot PINs',
+        ['bootpins/fog.bootpins.list.js'],
+        ['fog.about.bootpins.js'],
+        ['bootpins' => '?node=bootpins'],
+        ['bootpins'],
+        true,
+    ],
+];
+foreach ($boot as $node => $spec) {
+    list($class, $alias, $label, $jsFiles, $oldJs, $stubs, $aboutKeys, $noSub) = $spec;
+    $src = $read("src/Pages/$class.php");
+
+    $t->check("$node: src/Pages/$class.php exists", '' !== $src);
+    $t->check(
+        "$node: it declares $class extends FOGPage",
+        (bool)preg_match("#class\s+$class\s+extends\s+FOGPage#", $src)
+    );
+    $t->check(
+        "$node: it answers for node \"$node\"",
+        (bool)preg_match("#public\s+\\\$node\s*=\s*'$node'#", $src)
+    );
+    $t->check(
+        "$node: it is declared under FOG\\Pages",
+        (bool)preg_match('#^namespace\s+FOG\\\\Pages;#m', $src)
+    );
+    $t->check(
+        "$node: its entry point is index(...\$args)",
+        (bool)preg_match('#public\s+function\s+index\(\.\.\.\$args\)#', $src)
+    );
+    $t->check(
+        "$node: $class is in both composer classmaps",
+        false !== strpos($map, "'FOG\\\\Pages\\\\$class' =>")
+        && false !== strpos($static, "'FOG\\\\Pages\\\\$class' =>")
+    );
+    $t->check(
+        "$node: NODE_ALIASES maps it onto $alias",
+        (bool)preg_match("/'$node'\s*=>\s*'$alias'/", $auth)
+    );
+    $t->check(
+        "$node: the menu has a node entry labeled $label",
+        (bool)preg_match("/'$node'\s*=>\s*\[\s*_\('" . preg_quote($label, '/') . "'\)/", $fogpage)
+    );
+    if ($noSub) {
+        $t->check(
+            "$node: it is in the no-sub-menu group of _buildSubMenuItems()",
+            (bool)preg_match(
+                "/case 'apidocs':.*?case '$node':.*?\\\$menu = \[\];/s",
+                $fogpage
+            )
+        );
+    } else {
+        $t->check(
+            "$node: it has a sub-menu case of its own, before about",
+            (bool)preg_match("/case '$node':\s*\\\$menu = \[.*?case 'about':/s", $fogpage)
+        );
+    }
+    foreach ($about as $copy => $list) {
+        foreach ($aboutKeys as $key) {
+            $t->check(
+                "$node: '$key' is gone from the $copy About sub-menu list",
+                '' !== $list && false === strpos($list, "'$key'")
+            );
+        }
+    }
+    foreach ($stubs as $stub => $target) {
+        $t->check(
+            "$node: the old ?node=about&sub=$stub URL redirects to $target",
+            (bool)preg_match(
+                "#public function $stub\(\)\s*\{\s*self::redirect\('"
+                . preg_quote($target, '#') . "'\);#",
+                $conf
+            )
+        );
+    }
+    foreach ($jsFiles as $js) {
+        $t->check("$node: the JS is at js/fog/$js", is_file($web . "management/js/fog/$js"));
+        $jsSrc = $read("management/js/fog/$js");
+        $t->check(
+            "$node: $js hardcodes no ?node=about&sub=",
+            '' !== $jsSrc && false === strpos($jsSrc, 'node=about')
+        );
+    }
+    foreach ($oldJs as $old) {
+        $t->check(
+            "$node: no copy is left at js/fog/about/$old",
+            !is_file($web . "management/js/fog/about/$old")
+        );
+    }
+    foreach ([ucfirst($node) . 'Manager', ucfirst($node)] as $cls) {
+        $t->check(
+            "$node: $cls resolves to no real class (Finding B)",
+            $cls === \FOG\Base\FOGBase::qualify($cls)
+        );
+    }
+}
+// kernels lands on its Kernel Update page, because the node has no list.js.
+$t->check(
+    'kernels: index() redirects to the kernel sub, which has a script of its own',
+    (bool)preg_match(
+        "#function index\(\.\.\.\\\$args\)\s*\{\s*self::redirect\('\?node=kernels&sub=kernel'\);#",
+        $read('src/Pages/KernelManagement.php')
+    )
+);
+$t->check(
+    'secureboot: index() renders secureBoot(), which stays public for the old sub name',
+    (bool)preg_match(
+        '#function index\(\.\.\.\$args\)\s*\{\s*\$this->secureBoot\(\);#',
+        $read('src/Pages/SecureBootPage.php')
+    )
+    && (bool)preg_match('#public function secureBoot\(\)#', $read('src/Pages/SecureBootPage.php'))
+);
+// The three nodes sit with iPXE and WinPE in the Boot group, in Imaging.
+$t->check(
+    'the Boot group lists ipxe, winpe, kernels, secureboot and bootpins, in order',
+    (bool)preg_match(
+        "/'boot'\s*=>\s*\[.*?'children'\s*=>\s*\[\s*'ipxe', 'winpe', 'kernels', 'secureboot', 'bootpins',?\s*\]/s",
+        $fogpage
+    )
+);
+$t->check(
+    'Imaging lists the three nodes after winpe',
+    (bool)preg_match("/'ipxe', 'winpe',\s*'kernels', 'secureboot', 'bootpins',/", $fogpage)
+);
+// Boot PINs keeps its default page on task.task.
+$t->check(
+    "SUB_OVERRIDES['bootpin'] keeps '' and 'list' on task.task",
+    (bool)preg_match(
+        "/'bootpin'\s*=>\s*\[\s*'' => 'task\.task',\s*'list' => 'task\.task'\s*\]/",
+        $auth
+    )
+);
+// Deleted Menu Items is a sub of the ipxe node, not a node.
+$t->check(
+    'Deleted Menu Items: the ipxe sub-menu offers recentlydeleted',
+    false !== strpos($fogpage, "\$menu['recentlydeleted'] = _('Deleted Menu Items');")
+);
+$t->check(
+    'Deleted Menu Items: no settings.view filter was added for it',
+    false === strpos($fogpage, "unset(\$menu['recentlydeleted'])")
+);
+$t->check(
+    'Deleted Menu Items: IpxeManagement has the page and its list, restore and purge subs',
+    (bool)preg_match(
+        '#function recentlydeleted\(\).*function recentlydeletedlist\(\).*function recentlydeletedrestore\(\).*function recentlydeletedpurge\(\)#s',
+        $read('src/Pages/IpxeManagement.php')
+    )
+);
+$t->check(
+    'Deleted Menu Items: the script is at js/fog/ipxe/fog.ipxe.recentlydeleted.js, none left under about',
+    is_file($web . 'management/js/fog/ipxe/fog.ipxe.recentlydeleted.js')
+    && !is_file($web . 'management/js/fog/about/fog.about.recentlydeleted.js')
+);
+$rdJs = $read('management/js/fog/ipxe/fog.ipxe.recentlydeleted.js');
+$t->check(
+    'Deleted Menu Items: the script hardcodes no ?node=about&sub=',
+    '' !== $rdJs && false === strpos($rdJs, 'node=about')
+);
+$t->check(
+    'Deleted Menu Items: the old ?node=about&sub=recentlydeleted URL redirects',
+    (bool)preg_match(
+        "#public function recentlydeleted\(\)\s*\{\s*self::redirect\('\?node=ipxe&sub=recentlydeleted'\);#",
+        $conf
+    )
+);
+foreach ($about as $copy => $list) {
+    $t->check(
+        "Deleted Menu Items: 'recentlydeleted' is gone from the $copy About sub-menu list",
+        '' !== $list && false === strpos($list, "'recentlydeleted'")
+    );
+}
+// Nothing else of the moved pages is left behind on FOGConfigurationPage.
+$left = [];
+foreach ([
+    'kernelPost', 'initrdPost', 'bootfilekeep', 'bootfiledefault', 'bootfiledelete',
+    'bootfilekeepPost', 'bootfiledefaultPost', 'bootfiledeletePost',
+    '_bootFileNamed', '_defaultKeysFor', '_defaultPointers', '_bootFileTable',
+    '_bootFileActions', '_downloadView', '_downloadPost',
+    'bootpinlist', 'bootpinrevoke', 'bootpinreveal', 'bootpinlistPost',
+    'bootpinrevokePost', 'bootpinrevealPost',
+    'recentlydeletedlist', 'recentlydeletedrestore', 'recentlydeletedpurge',
+    'recentlydeletedlistPost', 'recentlydeletedrestorePost', 'recentlydeletedpurgePost',
+] as $fn) {
+    if (preg_match("/function $fn\(/", $conf)) {
+        $left[] = $fn;
+    }
+}
+$t->check(
+    'FOGConfigurationPage keeps none of the moved handlers: ' . (count($left) ? implode(', ', $left) : 'none'),
+    count($left) < 1
+);
+// Where the other two callers post.
+$t->check(
+    'the boot file actions in fog.common.js post to node=kernels',
+    false !== strpos($read('management/js/fog/fog.common.js'), "'?node=kernels&sub=' + sub")
+);
+$t->check(
+    'the REST download value points at node=kernels',
+    false !== strpos($read('src/Router/Route.php'), 'index.php?node=kernels&sub=$type')
+    && false === strpos($read('src/Router/Route.php'), 'index.php?node=about&sub=$type')
+);
+
 $t->finish();

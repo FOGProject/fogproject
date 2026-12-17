@@ -105,7 +105,7 @@ class RecycleBin extends FOGBase
      */
     private static function _captureOne($id)
     {
-        $fail = _('Unable to keep a copy in Recently Deleted, so nothing was deleted.');
+        $fail = _('Unable to keep a copy in Deleted Menu Items, so nothing was deleted.');
         $rows = self::_rows(
             'SELECT * FROM `pxeMenu` WHERE `pxeID` = :id',
             [':id' => $id]
@@ -300,7 +300,7 @@ class RecycleBin extends FOGBase
             return $refuse($dbFault);
         }
         if (!isset($rows[0])) {
-            return $refuse(_('That item is not in Recently Deleted.'));
+            return $refuse(_('That item is not in Deleted Menu Items.'));
         }
         $name = (string)$rows[0]['doName'];
         $snap = json_decode((string)$rows[0]['doSnapshot'], true);

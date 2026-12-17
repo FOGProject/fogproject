@@ -1451,7 +1451,7 @@ class ImageManagement extends FOGPage
     {
         return $canReveal
             ? _('A user with the Reveal PIN permission can show it again '
-                . 'from FOG Configuration, Boot PINs, while it is still '
+                . 'from Boot PINs, while it is still '
                 . 'active.')
             : _('This is the only time it is shown.');
     }

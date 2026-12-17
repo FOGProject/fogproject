@@ -49,6 +49,9 @@ $pinSrc = $src('src/Items/BootPin.php');
 $routeSrc = $src('src/Router/Route.php');
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
+// The Boot PINs page moved to its own node; the PIN settings stayed with the
+// FOG Settings meta in FOGConfigurationPage.
+$pinPage = $src('src/Pages/BootPinManagement.php');
 $taskJs = $src('management/js/fog/task/fog.task.list.js');
 
 /**
@@ -94,8 +97,17 @@ $t->check(
 foreach (['bootpins', 'bootpinlist', 'bootpinrevoke'] as $sub) {
     foreach ([true, false] as $isPost) {
         $t->check(
-            "FOG Configuration sub $sub needs task.task (post=" . (int)$isPost . ')',
-            'task.task' === Authorization::resolvePagePermission('about', $sub, $isPost)
+            "Boot PINs sub $sub needs task.task (post=" . (int)$isPost . ')',
+            'task.task' === Authorization::resolvePagePermission('bootpins', $sub, $isPost)
+        );
+    }
+}
+// The default page of the node, reached as '' (the sidebar) and 'list'.
+foreach (['', 'list'] as $sub) {
+    foreach ([true, false] as $isPost) {
+        $t->check(
+            "Boot PINs default page '$sub' needs task.task (post=" . (int)$isPost . ')',
+            'task.task' === Authorization::resolvePagePermission('bootpins', $sub, $isPost)
         );
     }
 }
@@ -357,7 +369,7 @@ $t->check(
     0 === preg_match(
         '/\bon(click|change|submit|load|error|focus|blur|key\w+|mouse\w+)\s*=/i',
         methodBody($taskSrc, '_bootPinModal') . $taskJs
-        . $src('management/js/fog/about/fog.about.bootpins.js')
+        . $src('management/js/fog/bootpins/fog.bootpins.list.js')
     )
 );
 $t->check(
@@ -391,13 +403,13 @@ $t->check(
     1 === preg_match("/hidden\.bs\.modal', function\(\) \{\s*\\\$\('#boot-pin-value'\)\.val\(''\);/", $taskJs)
 );
 foreach (['bootpinlistPost', 'bootpinrevokePost'] as $post) {
-    $body = methodBody($confSrc, $post);
+    $body = methodBody($pinPage, $post);
     $t->check("$post checks auth and CSRF", false !== strpos($body, 'self::checkAuthAndCSRF();'));
     $t->check("$post checks task.task", false !== strpos($body, "Authorization::refuses('task.task')"));
 }
 $t->check(
     'bootpinrevoke() is the base anchor and refuses a GET',
-    false !== strpos(methodBody($confSrc, 'bootpinrevoke'), 'HTTP_METHOD_NOT_ALLOWED')
+    false !== strpos(methodBody($pinPage, 'bootpinrevoke'), 'HTTP_METHOD_NOT_ALLOWED')
 );
 $t->check(
     'the settings page bounds the length to 4..8 and both minute settings to 1 or more, with no developer maximum',
@@ -407,7 +419,7 @@ $t->check(
     && false === strpos($confSrc, "'max' => 1440")
 );
 // The grid shows text people typed (a session name, an account name).
-$pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
+$pinJs = $src('management/js/fog/bootpins/fog.bootpins.list.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
@@ -420,14 +432,14 @@ $t->check(
 $t->check(
     'the Boot PINs grid shows Mode after State, and the page heads it Mode',
     1 === preg_match("/\\$\\.escapedColumn\\('state'\\),\\s*(\\/\\/[^\\n]*\\s*)*\\$\\.escapedColumn\\('mode'\\),/", $cols)
-    && 1 === preg_match("/_\\('State'\\),\\s*(\\/\\/[^\\n]*\\s*)*_\\('Mode'\\),/", $confSrc)
+    && 1 === preg_match("/_\\('State'\\),\\s*(\\/\\/[^\\n]*\\s*)*_\\('Mode'\\),/", $pinPage)
     && false !== strpos($pinJs, "order: [[3, 'desc']]")
 );
 $t->check(
     'bootpinlistPost() sends mode: Unattended or Interactive for an image PIN, blank otherwise',
     1 === preg_match(
         '/\'mode\' => \$isImage\s*\?\s*\(\$pin\[\'unattended\'\] \? _\(\'Unattended\'\) : _\(\'Interactive\'\)\)\s*:\s*\'\',/',
-        methodBody($confSrc, 'bootpinlistPost')
+        methodBody($pinPage, 'bootpinlistPost')
     )
 );
 $t->check(
@@ -449,7 +461,7 @@ $t->check(
 // The second column holds a session or an image, so its header names neither.
 $t->check(
     'the Boot PINs grid heads its second column Target, not Session',
-    1 === preg_match("/_\('Scope'\),\s*(?:\/\/[^\n]*\s*)?_\('Target'\),/", $confSrc)
+    1 === preg_match("/_\('Scope'\),\s*(?:\/\/[^\n]*\s*)?_\('Target'\),/", $pinPage)
 );
 foreach (['target', 'requestedBy'] as $col) {
     $t->check(
@@ -460,19 +472,21 @@ foreach (['target', 'requestedBy'] as $col) {
 
 // No raw superglobal in the page that holds the PIN and token handlers.
 $t->check(
-    'FOGConfigurationPage reads remitems from no raw superglobal',
-    0 === preg_match('/\$_(POST|GET|REQUEST)\[\'remitems\'\]/', $confSrc)
+    'the Boot PINs page reads remitems from no raw superglobal',
+    0 === preg_match('/\$_(POST|GET|REQUEST)\[\'remitems\'\]/', $pinPage)
 );
 // The one reader is FOGPage::postedRemItems(), hoisted there when the API
 // token and webhook pages left FOGConfigurationPage. Its callers are spread
-// over three files now: the Boot PIN handler and the two Recently Deleted
-// handlers (restore and delete permanently, #2445) on FOGConfigurationPage,
-// the two API token handlers, and the webhook delete handler.
+// over five files now: the Boot PIN handler, the two Deleted Menu Items
+// handlers (restore and delete permanently, #2445) on IpxeManagement, the two
+// API token handlers, and the webhook delete handler.
 $t->check(
     'remitems is read with FILTER_REQUIRE_ARRAY, once, for all six handlers',
     1 === substr_count($src('src/Base/FOGPage.php'), "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
     && 0 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
-    && 6 === substr_count($confSrc, 'self::postedRemItems()')
+    && 0 === substr_count($confSrc, 'self::postedRemItems()')
+    && 6 === substr_count($pinPage, 'self::postedRemItems()')
+        + substr_count($src('src/Pages/IpxeManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/ApiTokenManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/WebhookManagement.php'), 'self::postedRemItems()')
 );
@@ -531,8 +545,11 @@ $t->check(
     && false !== strpos($menuSrc, "'session not joinable'")
 );
 $t->check(
-    'the Boot PINs page is in the FOG Configuration menu',
-    false !== strpos($src('src/Base/FOGPage.php'), "'bootpins' => _('Boot PINs')")
+    'the Boot PINs page is in the sidebar menu',
+    1 === preg_match(
+        "/'bootpins' => \[\s*_\('Boot PINs'\)/",
+        $src('src/Base/FOGPage.php')
+    )
 );
 $t->check(
     'the audit types exist',
@@ -913,7 +930,7 @@ $t->check(
 );
 $t->check(
     'the Boot PINs page labels the scope Image and escapes the target in the grid',
-    false !== strpos(methodBody($confSrc, 'bootpinlistPost'), "'image' === \$pin['scope'] ? _('Image')")
+    false !== strpos(methodBody($pinPage, 'bootpinlistPost'), "'image' === \$pin['scope'] ? _('Image')")
     && false !== strpos($cols, "\$.escapedColumn('target')")
 );
 
@@ -1501,7 +1518,7 @@ foreach ([$taskJs, $imgJs] as $js) {
     );
 }
 // The Boot PINs page shows the viewer's zone, as the request modal did.
-$listBody = methodBody($confSrc, 'bootpinlistPost');
+$listBody = methodBody($pinPage, 'bootpinlistPost');
 $t->check(
     'bootpinlistPost() formats createdTime and expires through formatTime()',
     1 === preg_match("/'createdTime' => self::formatTime\(\s*\\\$pin\['createdTime'\],\s*'Y-m-d H:i:s'\s*\)/", $listBody)
@@ -1543,7 +1560,7 @@ foreach (['/multicastsession/{id}/pin', '/image/{id}/pin'] as $path) {
 // The Boot PINs page text covers both scopes (#2213), not only a session.
 $t->check(
     'the Boot PINs page text names an image as well as a multicast session',
-    false !== strpos(methodBody($confSrc, 'bootpins'), 'Every PIN requested for a multicast session or an image.')
+    false !== strpos(methodBody($pinPage, 'index'), 'Every PIN requested for a multicast session or an image.')
 );
 // Deleting an image revokes its PINs, in the image case of the shared cascade.
 $t->check(

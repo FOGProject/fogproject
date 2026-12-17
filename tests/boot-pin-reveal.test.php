@@ -374,11 +374,12 @@ $web = dirname(__DIR__) . '/packages/web';
 $src = function ($rel) use ($web) {
     return (string)file_get_contents($web . '/' . $rel);
 };
-$confSrc = $src('src/Pages/FOGConfigurationPage.php');
+// Named confSrc from when the Boot PINs page was part of FOG Configuration.
+$confSrc = $src('src/Pages/BootPinManagement.php');
 $pinSrc = $src('src/Items/BootPin.php');
 $mgrSrc = $src('src/Managers/BootPinManager.php');
 $authSrc = $src('src/Auth/Authorization.php');
-$pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
+$pinJs = $src('management/js/fog/bootpins/fog.bootpins.list.js');
 
 /**
  * The body of one method, from its signature to the closing brace at the
@@ -403,8 +404,8 @@ function methodBody($source, $name)
 
 foreach ([true, false] as $isPost) {
     $t->check(
-        'FOG Configuration sub bootpinreveal needs bootpin.reveal (post=' . (int)$isPost . ')',
-        'bootpin.reveal' === Authorization::resolvePagePermission('about', 'bootpinreveal', $isPost)
+        'Boot PINs sub bootpinreveal needs bootpin.reveal (post=' . (int)$isPost . ')',
+        'bootpin.reveal' === Authorization::resolvePagePermission('bootpins', 'bootpinreveal', $isPost)
     );
 }
 $t->check(
@@ -525,7 +526,7 @@ $t->check(
     && false !== strpos($pinJs, 'sub=bootpinreveal')
     && 0 === preg_match('/onclick\s*=/', $pinJs)
 );
-$page = methodBody($confSrc, 'bootpins');
+$page = methodBody($confSrc, 'index');
 $t->check(
     'the reveal modal is drawn only for a holder of bootpin.reveal',
     1 === preg_match(

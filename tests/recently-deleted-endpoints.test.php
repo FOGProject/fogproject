@@ -1,8 +1,9 @@
 <?php
 /**
- * The Recently Deleted page endpoints answer with the right HTTP status (#2445).
+ * The Deleted Menu Items page endpoints answer with the right HTTP status
+ * (#2445).
  *
- * FOGConfigurationPage::recentlydeletedpurgePost() and
+ * IpxeManagement::recentlydeletedpurgePost() and
  * recentlydeletedrestorePost() decide the status the grid's toast reads: a
  * request that did nothing must be a 400, not a 200 that reads as done.
  * tests/recycle-bin.test.php drives RecycleBin; this drives the REAL page
@@ -121,7 +122,7 @@ if (isset($_GET['child'])) {
             . ' bin=' . implode(',', array_keys($bin))
             . ' menu=' . implode(',', array_keys($menu)) . "\n";
     });
-    $page = (new \ReflectionClass(\FOG\Pages\FOGConfigurationPage::class))
+    $page = (new \ReflectionClass(\FOG\Pages\IpxeManagement::class))
         ->newInstanceWithoutConstructor();
     if ('purge' === ($_GET['do'] ?? '')) {
         $page->recentlydeletedpurgePost();

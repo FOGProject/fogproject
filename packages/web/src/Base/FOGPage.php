@@ -755,6 +755,25 @@ abstract class FOGPage extends FOGBase
                 _('License'),
                 'fas fa-scale-balanced'
             ],
+            // Kernels & Inits, Secure Boot and Boot PINs moved out of FOG
+            // Configuration into nodes of their own, and sit with the iPXE
+            // menu and WinPE in the Boot group (_menuGroups()).
+            // Authorization::NODE_ALIASES maps kernels and secureboot onto
+            // the same gate as `about`, and bootpins onto the `bootpin`
+            // permission node. `bootpins` is plural for the reason given
+            // against apitokens above.
+            'kernels' => [
+                _('Kernels & Inits'),
+                'fas fa-microchip'
+            ],
+            'secureboot' => [
+                _('Secure Boot'),
+                'fas fa-shield-halved'
+            ],
+            'bootpins' => [
+                _('Boot PINs'),
+                'fas fa-lock'
+            ],
             'report' => [
                 _('Reports'),
                 'fas fa-file-lines'
@@ -1059,7 +1078,10 @@ abstract class FOGPage extends FOGBase
             ],
             [
                 'label' => _('Imaging'),
-                'nodes' => ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe'],
+                'nodes' => [
+                    'image', 'postdownload', 'fossecret', 'ipxe', 'winpe',
+                    'kernels', 'secureboot', 'bootpins',
+                ],
             ],
             [
                 'label' => _('Infrastructure'),
@@ -1133,6 +1155,18 @@ abstract class FOGPage extends FOGBase
                 'title'    => _('API'),
                 'icon'     => 'fas fa-plug',
                 'children' => ['apidocs', 'apitokens', 'webhooks'],
+            ],
+            // What a client boots from: the iPXE menu, the WinPE media it
+            // can boot, the kernel and init it runs, how Secure Boot trusts
+            // them and the PINs that guard a task. They sit in Imaging, in
+            // this order, and each shows on its own permission, so the group
+            // label shows when any child does.
+            'boot' => [
+                'title'    => _('Boot'),
+                'icon'     => 'fas fa-power-off',
+                'children' => [
+                    'ipxe', 'winpe', 'kernels', 'secureboot', 'bootpins',
+                ],
             ],
         ];
     }
@@ -1601,30 +1635,28 @@ abstract class FOGPage extends FOGBase
             case 'license':
             case 'apitokens':
             case 'webhooks':
+                // Secure Boot and Boot PINs left the about list the same way.
+            case 'secureboot':
+            case 'bootpins':
                 $menu = [];
+                break;
+                // Kernel Update and Initrd Update, moved out of the 'about'
+                // list below. Kept in step with the 'kernels' case in
+                // SubMenuData::subMenu(), which carries the same list but
+                // never runs -- that hook sets $active = false, and
+                // HookManager only forces active on files under plugins/.
+            case 'kernels':
+                $menu = [
+                    'kernel' => _('Kernel Update'),
+                    'initrd' => _('Initrd Update')
+                ];
                 break;
             case 'about':
                 $menu = [
                     'home' => _('Home'),
-                    'kernel' => _('Kernel Update'),
-                    'initrd' => _('Initrd Update'),
-                    // Sits beside the two things it acts on: Secure Boot
-                    // signing is a property of the kernel this server serves.
-                    // Added here rather than in SubMenuData::subMenu(), which
-                    // carries the same 'about' list but never runs -- that
-                    // hook sets $active = false, and HookManager only forces
-                    // active on files under plugins/.
-                    'secureBoot' => _('Secure Boot'),
-                    // Beside Secure Boot because they answer the same kind of
-                    // question -- what does this server trust, and can anything
-                    // it should not read reach the keys.
                     'certificates' => _('Certificates'),
                     'pxemenu' => _('iPXE Menu Configuration'),
                     'maclist' => _('MAC Address List'),
-                    'bootpins' => _('Boot PINs'),
-                    // Deleted iPXE menu items, which can be restored (#2445).
-                    // In SubMenuData::subMenu() too, for the reason above.
-                    'recentlydeleted' => _('Recently Deleted'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
                 ];
@@ -1694,6 +1726,12 @@ abstract class FOGPage extends FOGBase
                 // Authorization::SUB_OVERRIDES, so the link below the
                 // permission filter drops out for a role that cannot save.
                 $menu['order'] = _('Order Boot Menu');
+                // Deleted iPXE menu items, which can be restored (#2445).
+                // Moved here from the About list. Gated on ipxe.view by
+                // GLOBAL_SUB_OVERRIDES, so it shows for whoever may open the
+                // page. SubMenuData::subMenu() has no ipxe case, so there is
+                // no second copy to keep in step.
+                $menu['recentlydeleted'] = _('Deleted Menu Items');
                 break;
             case 'host':
                 self::arrayInsertBefore(
