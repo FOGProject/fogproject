@@ -1669,6 +1669,10 @@ msgstr "Löschen fehlgeschlagen"
 msgid "Accept Success"
 msgstr "Import erfolgreich"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Neustarten"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -21357,11 +21361,19 @@ msgid "Unable to determine the suspected true host"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
 #, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "Fehler beim Finden des Master Storage Nodes"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

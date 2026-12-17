@@ -1672,6 +1672,10 @@ msgstr "删除的文件数据"
 msgid "Accept Success"
 msgstr "成功"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "重启"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -21336,11 +21340,19 @@ msgid "Unable to determine the suspected true host"
 msgstr "无法更新任务"
 
 #, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "无法更新任务"
+
+#, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "未能摧毁存储节点"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "无法更新任务"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "无法更新任务"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

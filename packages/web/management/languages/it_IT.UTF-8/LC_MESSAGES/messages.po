@@ -1660,6 +1660,10 @@ msgstr "Cancellare i file"
 msgid "Accept Success"
 msgstr "Importazione riuscita"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Riavvio"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -21075,11 +21079,19 @@ msgstr "Impossibile eliminare il file"
 msgid "Unable to determine the suspected true host"
 msgstr "Impossibile aggiornare compito"
 
+#, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Impossibile aggiornare compito"
+
 msgid "Unable to find master Storage Node"
 msgstr "Impossibile trovare il Nodo Archiviazione master"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "Impossibile aggiornare compito"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "Impossibile aggiornare compito"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

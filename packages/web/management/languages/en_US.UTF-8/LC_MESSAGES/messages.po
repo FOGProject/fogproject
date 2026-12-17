@@ -1672,6 +1672,10 @@ msgstr "Delete file data"
 msgid "Accept Success"
 msgstr "Successful"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Reboot"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -21348,11 +21352,19 @@ msgid "Unable to determine the suspected true host"
 msgstr "Failed to update task"
 
 #, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Failed to update task"
+
+#, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "Failed to destroy Storage Node"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "Failed to update task"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "Failed to update task"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
