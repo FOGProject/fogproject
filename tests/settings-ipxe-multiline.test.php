@@ -17,9 +17,10 @@
  *    the three flags, a number input for the two timeouts;
  *  - the REAL settingsPost(), driven in a php-cgi child, keeps an inner "\n"
  *    in FOG_IPXE_MAIN_COLOURS, turns a checkbox value into 0 or 1, refuses a
- *    non-numeric timeout, and still refuses to write a setting it was not
- *    sent;
- *  - the old URL still answers: pxemenu() is a redirect to FOG Settings.
+ *    non-numeric timeout, and fires PXEMENU_POST once when a save includes
+ *    one of the 16 keys;
+ *  - the old URL still answers: pxemenu() redirects to FOG Settings, opened
+ *    on the FOG Boot Settings category.
  *
  * The request is a GET with a body, which CSRF::requireForStateChanging() does
  * not gate: the CSRF check is not what is under test. DB-free: the harness
@@ -33,7 +34,7 @@ use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
-// id => [key, value, category] for the 16 keys the retired page held.
+// id => [key, value] for the 16 keys the retired page held.
 $ipxeRows = [
     1 => ['FOG_ADVANCED_MENU_LOGIN', '0'],
     2 => ['FOG_BOOT_EXIT_TYPE', 'sanboot'],
@@ -77,6 +78,19 @@ if (isset($_GET['child'])) {
         FogTestHarness::setStatic($cls, 'FOGUser', $admin);
     }
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    // Records each event settingsPost() fires, so the parent can see whether
+    // PXEMENU_POST still reaches a plugin.
+    $events = new class extends \FOG\Base\HookManager {
+        public $seen = [];
+        public function __construct()
+        {
+        }
+        public function processEvent($event, $arguments = [])
+        {
+            $this->seen[] = $event;
+        }
+    };
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $events);
     $writes = [];
     $db->responder = function ($sql, $params) use ($ipxeRows, &$writes) {
         $flat = preg_replace('/\s+/', ' ', trim($sql));
@@ -118,9 +132,10 @@ if (isset($_GET['child'])) {
         }
         return $hits;
     };
-    register_shutdown_function(function () use (&$writes) {
+    register_shutdown_function(function () use (&$writes, $events) {
         // A leading newline: the handler's JSON body has none.
-        echo "\nWRITES " . count($writes) . ' ' . implode(' ;; ', $writes) . "\n";
+        echo "\nEVENTS " . implode(',', $events->seen) . "\n";
+        echo "WRITES " . count($writes) . ' ' . implode(' ;; ', $writes) . "\n";
     });
     $page = (new \ReflectionClass(\FOG\Pages\FOGConfigurationPage::class))
         ->newInstanceWithoutConstructor();
@@ -184,6 +199,22 @@ function ipxeChild($body)
         return 'NO MARKER: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err));
     }
     return $out;
+}
+
+/**
+ * How many times the child's settingsPost() fired PXEMENU_POST, read from
+ * its EVENTS line; -1 when there is no EVENTS line.
+ *
+ * @param string $out the child's output
+ *
+ * @return int
+ */
+function pxemenuEvents($out)
+{
+    if (!preg_match('/^EVENTS (.*)$/m', $out, $m)) {
+        return -1;
+    }
+    return count(array_keys(explode(',', $m[1]), 'PXEMENU_POST', true));
 }
 
 FogTestHarness::boot('settings-ipxe-multiline');
@@ -263,13 +294,20 @@ $body = substr($src, (int)strpos($src, 'public function pxemenu()'));
 $body = substr($body, 0, (int)strpos($body, "\n    }\n") + 7);
 $t->check(
     'pxemenu() redirects to FOG Settings',
-    false !== strpos($body, "self::redirect('?node=about&sub=settings&search=ipxe');")
+    false !== strpos($body, "self::redirect('?node=about&sub=settings&cat=FOG+Boot+Settings');")
 );
 $t->check(
     'the pxemenuPost and getIpxeList handlers are gone',
     false === strpos($src, 'function pxemenuPost(')
         && false === strpos($src, 'function getIpxeList(')
-        && false === strpos($src, 'PXEMENU_POST')
+);
+// The redirect's ?cat= is read by the settings page script.
+$settingsJs = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/management/js/fog/about/fog.about.settings.js'
+);
+$t->check(
+    'fog.about.settings.js opens the category named by ?cat=',
+    false !== strpos($settingsJs, "showCategory(\$_GET['cat'] || null);")
 );
 
 // ---- The real settingsPost() ----------------------------------------------
@@ -285,7 +323,8 @@ if (false === ipxeCgiBinary()) {
     exit(0);
 }
 
-// An inner newline survives: the posted value is "a", a newline, "b".
+// An inner newline survives: the posted value is "cpair 1", a newline,
+// "cpair 2".
 $out = ipxeChild('7=' . rawurlencode("cpair 1\ncpair 2"));
 $t->check(
     "settingsPost keeps an inner newline in FOG_IPXE_MAIN_COLOURS (got: $out)",
@@ -303,5 +342,14 @@ $t->check(
 // A numeric timeout is stored.
 $out = ipxeChild('16=5');
 $t->check("a numeric menu timeout is stored (got: $out)", false !== strpos($out, '"name_0":"FOG_PXE_MENU_TIMEOUT","value_0":"5"'));
+// A save that includes a former menu setting fires PXEMENU_POST once, so a
+// plugin that listened for the retired page's save still hears it.
+$t->check("a menu setting's save fires PXEMENU_POST once (got: $out)", 1 === pxemenuEvents($out));
+// A save of only other settings does not.
+$out = ipxeChild('17=');
+$t->check("a save without a menu setting does not fire PXEMENU_POST (got: $out)", 0 === pxemenuEvents($out));
+// Two menu settings in one save still fire it once.
+$out = ipxeChild('12=1&16=4');
+$t->check("two menu settings in one save fire PXEMENU_POST once (got: $out)", 1 === pxemenuEvents($out));
 
 $t->finish();

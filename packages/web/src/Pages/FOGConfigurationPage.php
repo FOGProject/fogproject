@@ -54,6 +54,31 @@ class FOGConfigurationPage extends FOGPage
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
     /**
+     * The settings the retired iPXE Menu Configuration page saved (#3040).
+     * settingsPost() fires PXEMENU_POST when a save includes one of them, so
+     * a plugin that listened for that page's save still hears it.
+     *
+     * @var string[]
+     */
+    const PXEMENU_EVENT_KEYS = [
+        'FOG_ADVANCED_MENU_LOGIN',
+        'FOG_BOOT_EXIT_TYPE',
+        'FOG_EFI_BOOT_EXIT_TYPE',
+        'FOG_IPXE_BG_FILE',
+        'FOG_IPXE_HOST_CPAIRS',
+        'FOG_IPXE_INVALID_HOST_COLOURS',
+        'FOG_IPXE_MAIN_COLOURS',
+        'FOG_IPXE_MAIN_CPAIRS',
+        'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
+        'FOG_IPXE_VALID_HOST_COLOURS',
+        'FOG_KEY_SEQUENCE',
+        'FOG_NO_MENU',
+        'FOG_PXE_ADVANCED',
+        'FOG_PXE_HIDDENMENU_TIMEOUT',
+        'FOG_PXE_MENU_HIDDEN',
+        'FOG_PXE_MENU_TIMEOUT',
+    ];
+    /**
      * The node this page enacts for.
      *
      * @var string
@@ -2122,7 +2147,9 @@ class FOGConfigurationPage extends FOGPage
      */
     public function pxemenu()
     {
-        self::redirect('?node=about&sub=settings&search=ipxe');
+        // All 16 settings the old page held are in this one category; a text
+        // search would miss the ones whose key does not say "ipxe".
+        self::redirect('?node=about&sub=settings&cat=FOG+Boot+Settings');
     }
     /**
      * Network Services, which now lives at its own node.
@@ -3390,6 +3417,9 @@ class FOGConfigurationPage extends FOGPage
             $items = [];
             // [before, after] when this post changes FOG_DEBUG_SSH_KEYS.
             $debugKeysChange = null;
+            // PXEMENU_POST fires once per save, before any value is written,
+            // as it did at the top of the retired pxemenuPost().
+            $pxemenuEventFired = false;
             foreach ($combined as $key => &$val) {
                 // Resolved into its own variable: $key stays the posted key
                 // because the $_FILES lookup below is keyed by what the form
@@ -3407,6 +3437,12 @@ class FOGConfigurationPage extends FOGPage
                 // stale form field must not overwrite it from here.
                 if (isset($meta['hidden'][$name])) {
                     continue;
+                }
+                if (!$pxemenuEventFired
+                    && in_array($name, self::PXEMENU_EVENT_KEYS, true)
+                ) {
+                    self::$HookManager->processEvent('PXEMENU_POST');
+                    $pxemenuEventFired = true;
                 }
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {

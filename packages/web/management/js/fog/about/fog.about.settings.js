@@ -316,7 +316,9 @@
   });
 
   initSettings();
-  showCategory(null);
+  // ?cat= opens one category (the old iPXE Menu Configuration URL lands on
+  // FOG Boot Settings); an unknown or absent one falls back to the first.
+  showCategory($_GET['cat'] || null);
   if (Common.search && Common.search.length > 0) {
     $('#settings-search').val(Common.search);
     applySearch(Common.search);
