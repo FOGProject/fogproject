@@ -904,10 +904,10 @@ $t->check(
         && 'ipxe.create' === ($map['recentlydeletedrestore'] ?? '')
         && 'ipxe.delete' === ($map['recentlydeletedpurge'] ?? '')
 );
-$cfgSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
-$methodBody = function ($name) use ($cfgSrc) {
-    $at = strpos($cfgSrc, 'public function ' . $name . '()');
-    return false === $at ? '' : substr($cfgSrc, $at, 2500);
+$ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
+$methodBody = function ($name) use ($ipxeSrc) {
+    $at = strpos($ipxeSrc, 'public function ' . $name . '()');
+    return false === $at ? '' : substr($ipxeSrc, $at, 2500);
 };
 $t->check(
     'each Post method checks the permission itself',

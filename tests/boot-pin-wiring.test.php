@@ -477,7 +477,7 @@ $t->check(
 );
 // The one reader is FOGPage::postedRemItems(), hoisted there when the API
 // token and webhook pages left FOGConfigurationPage. Its callers are spread
-// over five files now: the Boot PIN handler, the two Deleted Menu Items
+// over four files now: the Boot PIN handler, the two Deleted Menu Items
 // handlers (restore and delete permanently, #2445) on IpxeManagement, the two
 // API token handlers, and the webhook delete handler.
 $t->check(

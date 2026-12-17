@@ -374,8 +374,7 @@ $web = dirname(__DIR__) . '/packages/web';
 $src = function ($rel) use ($web) {
     return (string)file_get_contents($web . '/' . $rel);
 };
-// Named confSrc from when the Boot PINs page was part of FOG Configuration.
-$confSrc = $src('src/Pages/BootPinManagement.php');
+$pinPage =$src('src/Pages/BootPinManagement.php');
 $pinSrc = $src('src/Items/BootPin.php');
 $mgrSrc = $src('src/Managers/BootPinManager.php');
 $authSrc = $src('src/Auth/Authorization.php');
@@ -417,7 +416,7 @@ $t->check(
     0 === preg_match('/[\'"]bootpin\.(reveal|\*)/', $src('commons/schema.php'))
 );
 
-$post = methodBody($confSrc, 'bootpinrevealPost');
+$post = methodBody($pinPage,'bootpinrevealPost');
 $t->check('bootpinrevealPost() was found', '' !== $post);
 // Each guard by its shape, not by a substring: a mention in a comment or an
 // unused variable would satisfy a bare strpos().
@@ -454,7 +453,7 @@ $t->check(
 );
 $t->check(
     'bootpinreveal() is the base anchor and refuses a GET',
-    false !== strpos(methodBody($confSrc, 'bootpinreveal'), 'HTTP_METHOD_NOT_ALLOWED')
+    false !== strpos(methodBody($pinPage,'bootpinreveal'), 'HTTP_METHOD_NOT_ALLOWED')
 );
 
 $reveal = methodBody($pinSrc, 'reveal');
@@ -481,7 +480,7 @@ $t->check(
     && false !== strpos($reveal, '`bpSecret` FROM `bootPins`')
 );
 
-$list = methodBody($confSrc, 'bootpinlistPost');
+$list = methodBody($pinPage,'bootpinlistPost');
 $t->check(
     'the list offers the button only to a holder, on an active image PIN with a copy',
     false !== strpos($list, "Authorization::can('bootpin.reveal')")
@@ -526,7 +525,7 @@ $t->check(
     && false !== strpos($pinJs, 'sub=bootpinreveal')
     && 0 === preg_match('/onclick\s*=/', $pinJs)
 );
-$page = methodBody($confSrc, 'index');
+$page = methodBody($pinPage,'index');
 $t->check(
     'the reveal modal is drawn only for a holder of bootpin.reveal',
     1 === preg_match(

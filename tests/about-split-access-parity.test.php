@@ -109,7 +109,7 @@ function aspRows()
     }
     // The release lists the Kernels & Inits pages call with no node. They
     // resolve the same at the old and the new node because the override is
-    // global; what they resolve TO is the D3 narrowing, tested on its own in
+    // global; what they resolve TO (settings.view, a narrowing) is tested on its own in
     // tests/getkernels-getinitrds-need-settings-view.test.php.
     foreach (['getkernels', 'getinitrds'] as $sub) {
         $rows[] = ['about', $sub, 'kernels', $sub, 'settings.view', 'settings.view'];

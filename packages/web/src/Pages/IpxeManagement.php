@@ -2459,10 +2459,10 @@ class IpxeManagement extends FOGPage
         return [$code, $body];
     }
     /**
-     * The Recently Deleted list: iPXE menu items that were deleted and can
+     * The Deleted Menu Items list: iPXE menu items that were deleted and can
      * be restored (#2445).
      *
-     * Same shape as bootpins(): a registerTable() grid fed by ajax, with
+     * Same shape as BootPinManagement::index(): a registerTable() grid fed by ajax, with
      * client-side paging, and a confirm modal of its own for the permanent
      * delete. The sub is gated on ipxe.view by GLOBAL_SUB_OVERRIDES. A
      * restore needs ipxe.create and a permanent delete needs ipxe.delete, and
@@ -2606,7 +2606,7 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
-     * The Recently Deleted grid's rows, as DataTables JSON.
+     * The Deleted Menu Items grid's rows, as DataTables JSON.
      *
      * Never the snapshot: the password hash stays on the server. A row says
      * only whether a password and networks were set.

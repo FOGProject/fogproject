@@ -112,7 +112,7 @@ $t->check(
 // (task.task) and no longer needs settings.view, which Tom decided for the
 // API pair and the Boot PINs alike. Deleted Menu Items is a link under the
 // iPXE Menu, so it shows to whoever sees that entry (ipxe.view): there is no
-// settings.view filter on it (D2).
+// settings.view filter on it.
 //
 // Rows: permission set => [kernels, secureboot, bootpins, Deleted Menu Items,
 // Boot group label].
