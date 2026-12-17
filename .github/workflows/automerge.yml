@@ -8,7 +8,7 @@ name: Auto-merge
 #
 # WHY THIS EXISTS
 #
-# The `working-1.6 pull request gate` ruleset sets the merge method to the
+# The `long-lived branches: pull request gate` ruleset sets the merge method to the
 # MERGE QUEUE. That makes merging two steps rather than one: the checks going
 # green is only the precondition, and something still has to ASK for the merge
 # before anything is enqueued. A pull request with all nine checks passing,
