@@ -219,9 +219,11 @@ check(
 $page = (string) file_get_contents(
     "$root/packages/web/src/Pages/FOGConfigurationPage.php"
 );
+// One saver: settingsPost(). The iPXE Menu Configuration page's pxemenuPost()
+// was the second, and it was retired into FOG Settings (#3040).
 check(
-    'both settings savers name description and category',
-    2 === preg_match_all(
+    'the settings saver names description and category',
+    1 === preg_match_all(
         "/'id',\s*\n\s*'name',\s*\n\s*'value',\s*\n\s*'description',\s*\n\s*'category'/",
         $page
     ),
@@ -229,7 +231,7 @@ check(
     $checks
 );
 check(
-    'and neither still posts the bare three-column list',
+    'and it does not post the bare three-column list',
     0 === preg_match(
         "/'id',\s*\n\s*'name',\s*\n\s*'value'\s*\n\s*\];/",
         $page
