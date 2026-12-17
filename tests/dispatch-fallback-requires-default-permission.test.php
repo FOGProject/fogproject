@@ -108,9 +108,11 @@ function dfpRun($node, $sub, $user, $method, $ajax)
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
-        // The child reads its case from the query string either way; the
-        // request method it acts on is set from the case, not from here.
-        'REQUEST_METHOD' => 'GET',
+        // The real method: Authorization::resolvePagePermission() and the
+        // dispatcher's POST-only checks read $_SERVER['REQUEST_METHOD'].
+        // The case still travels in the query string, which php-cgi parses
+        // into $_GET for a POST too.
+        'REQUEST_METHOD' => $method,
         'QUERY_STRING' => 'case=' . rawurlencode(
             "$node:$sub:$user:$method:" . ($ajax ? '1' : '0')
         ),
