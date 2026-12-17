@@ -469,8 +469,9 @@ token writes to that task's folder over HTTPS, and nothing follows a symlink":
   with `fogpin=`.
 - **Local users of the node.** A local user can still swap a path under
   `dev-https/`. They are outside this threat model.
-- **A token after the move.** The move sets the hash to ''. A finished task
-  also answers 401 through the live-state check.
+- **A token after the move.** The move keeps the hash, so a checkout retry
+  finds the same folder. The token still ends there: the endpoint serves only
+  a live capture task, so a finished task answers 401.
 - **Disk use (today's behavior).** A token holder can fill `/images`, as an
   NFS client can.
 
