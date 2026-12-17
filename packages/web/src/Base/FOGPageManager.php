@@ -316,24 +316,27 @@ class FOGPageManager extends FOGBase
             // (not the Ajax/Post-suffixed method) plus the actual request
             // method. Denial responds/redirects and exits.
             if (!$schemaBootstrap) {
-                Authorization::requirePagePermission(
-                    $this->classValue,
-                    $this->methodValue
-                );
                 // A sub that is not a method falls back to the node's index
-                // page above, but the check just made is for the REQUESTED
-                // sub. A global sub override (apitokens, bootpinlist, ...)
-                // gives that sub the same permission on every node, so a
-                // holder of only that permission reached any node's index
-                // page, which needs the node's own default permission
-                // (#3035). Require that one too. It only narrows: a request
-                // that reaches a real method is unchanged.
+                // page above, but the check below is for the REQUESTED sub.
+                // A global sub override (apitokens, bootpinlist, ...) gives
+                // that sub the same permission on every node, so a holder of
+                // only that permission reached any node's index page, which
+                // needs the node's own default permission (#3035). Require
+                // that one too. It only narrows: a request that reaches a
+                // real method is unchanged.
+                //
+                // Checked FIRST, so a refused fallback writes no audit row
+                // that says the requested sub's permission was allowed.
                 if ($fellBackToIndex) {
                     Authorization::requirePagePermission(
                         $this->classValue,
                         ''
                     );
                 }
+                Authorization::requirePagePermission(
+                    $this->classValue,
+                    $this->methodValue
+                );
                 // Object-scope boundary (optional, plugin-enforced): when a
                 // single object is addressed by URL id, confirm it is within
                 // the acting user's scope. Inert unless a listener registers

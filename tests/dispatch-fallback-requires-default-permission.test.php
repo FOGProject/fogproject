@@ -27,6 +27,7 @@ const DFP_TASK = 41;
 const DFP_APITOKEN = 42;
 const DFP_WEBHOOK = 43;
 const DFP_SETTINGS = 44;
+const DFP_TOKENDEL = 45;
 
 /**
  * Child: one case, `<node>:<sub>:<user>`.
@@ -37,12 +38,12 @@ const DFP_SETTINGS = 44;
  */
 function dfpChild($case)
 {
-    list($node, $sub, $userID) = explode(':', $case);
+    list($node, $sub, $userID, $method, $ajax) = explode(':', $case);
     FogTestHarness::boot('dispatch-fallback-child');
     $db = FogTestHarness::fakeDb();
-    FogTestHarness::setStatic('FOGBase', 'reqmethod', 'GET');
-    FogTestHarness::setStatic('FOGBase', 'post', false);
-    FogTestHarness::setStatic('FOGBase', 'ajax', true);
+    FogTestHarness::setStatic('FOGBase', 'reqmethod', $method);
+    FogTestHarness::setStatic('FOGBase', 'post', 'POST' === $method);
+    FogTestHarness::setStatic('FOGBase', 'ajax', '1' === $ajax);
     $user = (new \FOG\Items\User())->set('id', (int)$userID)->set('name', 'probe');
     foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
         FogTestHarness::setStatic($cls, 'FOGUser', $user);
@@ -53,18 +54,33 @@ function dfpChild($case)
         DFP_APITOKEN => ['apitoken.view'],
         DFP_WEBHOOK => ['webhook.view'],
         DFP_SETTINGS => ['settings.view'],
+        DFP_TOKENDEL => ['apitoken.delete'],
     ]);
     $db->pdo->rowCount = 0;
     $db->pdo->countValue = 0;
     $GLOBALS['node'] = $node;
     $GLOBALS['sub'] = $sub;
     $GLOBALS['id'] = 0;
+    // Record the values bound to every auditLog write, so the parent can see
+    // which permissions the gate recorded. Returning null leaves the fake's
+    // default answer in place.
+    $audited = [];
+    $db->responder = function ($sql, $params) use (&$audited) {
+        if (false !== stripos((string)$sql, 'auditLog')) {
+            $audited[] = $params;
+        }
+        return null;
+    };
     ob_start();
-    register_shutdown_function(function () {
+    register_shutdown_function(function () use (&$audited) {
         $out = (string)ob_get_clean();
         echo 'MARKER ' . json_encode([
             'code' => http_response_code(),
             'body' => substr($out, 0, 200),
+            // Where a redirect points: the page arm of a refusal goes home.
+            'location' => implode(' ', preg_grep('/^Location:/i', headers_list())),
+            // Every value bound to an auditLog write.
+            'binds' => json_encode($audited),
         ]) . "\n";
     });
     $manager = new \FOG\Base\FOGPageManager();
@@ -81,17 +97,23 @@ if (isset($_GET['case'])) {
  *
  * @param string $node the node
  * @param string $sub  the sub
- * @param int    $user the user id
+ * @param int    $user   the user id
+ * @param string $method GET or POST
+ * @param bool   $ajax   whether the request is an AJAX one
  *
- * @return array code, body
+ * @return array code, body, binds
  */
-function dfpRun($node, $sub, $user)
+function dfpRun($node, $sub, $user, $method, $ajax)
 {
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
+        // The child reads its case from the query string either way; the
+        // request method it acts on is set from the case, not from here.
         'REQUEST_METHOD' => 'GET',
-        'QUERY_STRING' => 'case=' . rawurlencode("$node:$sub:$user"),
+        'QUERY_STRING' => 'case=' . rawurlencode(
+            "$node:$sub:$user:$method:" . ($ajax ? '1' : '0')
+        ),
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
@@ -132,37 +154,62 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     $t->finish();
 }
 
-// Each row: node, sub, user, whether the request must be refused.
+// Each row: node, sub, user, method, AJAX, whether the request must be
+// refused. The AJAX arm of a refusal answers 403. The page arm redirects to
+// ?node=home, which no row here would reach otherwise.
 $rows = [
     // The report's own example: task.task is all it holds, and
     // `bootpinlist` is a global override that is not a Network method.
-    ['network', 'bootpinlist', DFP_TASK, true],
+    ['network', 'bootpinlist', DFP_TASK, 'GET', true, true],
     // Two more overrides, on nodes that are not theirs.
-    ['network', 'apitokenlist', DFP_APITOKEN, true],
-    ['logviewer', 'webhooklist', DFP_WEBHOOK, true],
+    ['network', 'apitokenlist', DFP_APITOKEN, 'GET', true, true],
+    ['logviewer', 'webhooklist', DFP_WEBHOOK, 'GET', true, true],
+    // The same request as a plain page load, not AJAX.
+    ['logviewer', 'webhooklist', DFP_WEBHOOK, 'GET', false, true],
+    // A POST that falls back. apitokendelete needs apitoken.delete, which is
+    // all this user holds, and is not a Network method.
+    ['network', 'apitokendelete', DFP_TOKENDEL, 'POST', true, true],
     // The About node's own override subs are real methods there, so the
     // request does not fall back and is unchanged.
-    ['about', 'apitokenlist', DFP_APITOKEN, false],
+    ['about', 'apitokenlist', DFP_APITOKEN, 'GET', true, false],
     // Whoever holds the node's own permission still reaches the index page,
     // with an empty sub and with a sub that is not a method.
-    ['network', '', DFP_SETTINGS, false],
-    ['network', 'nosuchsub', DFP_SETTINGS, false],
+    ['network', '', DFP_SETTINGS, 'GET', true, false],
+    ['network', 'nosuchsub', DFP_SETTINGS, 'GET', true, false],
 ];
 foreach ($rows as $row) {
-    list($node, $sub, $user, $refused) = $row;
-    $r = dfpRun($node, $sub, $user);
+    list($node, $sub, $user, $method, $ajax, $refused) = $row;
+    $r = dfpRun($node, $sub, $user, $method, $ajax);
+    $code = (int)$r['code'];
+    $sentHome = false !== strpos((string)($r['location'] ?? ''), 'node=home');
     $t->check(
         sprintf(
-            '?node=%s&sub=%s as user %d is %s (code %s) %s',
+            '%s ?node=%s&sub=%s%s as user %d is %s (code %s) %s',
+            $method,
             $node,
             $sub,
+            $ajax ? ' (AJAX)' : '',
             $user,
             $refused ? 'refused' : 'not refused',
-            $r['code'],
+            $code,
             $r['body']
         ),
-        $refused ? 403 === $r['code'] : (0 !== $r['code'] && 403 !== $r['code'])
+        // A request that is not refused renders (200) or redirects (3xx);
+        // a 500 or a missing marker is a failure, not a pass.
+        $refused
+            ? ($ajax ? 403 === $code : $sentHome)
+            : ($code >= 200 && $code < 400 && !$sentHome)
     );
 }
+
+// A refused fallback must not first record that the requested sub's
+// permission was ALLOWED. The default-permission check runs first, so the
+// refusal happens before the gate ever resolves apitoken.delete.
+$r = dfpRun('network', 'apitokendelete', DFP_TOKENDEL, 'POST', true);
+$t->check(
+    'a refused POST fallback writes no audit row allowing apitoken.delete',
+    403 === (int)$r['code']
+        && false === strpos((string)$r['binds'], 'apitoken.delete')
+);
 
 $t->finish();
