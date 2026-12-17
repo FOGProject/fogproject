@@ -380,12 +380,12 @@ $t->check(
 // below, each of which fails silently if it regresses.
 // ---------------------------------------------------------------------------
 $authSrc = file_get_contents($web . '/src/Auth/Authorization.php');
-$configSrc = file_get_contents(
-    $web . '/src/Pages/FOGConfigurationPage.php'
+$pageSrc = file_get_contents(
+    $web . '/src/Pages/ApiTokenManagement.php'
 );
 $auditSrc = file_get_contents($web . '/src/Audit/Audit.php');
 $paneJs = file_get_contents(
-    $web . '/management/js/fog/about/fog.about.apitokens.js'
+    $web . '/management/js/fog/apitokens/fog.apitokens.list.js'
 );
 
 $t->check(
@@ -413,12 +413,12 @@ $t->check(
 // this shipped broken once already.
 $t->check(
     'issueAPITokenFor has a base method so its Post half dispatches',
-    (bool)preg_match('/public function issueAPITokenFor\(\)/', $configSrc)
-    && (bool)preg_match('/public function issueAPITokenForPost\(\)/', $configSrc)
+    (bool)preg_match('/public function issueAPITokenFor\(\)/', $pageSrc)
+    && (bool)preg_match('/public function issueAPITokenForPost\(\)/', $pageSrc)
 );
 $t->check(
-    'apitokens has a base method too',
-    (bool)preg_match('/public function apitokens\(\)/', $configSrc)
+    'the page has an index() so render() loads its own list script',
+    (bool)preg_match('/public function index\(\.\.\.\$args\)/', $pageSrc)
 );
 
 // Object scope. This USED to ask SiteScope::isUnscoped() directly, which
@@ -452,7 +452,7 @@ $t->check(
         '/private function _resolve\(.*?\$token = \$this->visibleToken\(/s',
         $mgrSrc
     )
-    && !preg_match('/new APIToken\(\s*\$tokenID/', $configSrc)
+    && !preg_match('/new APIToken\(\s*\$tokenID/', $pageSrc)
 );
 
 // ---------------------------------------------------------------------------
@@ -536,18 +536,39 @@ $t->check(
 // again.
 $subMenuLive = file_get_contents($web . '/src/Base/FOGPage.php');
 $subMenuHook = file_get_contents($web . '/src/Hooks/SubMenuData.php');
+// API Tokens now has a sidebar node of its own ('apitokens'), so the entry is
+// the node's label in the menu array, and it is gone from BOTH copies of the
+// about list.
 $t->check(
-    "the API Tokens entry is in FOGPage::_buildSubMenuItems(), the list the "
-    . "sidebar actually builds from",
+    'API Tokens is its own node in the FOGPage menu, the list the sidebar '
+    . 'actually builds from',
     (bool)preg_match(
-        "/function _buildSubMenuItems\(.*?case 'about':.*?"
-        . "'apitokens' => _\('API Tokens'\).*?case '/s",
+        "/'apitokens' => \[\s*_\('API Tokens'\),/",
         $subMenuLive
     )
 );
+$aboutLive = '';
+if (preg_match(
+    "/function _buildSubMenuItems\(.*?case 'about':(.*?)case 'network':/s",
+    $subMenuLive,
+    $am
+)) {
+    $aboutLive = $am[1];
+}
+$aboutHook = '';
+if (preg_match(
+    "/case 'about':(.*?)case 'network':/s",
+    $subMenuHook,
+    $am
+)) {
+    $aboutHook = $am[1];
+}
 $t->check(
-    'the API Tokens entry is also in the SubMenuData copy, kept in step',
-    false !== strpos($subMenuHook, "'apitokens' => _('API Tokens')")
+    'API Tokens is gone from both copies of the about sub-menu list',
+    '' !== $aboutLive
+    && '' !== $aboutHook
+    && false === strpos($aboutLive, "'apitokens'")
+    && false === strpos($aboutHook, "'apitokens'")
 );
 
 $t->finish();

@@ -16,7 +16,7 @@
  *   - the release table has to stay tab ONE, because its DataTable computes
  *     column widths at page load and cannot do that inside a hidden pane;
  *   - tabFields() must be passed false, not its default -1, or it asks
- *     getClass() to resolve an entity for node 'about' where there is none;
+ *     getClass() to resolve an entity for node 'kernels' where there is none;
  *   - every action endpoint has to check CSRF, check a permission, and
  *     resolve the posted filename against the directory rather than trusting
  *     it;
@@ -38,7 +38,7 @@ FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
-$page = file_get_contents($web . '/src/Pages/FOGConfigurationPage.php');
+$page = file_get_contents($web . '/src/Pages/KernelManagement.php');
 $auth = file_get_contents($web . '/src/Auth/Authorization.php');
 $js = file_get_contents($web . '/management/js/fog/fog.common.js');
 
@@ -71,7 +71,7 @@ foreach ($subs as $sub) {
     $t->check(
         $sub . ' has a dispatch anchor that refuses a GET',
         1 === preg_match(
-            '/function ' . $sub . '\(\)\s*\{\s*\$this->_postOnly\(\);/',
+            '/function ' . $sub . '\(\)\s*\{\s*\$this->_postOnlyRefusal\(\);/',
             $page
         )
     );
@@ -162,7 +162,7 @@ $t->check(
 // --- the role to setting map, exercised ---------------------------------
 
 $keysFor = new \ReflectionMethod(
-    'FOG\Pages\FOGConfigurationPage',
+    'FOG\Pages\KernelManagement',
     '_defaultKeysFor'
 );
 $keysFor->setAccessible(true);
@@ -212,7 +212,7 @@ $t->check(
 
 $t->check(
     'the actions post with an explicit node, so they resolve node-scoped',
-    false !== strpos($js, "'?node=about&sub=' + sub")
+    false !== strpos($js, "'?node=kernels&sub=' + sub")
 );
 $t->check(
     'delete asks first',

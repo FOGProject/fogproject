@@ -163,7 +163,7 @@ $strip = function ($src) {
     return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
 };
 $usr = $strip(file_get_contents($web . '/src/Pages/UserManagement.php'));
-$cfg = $strip(file_get_contents($web . '/src/Pages/FOGConfigurationPage.php'));
+$cfg = $strip(file_get_contents($web . '/src/Pages/ApiTokenManagement.php'));
 $handlers = [
     'UserManagement::issueAPIToken' => [
         $usr,
@@ -340,7 +340,7 @@ foreach ([
 }
 foreach ([
     '/management/js/fog/user/fog.user.edit.js',
-    '/management/js/fog/about/fog.about.apitokens.js'
+    '/management/js/fog/apitokens/fog.apitokens.list.js'
 ] as $js) {
     $src = file_get_contents($web . $js);
     $t->check(
@@ -357,7 +357,7 @@ foreach ([
 // {data: 'x'} column writes the stored value into the page as HTML.
 foreach ([
     '/management/js/fog/user/fog.user.edit.js',
-    '/management/js/fog/about/fog.about.apitokens.js'
+    '/management/js/fog/apitokens/fog.apitokens.list.js'
 ] as $js) {
     $src = file_get_contents($web . $js);
     $ok = true;

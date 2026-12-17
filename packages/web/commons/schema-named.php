@@ -648,5 +648,62 @@ return [
                 ];
             },
         ],
+        [
+            // Image capture upload over HTTPS (#3028). A node setting
+            // (ngmAcceptUpload, 0 by default, so no node changes on
+            // upgrade) and the hash of the per-task upload token
+            // (taskUploadTokenHash, '' by default). The token has its own
+            // column because ContentToken::forTask() clears the read token
+            // hash for every capture. Each ALTER reads information_schema
+            // first, so a second run changes nothing.
+            'id' => 'gh3028-capture-upload',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('nfsGroupMembers', 'ngmAcceptUpload')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `nfsGroupMembers` "
+                            . "ADD COLUMN `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('tasks', 'taskUploadTokenHash')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `tasks` "
+                            . "ADD COLUMN `taskUploadTokenHash` char(64) NOT NULL DEFAULT ''"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // The page that lists deleted iPXE menu items is named Deleted
+            // Menu Items now (#3040), so the retention setting's description
+            // names it too. The UPDATE matches the exact old text, so it
+            // changes nothing on a row that holds any other text, and a
+            // second run finds no row to change.
+            'id' => 'gh3040-recyclebin-desc-deleted-menu-items',
+            'run' => function (): array {
+                return [
+                    "UPDATE `globalSettings` SET `settingDesc` = "
+                    . "'How many days a deleted item stays in Deleted Menu "
+                    . "Items before it is removed for good. 0 keeps it until "
+                    . "someone deletes it permanently. (Default 30)' "
+                    . "WHERE `settingKey` = 'FOG_RECYCLEBIN_RETENTION_DAYS' "
+                    . "AND `settingDesc` = 'How many days a deleted item "
+                    . "stays in Recently Deleted before it is removed for "
+                    . "good. 0 keeps it until someone deletes it "
+                    . "permanently. (Default 30)'",
+                ];
+            },
+        ],
     ],
 ];

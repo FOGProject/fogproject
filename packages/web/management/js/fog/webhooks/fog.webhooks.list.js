@@ -1,5 +1,5 @@
 (function($) {
-  // The Webhooks pane under FOG Configuration. Auto-loaded by the
+  // The Webhooks page (node `webhooks`, under API in the sidebar). Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
   // file. Driven by registerTable() like the API token grid, and for the same
   // reason: the rows come from sub=webhooklist, not from sub=list.
@@ -23,7 +23,7 @@
     secretModal = $('#webhookSecretModal'),
     secretField = $('#webhook-secret-value'),
     texts = $('#webhook-texts').data(),
-    base = '../management/index.php?node=about&sub=',
+    base = '../management/index.php?node=' + Common.node + '&sub=',
     editID = 0,
     rotateID = 0;
 
@@ -447,7 +447,7 @@
         disableButtons(false);
       }
     }, {
-      node: 'about',
+      node: Common.node,
       url: base + 'webhookdelete',
       modal: '#webhookDeleteModal',
       confirmSel: '#confirmWebhookDelete',

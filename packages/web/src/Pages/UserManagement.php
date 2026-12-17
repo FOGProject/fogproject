@@ -1952,7 +1952,7 @@ class UserManagement extends FOGPage
         );
     }
     /**
-     * Revokes the selected tokens. See _postOnly() in the config page for
+     * Revokes the selected tokens. See FOGPage::_postOnlyRefusal() for
      * why a base method has to exist at all.
      *
      * @return void

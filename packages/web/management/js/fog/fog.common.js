@@ -7368,7 +7368,7 @@ function reinitialize() {
   /**
    * The Local files tab's row actions on Kernel Update / Initrd Update.
    *
-   * node=about is sent explicitly. The download endpoints are requested with
+   * node=kernels is sent explicitly. The download endpoints are requested with
    * no node at all, which is why they needed entries in
    * GLOBAL_SUB_OVERRIDES to be permission-checked properly -- these resolve
    * against the page's own node instead, so their permissions are declared
@@ -7383,7 +7383,7 @@ function reinitialize() {
       }
       $.apiCall(
           'post',
-          '?node=about&sub=' + sub,
+          '?node=kernels&sub=' + sub,
           data,
           function(err) {
             if (!err) {

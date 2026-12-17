@@ -124,7 +124,10 @@ class StorageNode extends FOGController
         'serveHttps' => 'ngmServeHttps',
         // 1 pulls the group's verified images from its master over HTTPS
         // instead of taking the FTP push (ADR 0046, step 2).
-        'pullHttps' => 'ngmPullHttps'
+        'pullHttps' => 'ngmPullHttps',
+        // 1 accepts an image capture over HTTPS (#3028). It takes effect
+        // only with serveHttps = 1 and a pin.
+        'acceptUpload' => 'ngmAcceptUpload'
     ];
     /**
      * The required fields.
