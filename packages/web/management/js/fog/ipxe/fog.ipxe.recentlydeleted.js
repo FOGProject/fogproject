@@ -1,5 +1,5 @@
 (function($) {
-  // The Recently Deleted list under FOG Configuration (#2445). Auto-loaded by
+  // The Deleted Menu Items list under iPXE Menu (#2445). Auto-loaded by
   // the js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers
   // this file. Driven by registerTable() like the Boot PINs grid, and for the
   // same reason: the rows come from sub=recentlydeletedlist, not from
@@ -23,7 +23,8 @@
     order: [[4, 'desc']],
     rowId: 'id',
     ajax: {
-      url: '../management/index.php?node=about&sub=recentlydeletedlist',
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=recentlydeletedlist',
       type: 'post'
     },
     // Every column is plain text, and the item name is typed by whoever made
@@ -49,7 +50,8 @@
     // apiCall shows the server's message for each item, success or refusal.
     $.apiCall(
       'post',
-      '../management/index.php?node=about&sub=recentlydeletedrestore',
+      '../management/index.php?node=' + Common.node
+        + '&sub=recentlydeletedrestore',
       {remitems: ids},
       function(err) {
         // Redrawn either way: a restored item has left the bin. On a
@@ -73,10 +75,11 @@
         disableButtons(false);
       }
     }, {
-      node: 'about',
-      url: '../management/index.php?node=about&sub=recentlydeletedpurge',
+      node: Common.node,
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=recentlydeletedpurge',
       // Named modal and explicit noun rather than the page-wide #deleteModal
-      // and Common.node, which here is 'about'.
+      // and Common.node, which here is 'ipxe'.
       modal: '#recentlyDeletedPurgeModal',
       confirmSel: '#confirmRecentlyDeletedPurge',
       noun: 'item'

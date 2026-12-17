@@ -319,14 +319,21 @@ $t->check(
     )
 );
 // Counts every POST-only anchor, so it moves whenever one is added. Three on
-// the token page (the delete, enable and issue anchors) and six left on FOG
-// Configuration: bootfilekeep, bootfiledefault and bootfiledelete, cacheFlush
-// and cacheRefresh, and testEmail. Nine in all, as before the token page
-// moved. They call FOGPage::_postOnlyRefusal().
+// the token page (the delete, enable and issue anchors), three on the
+// Kernels & Inits page (bootfilekeep, bootfiledefault and bootfiledelete) and
+// three left on FOG Configuration: cacheFlush, cacheRefresh and testEmail.
+// Nine in all, as before the pages moved. They call
+// FOGPage::_postOnlyRefusal().
 $t->check(
     'every mutating anchor refuses the verb instead of doing the work',
     3 === preg_match_all('/\$this->_postOnlyRefusal\(\);/', $cfg)
-    && 6 === preg_match_all(
+    && 3 === preg_match_all(
+        '/\$this->_postOnlyRefusal\(\);/',
+        $strip(
+            file_get_contents($web . '/src/Pages/KernelManagement.php')
+        )
+    )
+    && 3 === preg_match_all(
         '/\$this->_postOnlyRefusal\(\);/',
         $strip(
             file_get_contents($web . '/src/Pages/FOGConfigurationPage.php')

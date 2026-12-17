@@ -361,7 +361,7 @@ class SecureBootState
      * Where the installer puts the Secure Boot signing certificate.
      *
      * Third copy of this path avoided rather than added: it was already
-     * spelled out in FOGConfigurationPage::secureBoot() and twice in
+     * spelled out in SecureBootPage::secureBoot() and twice in
      * IpxeBootMenu. A path written in four places is a path that moves in
      * three.
      *
@@ -379,7 +379,7 @@ class SecureBootState
      * Canonicalize a SHA-256 fingerprint, or reject it.
      *
      * One format, one place. The colon-separated upper-case form is what
-     * FOGConfigurationPage::secureBoot() displays and what FOS's
+     * SecureBootPage::secureBoot() displays and what FOS's
      * sbCertFingerprint() prints, so it is what gets stored -- but a value
      * arriving from a human is as likely to be the bare hex a copy-paste
      * produces, and a value arriving from FOS could be either.

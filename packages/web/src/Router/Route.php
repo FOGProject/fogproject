@@ -19260,7 +19260,7 @@ class Route extends FOGBase
                             . $k_i_type
                             . '</span>';
                     }
-                    $download = "../management/index.php?node=about&sub=$type"
+                    $download = "../management/index.php?node=kernels&sub=$type"
                         . "&file=$download_url&arch=$arch_short";
                     $jsonData[] = [
                         'id' => $id,

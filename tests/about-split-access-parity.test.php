@@ -84,6 +84,56 @@ function aspRows()
     ] as $sub => $perm) {
         $rows[] = ['about', $sub, 'webhooks', $sub, $perm, $perm];
     }
+
+    // ---- The Boot group -------------------------------------------------
+    // Kernels & Inits. The default page of the node is a redirect to the
+    // kernel sub, so only its GET half is compared against the old kernel
+    // page. The two pages themselves keep both verbs.
+    foreach (['', 'list'] as $new) {
+        $rows[] = ['about', 'kernel', 'kernels', $new, 'settings.view', null];
+        $rows[] = ['about', 'secureBoot', 'secureboot', $new, 'settings.view', null];
+        $rows[] = ['about', 'bootpins', 'bootpins', $new, 'task.task', 'task.task'];
+    }
+    foreach (['kernel', 'initrd'] as $sub) {
+        $rows[] = ['about', $sub, 'kernels', $sub, 'settings.view', 'settings.edit'];
+    }
+    // The boot file actions are node-scoped overrides on `settings`, so the
+    // alias is what carries them. Both verbs: the anchor refuses a GET, and
+    // the POST needs settings.edit either way.
+    foreach (['bootfilekeep', 'bootfiledefault', 'bootfiledelete'] as $sub) {
+        $rows[] = ['about', $sub, 'kernels', $sub, 'settings.edit', 'settings.edit'];
+    }
+    // The fetch subs are global and take no node.
+    foreach (['kernelfetch', 'initrdfetch'] as $sub) {
+        $rows[] = ['about', $sub, 'kernels', $sub, 'settings.edit', 'settings.edit'];
+    }
+    // The release lists the Kernels & Inits pages call with no node. They
+    // resolve the same at the old and the new node because the override is
+    // global; what they resolve TO (settings.view, a narrowing) is tested on its own in
+    // tests/getkernels-getinitrds-need-settings-view.test.php.
+    foreach (['getkernels', 'getinitrds'] as $sub) {
+        $rows[] = ['about', $sub, 'kernels', $sub, 'settings.view', 'settings.view'];
+    }
+    $rows[] = ['about', 'secureBoot', 'secureboot', 'secureBoot', 'settings.view', 'settings.edit'];
+    foreach ([
+        'bootpins' => 'task.task',
+        'bootpinlist' => 'task.task',
+        'bootpinrevoke' => 'task.task',
+        'bootpinreveal' => 'bootpin.reveal',
+    ] as $sub => $perm) {
+        $rows[] = ['about', $sub, 'bootpins', $sub, $perm, $perm];
+    }
+    // Deleted Menu Items is a sub of the ipxe node. The old URL was a global
+    // override, and the new one is the same sub on a real node, so both
+    // answer the ipxe.* keys.
+    foreach ([
+        'recentlydeleted' => 'ipxe.view',
+        'recentlydeletedlist' => 'ipxe.view',
+        'recentlydeletedrestore' => 'ipxe.create',
+        'recentlydeletedpurge' => 'ipxe.delete',
+    ] as $sub => $perm) {
+        $rows[] = ['about', $sub, 'ipxe', $sub, $perm, $perm];
+    }
     return $rows;
 }
 
@@ -162,9 +212,40 @@ $mutants = [
     ],
     // A wrong alias for the webhook page.
     'webhooks alias' => [
-        "'webhooks' => 'webhook'\n",
-        "'webhooks' => 'settings'\n",
+        "'webhooks' => 'webhook',\n",
+        "'webhooks' => 'settings',\n",
         'webhooks',
+    ],
+    // The Boot group. A wrong alias for each of the three nodes.
+    'kernels alias' => [
+        "'kernels' => 'settings',",
+        "'kernels' => 'ipxe',",
+        'kernels',
+    ],
+    'secureboot alias' => [
+        "'secureboot' => 'settings',",
+        "'secureboot' => 'ipxe',",
+        'secureboot',
+    ],
+    'bootpins alias' => [
+        "'bootpins' => 'bootpin'\n",
+        "'bootpins' => 'user'\n",
+        'bootpins',
+    ],
+    // The default page of Boot PINs has no permission of its own on the
+    // `bootpin` node, so dropping the '' override leaves it on a permission
+    // nobody can hold.
+    "bootpin '' override" => [
+        "'' => 'task.task',\n",
+        '',
+        'bootpins',
+    ],
+    // The boot file actions ride the alias onto SUB_OVERRIDES['settings'].
+    // Weakening one of them must show on the kernels row.
+    'bootfiledelete override' => [
+        "'bootfiledelete' => 'settings.edit'\n",
+        "'bootfiledelete' => 'settings.view'\n",
+        'kernels',
     ],
 ];
 foreach ($mutants as $name => $m) {

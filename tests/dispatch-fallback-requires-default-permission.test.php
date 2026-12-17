@@ -183,6 +183,19 @@ $rows = [
     // with an empty sub and with a sub that is not a method.
     ['network', '', DFP_SETTINGS, 'GET', true, false],
     ['network', 'nosuchsub', DFP_SETTINGS, 'GET', true, false],
+    // The Boot group nodes. bootpinlist is a global override that only the
+    // bootpins node has as a method, so on kernels, secureboot and about it
+    // falls back and the node's own permission decides.
+    ['kernels', 'bootpinlist', DFP_TASK, 'GET', true, true],
+    ['secureboot', 'bootpinlist', DFP_TASK, 'GET', true, true],
+    ['about', 'bootpinlist', DFP_TASK, 'GET', true, true],
+    ['bootpins', 'bootpinlist', DFP_TASK, 'GET', true, false],
+    ['bootpins', '', DFP_TASK, 'GET', true, false],
+    ['bootpins', 'list', DFP_TASK, 'GET', true, false],
+    // settings.view reaches the Kernels & Inits index, but not through a
+    // sub that needs a permission it does not hold.
+    ['kernels', '', DFP_SETTINGS, 'GET', true, false],
+    ['kernels', 'bootpinlist', DFP_SETTINGS, 'GET', true, true],
 ];
 foreach ($rows as $row) {
     list($node, $sub, $user, $method, $ajax, $refused) = $row;
