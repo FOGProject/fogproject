@@ -297,6 +297,14 @@ class NodeReadSchema
                     true
                 );
                 $list[] = ($text ? "''" : 'NULL') . ' AS `' . $name . '`';
+            } elseif ('pxeMenu' === $table && 'pxeParams' === $name) {
+                // The script of a password-protected item is gated content:
+                // the main server serves it only after the password, and a
+                // node sends that chain to the main server. So the node
+                // never needs it, and a stolen node must not read it.
+                $list[] = "IF(EXISTS(SELECT 1 FROM `" . $db . "`.`pxeMenuPasswords` `p`"
+                    . " WHERE `p`.`pmpMenuID` = `" . $db . "`.`pxeMenu`.`pxeID`), '', `pxeParams`)"
+                    . ' AS `pxeParams`';
             } else {
                 $list[] = '`' . $name . '`';
             }

@@ -175,6 +175,19 @@ $node = new \PDO(
         \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
     ]
 );
+// The script of a password-protected menu item is gated content: the node
+// view hides it; an unprotected item's script stays readable.
+$pdo->exec(
+    "INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeDesc`, `pxeParams`) VALUES"
+    . " (901, 'fog.gated', 'g', 'secret-gated-script'), (902, 'fog.open', 'o', 'open-script')"
+);
+$pdo->exec("INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (901, 'hash-901')");
+$scripts = [];
+foreach ($node->query('SELECT `pxeID`, `pxeParams` FROM `pxeMenu` WHERE `pxeID` IN (901, 902)')->fetchAll() as $r) {
+    $scripts[(int)$r['pxeID']] = (string)$r['pxeParams'];
+}
+$t->check('a protected menu item script is empty in the node view', '' === ($scripts[901] ?? 'missing'));
+$t->check('an unprotected menu item script is readable in the node view', 'open-script' === ($scripts[902] ?? 'missing'));
 $denied = function (string $sql) use ($node): bool {
     try {
         $node->query($sql)->fetchAll();

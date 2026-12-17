@@ -345,17 +345,21 @@ $run = static function (string $case, string $mac = '') use ($host, $mainDb, $no
         'NODEBOOT_MAC' => $mac,
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
+    $errFile = (string)tempnam(sys_get_temp_dir(), 'fog_nodeboot_err_');
     $proc = proc_open(
         [PHP_BINARY, __FILE__, $case],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        // stderr goes to a file, not a pipe: a child that logs more than a
+        // pipe buffer of errors cannot stall while stdout is read.
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
         $env
     );
     fclose($pipes[0]);
     $out = (string)stream_get_contents($pipes[1]);
-    $err = (string)stream_get_contents($pipes[2]);
     proc_close($proc);
+    $err = (string)file_get_contents($errFile);
+    unlink($errFile);
     return $out . $err;
 };
 $settingsRead = [];

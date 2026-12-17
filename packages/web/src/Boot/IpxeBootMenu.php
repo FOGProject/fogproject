@@ -1459,8 +1459,7 @@ class IpxeBootMenu extends BootMenuBase
     {
         // A chain that posts a menu password goes to the main server on a
         // node: the node cannot verify it (ADR 0063).
-        $withPass = $this->_loginToMain()
-            && (count($this->_carry) > 0 || self::_hasPassLine($params));
+        $withPass = $this->_postsPass($params);
         $toMain = $toMain || $withPass;
         // The passwords this request proved, posted on (#2254). One line
         // each, and none that the caller already wrote.
@@ -1577,10 +1576,22 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _bootTarget(array $params)
     {
-        return ($this->_loginToMain()
-            && (count($this->_carry) > 0 || self::_hasPassLine($params)))
-            ? 'goto bootlogin'
-            : 'goto bootme';
+        return $this->_postsPass($params) ? 'goto bootlogin' : 'goto bootme';
+    }
+    /**
+     * Whether a chain block posts a menu password that the main server must
+     * check: on a node (or when a plugin moved the web server), with a
+     * carried or a typed password. The one test for _chainParams() and
+     * _bootTarget(), so a block's chain and its jump cannot split.
+     *
+     * @param array $params the call-specific param lines
+     *
+     * @return bool
+     */
+    private function _postsPass(array $params)
+    {
+        return $this->_loginToMain()
+            && (count($this->_carry) > 0 || self::_hasPassLine($params));
     }
     /**
      * Whether a chain that carries a login goes to ${boot-url}, the main

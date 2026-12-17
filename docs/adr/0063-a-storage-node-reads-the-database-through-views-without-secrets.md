@@ -92,6 +92,8 @@ the scheduler, the status page and `content.php`.
   (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`) and the MAC
   vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
   string: a node knows which items have a password and never verifies one.
+  `pxeMenu` returns `pxeParams` as an empty string for an item that has a
+  password: the script is gated content, and the main server serves it.
 - **D13. The allowlist holds the settings of the boot menu.** The node boot
   reads the kernel arguments, the init file, the menu timeouts and colors, and
   the registration switches (`SETTINGS`). A setting that is not in the list reads
