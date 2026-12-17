@@ -160,6 +160,12 @@ try {
     foreach ($old as $g) {
         $pdo->exec("GRANT $g TO $acct");
     }
+    // From 1.5.8 on, an install granted imagingLog too. ADR 0022 dropped the
+    // table, and the grant outlives it: no list can name it, so it must go
+    // because it is a table-level right on the main database.
+    $pdo->exec("CREATE TABLE `$db`.`imagingLog` (x INT)");
+    $pdo->exec("GRANT INSERT,UPDATE ON `$db`.`imagingLog` TO $acct");
+    $pdo->exec("DROP TABLE `$db`.`imagingLog`");
     // Another user on another database: nothing here may touch it.
     $other = "'fsrv2_" . getmypid() . "'@'%'";
     $pdo->exec("DROP USER IF EXISTS $other");
@@ -174,13 +180,14 @@ try {
         }
     }
     $check('before: the account holds SELECT on the whole database', $hasSelect($before));
+    $check('before: the dropped imagingLog table is still granted', $mentions($before, 'imagingLog'));
 
     $stmts = $revokes($before);
-    $check('the function prints a REVOKE for each of the 19 tables', count($stmts) >= 19);
-    $check('every printed statement is a REVOKE on one of the 19 tables', 0 === count(array_filter(
+    $check('the function prints a REVOKE for each of the 19 tables and imagingLog', count($stmts) >= 20);
+    $check('every printed statement is a REVOKE on one of the 19 tables or imagingLog', 0 === count(array_filter(
         $stmts,
         function ($s) use ($tables) {
-            return !preg_match('#^REVOKE .* ON `[^`]+`\.`(' . implode('|', array_keys($tables)) . ')` FROM #', $s)
+            return !preg_match('#^REVOKE .* ON `[^`]+`\.`(' . implode('|', array_keys($tables)) . '|imagingLog)` FROM #', $s)
                 || preg_match('#`globalSettings`#', $s);
         }
     )));
@@ -190,7 +197,7 @@ try {
     $pdo->exec('FLUSH PRIVILEGES');
 
     $after = $grants($pdo);
-    foreach (array_keys($tables) as $t) {
+    foreach (array_merge(array_keys($tables), ['imagingLog']) as $t) {
         $check("after: SHOW GRANTS no longer lists $t", !$mentions($after, $t));
     }
     // The account ends as USAGE and SELECT on the database: two lines.

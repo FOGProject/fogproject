@@ -91,8 +91,11 @@ if (!preg_match('#fogstorageStaleGrantTables\(\) \{\s*echo "([^"]*)"\s*\}#', $fu
 if (!preg_match('#fogstorageStaleGrantRevokes\(\) \{(.*?)\n\}#s', $funcs, $fm)) {
     $fails[] = 'the installer has no fogstorageStaleGrantRevokes function';
 } else {
-    if (false === strpos($fm[1], 'fogstorageStaleGrantTables')) {
-        $fails[] = 'fogstorageStaleGrantRevokes does not take its tables from fogstorageStaleGrantTables';
+    // Every table-level right on the main database is stale, listed or not:
+    // a filter by the list leaves the imagingLog grant of 1.5.8 on, as that
+    // table is dropped and cannot be listed.
+    if (false !== strpos($fm[1], 'fogstorageStaleGrantTables')) {
+        $fails[] = 'fogstorageStaleGrantRevokes filters by fogstorageStaleGrantTables, so a grant on an unlisted or dropped table stays';
     }
     if (false === strpos($fm[1], 'REVOKE')) {
         $fails[] = 'fogstorageStaleGrantRevokes prints no REVOKE';

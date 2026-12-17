@@ -78,6 +78,13 @@ class SchemaUpdaterPage extends FOGPage
                 $check = self::_checkSteps(FOG_SCHEMA);
                 self::_logStepWarnings($check['warnings']);
                 self::_recordSteps($check['changed']);
+                // The storage node views (#2998), rebuilt on every installer
+                // run and not only when a step runs: an admin who ran the
+                // printed grants by hand re-runs the installer, and this is
+                // the only deploy that then reaches the rebuild. A failure is
+                // logged (rebuildQuietly) and does not fail a current schema;
+                // the installer reads the view count itself.
+                NodeReadSchema::rebuildQuietly(self::$DB->link());
                 echo _('Database schema is already up to date.');
                 if ('' !== $check['line']) {
                     echo "\n" . $check['line'];

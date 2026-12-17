@@ -33,7 +33,7 @@ if (!preg_match('#<<EOF\n(.*?)\nEOF#s', substr($src, (int) strpos($src, 'fog-db-
 }
 foreach ([
     'CREATE DATABASE IF NOT EXISTS ${DB_name}_node ;',
-    "GRANT ALL ON \${DB_name}_node.* TO '\${masterUser}'@'\${masterHost}' ;",
+    'GRANT ALL ON ${DB_name}_node.* TO ${masterAcct} ;',
     "GRANT SELECT ON \${DB_name}_node.* TO 'fogstorage'@'%' ;",
 ] as $needle) {
     if (false === strpos($heredoc, $needle)) {
@@ -70,11 +70,24 @@ foreach ([
     'GRANT ALL ON \`${DB_name}_node\`.*',
     'GRANT SELECT ON \`${DB_name}_node\`.* TO \'fogstorage\'@\'%\'',
     'REVOKE SELECT ON \`${DB_name}\`.* FROM \'fogstorage\'@\'%\'',
-    'schema deploy',
+    'Run this installer again so the views exist',
 ] as $needle) {
     if (false === strpos($ext, $needle)) {
         $fails[] = "the external-database branch does not print: $needle";
     }
+}
+// The printed grants name the master account as the server does, never a
+// placeholder; and no message sends the admin to the web UI to deploy: on a
+// current schema the UI offers no deploy, and only the installer's rebuilds
+// the views.
+if (false !== strpos($src, "<its host>")) {
+    $fails[] = 'a printed grant still names the master account as <its host>';
+}
+if (false !== strpos($src, 'Install/Update in the web UI')) {
+    $fails[] = 'a message still sends the admin to the web UI to build the views';
+}
+if (false === strpos($src, 'Then run this installer again. It builds the views')) {
+    $fails[] = 'the failed root probe does not tell the admin to run the installer again';
 }
 
 // 6. The function, run in bash.
@@ -126,7 +139,7 @@ if (false !== strpos($src, 'The storage account still reads ${DB_name} until')) 
 // The pre-deploy function, run in bash against a fake database client: it
 // must feed the CREATE DATABASE and the master grant to the root client.
 $funcs2 = '';
-foreach (['fogstorageNodeDbGrant', 'fogstorageNodeDbBeforeDeploy'] as $name) {
+foreach (['fogMasterDbAccount', 'fogstorageNodeDbGrant', 'fogstorageNodeDbBeforeDeploy'] as $name) {
     if (preg_match('#^' . $name . '\(\) \{.*?\n\}#ms', $src, $fm)) {
         $funcs2 .= $fm[0] . "\n";
     } else {
