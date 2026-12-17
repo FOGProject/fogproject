@@ -113,8 +113,10 @@ A stolen node can still:
 - learn the key of its own record and the push target logins.
 
 A node does not verify a menu item password or a Boot PIN: the hash tables
-(`bootPins`, `bootPinFailures`) have no view and `pmpHash` is empty, so a node
-refuses every password and PIN. The main server verifies them.
+(`bootPins`, `bootPinFailures`) have no view and `pmpHash` is empty. Every
+iPXE chain that carries a menu password (`param menupass<id>`), a login or a
+Boot PIN goes to the main server (`${boot-url}/service`), which verifies it,
+as the login chains already do (ADR 0062). The node never verifies them.
 
 A node that never calls `nodeCreds` (an old main server) keeps the old reads.
 On a first install the views do not exist when the grants run. The installer

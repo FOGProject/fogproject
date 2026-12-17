@@ -156,8 +156,70 @@ $tail = implode("\n", $mb->invoke(newNodeMenu()));
 $t->check('node: :bootlogin chains to the main server and :bootme stays on the node', false !== strpos($tail, ":bootlogin\n" . MAIN . ' ||')
     && false !== strpos($tail, ":bootme\n" . LOCAL . ' ||'));
 
+// A menu password is posted to the main server: the node cannot verify it.
+const MAIN_ADV = 'chain -ar ${boot-url}/service/ipxe/advanced.php';
+const LOCAL_ADV = 'chain -ar ' . NODE_URL . '/ipxe/advanced.php';
+$cp = new \ReflectionMethod(IpxeBootMenu::class, '_chainParams');
+$cp->setAccessible(true);
+$carried = newNodeMenu();
+$cr->setValue($carried, [5]);
+$out = implode("\n", $cp->invoke($carried));
+$t->check('node: _chainParams with a carried password chains to the main server', false !== strpos($out, MAIN) && false === strpos($out, NODE_URL) && false !== strpos($out, "param menupass5 \${mp5}"));
+$t->check('node: that chain also holds :bootlogin for an item script', false !== strpos($out, ":bootme\n:bootlogin\n" . MAIN));
+$out = implode("\n", $cp->invoke(newNodeMenu()));
+$t->check('node: _chainParams without a password stays on the node', false !== strpos($out, LOCAL) && false === strpos($out, 'bootlogin'));
+$out = implode("\n", $cp->invoke(newNodeMenu(), ['param menupass7 ${mp7}', 'param menuitem 3']));
+$t->check('node: a password line in the params chains to the main server', false !== strpos($out, MAIN));
+$out = implode("\n", $cp->invoke(newNodeMenu(), ['param menupass7 ${mp7}'], false));
+$t->check('node: a block with a password and no tail jumps to :bootlogin', false !== strpos($out, 'goto bootlogin') && false === strpos($out, 'goto bootme'));
+$out = implode("\n", $cp->invoke(newNodeMenu(), ['param menuAccess 1'], false));
+$t->check('node: a block without a password and no tail jumps to :bootme', false !== strpos($out, 'goto bootme') && false === strpos($out, 'bootlogin'));
+$passItem = "params\nparam mac0 \${net0/mac}\nparam menupass5 \${mp5}\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme";
+$ps = implode("\n", $sc->invoke(newNodeMenu(), item($passItem), '', [':fog.custom']));
+$t->check('node: an item script that posts a menu password goes to :bootlogin', false !== strpos($ps, 'goto bootlogin') && false === strpos($ps, 'goto bootme'));
+$cr->setValue($m, [5]);
+$ps = implode("\n", $sc->invoke($m, item($plainItem), '', [':fog.custom']));
+$t->check('node: an item run with a carried password goes to :bootlogin', false !== strpos($ps, 'goto bootlogin') && false === strpos($ps, 'goto bootme'));
+$cr->setValue($m, []);
+$al = renderMenuMethod('advLogin');
+$t->check('node: advLogin without a password stays on the node', false !== strpos($al, LOCAL_ADV) && false === strpos($al, MAIN_ADV));
+$adv = new \ReflectionMethod(IpxeBootMenu::class, 'advLogin');
+$ob = function ($menu) use ($adv) {
+    ob_start();
+    $adv->invoke($menu);
+    return (string)ob_get_clean();
+};
+$al = $ob($carried);
+$t->check('node: advLogin with a password chains advanced.php to the main server', false !== strpos($al, MAIN_ADV . '##params') && false === strpos($al, LOCAL_ADV));
+$mo = $sc; // _menuScript holds the numbered cases
+$row11 = (object)[
+    'id' => 11, 'name' => 'fog.advanced', 'description' => 'x', 'params' => '',
+    'args' => '', 'winpeID' => 0, 'submenu' => 0,
+];
+ob_start();
+$ret = $mo->invoke($carried, $row11, '', []);
+ob_end_clean();
+$c11 = implode("\n", (array)$ret);
+$t->check('node: menu item 11 with a password chains advanced.php to the main server', false !== strpos($c11, MAIN_ADV . '##params') && false === strpos($c11, LOCAL_ADV));
+ob_start();
+$ret = $mo->invoke(newNodeMenu(), $row11, '', []);
+ob_end_clean();
+$c11 = implode("\n", (array)$ret);
+$t->check('node: menu item 11 without a password stays on the node', false !== strpos($c11, LOCAL_ADV));
+// A boot PIN is posted to the main server: every chain with `param bootpin`.
+$t->check('every `param bootpin` chain ends in _bootChain(true)', 2 === substr_count($src0 = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
+
 // ---- the main server --------------------------------------------------------
 NodeWrites::useForTest(null, false);
+
+$out = implode("\n", $cp->invoke($carried));
+$t->check('main: _chainParams with a carried password stays local', false !== strpos($out, LOCAL) && false === strpos($out, 'bootlogin') && false === strpos($out, '${boot-url}'));
+$al = $ob($carried);
+$t->check('main: advLogin with a password stays local', false !== strpos($al, LOCAL_ADV . '##params') && false === strpos($al, MAIN_ADV));
+ob_start();
+$ret = $mo->invoke($carried, $row11, '', []);
+ob_end_clean();
+$t->check('main: menu item 11 with a password stays local', false !== strpos(implode("\n", (array)$ret), LOCAL_ADV . '##params'));
 
 $key = renderMenuMethod('keyreg');
 $t->check('main: the product key form is unchanged', false !== strpos($key, LOCAL) && false === strpos($key, '${boot-url}/service/ipxe/boot.php'));
@@ -193,6 +255,17 @@ $t->check('main, hook moved the web server: :bootlogin chains to ${boot-url}', f
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
 $t->check('the pin join, the pin deploy and the image list chain through _bootChain(true)', 3 === substr_count($src, '$this->_bootChain(true),'));
+
+// An empty log path is a no-op: PHP 8 throws ValueError from fopen('').
+$wl = new \ReflectionMethod(\FOG\Service\FOGService::class, 'wlog');
+$wl->setAccessible(true);
+$threw = false;
+try {
+    $wl->invoke(null, 'x', '');
+} catch (\Throwable $e) {
+    $threw = true;
+}
+$t->check('wlog with an empty path does nothing and does not throw', !$threw);
 
 NodeWrites::useForTest(null, null);
 $t->finish();
