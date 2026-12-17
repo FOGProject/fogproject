@@ -7,7 +7,9 @@ everything.
 
 - Capture and deploy Windows and Linux images, by unicast or multicast.
 - Register hosts from the boot menu, and keep a hardware inventory.
-- Push software packages (snapins) and printers through the FOG Client.
+- Manage enrolled computers with the [FOG Agent](https://github.com/FOGProject/fog-agent):
+  install software through Chocolatey or winget, run snapins (one-off scripts and
+  installers), add printers, rename hosts and join them to Active Directory.
 - Schedule tasks, wipe disks, and run memory and disk tests.
 - Spread images over storage nodes and sites.
 
