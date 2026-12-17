@@ -102,8 +102,15 @@ $world->menu = [
     12 => $menuRow(12, 'both.entry'),
     20 => $menuRow(20, 'open.submenu', 1),
     21 => $menuRow(21, 'staff.submenu', 1),
+    // An item inside each submenu: a submenu with nothing visible in it is
+    // not listed (#3052). 24 is an open submenu whose only item, 25, is
+    // limited to staff.
+    22 => $menuRow(22, 'open.child', 0, 20),
+    23 => $menuRow(23, 'staff.child', 0, 21),
+    24 => $menuRow(24, 'limitedinside.submenu', 1),
+    25 => $menuRow(25, 'limitedinside.child', 0, 24),
 ];
-$world->limits = [[11, 1], [12, 1], [12, 2], [21, 1]];
+$world->limits = [[11, 1], [12, 1], [12, 2], [21, 1], [25, 1]];
 
 $db->responder = function ($sql, $params) use ($db, $world) {
     $db->error = false;
@@ -255,6 +262,14 @@ foreach ([false => 'an unregistered host', true => 'a registered host'] as $know
     $t->check("$who on the primary network: an entry limited to two scopes is hidden", !$shows('both.entry', '203.0.113.5', $known));
 }
 $t->check('the order of what is left is kept', ['open.entry', 'both.entry', 'open.submenu'] === array_values(array_intersect($listed('10.9.9.40'), ['open.entry', 'both.entry', 'open.submenu'])));
+
+$t->check(
+    'a submenu whose only item is limited to staff is hidden outside staff, shown in staff',
+    !$shows('limitedinside.submenu', '203.0.113.5')
+    && !$shows('limitedinside.submenu', '10.9.9.40', true)
+    && $shows('limitedinside.submenu', '10.9.8.40')
+    && $shows('limitedinside.child', '10.9.8.40')
+);
 
 $world->limits = [];
 $reads = $world->limitReads;

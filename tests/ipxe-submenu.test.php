@@ -614,6 +614,9 @@ $t->check('default: an item hidden from this host falls back to fog.local',
 $subFirst = $rows;
 array_unshift($subFirst, ['id' => 160, 'name' => 'aaa.sub', 'submenu' => 1,
     'params' => '']);
+// An item inside it: a submenu with nothing visible in it is not listed (#3052).
+$subFirst[] = ['id' => 161, 'name' => 'aaa.item', 'parent' => 160,
+    'params' => 'exit'];
 $noLocal = $render([], $asDefault($subFirst, 101), [
     'dropItems' => ['fog.local'],
     'menuOrder' => ['aaa.sub' => 0],
@@ -662,6 +665,42 @@ $bare = $render([], $allSub, ['dropItems' => array_merge(
 $t->check('default: no plain item on the top menu means no countdown',
     false === strpos($bare, 'choose --default')
     && false !== strpos($bare, "\nchoose target && goto \${target}\n"));
+
+// A submenu with nothing visible inside is not listed and not opened (#3052).
+//   130 sub.empty (submenu, no items)
+//   131 sub.regonly (submenu)
+//     132 item.regonly (regMenu 0: shown to an unregistered host only)
+//   133 sub.outer (submenu) holding only 134 sub.inner (submenu, no items)
+$emptyRows = $rows;
+$emptyRows[] = ['id' => 130, 'name' => 'sub.empty', 'submenu' => 1];
+$emptyRows[] = ['id' => 131, 'name' => 'sub.regonly', 'submenu' => 1];
+$emptyRows[] = ['id' => 132, 'name' => 'item.regonly', 'parent' => 131,
+    'regMenu' => '0', 'params' => 'echo REGONLY_PARAMS'];
+$emptyRows[] = ['id' => 133, 'name' => 'sub.outer', 'submenu' => 1];
+$emptyRows[] = ['id' => 134, 'name' => 'sub.inner', 'parent' => 133,
+    'submenu' => 1];
+$registered = ['host' => ['id' => 1, 'name' => 'testhost']];
+$regTop = $itemsOf($render([], $emptyRows, $registered));
+$t->check('empty submenu: a registered host is not shown a submenu with '
+    . 'nothing visible in it, nor one that holds only empty submenus',
+    !array_intersect(['sub.empty', 'sub.regonly', 'sub.outer'], $regTop)
+    && in_array('sub.a', $regTop, true));
+foreach ([130, 133] as $emptyID) {
+    $t->check("empty submenu: a posted menuitem $emptyID is refused",
+        $refusal(
+            $render(['menuitem' => (string)$emptyID], $emptyRows, $registered),
+            'REGONLY_PARAMS'
+        ));
+}
+$unregTop = $itemsOf($render([], $emptyRows));
+$t->check('empty submenu: an unregistered host is shown the submenu that '
+    . 'holds an item it can see, and it opens',
+    in_array('sub.regonly', $unregTop, true)
+    && !in_array('sub.empty', $unregTop, true)
+    && !in_array('sub.outer', $unregTop, true)
+    && ['item.regonly', 'fog.back'] === $itemsOf(
+        $render(['menuitem' => '131'], $emptyRows)
+    ));
 
 // The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
 // above check menuItem() against the model's real cap only while the two
