@@ -2910,10 +2910,19 @@ updateDB() {
     if [[ $grantStatus -eq 0 ]]; then
         local nodeViews=""
         nodeViews=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log | tail -1)
-        if [[ -n $nodeViews && $nodeViews -gt 0 ]]; then
+        # A view that exists can still fail to read: a rebuild that failed
+        # after a step changed a column leaves the old view on a column that
+        # is gone. Read through every view (LIMIT 0 reads no row) before
+        # SELECT on ${DB_name} is taken away; a node then has nothing to read.
+        local viewReads="" viewName=""
+        while IFS= read -r viewName; do
+            [[ -n $viewName ]] && viewReads+="SELECT 1 FROM \`${DB_name}_node\`.\`${viewName}\` LIMIT 0 ;"$'\n'
+        done < <($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log)
+        if [[ -n $nodeViews && $nodeViews -gt 0 && -n $viewReads ]] \
+            && $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <<<"$viewReads" >>$error_log 2>&1; then
             nodeViewsReady=1
         else
-            echo "The views in ${DB_name}_node do not exist yet; SELECT on ${DB_name} stays" >>$error_log
+            echo "The views in ${DB_name}_node do not exist or do not answer; SELECT on ${DB_name} stays" >>$error_log
             nodeViewsNote=1
         fi
     fi
@@ -2948,7 +2957,7 @@ updateDB() {
     if [[ -n $nodeViewsNote ]]; then
         # Printed only when the view count above was 0: SELECT on ${DB_name}
         # was not revoked in this run.
-        echo "   * The views in ${DB_name}_node do not exist, so SELECT on ${DB_name} was not revoked"
+        echo "   * The views in ${DB_name}_node do not exist or do not answer, so SELECT on ${DB_name} was not revoked"
         # The schema deploy of the next run builds them: it rebuilds the views
         # also when the schema is current, and the grant above now holds.
         echo "     from 'fogstorage'@'%'. Run this installer again: it builds the views,"
