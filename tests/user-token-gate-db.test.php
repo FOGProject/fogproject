@@ -9,7 +9,7 @@
  *
  *  - the legacy token, UserManagement::userAPIPost(), through the real
  *    editPost() and handleEditPost();
- *  - the admin pane's issueAPITokenFor, FOGConfigurationPage::issueAPITokenForPost().
+ *  - the admin pane's issueAPITokenFor, ApiTokenManagement::issueAPITokenForPost().
  *
  * For each: a wider target is refused, an equal or narrower one is allowed, a
  * target that reaches a site the caller does not is refused, and (legacy
@@ -52,7 +52,7 @@ class UtgUserPage extends \FOG\Pages\UserManagement
     use EfdPageStub;
 }
 
-class UtgConfigPage extends \FOG\Pages\FOGConfigurationPage
+class UtgConfigPage extends \FOG\Pages\ApiTokenManagement
 {
     use EfdPageStub;
 }
@@ -267,7 +267,7 @@ function utgIssue($target)
         'newtokenscopes' => [],
         'newtokenexpires' => ''
     ];
-    efdRequest('about', '', $post);
+    efdRequest('apitokens', '', $post);
     $page = new UtgConfigPage();
     try {
         $page->issueAPITokenForPost();

@@ -63,7 +63,7 @@ abstract class FOGPage extends FOGBase
      * Core menu nodes that render at the top of the sidebar's Resources
      * section instead of under a heading of the main menu.
      */
-    const RESOURCE_NODES = ['apidocs'];
+    const RESOURCE_NODES = ['license'];
     /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
@@ -735,6 +735,26 @@ abstract class FOGPage extends FOGBase
                 _('API Documentation'),
                 'fas fa-code'
             ],
+            // API Tokens and Webhooks moved out of FOG Configuration into
+            // nodes of their own, and sit with API Documentation in the API
+            // group (_menuGroups()). The nodes are plural: a node named
+            // after its registry node would resolve a generic manager (see
+            // ApiTokenManagement). Authorization::NODE_ALIASES maps each
+            // onto the permission node the old about&sub= URL used.
+            'apitokens' => [
+                _('API Tokens'),
+                'fas fa-key'
+            ],
+            'webhooks' => [
+                _('Webhooks'),
+                'fas fa-satellite-dish'
+            ],
+            // Moved out of FOG Configuration into the Resources section.
+            // NODE_ALIASES maps `license` onto the same gate as `about`.
+            'license' => [
+                _('License'),
+                'fas fa-scale-balanced'
+            ],
             'report' => [
                 _('Reports'),
                 'fas fa-file-lines'
@@ -904,7 +924,7 @@ abstract class FOGPage extends FOGBase
          * See ADR 0034.
          */
 
-        // API Documentation heads the Resources section, beside the external
+        // The License page heads the Resources section, beside the external
         // links, so it leaves the sections here. Taken out after the
         // permission filter, so it renders only for a user who may open it.
         $resourceMenu = array_intersect_key($menu, array_flip(self::RESOURCE_NODES));
@@ -1066,7 +1086,8 @@ abstract class FOGPage extends FOGBase
             [
                 'label' => _('Administration'),
                 'nodes' => [
-                    'about', 'user', 'usergroup', 'role', 'site', 'plugin',
+                    'about', 'apidocs', 'apitokens', 'webhooks', 'user',
+                    'usergroup', 'role', 'site', 'plugin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
@@ -1102,6 +1123,16 @@ abstract class FOGPage extends FOGBase
                 'title'    => _('Logging'),
                 'icon'     => 'fas fa-scroll',
                 'children' => ['activity', 'audit', 'logviewer', 'agentactivity'],
+            ],
+            // The three ways in to the REST API: the reference, the
+            // credentials that call it and the endpoints it calls out to.
+            // They sit in Administration, in this order, and each shows on
+            // its own permission, so the group label shows when any child
+            // does.
+            'api' => [
+                'title'    => _('API'),
+                'icon'     => 'fas fa-plug',
+                'children' => ['apidocs', 'apitokens', 'webhooks'],
             ],
         ];
     }
@@ -1562,12 +1593,19 @@ abstract class FOGPage extends FOGBase
                 // Apidocss" and "Create New Apidocs" -- two subs that do not
                 // exist, on a node with nothing to list or create.
             case 'apidocs':
+                // License, API Tokens and Webhooks left the about list for
+                // nodes of their own. Each is one page: an unlisted node
+                // would take the default list/add pair above, which is
+                // wrong for a page and, for the two aliased onto a registry
+                // node that has create, a link to a form that is not theirs.
+            case 'license':
+            case 'apitokens':
+            case 'webhooks':
                 $menu = [];
                 break;
             case 'about':
                 $menu = [
                     'home' => _('Home'),
-                    'license' => _('License'),
                     'kernel' => _('Kernel Update'),
                     'initrd' => _('Initrd Update'),
                     // Sits beside the two things it acts on: Secure Boot
@@ -1583,20 +1621,6 @@ abstract class FOGPage extends FOGBase
                     'certificates' => _('Certificates'),
                     'pxemenu' => _('iPXE Menu Configuration'),
                     'maclist' => _('MAC Address List'),
-                    // Beside FOG Settings, which is where the server-wide
-                    // fog-api-token lives -- so both halves of API
-                    // credentials are found in one place.
-                    //
-                    // Here as well as in SubMenuData::subMenu() for the
-                    // reason spelled out against secureBoot above: that hook
-                    // carries the same 'about' list and never runs, so an
-                    // entry added only there is invisible. Both copies are
-                    // kept in step so the dead one does not become a
-                    // different menu that somebody later revives.
-                    'apitokens' => _('API Tokens'),
-                    // Outbound webhooks (ADR 0051). In SubMenuData::subMenu()
-                    // too, for the reason above.
-                    'webhooks' => _('Webhooks'),
                     'bootpins' => _('Boot PINs'),
                     // Deleted iPXE menu items, which can be restored (#2445).
                     // In SubMenuData::subMenu() too, for the reason above.
@@ -2200,6 +2224,66 @@ abstract class FOGPage extends FOGBase
     {
         header('Content-type: application/json');
         $this->jsonSend($code, json_encode($payload));
+    }
+    /**
+     * Refuses a GET on an endpoint that only acts on POST.
+     *
+     * These exist because of how FOGPageManager::render() dispatches, and
+     * that mechanism is worth stating once rather than being rediscovered:
+     *
+     *     if (!method_exists($class, $method)) { $method = 'index'; }
+     *     ...
+     *     if (self::$post && method_exists($class, $method.'Post')) { ... }
+     *
+     * The BASE method is looked up FIRST. A sub implemented only as
+     * fooPost() never gets as far as the second test -- $method has already
+     * been rewritten to 'index' -- so the request renders the node's
+     * default page instead. The endpoint then answers HTTP 200 with that
+     * page and jQuery hands $.notifyFromAPI a string: no token, no error, a
+     * toast that says nothing. Nothing is logged, because as far as FOG is
+     * concerned the request succeeded.
+     *
+     * issueAPITokenFor, cacheFlush and cacheRefresh were all shipped that
+     * way. So the base methods exist to be FOUND, and refuse the verb they
+     * were never meant to serve rather than silently doing the POST's work
+     * on a GET.
+     *
+     * Hoisted here from FOGConfigurationPage because the API token and
+     * webhook pages left it. Named _postOnlyRefusal(), not _postOnly():
+     * ImageManagement has its own private _postOnly($title), and a protected
+     * parent method of that name is a fatal error in the child.
+     *
+     * @return void
+     */
+    protected function _postOnlyRefusal()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('API Token Failed')
+            ]
+        );
+    }
+    /**
+     * The posted remitems[] as integers.
+     *
+     * Read through filter_input_array() with FILTER_REQUIRE_ARRAY, the way
+     * FOGPage::deletemulti() reads the same field, and not from $_POST. A
+     * missing or malformed field is an empty list.
+     *
+     * Hoisted here from FOGConfigurationPage, with _postOnlyRefusal().
+     *
+     * @return array
+     */
+    protected static function postedRemItems()
+    {
+        $posted = filter_input_array(
+            INPUT_POST,
+            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        return array_map('intval', (array)($posted['remitems'] ?? []));
     }
     /**
      * Makes a button element for us.

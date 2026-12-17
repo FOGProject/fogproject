@@ -4,8 +4,8 @@
   //
   // Driven by registerTable() -- the same initializer every list page uses
   // -- rather than registerListPage(), which hardwires its ajax url to
-  // '?node=' + Common.node + '&sub=list'. This grid lives at node=about,
-  // sub=apitokens and its rows come from sub=apitokenlist, so it wires the
+  // '?node=' + Common.node + '&sub=list'. This grid lives at node=apitokens
+  // and its rows come from sub=apitokenlist, so it wires the
   // three buttons itself and reuses $.deleteSelected for the fourth.
   //
   // CLIENT-SIDE (no serverSide flag): the endpoint returns every visible
@@ -44,7 +44,7 @@
       }
     },
     ajax: {
-      url: '../management/index.php?node=about&sub=apitokenlist',
+      url: '../management/index.php?node=' + Common.node + '&sub=apitokenlist',
       type: 'post'
     },
     // DataTables writes cell data as HTML, and apitokenlist sends these
@@ -112,7 +112,7 @@
     disableButtons(true);
     $.apiCall(
       'post',
-      '../management/index.php?node=about&sub=apitokenenable',
+      '../management/index.php?node=' + Common.node + '&sub=apitokenenable',
       {remitems: ids, enabled: enabled ? 1 : 0},
       function(err) {
         // Redrawn either way: on success the badges are stale, and on
@@ -140,11 +140,12 @@
         disableButtons(false);
       }
     }, {
-      node: 'about',
-      url: '../management/index.php?node=about&sub=apitokendelete',
+      node: Common.node,
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=apitokendelete',
       // Named modal and explicit noun rather than the page-wide #deleteModal
-      // and Common.node -- which here is 'about', so the confirm button read
-      // "Delete 1 abouts".
+      // and Common.node -- which here is 'apitokens', so the confirm button
+      // would read "Delete 1 apitokenss".
       modal: '#apitokenDeleteModal',
       confirmSel: '#confirmAPITokenDelete',
       noun: 'API token'
@@ -196,7 +197,7 @@
     confirmIssue.prop('disabled', true);
     $.apiCall(
       'post',
-      '../management/index.php?node=about&sub=issueAPITokenFor',
+      '../management/index.php?node=' + Common.node + '&sub=issueAPITokenFor',
       {
         issuefor: forUser,
         newtokenname: name,

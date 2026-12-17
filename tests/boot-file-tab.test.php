@@ -71,7 +71,7 @@ foreach ($subs as $sub) {
     $t->check(
         $sub . ' has a dispatch anchor that refuses a GET',
         1 === preg_match(
-            '/function ' . $sub . '\(\)\s*\{\s*\$this->_postOnly\(\);/',
+            '/function ' . $sub . '\(\)\s*\{\s*\$this->_postOnlyRefusal\(\);/',
             $page
         )
     );

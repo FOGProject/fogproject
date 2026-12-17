@@ -94,7 +94,18 @@ class Authorization extends FOGBase
         // pages in the sidebar changes nobody's access. A permission node of
         // its own would be a new grantable permission, which is an access
         // decision and not part of a move.
-        'network' => 'settings'
+        'network' => 'settings',
+        // The license page moved from the About page into the sidebar's
+        // Resources section. Same reasoning as the log viewer: it maps onto
+        // the SAME gate `about` does, so the move changes nobody's access.
+        'license' => 'settings',
+        // API Tokens and Webhooks moved out of the About page into nodes of
+        // their own, in the sidebar's API group. They map onto the
+        // permission nodes their old URLs resolved to through
+        // GLOBAL_SUB_OVERRIDES. The page nodes are plural so that FOGPage's
+        // ucfirst(node).'Manager' never finds APITokenManager.
+        'apitokens' => 'apitoken',
+        'webhooks' => 'webhook'
     ];
     /**
      * Report class => registry node (or full permission), for reports whose
@@ -485,10 +496,10 @@ class Authorization extends FOGBase
     const GLOBAL_SUB_OVERRIDES = [
         'kernelfetch' => 'settings.edit',
         'initrdfetch' => 'settings.edit',
-        // The API token pane lives under FOG Configuration for where an
-        // administrator looks, not for who may see it: it is gated on
-        // apitoken.*, not on that node's own permission. Overridden here
-        // rather than by moving the page, because the alternative is
+        // The API token pane is gated on apitoken.*, not on the permission of
+        // the About node it used to sit under (it is now the `apitokens`
+        // node; the old about&sub= URL redirects to it). Overridden here
+        // rather than by a node of its own, because the alternative is
         // settings.edit deciding who can read a census of every credential
         // on the server -- and SIX page nodes already map onto that one
         // permission.
@@ -502,10 +513,10 @@ class Authorization extends FOGBase
         'apitokenenable' => 'apitoken.edit',
         'apitokendelete' => 'apitoken.delete',
         'issueapitokenfor' => 'apitoken.create',
-        // The Webhooks pane lives under the About page for where an
-        // administrator looks, not for who may see it: it is gated on
-        // webhook.*, not on settings. Each sub is its own permission so one
-        // POST endpoint never decides internally which grant it needs.
+        // The Webhooks pane (now the `webhooks` node, formerly under the
+        // About page) is gated on webhook.*, not on settings. Each sub is
+        // its own permission so one POST endpoint never decides internally
+        // which grant it needs.
         // Rotate, test and redeliver change or use the signing secret or
         // send a request from the server, so they need edit.
         'webhooks' => 'webhook.view',
@@ -1183,7 +1194,7 @@ class Authorization extends FOGBase
             // grant for both would price them the same.
             //
             // create is issuing on behalf of another user -- see
-            // FOGConfigurationPage::apitokens(), which hands the plaintext
+            // ApiTokenManagement::index(), which hands the plaintext
             // to the issuer rather than the owner, which is why it is not
             // folded into edit.
             'apitoken' => ['view', 'create', 'edit', 'delete'],

@@ -24,8 +24,6 @@ use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\Mysqldump;
 use FOG\Exception\UploadException;
-use FOG\Exception\WebhookProblem;
-use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\OAuthClient;
@@ -34,20 +32,16 @@ use FOG\Items\Role;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\User;
-use FOG\Managers\APITokenManager;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
-use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
-use FOG\Util\TokenIssueForm;
-use FOG\Webhook\Endpoints;
 
 /**
  * The FOG Configuration Page display.
@@ -182,64 +176,6 @@ class FOGConfigurationPage extends FOGPage
 
         // End Main Grouping
         echo '</div>';
-    }
-    /**
-     * Display the fog license information
-     *
-     * @return void
-     */
-    public function license()
-    {
-        $this->title = _('GNU General Public License');
-
-        $lang = '';
-        switch (self::$locale) {
-            case 'de':
-                $lang = 'de_DE';
-                break;
-            case 'en':
-                $lang = 'en_US';
-                break;
-            case 'es':
-                $lang = 'es_ES';
-                break;
-            case 'fr':
-                $lang = 'fr_FR';
-                break;
-            case 'it':
-                $lang = 'it_IT';
-                break;
-                // eu and ja shipped catalogs without a case here, so their
-                // license page fell back to English.
-            case 'eu':
-                $lang = 'eu_ES';
-                break;
-            case 'ja':
-                $lang = 'ja_JP';
-                break;
-            case 'pl':
-                $lang = 'pl_PL';
-                break;
-            case 'pt':
-                $lang = 'pt_BR';
-                break;
-            case 'zh':
-                $lang = 'zh_CN';
-                break;
-            default:
-                $lang = 'en_US';
-        }
-        $file = BASEPATH . 'management/languages/'
-            . $lang
-            . '.UTF-8/gpl-3.0.txt';
-        $contents = nl2br(
-            file_get_contents($file)
-        );
-        echo $this->_box(
-            $this->title,
-            $contents,
-            ['id' => 'license']
-        );
     }
     /**
      * Show the kernel update page.
@@ -2647,31 +2583,31 @@ class FOGConfigurationPage extends FOGPage
      * @return array setting key => label
      */
     /**
-     * Dispatch anchor for sub=bootfilekeep. See _postOnly().
+     * Dispatch anchor for sub=bootfilekeep. See _postOnlyRefusal().
      *
      * @return void
      */
     public function bootfilekeep()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
-     * Dispatch anchor for sub=bootfiledefault. See _postOnly().
+     * Dispatch anchor for sub=bootfiledefault. See _postOnlyRefusal().
      *
      * @return void
      */
     public function bootfiledefault()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
-     * Dispatch anchor for sub=bootfiledelete. See _postOnly().
+     * Dispatch anchor for sub=bootfiledelete. See _postOnlyRefusal().
      *
      * @return void
      */
     public function bootfiledelete()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
      * Resolves a posted filename to a real file in the boot directory.
@@ -3790,685 +3726,6 @@ class FOGConfigurationPage extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
-     * The estate-wide API token inventory.
-     *
-     * The per-user API tab answers "what does this user have". This answers
-     * the question that actually drives revocation: "what credentials exist
-     * on this server, and which has nothing touched in months". Without it
-     * that is only answerable by opening every user in turn, which is why
-     * atLastUsed was worth recording in the first place.
-     *
-     * Sits under FOG Configuration because the server-wide fog-api-token
-     * already lives there, so it is where an administrator already goes for
-     * API credentials.
-     *
-     * WHAT IT CANNOT DO, because people will ask: show a token. The table
-     * holds hashes. This is inventory and revocation, never recovery.
-     *
-     * @return void
-     */
-    /**
-     * The estate-wide API token inventory.
-     *
-     * The per-user API tab answers "what does this user have". This answers
-     * the question that actually drives revocation: "what credentials exist
-     * on this server, and which has nothing touched in months". Without it
-     * that is only answerable by opening every user in turn, which is why
-     * atLastUsed was worth recording in the first place.
-     *
-     * Sits under FOG Configuration because the server-wide fog-api-token
-     * already lives there, so it is where an administrator already goes for
-     * API credentials.
-     *
-     * A REAL GRID, not a hand-built table. The first cut of this rendered
-     * its own <table> with no sorting, no search and no paging, which is
-     * not what any other list in FOG looks like and stops being usable at
-     * about thirty rows. It now goes through process() like every other
-     * list page, so selection, the delete/enable bulk actions and the
-     * Refresh button are the shared ones rather than a second
-     * implementation of them.
-     *
-     * It is fed by ajax (apitokenlistPost) rather than rendered inline,
-     * because registerTable()'s standard Refresh button calls
-     * dt.ajax.reload() -- a DOM-sourced table would render fine and then
-     * throw on the button every other list page has.
-     *
-     * CLIENT-SIDE processing, unlike the top-level lists. Those are
-     * serverSide because a host list is tens of thousands of rows; the
-     * number of API tokens on a server is bounded by how many people have
-     * clicked Issue, so paginating it on the server would be a second copy
-     * of DataTables' search and order logic bought for nothing.
-     *
-     * WHAT IT CANNOT DO, because people will ask: show a token. The table
-     * holds hashes. This is inventory and revocation, never recovery.
-     *
-     * @return void
-     */
-    public function apitokens()
-    {
-        $this->title = _('API Tokens');
-
-        if (!Authorization::can('apitoken.view')) {
-            echo $this->_box(
-                _('API Tokens'),
-                '<p>' . _('You do not have permission to view API tokens.')
-                . '</p>',
-                ['color' => 'warning']
-            );
-            return;
-        }
-
-        $mayEdit = Authorization::can('apitoken.edit');
-        $mayDelete = Authorization::can('apitoken.delete');
-        $mayCreate = Authorization::can('apitoken.create');
-
-        $this->headerData = [
-            _('User'),
-            _('Name'),
-            _('Created'),
-            _('Created By'),
-            _('Last Used'),
-            _('Scope'),
-            _('Expires'),
-            _('Enabled')
-        ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            ['width' => 22]
-        ];
-
-        // Destructive left, commit right, one primary and it is the
-        // rightmost -- the house rule. Enable/Disable are a genuinely
-        // different operation from Issue rather than a lesser version of
-        // it, but they are still not the card's commit action, so they sit
-        // to its left as secondaries.
-        $buttons = '';
-        if ($mayDelete) {
-            $buttons .= self::makeButton(
-                'deleteSelected',
-                _('Delete selected'),
-                'btn btn-danger float-start'
-            );
-        }
-        $buttons .= '<div class="btn-group float-end">';
-        if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'apitokenDisable',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'apitokenEnable',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
-        }
-        if ($mayCreate) {
-            $buttons .= self::makeButton(
-                'issuetoken',
-                _('Issue Token'),
-                'btn btn-primary'
-            );
-        }
-        $buttons .= '</div>';
-
-        $modals = '';
-        if ($mayDelete) {
-            // The confirm dialog $.deleteSelected opens before every delete.
-            // process() builds this for a page whose sub is 'list' and this
-            // pane's is not, so without it $.confirmDelete calls
-            // modal('show') on an empty jQuery set: nothing opens, nothing
-            // is deleted, nothing is logged, and the button looks broken.
-            // Named for this grid rather than reusing 'deleteModal', so the
-            // pane never depends on being the only deletable thing on its
-            // page -- the assumption that broke the same card on the user
-            // edit page, where the account's own delete modal already holds
-            // that id.
-            $modals .= self::makeModal(
-                'apitokenDeleteModal',
-                _('Confirm delete'),
-                '<p>' . _('This cannot be undone.') . '</p>',
-                self::makeButton(
-                    'closeAPITokenDeleteModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmAPITokenDelete',
-                    // One msgid: $.confirmDelete() fills {0} with the count
-                    // and {node} with the noun.
-                    _('Delete {0} {node}'),
-                    'btn btn-outline-secondary float-end'
-                ),
-                '',
-                'danger'
-            );
-        }
-        if ($mayCreate) {
-            $issueBody = '<p>'
-                . _('For service accounts and unattended integrations. The '
-                    . 'token acts with that user\'s roles, and the audit log '
-                    . 'records that you issued it for them.')
-                . '</p>';
-            $issueBody .= '<div class="row mb-3">';
-            $issueBody .= self::makeLabel(
-                'col-sm-3 col-form-label',
-                'issuefor',
-                _('User')
-            );
-            $issueBody .= '<div class="col-sm-9">'
-                . (new UserManager())
-                    ->buildSelectBox('', 'issuefor', 'name')
-                . '</div>';
-            $issueBody .= '</div>';
-            $issueBody .= '<div class="row mb-3">';
-            $issueBody .= self::makeLabel(
-                'col-sm-3 col-form-label',
-                'newtokenname',
-                _('Name')
-                . '<br/>('
-                . _('what this token is for')
-                . ')'
-            );
-            $issueBody .= '<div class="col-sm-9">'
-                . self::makeInput(
-                    'form-control',
-                    'newtokenname',
-                    _('e.g. nightly inventory script'),
-                    'text',
-                    'newtokenname',
-                    '',
-                    true,
-                    false,
-                    1,
-                    255
-                )
-                . '</div>';
-            $issueBody .= '</div>';
-            // Access mode, the Custom permission list and the expiry date.
-            $issueBody .= TokenIssueForm::fields(
-                null,
-                (int)self::$FOGUser->get('id')
-            );
-
-            $modals .= self::makeModal(
-                'issueTokenModal',
-                _('Issue a token on behalf of a user'),
-                $issueBody,
-                self::makeButton(
-                    'closeIssueModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmIssueToken',
-                    _('Issue Token'),
-                    'btn btn-primary float-end'
-                ),
-                '',
-                'primary',
-                'modal-xl'
-            );
-
-            // The plaintext lands here and nowhere else. Its own modal
-            // rather than an alert on the page because it has to be
-            // DISMISSED: closing it is the moment the grid reloads, and a
-            // banner nobody closes leaves a credential on screen behind
-            // whatever the administrator does next.
-            $freshBody = '<p>'
-                . _('This is the only time it will be shown. Hand it to the '
-                    . 'person or service it was issued for &mdash; you are '
-                    . 'seeing a credential that belongs to another account.')
-                . '</p>'
-                . '<input type="text" class="form-control" readonly '
-                . 'id="fresh-token-value"/>';
-            $modals .= self::makeModal(
-                'freshTokenModal',
-                _('Copy this token now'),
-                $freshBody,
-                self::makeButton(
-                    'closeFreshToken',
-                    _('Done'),
-                    'btn btn-primary float-end',
-                    'data-bs-dismiss="modal"'
-                ),
-                '',
-                'success'
-            );
-        }
-
-        echo $this->_box(
-            _('API Tokens'),
-            '<p>'
-            . _('Every API token on this server. Tokens are stored hashed '
-                . '&mdash; a token cannot be shown again after it is issued, '
-                . 'so this page can revoke one but never recover it.')
-            . '</p>'
-            . $this->process(
-                12,
-                'dataTable',
-                $buttons,
-                'display table table-bordered table-striped'
-            ),
-            ['footer' => $modals]
-        );
-    }
-    /**
-     * Refuses a GET on an endpoint that only acts on POST.
-     *
-     * These exist because of how FOGPageManager::render() dispatches, and
-     * that mechanism is worth stating once rather than being rediscovered:
-     *
-     *     if (!method_exists($class, $method)) { $method = 'index'; }
-     *     ...
-     *     if (self::$post && method_exists($class, $method.'Post')) { ... }
-     *
-     * The BASE method is looked up FIRST. A sub implemented only as
-     * fooPost() never gets as far as the second test -- $method has already
-     * been rewritten to 'index' -- so the request renders the node's
-     * default page instead. On this node that is version(), so the endpoint
-     * answers HTTP 200 with the FOG Version Information card and jQuery
-     * hands $.notifyFromAPI a string: no token, no error, a toast that says
-     * nothing. Nothing is logged, because as far as FOG is concerned the
-     * request succeeded.
-     *
-     * issueAPITokenFor, cacheFlush and cacheRefresh were all shipped that
-     * way. So the base methods below exist to be FOUND, and refuse the verb
-     * they were never meant to serve rather than silently doing the POST's
-     * work on a GET.
-     *
-     * @return void
-     */
-    private function _postOnly()
-    {
-        header('Content-type: application/json');
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
-            [
-                'error' => _('This endpoint only accepts POST.'),
-                'title' => _('API Token Failed')
-            ]
-        );
-    }
-    /**
-     * Dispatch anchor for sub=apitokenlist. See _postOnly().
-     *
-     * This one DOES the work rather than refusing, because it is a read:
-     * the grid asks for it over POST only because DataTables is configured
-     * that way, and answering the same question on a GET is correct.
-     *
-     * @return void
-     */
-    public function apitokenlist()
-    {
-        $this->apitokenlistPost();
-    }
-    /**
-     * Dispatch anchor for sub=apitokendelete. See _postOnly().
-     *
-     * @return void
-     */
-    public function apitokendelete()
-    {
-        $this->_postOnly();
-    }
-    /**
-     * Dispatch anchor for sub=apitokenenable. See _postOnly().
-     *
-     * @return void
-     */
-    public function apitokenenable()
-    {
-        $this->_postOnly();
-    }
-    /**
-     * Dispatch anchor for sub=issueAPITokenFor. See _postOnly().
-     *
-     * Without this the pane's Issue Token button has never worked: the
-     * request returned the version page, so the JS saw no data.token and
-     * returned quietly, and the modal simply did nothing.
-     *
-     * @return void
-     */
-    public function issueAPITokenFor()
-    {
-        $this->_postOnly();
-    }
-    /**
-     * The grid's rows, as DataTables JSON.
-     *
-     * Not Route::listem(). APIToken is deliberately absent from
-     * Route::$validClasses -- a token-management REST surface would let one
-     * API credential mint another -- so the REST layer cannot answer this
-     * and should not be taught to. The manager's own scoped query answers
-     * it instead, which is the same reason it holds direct SQL.
-     *
-     * @return void
-     */
-    public function apitokenlistPost()
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-
-        $uid = (int)self::$FOGUser->get('id');
-        $rows = [];
-        foreach (
-            (new APITokenManager())->visibleTo($uid) as $token
-        ) {
-            $rows[] = [
-                'id' => $token['id'],
-                'userName' => $token['userName'],
-                'name' => $token['name'],
-                'createdTime' => $token['createdTime'],
-                'createdBy' => $token['createdBy'],
-                // "Never" is a different fact from "used at the epoch", and
-                // the column exists precisely to tell them apart -- so an
-                // empty value is spelled out rather than left as a blank
-                // cell the reader has to interpret.
-                'lastUsed' => '' === $token['lastUsed']
-                    ? _('Never')
-                    : $token['lastUsed'],
-                // 'scopes' is null for a full-access token, else the list;
-                // 'expires' is "Never" or a date in the display zone.
-                'enabled' => $token['enabled'] ? 1 : 0,
-                // A token an OAuth client's secret was exchanged for: the
-                // grid marks it, and the server refuses to enable it.
-                'oauth' => $token['clientID'] > 0 ? 1 : 0
-            ] + TokenIssueForm::gridFields($token);
-        }
-
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(
-                [
-                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
-                    'recordsTotal' => count($rows),
-                    'recordsFiltered' => count($rows),
-                    'data' => $rows
-                ]
-            )
-        );
-    }
-    /**
-     * The posted remitems[] as integers.
-     *
-     * Read through filter_input_array() with FILTER_REQUIRE_ARRAY, the way
-     * FOGPage::deletemulti() reads the same field, and not from $_POST. A
-     * missing or malformed field is an empty list.
-     *
-     * @return array
-     */
-    private static function _postedRemItems()
-    {
-        $posted = filter_input_array(
-            INPUT_POST,
-            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
-        );
-        return array_map('intval', (array)($posted['remitems'] ?? []));
-    }
-    /**
-     * Revokes every selected token.
-     *
-     * Shaped as remitems[] so the shared $.deleteSelected can drive it --
-     * the same helper, the same re-auth prompt and the same table redraw
-     * every other list page gets, rather than a second delete path that
-     * would have to grow those separately.
-     *
-     * Every id is resolved through visibleToken(), never loaded directly:
-     * the ids arrive from a form, and a scoped administrator must not be
-     * able to revoke a credential belonging to a user they cannot see just
-     * by posting its number.
-     *
-     * @return void
-     */
-    public function apitokendeletePost()
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-
-        if (Authorization::refuses('apitoken.delete')) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                [
-                    'error' => _('You do not have permission to revoke API '
-                        . 'tokens.'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        // null owner: spanning users is this pane's whole job. The
-        // per-user tab passes its own id here instead.
-        $deleted = (new APITokenManager())->revokeMany(
-            self::_postedRemItems(),
-            (int)self::$FOGUser->get('id')
-        );
-
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            [
-                'msg' => sprintf(
-                    _('%d token(s) revoked.'),
-                    $deleted
-                ),
-                'title' => _('API Tokens Revoked')
-            ]
-        );
-    }
-    /**
-     * Enables or disables every selected token.
-     *
-     * One endpoint for both directions rather than two, because the only
-     * difference is the value written and setEnabled() already decides
-     * whether anything changed -- two endpoints would be two copies of the
-     * scope resolution above it.
-     *
-     * @return void
-     */
-    public function apitokenenablePost()
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-
-        if (Authorization::refuses('apitoken.edit')) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                [
-                    'error' => _('You do not have permission to change API '
-                        . 'tokens.'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        $enabled = (int)filter_input(INPUT_POST, 'enabled') === 1;
-        $changed = (new APITokenManager())->setEnabledMany(
-            self::_postedRemItems(),
-            $enabled,
-            (int)self::$FOGUser->get('id')
-        );
-
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            [
-                'msg' => sprintf(
-                    $enabled
-                        ? _('%d token(s) enabled.')
-                        : _('%d token(s) disabled.'),
-                    $changed
-                ),
-                'title' => _('API Tokens Updated')
-            ]
-        );
-    }
-    /**
-     * Issues a token on behalf of another user and returns it once.
-     *
-     * Its own permission (apitoken.create) rather than part of edit,
-     * because this is the one action here that produces a plaintext
-     * credential and hands it to somebody who is not its owner. The audit
-     * row generate() writes carries the owner as subject and the issuer as
-     * createdBy, so that asymmetry is legible afterward.
-     *
-     * @return void
-     */
-    public function issueAPITokenForPost()
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-
-        if (Authorization::refuses('apitoken.create')) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                [
-                    'error' => _('You do not have permission to issue API '
-                        . 'tokens.'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        $forUserID = (int)filter_input(INPUT_POST, 'issuefor');
-        $name = trim((string)filter_input(INPUT_POST, 'newtokenname'));
-
-        // Required, and required on the SERVER rather than only by the
-        // form's required attribute. A nameless token is the one nobody
-        // can ever revoke with confidence: the whole point of the last-used
-        // column is deciding what to delete, and "(no name), never used" is
-        // not a decision anybody will act on.
-        if ('' === $name) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                [
-                    'error' => _('Give the token a name saying what it is for.'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        // The target must be in scope. Without this a scoped administrator
-        // could mint a working credential for an account they are not
-        // allowed to see, which is a privilege escalation dressed up as a
-        // convenience feature.
-        $user = new User($forUserID);
-        $inScope = (new APITokenManager())
-            ->userInScope($forUserID, (int)self::$FOGUser->get('id'));
-
-        if (!$user->isValid() || !$inScope) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                [
-                    'error' => _('No such user.'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        // A token for ANOTHER user is a credential for them, so their
-        // permissions and sites must be inside the issuer's: the two subset
-        // checks of the impersonation gate (TokenIssueForm::subsetDenial()).
-        // #2737 caps the token's permissions in generate(), but nothing caps
-        // the target's site scope, and this refuses before a row is made.
-        // generate() checks it too, as the backstop.
-        $denial = TokenIssueForm::subsetDenial(
-            (int)self::$FOGUser->get('id'),
-            $forUserID,
-            Audit::TOKEN_ISSUED,
-            (string)$user->get('name')
-        );
-        if ('' !== $denial) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                [
-                    'error' => $denial,
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        // Access mode, permission list and expiry. A refusal here is the
-        // administrator's input, so it is a 400 and not a server fault.
-        $access = TokenIssueForm::fromPost(
-            $forUserID,
-            (int)self::$FOGUser->get('id')
-        );
-        if (isset($access['error'])) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                [
-                    'error' => $access['error'],
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        // The acting user is the issuer: generate() holds a token issued for
-        // someone else to what the issuer holds (#2737).
-        $token = APIToken::generate(
-            $forUserID,
-            $name,
-            $access['scopes'],
-            $access['expires'],
-            (int)self::$FOGUser->get('id')
-        );
-        $refusal = TokenIssueForm::refusal($token);
-        if (null !== $refusal) {
-            // The backstop of generate() is a 403, the other refusals a 400.
-            $this->_jsonExit(
-                TokenIssueForm::refusalCode($token),
-                [
-                    'error' => $refusal,
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-        if (APIToken::DUPLICATE_NAME === $token) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                [
-                    'error' => sprintf(
-                        _('%s already has a token called "%s". Names have to '
-                            . 'be unique per user so a token can be told '
-                            . 'apart from its neighbors when it comes time '
-                            . 'to revoke one.'),
-                        $user->get('name'),
-                        $name
-                    ),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-        if (false === $token) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                [
-                    'error' => _('Could not issue the token!'),
-                    'title' => _('API Token Failed')
-                ]
-            );
-        }
-
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_CREATED,
-            [
-                'msg' => sprintf(
-                    _('API token issued for %s.'),
-                    $user->get('name')
-                ),
-                'title' => _('API Token Created'),
-                'token' => $token
-            ]
-        );
-    }
-    /**
      * Network Services, which now lives at its own node.
      *
      * The Network pages moved out of FOG Configuration into the Network
@@ -4612,7 +3869,7 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * Dispatch anchor for sub=recentlydeletedlist. See _postOnly().
+     * Dispatch anchor for sub=recentlydeletedlist. See _postOnlyRefusal().
      *
      * A read, so it answers a GET with the same rows.
      *
@@ -4623,7 +3880,7 @@ class FOGConfigurationPage extends FOGPage
         $this->recentlydeletedlistPost();
     }
     /**
-     * Dispatch anchor for sub=recentlydeletedrestore. See _postOnly().
+     * Dispatch anchor for sub=recentlydeletedrestore. See _postOnlyRefusal().
      *
      * @return void
      */
@@ -4639,7 +3896,7 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * Dispatch anchor for sub=recentlydeletedpurge. See _postOnly().
+     * Dispatch anchor for sub=recentlydeletedpurge. See _postOnlyRefusal().
      *
      * @return void
      */
@@ -4737,7 +3994,7 @@ class FOGConfigurationPage extends FOGPage
         $messages = [];
         $restored = 0;
         // Parents first, so a submenu and its items restore in one batch.
-        foreach (RecycleBin::restoreOrder(self::_postedRemItems()) as $doID) {
+        foreach (RecycleBin::restoreOrder(self::postedRemItems()) as $doID) {
             $result = RecycleBin::restore($doID);
             $messages[] = $result['message'];
             if ($result['ok']) {
@@ -4789,7 +4046,7 @@ class FOGConfigurationPage extends FOGPage
         }
 
         $purged = 0;
-        foreach (self::_postedRemItems() as $doID) {
+        foreach (self::postedRemItems() as $doID) {
             if (RecycleBin::purge($doID)) {
                 $purged++;
             }
@@ -4934,7 +4191,7 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * Dispatch anchor for sub=bootpinlist. See _postOnly().
+     * Dispatch anchor for sub=bootpinlist. See _postOnlyRefusal().
      *
      * A read, so it answers a GET with the same rows.
      *
@@ -4945,7 +4202,7 @@ class FOGConfigurationPage extends FOGPage
         $this->bootpinlistPost();
     }
     /**
-     * Dispatch anchor for sub=bootpinrevoke. See _postOnly().
+     * Dispatch anchor for sub=bootpinrevoke. See _postOnlyRefusal().
      *
      * @return void
      */
@@ -5072,7 +4329,7 @@ class FOGConfigurationPage extends FOGPage
         }
 
         $revoked = (new BootPinManager())->revokeMany(
-            self::_postedRemItems()
+            self::postedRemItems()
         );
 
         $this->_jsonExit(
@@ -5084,7 +4341,7 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * Dispatch anchor for sub=bootpinreveal. See _postOnly().
+     * Dispatch anchor for sub=bootpinreveal. See _postOnlyRefusal().
      *
      * @return void
      */
@@ -5157,755 +4414,6 @@ class FOGConfigurationPage extends FOGPage
                 'msg' => _('Boot PIN shown.'),
                 'title' => _('Boot PIN'),
                 'pin' => $pin
-            ]
-        );
-    }
-    /**
-     * The form fields shared by the create and the edit modal of a webhook.
-     *
-     * One copy, so the two forms cannot drift apart. The ids carry the prefix.
-     * No event ticked means every event: the server stores an empty list,
-     * which the sender reads as all (Matcher).
-     *
-     * @param string $prefix The id prefix: webhook-create or webhook-edit.
-     *
-     * @return string
-     */
-    private static function _webhookFields($prefix)
-    {
-        $body = '<div class="row mb-3">'
-            . self::makeLabel(
-                'col-sm-3 col-form-label',
-                $prefix . '-url',
-                _('URL')
-            )
-            . '<div class="col-sm-9">'
-            . self::makeInput(
-                'form-control',
-                'url',
-                _('https://example.com/hook'),
-                'url',
-                $prefix . '-url',
-                '',
-                true,
-                false,
-                1,
-                Endpoints::MAX_URL
-            )
-            . '</div></div>';
-        $body .= '<div class="row mb-3">'
-            . self::makeLabel(
-                'col-sm-3 col-form-label',
-                $prefix . '-name',
-                _('Name')
-            )
-            . '<div class="col-sm-9">'
-            . self::makeInput(
-                'form-control',
-                'name',
-                _('what this endpoint is for'),
-                'text',
-                $prefix . '-name',
-                '',
-                false,
-                false,
-                0,
-                Endpoints::MAX_NAME
-            )
-            . '</div></div>';
-        $body .= '<div class="row mb-3">'
-            . self::makeLabel(
-                'col-sm-3 col-form-label',
-                $prefix . '-events',
-                _('Events')
-            )
-            . '<div class="col-sm-9" id="' . $prefix . '-events">';
-        foreach (
-            [
-                'task.completed' => _('Task completed'),
-                'task.failed' => _('Task failed'),
-                'task.canceled' => _('Task canceled')
-            ] as $wire => $label
-        ) {
-            $id = $prefix . '-event-' . substr($wire, 5);
-            $body .= '<div class="form-check">'
-                . '<input class="form-check-input webhook-event" '
-                . 'type="checkbox" value="' . $wire . '" id="' . $id . '"/>'
-                . '<label class="form-check-label" for="' . $id . '">'
-                . \Initiator::e($label) . '</label></div>';
-        }
-        $body .= '<small class="form-text text-muted">'
-            . _('If none is ticked, every event is sent.')
-            . '</small></div></div>';
-        $body .= '<div class="row mb-3"><div class="col-sm-9 offset-sm-3">'
-            . '<div class="form-check">'
-            . '<input class="form-check-input" type="checkbox" id="'
-            . $prefix . '-enabled" checked/>'
-            . '<label class="form-check-label" for="' . $prefix
-            . '-enabled">' . _('Enabled') . '</label></div></div></div>';
-        return $body;
-    }
-    /**
-     * Outbound webhooks (ADR 0051 section 6).
-     *
-     * Same shape as apitokens(): a registerTable() grid fed by ajax, with
-     * client-side paging, because the number of endpoints is small. The page
-     * and the REST routes share one service (Endpoints), so the rules are
-     * written once. The grid lists the endpoints the viewer owns. A holder of
-     * `*` sees all of them.
-     *
-     * The secret of an endpoint is shown once, in its own modal, when the
-     * endpoint is created or its secret is rotated. It is not in the grid and
-     * not in any other answer.
-     *
-     * @return void
-     */
-    public function webhooks()
-    {
-        $this->title = _('Webhooks');
-
-        if (!Authorization::can('webhook.view')) {
-            echo $this->_box(
-                _('Webhooks'),
-                '<p>' . _('You do not have permission to view webhooks.')
-                . '</p>',
-                ['color' => 'warning']
-            );
-            return;
-        }
-
-        $mayCreate = Authorization::can('webhook.create');
-        $mayDelete = Authorization::can('webhook.delete');
-        $mayEdit = Authorization::can('webhook.edit');
-
-        $this->headerData = [
-            _('Name'),
-            _('URL'),
-            _('Events'),
-            _('Enabled'),
-            _('Paused'),
-            _('Consecutive Dead'),
-            _('Actions')
-        ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            ['width' => 22],
-            ['width' => 22],
-            ['width' => 22],
-            []
-        ];
-
-        // Destructive left, commit right, the primary is the rightmost.
-        $buttons = '';
-        if ($mayDelete) {
-            $buttons .= self::makeButton(
-                'deleteSelected',
-                _('Delete selected'),
-                'btn btn-danger float-start'
-            );
-        }
-        if ($mayCreate) {
-            $buttons .= self::makeButton(
-                'webhookCreate',
-                _('Create Webhook'),
-                'btn btn-primary float-end'
-            );
-        }
-
-        $modals = '';
-        if ($mayDelete) {
-            // The confirm dialog $.deleteSelected opens before every delete,
-            // named for this grid as the API token pane names its own.
-            $modals .= self::makeModal(
-                'webhookDeleteModal',
-                _('Confirm delete'),
-                '<p>' . _('The endpoint, its deliveries and their attempts '
-                    . 'are deleted. This cannot be undone.') . '</p>',
-                self::makeButton(
-                    'closeWebhookDeleteModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmWebhookDelete',
-                    // One msgid: $.confirmDelete() fills {0} and {node}.
-                    _('Delete {0} {node}'),
-                    'btn btn-outline-secondary float-end'
-                ),
-                '',
-                'danger'
-            );
-        }
-        if ($mayCreate) {
-            $modals .= self::makeModal(
-                'webhookCreateModal',
-                _('Create a webhook'),
-                '<p>'
-                . _('FOG sends a signed message to this URL when a task '
-                    . 'ends. The next window shows the signing secret once.')
-                . '</p>'
-                . self::_webhookFields('webhook-create'),
-                self::makeButton(
-                    'closeWebhookCreateModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmWebhookCreate',
-                    _('Create'),
-                    'btn btn-primary float-end'
-                ),
-                '',
-                'primary'
-            );
-        }
-        if ($mayEdit) {
-            $modals .= self::makeModal(
-                'webhookEditModal',
-                _('Edit a webhook'),
-                self::_webhookFields('webhook-edit')
-                . '<div class="row mb-3 d-none" id="webhook-edit-resume-row">'
-                . '<div class="col-sm-9 offset-sm-3"><div class="form-check">'
-                . '<input class="form-check-input" type="checkbox" '
-                . 'id="webhook-edit-resume"/>'
-                . '<label class="form-check-label" for="webhook-edit-resume">'
-                . _('Resume this paused endpoint') . '</label></div>'
-                . '<small class="form-text text-muted">'
-                . _('The sender paused it after many failed deliveries. '
-                    . 'Resuming sets the count to 0.')
-                . '</small></div></div>',
-                self::makeButton(
-                    'closeWebhookEditModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmWebhookEdit',
-                    _('Update'),
-                    'btn btn-primary float-end'
-                ),
-                '',
-                'primary'
-            );
-            $modals .= self::makeModal(
-                'webhookRotateModal',
-                _('Rotate the signing secret'),
-                '<p>' . _('A new secret is made and shown once. The old '
-                    . 'secret keeps working for 24 hours, so the receiver can '
-                    . 'switch over.') . '</p>',
-                self::makeButton(
-                    'closeWebhookRotateModal',
-                    _('Cancel'),
-                    'btn btn-outline-secondary float-start',
-                    'data-bs-dismiss="modal"'
-                )
-                . self::makeButton(
-                    'confirmWebhookRotate',
-                    _('Rotate'),
-                    'btn btn-primary float-end'
-                ),
-                '',
-                'primary'
-            );
-        }
-        // The deliveries log of one endpoint. Redeliver needs webhook.edit.
-        $modals .= self::makeModal(
-            'webhookDeliveriesModal',
-            _('Deliveries'),
-            '<table class="table table-bordered table-striped" '
-            . 'id="webhookDeliveriesTable"><thead><tr>'
-            . '<th>' . _('Event') . '</th>'
-            . '<th>' . _('Type') . '</th>'
-            . '<th>' . _('State') . '</th>'
-            . '<th>' . _('Attempts') . '</th>'
-            . '<th>' . _('Next Attempt') . '</th>'
-            . '<th>' . _('Last Status') . '</th>'
-            . '<th>' . _('Last Duration (ms)') . '</th>'
-            . ($mayEdit ? '<th>' . _('Last Response') . '</th>' : '')
-            . '<th>' . _('Actions') . '</th>'
-            . '</tr></thead><tbody></tbody></table>',
-            self::makeButton(
-                'closeWebhookDeliveriesModal',
-                _('Close'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            ),
-            '',
-            'default',
-            'modal-xl'
-        );
-        // The secret lands here and nowhere else. It is its own modal so it
-        // has to be dismissed, and dismissing clears it.
-        $modals .= self::makeModal(
-            'webhookSecretModal',
-            _('Copy this secret now'),
-            '<p>'
-            . _('This is the only time the secret is shown. FOG stores it '
-                . 'encrypted and cannot show it again.')
-            . '</p>'
-            . '<input type="text" class="form-control" readonly '
-            . 'id="webhook-secret-value"/>',
-            self::makeButton(
-                'webhookCopySecret',
-                _('Copy'),
-                'btn btn-secondary float-start'
-            )
-            . self::makeButton(
-                'closeWebhookSecret',
-                _('Done'),
-                'btn btn-primary float-end',
-                'data-bs-dismiss="modal"'
-            ),
-            '',
-            'success'
-        );
-
-        // The texts the JS shows, so it carries no English.
-        $texts = '<span id="webhook-texts" class="d-none"'
-            . self::dataAttributes(
-                [
-                    'deliveries' => _('Deliveries'),
-                    'edit' => _('Edit'),
-                    'rotate' => _('Rotate secret'),
-                    'test' => _('Test send'),
-                    'redeliver' => _('Redeliver'),
-                    'paused' => _('Paused'),
-                    'webhook' => _('Webhook'),
-                    'webhookfailed' => _('Webhook Failed'),
-                    'timecol' => _('Time'),
-                    'statuscol' => _('Status'),
-                    'durationcol' => _('Duration (ms)'),
-                    'errorcol' => _('Error'),
-                    'responsecol' => _('Response'),
-                    'noattempts' => _('No attempts were made yet.'),
-                    'copied' => _('Secret copied.'),
-                    'copyfailed' => _('Select the secret and copy it by hand.'),
-                    'urlrequired' => _('Give the endpoint a URL.')
-                ]
-            )
-            . '></span>';
-
-        $lastRun = Endpoints::senderLastRun();
-        echo $this->_box(
-            _('Webhooks'),
-            '<p>'
-            . _('Endpoints that FOG sends a signed message to when a task '
-                . 'completes, fails or is canceled. A secret is shown once, '
-                . 'when it is made, and cannot be shown again.')
-            . '</p><p>'
-            . _('The sender last ran at:') . ' '
-            . \Initiator::e(null === $lastRun ? _('unknown') : $lastRun)
-            . '</p>'
-            . $texts
-            . $this->process(
-                12,
-                'dataTable',
-                $buttons,
-                'display table table-bordered table-striped'
-            ),
-            ['footer' => $modals]
-        );
-    }
-    /**
-     * Answers a webhook refusal as the JSON the grid's toast reads.
-     *
-     * @param \Exception $e The refusal.
-     *
-     * @return never
-     */
-    private function _webhookFail(\Exception $e)
-    {
-        $status = $e instanceof WebhookProblem ? (int)$e->status : 500;
-        if ($status < 400 || $status > 599) {
-            $status = HTTPResponseCodes::HTTP_BAD_REQUEST;
-        }
-        $this->_jsonExit(
-            $status,
-            [
-                'error' => $e->getMessage(),
-                'title' => _('Webhook Failed')
-            ]
-        );
-    }
-    /**
-     * Refuses a webhook sub that needs a permission the viewer lacks.
-     *
-     * @param string $permission The permission, such as webhook.edit.
-     *
-     * @return void
-     */
-    private function _webhookRequire($permission)
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-        if (Authorization::refuses($permission)) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_FORBIDDEN,
-                [
-                    'error' => _('You do not have permission to do this to '
-                        . 'webhooks.'),
-                    'title' => _('Webhook Failed')
-                ]
-            );
-        }
-    }
-    /**
-     * The endpoint id of a webhook request. "webhookid", not "id": the page
-     * constructor reads id as its own object.
-     *
-     * @return int
-     */
-    private static function _webhookID()
-    {
-        return (int)filter_input(INPUT_POST, 'webhookid', FILTER_VALIDATE_INT);
-    }
-    /**
-     * The endpoint fields of a create or an edit request.
-     *
-     * Only a field that was sent is put in the body, so an edit changes only
-     * what the form carried.
-     *
-     * @return array
-     */
-    private static function _webhookBody()
-    {
-        $body = [];
-        foreach (['url', 'name'] as $field) {
-            $value = filter_input(INPUT_POST, $field);
-            if (null !== $value && false !== $value) {
-                $body[$field] = $value;
-            }
-        }
-        $events = filter_input_array(
-            INPUT_POST,
-            ['events' => ['flags' => FILTER_REQUIRE_ARRAY]]
-        );
-        if (is_array($events['events'] ?? null)) {
-            $body['events'] = array_values($events['events']);
-        } elseif (null !== filter_input(INPUT_POST, 'eventsSent')) {
-            // A form with no event ticked posts no events[] at all. It sends
-            // eventsSent, so "none ticked" reads as an empty list (all).
-            $body['events'] = [];
-        }
-        $enabled = filter_input(INPUT_POST, 'enabled');
-        if (null !== $enabled && false !== $enabled) {
-            $body['enabled'] = $enabled;
-        }
-        return $body;
-    }
-    /**
-     * Refuses a GET on a webhook endpoint that only acts on POST.
-     *
-     * @return void
-     */
-    private function _webhookPostOnly()
-    {
-        header('Content-type: application/json');
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
-            [
-                'error' => _('This endpoint only accepts POST.'),
-                'title' => _('Webhook Failed')
-            ]
-        );
-    }
-    /**
-     * Dispatch anchor for sub=webhooklist. A read, so a GET gets the rows.
-     *
-     * @return void
-     */
-    public function webhooklist()
-    {
-        $this->webhooklistPost();
-    }
-    /**
-     * Dispatch anchor for sub=webhookdeliveries. A read, as webhooklist().
-     *
-     * @return void
-     */
-    public function webhookdeliveries()
-    {
-        $this->webhookdeliveriesPost();
-    }
-    /**
-     * Dispatch anchor for sub=webhookcreate. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhookcreate()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * Dispatch anchor for sub=webhookedit. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhookedit()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * Dispatch anchor for sub=webhookrotate. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhookrotate()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * Dispatch anchor for sub=webhooktest. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhooktest()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * Dispatch anchor for sub=webhookredeliver. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhookredeliver()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * Dispatch anchor for sub=webhookdelete. See _postOnly().
-     *
-     * @return void
-     */
-    public function webhookdelete()
-    {
-        $this->_webhookPostOnly();
-    }
-    /**
-     * The grid's rows, as DataTables JSON.
-     *
-     * @return void
-     */
-    public function webhooklistPost()
-    {
-        $this->_webhookRequire('webhook.view');
-        $mayEdit = Authorization::can('webhook.edit');
-        list($found) = Endpoints::rows(0, Endpoints::MAX_PAGE);
-        $rows = [];
-        foreach ($found as $endpoint) {
-            $all = [] === $endpoint['events']
-                || in_array(Endpoints::WIRE_PREFIX, $endpoint['events'], true);
-            $rows[] = [
-                'id' => $endpoint['id'],
-                'name' => $endpoint['name'],
-                'url' => $endpoint['url'],
-                // The grid escapes both: the viewer did not type them.
-                'events' => $all
-                    ? _('All events')
-                    : implode(', ', $endpoint['events']),
-                'eventList' => $all ? [] : $endpoint['events'],
-                'enabled' => $endpoint['enabled'],
-                'paused' => $endpoint['paused'],
-                'deadCount' => $endpoint['deadCount'],
-                'canEdit' => $mayEdit
-            ];
-        }
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(
-                [
-                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
-                    'recordsTotal' => count($rows),
-                    'recordsFiltered' => count($rows),
-                    'data' => $rows
-                ]
-            )
-        );
-    }
-    /**
-     * The deliveries of one endpoint, as DataTables JSON.
-     *
-     * The response snippet is in a row only for a viewer who holds
-     * webhook.edit: Endpoints::deliveries() decides.
-     *
-     * @return void
-     */
-    public function webhookdeliveriesPost()
-    {
-        $this->_webhookRequire('webhook.view');
-        try {
-            list($rows) = Endpoints::deliveries(
-                self::_webhookID(),
-                0,
-                Endpoints::MAX_PAGE
-            );
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(
-                [
-                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
-                    'recordsTotal' => count($rows),
-                    'recordsFiltered' => count($rows),
-                    'data' => $rows,
-                    'canRedeliver' => Authorization::can('webhook.edit')
-                ]
-            )
-        );
-    }
-    /**
-     * Creates an endpoint and returns its secret once.
-     *
-     * @return void
-     */
-    public function webhookcreatePost()
-    {
-        $this->_webhookRequire('webhook.create');
-        try {
-            list($endpoint, $secret) = Endpoints::create(self::_webhookBody());
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_CREATED,
-            [
-                'msg' => _('Webhook created.'),
-                'title' => _('Webhook Created'),
-                'id' => (int)$endpoint->get('id'),
-                'secret' => $secret
-            ]
-        );
-    }
-    /**
-     * Edits an endpoint. "resume" puts a paused endpoint back to work.
-     *
-     * @return void
-     */
-    public function webhookeditPost()
-    {
-        $this->_webhookRequire('webhook.edit');
-        $body = self::_webhookBody();
-        if ('1' === (string)filter_input(INPUT_POST, 'resume')) {
-            $body['paused'] = 0;
-        }
-        try {
-            Endpoints::update(self::_webhookID(), $body);
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            [
-                'msg' => _('Webhook updated.'),
-                'title' => _('Webhook Updated')
-            ]
-        );
-    }
-    /**
-     * Rotates the secret of an endpoint and returns the new one once.
-     *
-     * @return void
-     */
-    public function webhookrotatePost()
-    {
-        $this->_webhookRequire('webhook.edit');
-        try {
-            list(, $secret) = Endpoints::rotate(self::_webhookID());
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            [
-                'msg' => _('The secret was rotated. The old one works for 24 hours.'),
-                'title' => _('Webhook Secret Rotated'),
-                'secret' => $secret
-            ]
-        );
-    }
-    /**
-     * Queues one test delivery for one endpoint.
-     *
-     * @return void
-     */
-    public function webhooktestPost()
-    {
-        $this->_webhookRequire('webhook.edit');
-        try {
-            Endpoints::testSend(self::_webhookID());
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_ACCEPTED,
-            [
-                'msg' => _('A test message is queued. The sender sends it on its next pass.'),
-                'title' => _('Webhook Test Queued')
-            ]
-        );
-    }
-    /**
-     * Sends a dead or delivered delivery again.
-     *
-     * @return void
-     */
-    public function webhookredeliverPost()
-    {
-        $this->_webhookRequire('webhook.edit');
-        try {
-            Endpoints::redeliver(
-                (int)filter_input(INPUT_POST, 'deliveryid', FILTER_VALIDATE_INT)
-            );
-        } catch (\Exception $e) {
-            $this->_webhookFail($e);
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_ACCEPTED,
-            [
-                'msg' => _('The delivery is queued again.'),
-                'title' => _('Webhook Delivery Queued')
-            ]
-        );
-    }
-    /**
-     * Deletes every selected endpoint the viewer may see.
-     *
-     * Shaped as remitems[] so the shared $.deleteSelected can drive it.
-     *
-     * @return void
-     */
-    public function webhookdeletePost()
-    {
-        $this->_webhookRequire('webhook.delete');
-        $deleted = 0;
-        foreach (self::_postedRemItems() as $id) {
-            try {
-                Endpoints::delete($id);
-                ++$deleted;
-            } catch (WebhookProblem $e) {
-                // Not found or not the viewer's: skipped, as a miss is.
-                continue;
-            }
-        }
-        $this->_jsonExit(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            [
-                'msg' => sprintf(
-                    ngettext(
-                        '%d webhook deleted.',
-                        '%d webhooks deleted.',
-                        $deleted
-                    ),
-                    $deleted
-                ),
-                'title' => _('Webhooks Deleted')
             ]
         );
     }
@@ -7535,7 +6043,7 @@ class FOGConfigurationPage extends FOGPage
      */
     public function cacheFlush()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
      * Empties the settings cache.
@@ -7572,7 +6080,7 @@ class FOGConfigurationPage extends FOGPage
      */
     public function cacheRefresh()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
      * Rebuilds the settings cache.
@@ -7936,13 +6444,13 @@ class FOGConfigurationPage extends FOGPage
         return ob_get_clean();
     }
     /**
-     * Dispatch anchor for sub=testEmail. See _postOnly().
+     * Dispatch anchor for sub=testEmail. See _postOnlyRefusal().
      *
      * @return void
      */
     public function testEmail()
     {
-        $this->_postOnly();
+        $this->_postOnlyRefusal();
     }
     /**
      * Send one test email through the same path as the image report.
@@ -8099,6 +6607,39 @@ class FOGConfigurationPage extends FOGPage
     public function logviewer()
     {
         self::redirect('?node=logviewer');
+    }
+    /**
+     * License, which now lives at its own node. See logviewer().
+     *
+     * GET only: a redirect carries no POST.
+     *
+     * @return void
+     */
+    public function license()
+    {
+        self::redirect('?node=license');
+    }
+    /**
+     * API Tokens, which now live at their own node. See logviewer().
+     *
+     * Still gated on apitoken.view by GLOBAL_SUB_OVERRIDES, as before.
+     *
+     * @return void
+     */
+    public function apitokens()
+    {
+        self::redirect('?node=apitokens');
+    }
+    /**
+     * Webhooks, which now live at their own node. See logviewer().
+     *
+     * Still gated on webhook.view by GLOBAL_SUB_OVERRIDES, as before.
+     *
+     * @return void
+     */
+    public function webhooks()
+    {
+        self::redirect('?node=webhooks');
     }
     /**
      * Present the config screen.

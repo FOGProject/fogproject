@@ -23,7 +23,7 @@
     secretModal = $('#webhookSecretModal'),
     secretField = $('#webhook-secret-value'),
     texts = $('#webhook-texts').data(),
-    base = '../management/index.php?node=about&sub=',
+    base = '../management/index.php?node=' + Common.node + '&sub=',
     editID = 0,
     rotateID = 0;
 
@@ -447,7 +447,7 @@
         disableButtons(false);
       }
     }, {
-      node: 'about',
+      node: Common.node,
       url: base + 'webhookdelete',
       modal: '#webhookDeleteModal',
       confirmSel: '#confirmWebhookDelete',
