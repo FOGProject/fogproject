@@ -8061,6 +8061,15 @@ configureMySql() {
             if [[ ${dbRootSocketAnswer^^} == Y* ]]; then
                 if dbRootUseSocket ""; then
                     mysqlrootauth="unix_socket"
+                    # Said on every run that switches, -y included: a program
+                    # that signed in as root with no password now gets
+                    # "Access denied", and its admin needs to know why.
+                    echo
+                    echo "   * The database account root@localhost now signs in through the"
+                    echo "     socket only: the Linux root user, with no password. A program"
+                    echo "     that signed in as root with no password (a backup script,"
+                    echo "     phpMyAdmin) now gets Access denied. What to do:"
+                    echo "     https://docs.fogproject.org/kb/troubleshooting/db-root-access-denied-after-update"
                 else
                     echo "   Could not switch the database root account to socket sign-in; see $error_log"
                 fi
