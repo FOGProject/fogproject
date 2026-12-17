@@ -22,6 +22,7 @@ use FOG\Items\Host;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Items\TaskType;
 use FOG\Service\FOGService;
 use FOG\Service\NodeCredsCache;
 use FOG\Service\NodeReportClient;
@@ -93,17 +94,45 @@ class ContentEndpoint extends FOGBase
      */
     const MAX_SKEW = 300;
     /**
+     * The operations of a capture upload (#3028). Each takes the upload token.
+     *
+     * @var string[]
+     */
+    const UPLOAD_OPS = ['reset', 'put', 'commit'];
+    /**
+     * The most bytes one put carries: 32 MiB.
+     *
+     * @var int
+     */
+    const MAX_PIECE = 33554432;
+    /**
+     * The shape of a file name in an upload: one path part, no leading dot.
+     * A name that ends in .part is refused separately.
+     *
+     * @var string
+     */
+    const NAME_PATTERN = '/\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/';
+    /**
+     * The shape of a byte count in an upload: offset, length and size.
+     *
+     * @var string
+     */
+    const COUNT_PATTERN = '/\A[0-9]{1,15}\z/';
+    /**
      * Answer one request.
      *
      * @param string|null $token the Bearer token of the request, as
      *                           Route::bearerCredential() parses it
      * @param array       $query the query string values: op, imageid, path,
      *                           and nodeid for a node request; kind and task
-     *                           for a snapin download
+     *                           for a snapin download; task, path, offset,
+     *                           size and sha256 for a capture upload
      * @param array       $io    seams: rows, isLocal, liveStates, secret,
      *                           now, pulls, storageNow, transferAllowed,
      *                           snapinStates, snapinSecret, openSnapin,
-     *                           markSnapin, sendSnapin, log
+     *                           markSnapin, sendSnapin, log; for a capture
+     *                           upload method, length (the CONTENT_LENGTH
+     *                           text) and input (a reader of the body)
      * @param array       $peer  a node request's id, time and mac (the
      *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
@@ -117,6 +146,12 @@ class ContentEndpoint extends FOGBase
         array $peer = []
     ): array {
         $io += self::defaultIo();
+        // A capture upload (#3028) takes its own credential, the upload token,
+        // and never falls through to the read, transfer, snapin or node
+        // paths. Those paths never accept the upload token either.
+        if (in_array((string)($query['op'] ?? ''), self::UPLOAD_OPS, true)) {
+            return self::_upload((string)$token, $query, $io);
+        }
         // A snapin download (ADR 0046, step 5a) takes its own credential and
         // never falls through to the task, transfer or node paths. An
         // unknown kind is a 404; an absent kind keeps the paths below.
@@ -760,6 +795,20 @@ class ContentEndpoint extends FOGBase
             'log' => function (string $line): void {
                 FOGBase::logFault($line);
             },
+            // A capture upload (#3028): the request method, the
+            // CONTENT_LENGTH text ('' when absent) and a reader of the body.
+            // The endpoint reads no server variable itself:
+            // service/content.php passes the first two, and the defaults
+            // answer no method and no length.
+            'method' => function (): string {
+                return '';
+            },
+            'length' => function (): string {
+                return '';
+            },
+            'input' => function () {
+                return @fopen('php://input', 'rb');
+            },
             // A node request (ADR 0046, step 2): the clock, and whether the
             // node pulls the image, follow this seam.
             // The old shared secret: the main server only. A storage node
@@ -1183,6 +1232,459 @@ class ContentEndpoint extends FOGBase
             return ['response' => self::_text(500, 'server error')];
         }
         return ['row' => $named, 'folder' => $folder];
+    }
+    /**
+     * Answer one capture upload request: op=reset, op=put or op=commit
+     * (#3028, ADR 0046 amended).
+     *
+     * The credential is the upload token of the task, as Authorization:
+     * Bearer. The files go to <send root>/dev-https/<host MAC>/, a folder
+     * that no NFS client can write. The order of the answers, first match
+     * wins:
+     *
+     *  - 401 a token of the wrong shape, no task holds this token as its
+     *    upload token (a read, transfer, snapin or
+     *    node credential included), a task that is not live or not a
+     *    capture, a node record that is not this machine, or a node that
+     *    does not take captures. A failed lookup fails closed, as a 500;
+     *  - 503 this machine's send root is not the node's image path;
+     *  - 405 a method the operation does not take;
+     *  - 400 a path, offset, size or sha256 of the wrong shape;
+     *  - 411 a put with no Content-Length; 413 one above MAX_PIECE;
+     *  - 409 the staging folder is missing or is not a folder, a symlink or
+     *    another odd entry is in the way, a put at an offset that is not
+     *    the size of the .part file, or another request holds the file;
+     *  - 500 a write failed, the body was shorter than Content-Length, or
+     *    the file could not be handed over;
+     *  - 200 done.
+     *
+     * No operation creates dev-https/<MAC>/: the main server makes it when it
+     * mints the token (UploadToken). So a late put cannot recreate it.
+     *
+     * @param string $token the Bearer token, '' when there was none
+     * @param array  $query the query string values: op, path, offset, size,
+     *                      sha256
+     * @param array  $io    the seams
+     *
+     * @return array
+     */
+    private static function _upload(string $token, array $query, array $io): array
+    {
+        $unauthorized = self::_text(401, 'unauthorized');
+        // The token alone names the task, as the read token does in _task():
+        // FOS knows no task id. A task= value is not read.
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
+            return $unauthorized;
+        }
+        try {
+            $found = self::_uploadFolder($token, $io);
+        } catch (\Throwable $e) {
+            // A failed read is never a write.
+            $io['log']('FOG content: an upload lookup failed: ' . $e->getMessage());
+            return self::_text(500, 'server error');
+        }
+        if (isset($found['response'])) {
+            return $found['response'];
+        }
+        $op = (string)$query['op'];
+        $method = strtoupper((string)$io['method']());
+        $allowed = 'put' === $op ? ['PUT'] : ['POST', 'PUT'];
+        if (!in_array($method, $allowed, true)) {
+            return self::_text(405, 'method not allowed');
+        }
+        $name = (string)($query['path'] ?? '');
+        if ('reset' !== $op
+            && (1 !== preg_match(self::NAME_PATTERN, $name)
+            || UploadToken::PART_SUFFIX === substr($name, -strlen(UploadToken::PART_SUFFIX)))
+        ) {
+            return self::_text(400, 'bad request');
+        }
+        $dir = $found['dir'];
+        $prefix = $found['prefix'];
+        try {
+            if ('reset' === $op) {
+                return self::_uploadReset($dir, $io);
+            }
+            if ('put' === $op) {
+                return self::_uploadPut($dir, $prefix, $name, $query, $io);
+            }
+            return self::_uploadCommit($dir, $prefix, $name, $query);
+        } catch (\Throwable $e) {
+            $io['log']('FOG content: an upload failed: ' . $e->getMessage());
+            return self::_text(500, 'server error');
+        }
+    }
+    /**
+     * The staging folder of the task that holds this upload token.
+     *
+     * The task is found by the token's hash, as _task() finds a deploy task.
+     *
+     * @param string $token the Bearer token
+     * @param array  $io    the seams
+     *
+     * @return array dir and prefix, or response
+     */
+    private static function _uploadFolder(string $token, array $io): array
+    {
+        $unauthorized = ['response' => self::_text(401, 'unauthorized')];
+        $hash = hash('sha256', $token);
+        $row = null;
+        foreach ($io['rows'](
+            'SELECT `taskID`, `taskHostID`, `taskStateID`, `taskNFSMemberID`, '
+            . '`taskTypeID`, `taskUploadTokenHash`, `ttKernelArgs` '
+            . 'FROM `tasks` LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID` '
+            . 'WHERE `taskUploadTokenHash` = :hash',
+            [':hash' => $hash]
+        ) as $candidate) {
+            // The SQL match can fold case or trailing space (collation), so
+            // this guards against that folding, as _task() does.
+            if (hash_equals((string)$candidate['taskUploadTokenHash'], $hash)) {
+                $row = $candidate;
+                break;
+            }
+        }
+        if (null === $row) {
+            return $unauthorized;
+        }
+        $states = array_map('intval', $io['liveStates']());
+        if (!in_array((int)$row['taskStateID'], $states, true)) {
+            return $unauthorized;
+        }
+        // The capture test of TaskType::isCapture(): the two capture types,
+        // or a type whose kernel arguments say so.
+        $isCapture = in_array((int)$row['taskTypeID'], TaskType::CAPTURETASKS, true)
+            || 1 === preg_match(
+                '#type=(' . implode('|', TaskType::CAPTURETASKS) . '|up)#i',
+                (string)$row['ttKernelArgs']
+            );
+        if (!$isCapture) {
+            return $unauthorized;
+        }
+        $node = $io['rows'](
+            'SELECT `ngmHostname`, `ngmRootPath`, `ngmServeHttps`, '
+            . '`ngmAcceptUpload` FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+            [':id' => (int)$row['taskNFSMemberID']]
+        )[0] ?? null;
+        if (null === $node
+            || !$io['isLocal'](trim((string)$node['ngmHostname']))
+            || 1 !== (int)$node['ngmServeHttps']
+            || 1 !== (int)$node['ngmAcceptUpload']
+        ) {
+            return $unauthorized;
+        }
+        $root = ContentSender::root();
+        if ('' === $root
+            || rtrim((string)$node['ngmRootPath'], '/') !== $root
+            || false === ($real = realpath($root))
+            || '/' === $real
+        ) {
+            return ['response' => self::_text(503, 'unavailable')];
+        }
+        // The folder name comes from the task's host, never from the request.
+        $mac = UploadToken::macDir(
+            UploadToken::primaryMac((int)$row['taskHostID'], $io['rows'])
+        );
+        $conflict = ['response' => self::_text(409, 'conflict')];
+        if ('' === $mac) {
+            return $conflict;
+        }
+        $staging = $real . '/' . UploadToken::STAGING;
+        $dir = $staging . '/' . $mac;
+        // lstat each level: a symlink, or anything but a folder, is refused.
+        if ('dir' !== self::_kind(self::_lstat($staging))
+            || 'dir' !== self::_kind(self::_lstat($dir))
+        ) {
+            return $conflict;
+        }
+        return ['dir' => $dir, 'prefix' => $dir . '/'];
+    }
+    /**
+     * Remove every regular file in the staging folder.
+     *
+     * @param string $dir the folder
+     * @param array  $io  the seams
+     *
+     * @return array
+     */
+    private static function _uploadReset(string $dir, array $io): array
+    {
+        $names = @scandir($dir);
+        if (false === $names) {
+            return self::_text(500, 'server error');
+        }
+        foreach ($names as $entry) {
+            if ('.' === $entry || '..' === $entry) {
+                continue;
+            }
+            $path = $dir . '/' . $entry;
+            if ('file' === self::_kind(self::_lstat($path)) && !@unlink($path)) {
+                $io['log']('FOG content: an upload reset could not remove a file');
+                return self::_text(500, 'server error');
+            }
+        }
+        return self::_text(200, 'ok');
+    }
+    /**
+     * Append one piece to <name>.part.
+     *
+     * @param string $dir    the staging folder
+     * @param string $prefix the folder with a trailing slash
+     * @param string $name   the file name
+     * @param array  $query  offset
+     * @param array  $io     the seams
+     *
+     * @return array
+     */
+    private static function _uploadPut(
+        string $dir,
+        string $prefix,
+        string $name,
+        array $query,
+        array $io
+    ): array {
+        $offsetText = (string)($query['offset'] ?? '');
+        if (1 !== preg_match(self::COUNT_PATTERN, $offsetText)) {
+            return self::_text(400, 'bad request');
+        }
+        $offset = (int)$offsetText;
+        $lengthText = trim((string)$io['length']());
+        if ('' === $lengthText) {
+            return self::_text(411, 'length required');
+        }
+        if (1 !== preg_match(self::COUNT_PATTERN, $lengthText)) {
+            return self::_text(400, 'bad request');
+        }
+        $length = (int)$lengthText;
+        if ($length > self::MAX_PIECE) {
+            return self::_text(413, 'payload too large');
+        }
+        $part = $dir . '/' . $name . UploadToken::PART_SUFFIX;
+        $final = $dir . '/' . $name;
+        $kind = self::_kind(self::_lstat($final));
+        if ('' !== $kind && 'file' !== $kind) {
+            return self::_text(409, 'conflict');
+        }
+        $st = self::_lstat($part);
+        $kind = self::_kind($st);
+        if ('' !== $kind && 'file' !== $kind) {
+            return self::_text(409, 'conflict');
+        }
+        // A new .part starts at 0. An old one is appended to at its size.
+        if (('' === $kind ? 0 : (int)$st['size']) !== $offset) {
+            return self::_text(409, 'conflict');
+        }
+        $old = umask(0002);
+        try {
+            // 'x' fails on any existing path, a symlink included.
+            $fh = '' === $kind ? @fopen($part, 'xb') : @fopen($part, 'r+b');
+        } finally {
+            umask($old);
+        }
+        if (false === $fh) {
+            return self::_text(409, 'conflict');
+        }
+        if (!self::confined($fh, $prefix, $part)) {
+            fclose($fh);
+            return self::_text(409, 'conflict');
+        }
+        // Two puts at one offset: the second finds the lock taken.
+        if (!flock($fh, LOCK_EX | LOCK_NB)) {
+            fclose($fh);
+            return self::_text(409, 'conflict');
+        }
+        $own = fstat($fh);
+        if (false === $own || (int)$own['size'] !== $offset
+            || 0 !== fseek($fh, $offset)
+        ) {
+            fclose($fh);
+            return self::_text(409, 'conflict');
+        }
+        $in = $io['input']();
+        if (!is_resource($in)) {
+            fclose($fh);
+            return self::_text(500, 'server error');
+        }
+        $left = $length;
+        $short = false;
+        $failed = false;
+        while ($left > 0) {
+            $chunk = fread($in, min(65536, $left));
+            if (false === $chunk || '' === $chunk) {
+                $short = true;
+                break;
+            }
+            $size = strlen($chunk);
+            if (fwrite($fh, $chunk) !== $size) {
+                $failed = true;
+                break;
+            }
+            $left -= $size;
+        }
+        if (!$short && !$failed && !fflush($fh)) {
+            $failed = true;
+        }
+        if ($failed) {
+            // A failed or short write leaves a file of unknown content.
+            fclose($fh);
+            @unlink($part);
+            $io['log']('FOG content: an upload write failed');
+            return self::_text(500, 'server error');
+        }
+        if ($short) {
+            // The body was shorter than Content-Length: put the file back
+            // as it was before this request.
+            ftruncate($fh, $offset);
+            fclose($fh);
+            if (0 === $offset) {
+                @unlink($part);
+            }
+            return self::_text(500, 'server error');
+        }
+        fclose($fh);
+        return self::_text(200, 'ok');
+    }
+    /**
+     * Check <name>.part against the size and the SHA-256, then name it.
+     *
+     * @param string $dir    the staging folder
+     * @param string $prefix the folder with a trailing slash
+     * @param string $name   the file name
+     * @param array  $query  size, sha256
+     *
+     * @return array
+     */
+    private static function _uploadCommit(
+        string $dir,
+        string $prefix,
+        string $name,
+        array $query
+    ): array {
+        $sizeText = (string)($query['size'] ?? '');
+        $sha = (string)($query['sha256'] ?? '');
+        if (1 !== preg_match(self::COUNT_PATTERN, $sizeText)
+            || 1 !== preg_match('/\A[0-9a-f]{64}\z/', $sha)
+        ) {
+            return self::_text(400, 'bad request');
+        }
+        $part = $dir . '/' . $name . UploadToken::PART_SUFFIX;
+        $final = $dir . '/' . $name;
+        $conflict = self::_text(409, 'conflict');
+        $kind = self::_kind(self::_lstat($final));
+        if ('' !== $kind && 'file' !== $kind) {
+            return $conflict;
+        }
+        if ('file' !== self::_kind(self::_lstat($part))) {
+            return $conflict;
+        }
+        $fh = @fopen($part, 'rb');
+        if (false === $fh) {
+            return $conflict;
+        }
+        if (!self::confined($fh, $prefix, $part)) {
+            fclose($fh);
+            return $conflict;
+        }
+        if (!flock($fh, LOCK_EX | LOCK_NB)) {
+            fclose($fh);
+            return $conflict;
+        }
+        // The one read of the file: size and hash together.
+        $ctx = hash_init('sha256');
+        $read = hash_update_stream($ctx, $fh);
+        $hash = hash_final($ctx);
+        if ((int)$sizeText !== $read || !hash_equals($sha, $hash)) {
+            fclose($fh);
+            @unlink($part);
+            return self::_text(409, $name . ': size or sha256 mismatch');
+        }
+        $renamed = rename($part, $final);
+        fclose($fh);
+        return $renamed ? self::_text(200, 'ok') : self::_text(500, 'server error');
+    }
+    /**
+     * Whether an open file is the regular file at $path, and sits inside
+     * $prefix.
+     *
+     * The handle's inode must be the one lstat() reports at $path, and every
+     * /proc/self/fd entry that points at it must read back under $prefix. So
+     * a path swapped for a symlink between the lstat and the open is refused.
+     * No /proc, no answer: it fails closed.
+     *
+     * @param resource $fh     the open handle
+     * @param string   $prefix the staging folder, with a trailing slash
+     * @param string   $path   the path that was opened
+     *
+     * @return bool
+     */
+    public static function confined($fh, string $prefix, string $path): bool
+    {
+        $own = @fstat($fh);
+        $now = self::_lstat($path);
+        if (false === $own || null === $now || 'file' !== self::_kind($now)
+            || $own['ino'] !== $now['ino'] || $own['dev'] !== $now['dev']
+        ) {
+            return false;
+        }
+        $fds = @scandir('/proc/self/fd');
+        if (false === $fds) {
+            return false;
+        }
+        $seen = false;
+        foreach ($fds as $fd) {
+            if (!ctype_digit($fd)) {
+                continue;
+            }
+            $st = @stat('/proc/self/fd/' . $fd);
+            if (false === $st
+                || $st['ino'] !== $own['ino'] || $st['dev'] !== $own['dev']
+            ) {
+                continue;
+            }
+            $target = @readlink('/proc/self/fd/' . $fd);
+            if (false === $target) {
+                continue;
+            }
+            $seen = true;
+            if (0 !== strpos($target, $prefix)) {
+                return false;
+            }
+        }
+        return $seen;
+    }
+    /**
+     * lstat() with a fresh cache: the entry itself, never its target.
+     *
+     * @param string $path the path
+     *
+     * @return array|null null when nothing is there
+     */
+    private static function _lstat(string $path): ?array
+    {
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        return false === $st ? null : $st;
+    }
+    /**
+     * What an lstat() entry is: dir, file, link, other, or '' for none.
+     *
+     * @param array|null $st the lstat() result
+     *
+     * @return string
+     */
+    private static function _kind(?array $st): string
+    {
+        if (null === $st) {
+            return '';
+        }
+        switch ($st['mode'] & 0170000) {
+            case 0040000:
+                return 'dir';
+            case 0100000:
+                return 'file';
+            case 0120000:
+                return 'link';
+        }
+        return 'other';
     }
     /**
      * A short text answer.

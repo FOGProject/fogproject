@@ -1570,6 +1570,9 @@ msgstr ""
 msgid "Accept Success"
 msgstr ""
 
+msgid "Accept captures over HTTPS"
+msgstr ""
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -9942,6 +9945,9 @@ msgid "No file was given."
 msgstr ""
 
 msgid "No file was uploaded"
+msgstr ""
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
 msgstr ""
 
 msgid "No files in the boot directory."
@@ -18581,10 +18587,16 @@ msgstr ""
 msgid "Unable to determine the suspected true host"
 msgstr ""
 
+msgid "Unable to end the upload token of the task"
+msgstr ""
+
 msgid "Unable to find master Storage Node"
 msgstr ""
 
 msgid "Unable to find the Deploy task type"
+msgstr ""
+
+msgid "Unable to find the capture folder of the host"
 msgstr ""
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

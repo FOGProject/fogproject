@@ -105,6 +105,7 @@ eval(
     . '}'
     . 'class Task {'
     . '  public function isCapture() { return true; }'
+    . '  public function get($k) { return ""; }'
     . '}'
     // A small file tree: $paths is the set of paths that exist. A rename
     // moves one. The $fail* flags make one step fail: a rename into the

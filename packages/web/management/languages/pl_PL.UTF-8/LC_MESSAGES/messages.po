@@ -1630,6 +1630,10 @@ msgstr "Błąd usuwania"
 msgid "Accept Success"
 msgstr "Eksport zakończony powodzeniem"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Wymuś rozruch sieciowy przez HTTPS"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -10501,6 +10505,9 @@ msgstr "Nie przesłano pliku"
 
 msgid "No file was uploaded"
 msgstr "Nie przesłano pliku"
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
 
 msgid "No files in the boot directory."
 msgstr "Brak plików w katalogu rozruchowym."
@@ -19818,12 +19825,20 @@ msgstr "Nie można usunąć danych pliku"
 msgid "Unable to determine the suspected true host"
 msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 
+#, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Nie można zaktualizować zadania"
+
 msgid "Unable to find master Storage Node"
 msgstr "Nie można znaleźć głównego węzła magazynu"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
 msgstr "Nie można zaktualizować zadania"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
+msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""

@@ -319,6 +319,9 @@ const TABLE = [
     // follows ContentToken and extends FOGBase for the same reason. Net,
     // beside it.
     'ReportToken' => 'Net',
+    // The per-task upload token of a capture over HTTPS (#3028): modeled on
+    // ReportToken, so Net, beside it.
+    'UploadToken' => 'Net',
     // The retry decision of service/nodecert.php: static, no parent, so no RULES
     // ancestry rule can place it. Net, beside the other service decisions.
     'NodeCertIssuer' => 'Net',

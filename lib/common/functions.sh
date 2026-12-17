@@ -12897,6 +12897,15 @@ emitApacheSendFile() {
     echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
     echo "    </IfModule>" >> "$1"
 }
+# The body cap of service/content.php on Apache (#3028): a capture upload sends
+# one piece of at most 32 MiB per request, so 40 MiB is the cap. Only this URL
+# has it; the rest of the vhost keeps its LimitRequestBody. nginx's half is the
+# content.php location in php.loc.
+emitApacheContentLimit() {
+    echo "    <LocationMatch \"^${webrootre}service/content\.php\$\">" >> "$1"
+    echo "        LimitRequestBody 41943040" >> "$1"
+    echo "    </LocationMatch>" >> "$1"
+}
 # --- Additive PKI: two intermediates under the existing FOG Server CA -------
 #
 # See docs/PKI_ZONES.md.
@@ -16957,7 +16966,16 @@ createSSLCA() {
                             nginxhttp2listen=" http2"
                         fi
                     fi
-                    echo 'location ~ \.php$ {' > "$phploc"
+                    # service/content.php takes a capture upload (#3028): one piece
+                    # of at most 32 MiB per request. Its own location holds the
+                    # 40 MiB cap, so the rest of the vhost keeps its limit. It
+                    # comes first: nginx takes the first regex location that
+                    # matches.
+                    echo "location ~ ^${webrootre}service/content\.php\$ {" > "$phploc"
+                    emitNginxPhpBody "$phploc"
+                    echo "    client_max_body_size 40m;" >> "$phploc"
+                    echo "}" >> "$phploc"
+                    echo 'location ~ \.php$ {' >> "$phploc"
                     emitNginxPhpBody "$phploc"
                     echo "}" >> "$phploc"
                     # Apache's branch below backs up $etcconf the same way before
@@ -17470,6 +17488,7 @@ createSSLCA() {
                     # works on every 2.4 and is a no-op under mod_php.
                     echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
                     emitApacheSendFile "$etcconf"
+                    emitApacheContentLimit "$etcconf"
                     echo "    KeepAlive Off" >> "$etcconf"
                     # Apache 2.4.54+ caps a request body at 1 GiB; a WinPE boot.wim can be larger. 3000 MiB matches nginx and PHP.
                     echo "    LimitRequestBody 3145728000" >> "$etcconf"
@@ -17584,6 +17603,7 @@ createSSLCA() {
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
                         emitApacheSendFile "$etcconf"
+                        emitApacheContentLimit "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
                         # See the :80 vhost -- maintenance/ is denied to all (GH-2529).
@@ -17756,6 +17776,7 @@ createSSLCA() {
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
                         emitApacheSendFile "$etcconf"
+                        emitApacheContentLimit "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
                         # See the :80 vhost -- maintenance/ is denied to all (GH-2529).

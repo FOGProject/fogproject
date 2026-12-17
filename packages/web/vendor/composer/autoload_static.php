@@ -462,6 +462,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\ReportToken' => __DIR__ . '/../..' . '/src/Net/ReportToken.php',
         'FOG\\Net\\SiteBootFiles' => __DIR__ . '/../..' . '/src/Net/SiteBootFiles.php',
         'FOG\\Net\\TaskBootArm' => __DIR__ . '/../..' . '/src/Net/TaskBootArm.php',
+        'FOG\\Net\\UploadToken' => __DIR__ . '/../..' . '/src/Net/UploadToken.php',
         'FOG\\Pages\\ActivityManagement' => __DIR__ . '/../..' . '/src/Pages/ActivityManagement.php',
         'FOG\\Pages\\AgentActivityManagement' => __DIR__ . '/../..' . '/src/Pages/AgentActivityManagement.php',
         'FOG\\Pages\\ApiDocumentation' => __DIR__ . '/../..' . '/src/Pages/ApiDocumentation.php',

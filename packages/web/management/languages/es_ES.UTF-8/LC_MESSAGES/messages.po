@@ -1669,6 +1669,10 @@ msgstr "Eliminar los datos del archivo"
 msgid "Accept Success"
 msgstr "Exitoso"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Reiniciar"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -11507,6 +11511,9 @@ msgstr "Ningún archivo fue subido"
 
 msgid "No file was uploaded"
 msgstr "Ningún archivo fue subido"
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
 
 #, fuzzy
 msgid "No files in the boot directory."
@@ -21430,11 +21437,19 @@ msgid "Unable to determine the suspected true host"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "No se ha podido destruir nodo de almacenamiento"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "No se pudo crear la tarea"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

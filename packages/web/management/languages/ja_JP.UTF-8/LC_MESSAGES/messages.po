@@ -1596,6 +1596,10 @@ msgstr "削除に失敗しました"
 msgid "Accept Success"
 msgstr "エクスポートしました"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "HTTPS 経由のネットワークブートを強制"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -10538,6 +10542,9 @@ msgstr "ファイルはアップロードされませんでした"
 
 msgid "No file was uploaded"
 msgstr "ファイルはアップロードされませんでした"
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
 
 msgid "No files in the boot directory."
 msgstr "ブートディレクトリにファイルがありません。"
@@ -19924,12 +19931,20 @@ msgstr "ファイルデータを削除できません"
 msgid "Unable to determine the suspected true host"
 msgstr "実際のホストと推定される対象を特定できません"
 
+#, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "タスクを更新できません"
+
 msgid "Unable to find master Storage Node"
 msgstr "マスターストレージノードが見つかりません"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
 msgstr "タスクを更新できません"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
+msgstr "実際のホストと推定される対象を特定できません"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""

@@ -1672,6 +1672,10 @@ msgstr "Apagar dados de arquivo"
 msgid "Accept Success"
 msgstr "Bem sucedido"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "reinicialização"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -11432,6 +11436,9 @@ msgstr "Nenhum arquivo foi transferido"
 
 msgid "No file was uploaded"
 msgstr "Nenhum arquivo foi transferido"
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
 
 #, fuzzy
 msgid "No files in the boot directory."
@@ -21336,11 +21343,19 @@ msgid "Unable to determine the suspected true host"
 msgstr "Falha ao atualizar tarefa"
 
 #, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "Falha ao destruir Storage Node"
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
 msgstr "Falha ao atualizar tarefa"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."

@@ -156,6 +156,7 @@ const EFN_KEY = [
     'isGraphEnabled' => 'isGraphEnabled',
     'serveHttps' => 'serveHttps',
     'pullHttps' => 'pullHttps',
+    'acceptUpload' => 'acceptUpload',
     'graphcolor' => 'graphcolor',
     'interface' => 'interface',
     'bandwidth' => 'bandwidth',

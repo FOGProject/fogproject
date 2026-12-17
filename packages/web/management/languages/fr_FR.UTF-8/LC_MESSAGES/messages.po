@@ -1622,6 +1622,10 @@ msgstr "Échec de la suppression"
 msgid "Accept Success"
 msgstr "Exportation réussie"
 
+#, fuzzy
+msgid "Accept captures over HTTPS"
+msgstr "Forcer le démarrage réseau via HTTPS"
+
 msgid "Accept source copy"
 msgstr ""
 
@@ -10540,6 +10544,9 @@ msgstr "Aucun fichier n’a été téléversé"
 
 msgid "No file was uploaded"
 msgstr "Aucun fichier n’a été téléversé"
+
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
 
 msgid "No files in the boot directory."
 msgstr "Aucun fichier dans le répertoire de démarrage."
@@ -19908,12 +19915,20 @@ msgstr "Impossible de supprimer les données du fichier"
 msgid "Unable to determine the suspected true host"
 msgstr "Impossible de déterminer le véritable hôte présumé"
 
+#, fuzzy
+msgid "Unable to end the upload token of the task"
+msgstr "Impossible de mettre à jour la tâche"
+
 msgid "Unable to find master Storage Node"
 msgstr "Impossible de trouver le nœud de stockage principal."
 
 #, fuzzy
 msgid "Unable to find the Deploy task type"
 msgstr "Impossible de mettre à jour la tâche"
+
+#, fuzzy
+msgid "Unable to find the capture folder of the host"
+msgstr "Impossible de déterminer le véritable hôte présumé"
 
 msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
 msgstr ""
