@@ -160,6 +160,12 @@ try {
     foreach ($old as $g) {
         $pdo->exec("GRANT $g TO $acct");
     }
+    // From 1.5.8 on, an install granted imagingLog too. ADR 0022 dropped the
+    // table, and the grant outlives it: no list can name it, so it must go
+    // because it is a table-level right on the main database.
+    $pdo->exec("CREATE TABLE `$db`.`imagingLog` (x INT)");
+    $pdo->exec("GRANT INSERT,UPDATE ON `$db`.`imagingLog` TO $acct");
+    $pdo->exec("DROP TABLE `$db`.`imagingLog`");
     // Another user on another database: nothing here may touch it.
     $other = "'fsrv2_" . getmypid() . "'@'%'";
     $pdo->exec("DROP USER IF EXISTS $other");
@@ -174,13 +180,14 @@ try {
         }
     }
     $check('before: the account holds SELECT on the whole database', $hasSelect($before));
+    $check('before: the dropped imagingLog table is still granted', $mentions($before, 'imagingLog'));
 
     $stmts = $revokes($before);
-    $check('the function prints a REVOKE for each of the 19 tables', count($stmts) >= 19);
-    $check('every printed statement is a REVOKE on one of the 19 tables', 0 === count(array_filter(
+    $check('the function prints a REVOKE for each of the 19 tables and imagingLog', count($stmts) >= 20);
+    $check('every printed statement is a REVOKE on one of the 19 tables or imagingLog', 0 === count(array_filter(
         $stmts,
         function ($s) use ($tables) {
-            return !preg_match('#^REVOKE .* ON `[^`]+`\.`(' . implode('|', array_keys($tables)) . ')` FROM #', $s)
+            return !preg_match('#^REVOKE .* ON `[^`]+`\.`(' . implode('|', array_keys($tables)) . '|imagingLog)` FROM #', $s)
                 || preg_match('#`globalSettings`#', $s);
         }
     )));
@@ -190,7 +197,7 @@ try {
     $pdo->exec('FLUSH PRIVILEGES');
 
     $after = $grants($pdo);
-    foreach (array_keys($tables) as $t) {
+    foreach (array_merge(array_keys($tables), ['imagingLog']) as $t) {
         $check("after: SHOW GRANTS no longer lists $t", !$mentions($after, $t));
     }
     // The account ends as USAGE and SELECT on the database: two lines.
@@ -245,12 +252,29 @@ try {
         'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`localhost`',
         "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'localhost'",
     ]));
+    // A table line that holds only the grant option prints as USAGE. REVOKE
+    // USAGE removes nothing, so the option is revoked by name, run for real.
+    $pdo->exec("GRANT SELECT ON `$db`.`globalSettings` TO $acct WITH GRANT OPTION");
+    $pdo->exec("REVOKE SELECT ON `$db`.`globalSettings` FROM $acct");
+    $optStmts = $revokes($grants($pdo));
+    $check('a grant-option-only table line prints only REVOKE GRANT OPTION', [
+        "REVOKE GRANT OPTION ON `$db`.`globalSettings` FROM '$user'@'%' ;",
+    ] === $optStmts);
+    foreach ($optStmts as $s) {
+        $pdo->exec($s);
+    }
+    $check('after it, SHOW GRANTS no longer lists globalSettings', !$mentions($grants($pdo), 'globalSettings'));
     $check('a grant to fogstorage@% prints the REVOKE', 1 === count($revokes([
         'GRANT UPDATE (`imageEnabled`) ON `' . $db . '`.`images` TO `fogstorage`@`%`',
     ])));
-    $check("a single-quoted grantee 'fogstorage'@'%' is matched", 1 === count($revokes([
+    // Matched, and the grant option goes too: a REVOKE of the rights alone
+    // leaves it held.
+    $check("a single-quoted grantee 'fogstorage'@'%' is matched", [
+        "REVOKE INSERT, DELETE ON `$db`.`imageArchiveStats` FROM '$user'@'%' ;",
+        "REVOKE GRANT OPTION ON `$db`.`imageArchiveStats` FROM '$user'@'%' ;",
+    ] === $revokes([
         "GRANT INSERT, DELETE ON `$db`.`imageArchiveStats` TO 'fogstorage'@'%' WITH GRANT OPTION",
-    ])));
+    ]));
 
     // ANSI_QUOTES: the server prints double quotes. The REVOKE gets backticks
     // and runs on a server in the default mode.

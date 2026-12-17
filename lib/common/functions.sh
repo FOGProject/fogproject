@@ -2732,17 +2732,22 @@ updateDB() {
     # (five archive and restore tables, #2974, and fourteen more).
     # One note for both places that tell the operator (external database and
     # failed root probe), and one table list for them and for the probe.
-    local staleGrantNote=" * FOG 1.8 storage nodes write nothing to the database; they report each
-   result to the main server, so the storage account keeps SELECT only."
-    local staleGrantTables="" staleTable="" staleCols=""
+    # Two lines, so each caller indents the second under its own bullet.
+    local staleGrantNote="FOG 1.8 storage nodes write nothing to the database; they report each"
+    local staleGrantNote2="result to the main server, so the storage account keeps SELECT only."
+    local staleGrantTables="" staleTable="" staleCols="" masterAcct=""
     staleGrantTables=$(fogstorageStaleGrantTables)
     if [[ ${DB_external} == yes ]]; then
+        # The master account as the server names it, for the GRANT line
+        # below. It needs no root: the master reads its own name.
+        masterAcct=$(fogMasterDbAccount)
         echo " * Skipping fogstorage DB user management (External Database Mode)"
         # The installer changes no grant here, so the operator revokes them.
         # An earlier install can hold the column-level form, the table-level
         # form, or both; print both for each table. A REVOKE of a right not
         # held is error 1147 or 1141.
-        echo "${staleGrantNote}"
+        echo " * ${staleGrantNote}"
+        echo "   ${staleGrantNote2}"
         echo "   If fogstorage holds them, the database admin runs:"
         # An earlier install, or an admin, can hold write rights on the whole
         # database (INSERT, UPDATE and so on, or ALL PRIVILEGES on db.*). The
@@ -2759,12 +2764,17 @@ updateDB() {
             [[ -n $staleCols ]] && echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
             echo "     REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
         done
+        # An install from 1.5.8 on also granted imagingLog, which ADR 0022
+        # dropped. The list cannot name a dropped table, so say the rule.
+        echo "   Revoke any other right that SHOW GRANTS FOR 'fogstorage'@'%' lists on one table of \`${DB_name}\`."
         # #2998: a storage node reads the views in ${DB_name}_node, never the
         # main database. The schema deploy builds the views as ${DB_user}.
         echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
-        echo "     GRANT ALL ON \`${DB_name}_node\`.* TO '${DB_user}'@'<its host>';"
+        echo "     GRANT ALL ON \`${DB_name}_node\`.* TO ${masterAcct};"
         echo "     GRANT SELECT ON \`${DB_name}_node\`.* TO 'fogstorage'@'%';"
-        echo "   Run the schema deploy (Install/Update in the web UI) so the views exist, then:"
+        # The installer's schema deploy rebuilds the views on every run, also
+        # when the schema is current. The web UI offers no deploy then.
+        echo "   Run this installer again so the views exist, then:"
         echo "     REVOKE SELECT ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         echo "   A line that fails with error 1141 or 1147 names a right the account does not hold; skip it."
         # Return cleanly, skipping the GRANT/ALTER commands below
@@ -2780,13 +2790,13 @@ updateDB() {
     # would fail on a correct account and send the installer off to ask for
     # the database root password. A connection that fails is read as "the
     # grants need redoing".
-    local nodeGrants="" missingGrants="" staleRevokes=""
+    local nodeGrants="" missingGrants="" staleRevokes="" viewsUnread=""
     nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         # Skip only when SELECT on the whole database is held and none of the
-        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
-        # (the #2964 archive rights and the node write rights of #2988), and
+        # stale rights is: any right on one table of ${DB_name} (the #2964
+        # archive rights, the node write rights of #2988, imagingLog), and
         # any privilege but SELECT on the whole database. An account with ALL
         # PRIVILEGES on the database is not skipped. SELECT is checked on the
         # node views (#2998), as SELECT on the main database is revoked.
@@ -2798,8 +2808,13 @@ updateDB() {
             local staleMain=""
             staleMain=$(fogstorageMainSelectRevoke "${DB_name}" <<<"$nodeGrants")
             [[ -n $staleMain ]] && staleRevokes="${staleRevokes:+${staleRevokes}$'\n'}${staleMain}"
+        elif [[ -z $missingGrants ]]; then
+            # SELECT on the views is held but they do not answer: the view
+            # build failed (the reason is in the PHP error log). Nodes still
+            # read all of ${DB_name}, so this is not a skip.
+            viewsUnread=1
         fi
-        if [[ -z $missingGrants && -z $staleRevokes ]]; then
+        if [[ -z $missingGrants && -z $staleRevokes && -z $viewsUnread ]]; then
             echo "Skipped"
             return
         fi
@@ -2809,18 +2824,31 @@ updateDB() {
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
             echo "fogstorage lacks:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
+            # A node falls back to reading the whole main database while
+            # ${DB_name}_node is not usable (PDODB), so nothing stops working.
             if [[ -n $missingGrants ]]; then
-                echo "   * Storage nodes cannot read the database until the database root user runs:"
-                echo "     CREATE DATABASE IF NOT EXISTS ${DB_name}_node;"
-                echo "     GRANT ALL ON ${DB_name}_node.* TO '${DB_user}'@'<its host>';"
-                echo "     GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%';"
+                masterAcct=$(fogMasterDbAccount)
+                echo "   * Storage nodes read all of ${DB_name}, secrets included, until the database root user runs:"
+                echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
+                echo "     GRANT ALL ON \`${DB_name}_node\`.* TO ${masterAcct};"
+                echo "     GRANT SELECT ON \`${DB_name}_node\`.* TO 'fogstorage'@'%';"
             fi
             if [[ -n $staleRevokes ]]; then
-                echo "   ${staleGrantNote}"
+                echo "   * ${staleGrantNote}"
+                echo "     ${staleGrantNote2}"
                 echo "     The database root user runs:"
                 while IFS= read -r spec; do
                     echo "     ${spec}"
                 done <<<"$staleRevokes"
+            fi
+            # The re-run builds the views (the schema deploy rebuilds them on
+            # every installer run) and then lists REVOKE SELECT on ${DB_name}.
+            if [[ -n $missingGrants ]]; then
+                echo "   * Then run this installer again. It builds the views and lists the last REVOKE."
+            fi
+            if [[ -n $viewsUnread ]]; then
+                echo "   * The views in ${DB_name}_node do not answer, so storage nodes read all of ${DB_name}."
+                echo "     The PHP error log names the cause (\"FOG node views:\"). Fix it, then run this installer again."
             fi
             return
         fi
@@ -2882,10 +2910,19 @@ updateDB() {
     if [[ $grantStatus -eq 0 ]]; then
         local nodeViews=""
         nodeViews=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log | tail -1)
-        if [[ -n $nodeViews && $nodeViews -gt 0 ]]; then
+        # A view that exists can still fail to read: a rebuild that failed
+        # after a step changed a column leaves the old view on a column that
+        # is gone. Read through every view (LIMIT 0 reads no row) before
+        # SELECT on ${DB_name} is taken away; a node then has nothing to read.
+        local viewReads="" viewName=""
+        while IFS= read -r viewName; do
+            [[ -n $viewName ]] && viewReads+="SELECT 1 FROM \`${DB_name}_node\`.\`${viewName}\` LIMIT 0 ;"$'\n'
+        done < <($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log)
+        if [[ -n $nodeViews && $nodeViews -gt 0 && -n $viewReads ]] \
+            && $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <<<"$viewReads" >>$error_log 2>&1; then
             nodeViewsReady=1
         else
-            echo "The views in ${DB_name}_node do not exist yet; SELECT on ${DB_name} stays" >>$error_log
+            echo "The views in ${DB_name}_node do not exist or do not answer; SELECT on ${DB_name} stays" >>$error_log
             nodeViewsNote=1
         fi
     fi
@@ -2920,26 +2957,36 @@ updateDB() {
     if [[ -n $nodeViewsNote ]]; then
         # Printed only when the view count above was 0: SELECT on ${DB_name}
         # was not revoked in this run.
-        echo "   * The views in ${DB_name}_node do not exist, so SELECT on ${DB_name} was not revoked"
-        echo "     from 'fogstorage'@'%'. Run the schema deploy (Install/Update in the web UI),"
-        echo "     then run this installer again."
+        echo "   * The views in ${DB_name}_node do not exist or do not answer, so SELECT on ${DB_name} was not revoked"
+        # The schema deploy of the next run builds them: it rebuilds the views
+        # also when the schema is current, and the grant above now holds.
+        echo "     from 'fogstorage'@'%'. Run this installer again: it builds the views,"
+        echo "     then revokes SELECT, or prints the REVOKE for the database root user."
     fi
+}
+# Prints the main server's database account as the server names it, quoted
+# for a GRANT: 'fogmaster'@'localhost'. The master reads its own name, so no
+# root is needed. Falls back to ${DB_user}@localhost when the read fails.
+fogMasterDbAccount() {
+    local acct="" user="" host=""
+    acct=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT CURRENT_USER()" 2>>$error_log | tail -1)
+    user=${acct%@*}
+    host=${acct##*@}
+    [[ -z $user || $user == "$acct" ]] && { user="${DB_user}"; host="localhost"; }
+    echo "'${user}'@'${host}'"
 }
 # #2998: makes ${DB_name}_node, gives the master account every right on it (it
 # owns the views, SQL SECURITY DEFINER), and gives fogstorage SELECT on it.
 # Runs as the database root account. Safe to repeat.
 # $1: the installer scratch directory. Returns the root client's status.
 fogstorageNodeDbGrant() {
-    local sqltmp="$1" masterAcct="" masterUser="" masterHost=""
+    local sqltmp="$1" masterAcct=""
     # The account name is read from the server, as the master connected to it.
-    masterAcct=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT CURRENT_USER()" 2>>$error_log | tail -1)
-    masterUser=${masterAcct%@*}
-    masterHost=${masterAcct##*@}
-    [[ -z $masterUser || $masterUser == "$masterAcct" ]] && { masterUser="${DB_user}"; masterHost="localhost"; }
+    masterAcct=$(fogMasterDbAccount)
     cat >"${sqltmp}/fog-db-grant-fogstorage-access.sql" <<EOF
 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='ANSI' ;
 CREATE DATABASE IF NOT EXISTS ${DB_name}_node ;
-GRANT ALL ON ${DB_name}_node.* TO '${masterUser}'@'${masterHost}' ;
+GRANT ALL ON ${DB_name}_node.* TO ${masterAcct} ;
 GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
@@ -3003,8 +3050,9 @@ fogstorageHasSelect() {
     return 1
 }
 # Reads SHOW GRANTS output for the fogstorage account on stdin. For each grant
-# line TO 'fogstorage'@'%' on one of the stale tables, prints the REVOKE that
-# removes it. $1 is the database name. It prints nothing for any other table,
+# line TO 'fogstorage'@'%' on one table of database $1, prints the REVOKE that
+# removes it, whether or not the table is in fogstorageStaleGrantTables or
+# still exists. It prints nothing for another database,
 # for a grant to another host of the account (the REVOKE below names '%'), for
 # a SELECT alone on the whole database, or when none of the tables is granted.
 # A right on the whole database (db.*) keeps SELECT and loses every other
@@ -3016,7 +3064,6 @@ fogstorageHasSelect() {
 # they become backticks.
 fogstorageStaleGrantRevokes() {
     local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee="" rest=""
-    local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
     local tok="" extra="" all=0
     local -a toks=()
     while IFS= read -r line; do
@@ -3060,8 +3107,16 @@ fogstorageStaleGrantRevokes() {
                 && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
             continue
         fi
-        [[ $stale == *" ${table,,} "* ]] || continue
-        echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        # Every right on one table of the main database is stale: the account
+        # holds SELECT on ${DB_name}_node only (#2998). Not only the listed
+        # tables: an install from 1.5.8 on granted imagingLog, which ADR 0022
+        # dropped, and the grant outlives the table. A REVOKE of a held grant
+        # on a dropped table succeeds, in the column-level form too.
+        # A line that holds only the grant option prints as USAGE: REVOKE
+        # USAGE removes nothing, so revoke the option by name.
+        [[ ${privs^^} != USAGE ]] && echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+            && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done
 }
 validip() {
