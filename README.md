@@ -85,6 +85,7 @@ older names `staging` and `dev` still work, and mean `patches` and `beta`.
 |---|---|
 | Stable | [![stable version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/stable.json)](https://github.com/FOGProject/fogproject/tree/stable) |
 | Patches | [![dev-branch version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/dev-branch.json)](https://github.com/FOGProject/fogproject/tree/dev-branch) |
+| Beta | [![beta version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/beta.json)](https://github.com/FOGProject/fogproject/branches/all?query=working-) |
 
 ### Version numbers
 
