@@ -1262,8 +1262,8 @@ class ContentEndpoint extends FOGBase
      * mints the token (UploadToken). So a late put cannot recreate it.
      *
      * @param string $token the Bearer token, '' when there was none
-     * @param array  $query the query string values: op, task, path, offset,
-     *                      size, sha256
+     * @param array  $query the query string values: op, path, offset, size,
+     *                      sha256
      * @param array  $io    the seams
      *
      * @return array
@@ -1271,14 +1271,13 @@ class ContentEndpoint extends FOGBase
     private static function _upload(string $token, array $query, array $io): array
     {
         $unauthorized = self::_text(401, 'unauthorized');
-        $taskID = (string)($query['task'] ?? '');
-        if (1 !== preg_match(self::TOKEN_PATTERN, $token)
-            || 1 !== preg_match(self::ID_PATTERN, $taskID)
-        ) {
+        // The token alone names the task, as the read token does in _task():
+        // FOS knows no task id. A task= value is not read.
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
             return $unauthorized;
         }
         try {
-            $found = self::_uploadFolder((int)$taskID, $token, $io);
+            $found = self::_uploadFolder($token, $io);
         } catch (\Throwable $e) {
             // A failed read is never a write.
             $io['log']('FOG content: an upload lookup failed: ' . $e->getMessage());
@@ -1318,27 +1317,33 @@ class ContentEndpoint extends FOGBase
     /**
      * The staging folder of the task that holds this upload token.
      *
-     * @param int    $taskID the task
-     * @param string $token  the Bearer token
-     * @param array  $io     the seams
+     * The task is found by the token's hash, as _task() finds a deploy task.
+     *
+     * @param string $token the Bearer token
+     * @param array  $io    the seams
      *
      * @return array dir and prefix, or response
      */
-    private static function _uploadFolder(int $taskID, string $token, array $io): array
+    private static function _uploadFolder(string $token, array $io): array
     {
         $unauthorized = ['response' => self::_text(401, 'unauthorized')];
-        $row = $io['rows'](
+        $hash = hash('sha256', $token);
+        $row = null;
+        foreach ($io['rows'](
             'SELECT `taskID`, `taskHostID`, `taskStateID`, `taskNFSMemberID`, '
             . '`taskTypeID`, `taskUploadTokenHash`, `ttKernelArgs` '
             . 'FROM `tasks` LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID` '
-            . 'WHERE `taskID` = :id',
-            [':id' => $taskID]
-        )[0] ?? null;
-        if (null === $row || (int)$row['taskID'] !== $taskID) {
-            return $unauthorized;
+            . 'WHERE `taskUploadTokenHash` = :hash',
+            [':hash' => $hash]
+        ) as $candidate) {
+            // The SQL match can fold case or trailing space (collation), so
+            // this guards against that folding, as _task() does.
+            if (hash_equals((string)$candidate['taskUploadTokenHash'], $hash)) {
+                $row = $candidate;
+                break;
+            }
         }
-        $stored = (string)$row['taskUploadTokenHash'];
-        if ('' === $stored || !hash_equals($stored, hash('sha256', $token))) {
+        if (null === $row) {
             return $unauthorized;
         }
         $states = array_map('intval', $io['liveStates']());

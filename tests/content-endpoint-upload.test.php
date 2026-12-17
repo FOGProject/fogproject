@@ -13,10 +13,11 @@
  *    (409 with the name in the body);
  *  - a put at the wrong offset answers 409 and the .part size is unchanged;
  *  - 401 and no write for: no token, a wrong token, a token of the wrong
- *    shape, a read token, a token of another task, a token of a task on
- *    another node, a finished task, a canceled task, a deploy task, a node
- *    that does not take captures, an unknown task, and a node header
- *    credential; the upload token never passes a read operation;
+ *    shape, a read token, a token of a task on another node, a finished
+ *    task, a canceled task, a deploy task, a node that does not take
+ *    captures, and a node header credential; the token alone names the
+ *    task, so a token of another task never reaches this task's folder,
+ *    whatever task= says; the upload token never passes a read operation;
  *  - 400 for a bad path, offset, size or sha256; 405, 411 and 413;
  *  - 409 and an untouched target for a symlink at dev-https, at
  *    dev-https/<mac>, at <name>.part and at <name>; 409 and no new folder
@@ -103,13 +104,21 @@ $io = [
     'rows' => function (string $sql, array $binds) use (&$tables, &$reads): array {
         FogFakeDb::assertBindable($sql, $binds);
         $reads++;
-        // The read token lookup binds :hash: no task holds one here.
+        // Both token lookups bind :hash. Only the upload lookup reads
+        // taskUploadTokenHash; no task holds a read token here.
         if (false !== strpos($sql, 'FROM `tasks`')) {
-            if (!isset($binds[':id'])) {
+            if (!isset($binds[':hash'])
+                || false === strpos($sql, '`taskUploadTokenHash` = :hash')
+            ) {
                 return [];
             }
-            $r = $tables['tasks'][$binds[':id']] ?? null;
-            return $r ? [$r] : [];
+            $found = [];
+            foreach ($tables['tasks'] as $r) {
+                if ($binds[':hash'] === $r['taskUploadTokenHash']) {
+                    $found[] = $r;
+                }
+            }
+            return $found;
         }
         if (false !== strpos($sql, 'FROM `nfsGroupMembers`')) {
             $r = $tables['nodes'][$binds[':id']] ?? null;
@@ -245,15 +254,11 @@ $bad = [
     'an upper-case token' => [strtoupper($tok['one']), '1'],
     'a wrong token' => [str_repeat('0', 64), '1'],
     'a read token of the task' => [$tok['read'], '1'],
-    'the upload token of another task' => [$tok['other'], '1'],
     'a token of a task on another node' => [$tok['remote'], '3'],
     'a canceled task' => [$tok['canceled'], '5'],
     'a finished task' => [$tok['finished'], '8'],
     'a deploy task' => [$tok['deploy'], '4'],
     'a node that does not take captures' => [$tok['off'], '6'],
-    'an unknown task' => [$tok['one'], '99'],
-    'a task with no upload token' => [$tok['one'], '7'],
-    'a task id of the wrong shape' => [$tok['one'], '1x'],
 ];
 foreach ($bad as $label => $pair) {
     list($token, $task) = $pair;
@@ -263,6 +268,17 @@ foreach ($bad as $label => $pair) {
     $t->check(
         "401 and no write for $label",
         401 === $a['status'] && 401 === $b['status'] && 401 === $c['status'] && $state === $snap($dir)
+    );
+}
+// The token alone names the task: task= is not read. The upload token of
+// another task (host 2, whose staging folder does not exist) never reaches
+// task 1's folder, whatever task= says.
+foreach (['1', '2', '99', '1x', ''] as $task) {
+    $a = $ask($tok['other'], ['op' => 'put', 'task' => $task, 'path' => 'x.img', 'offset' => '0'], 'PUT', 'DATA');
+    $b = $ask($tok['other'], ['op' => 'reset', 'task' => $task], 'POST');
+    $t->check(
+        "the upload token of another task, task=$task: its own missing folder (409), no write here",
+        409 === $a['status'] && 409 === $b['status'] && $state === $snap($dir)
     );
 }
 // Node headers and no token are not a credential for an upload.

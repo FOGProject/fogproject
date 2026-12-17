@@ -420,7 +420,8 @@ This slice decides:
   mismatch deletes the `.part` file and answers 409. No operation creates the
   folder.
 - **Access.** The token must match the hash of a live capture task whose node
-  is this machine, and `task=` must name that task. The read operations never
+  is this machine. The token alone names the task, as the read token does.
+  FOS knows no task id, so the request carries none. The read operations never
   accept an upload token. The upload operations never accept a read,
   transfer, snapin or node credential. The folder name comes from the task's
   host on the server, never from the request.
