@@ -26,14 +26,14 @@ FOG Project is an open-source network imaging and endpoint management system. It
 **All work lands on `dev-branch`.** `dev-branch` is the patch line for the
 release on `stable`. It is not tied to one version: after 1.6.0 it carried
 1.6.x, and it now carries 1.7.x. Base every branch and every pull request on
-it, for features and fixes alike. Do not port anything to `working-1.6`.
+it, for features and fixes alike.
 
-`working-1.6` is frozen. The `working-1.6: frozen after 1.6.0` ruleset
-refuses every update to it, with no bypass. It is deleted once the FOGUpdater
-change in #2043 (Beta finds the newest `working-*` branch) reaches `stable`.
-Until then, `stable`'s updater still names `working-1.6` for the Beta
-channel, so the branch must stay readable. The next beta line gets its own
-`working-*` name.
+`working-1.6` was deleted on 2026-12-16, with its `frozen after 1.6.0`
+ruleset. Its last commit was `98ac5bb732`. The FOGUpdater change in #2043
+(Beta finds the newest `working-*` branch) is in every release from
+1.6.0.158 on. Releases 1.6.0 to 1.6.0.157 still name `working-1.6` for the
+Beta channel, so their Beta update fails: update those to `stable` first.
+Each beta line gets its own `working-*` name.
 
 The old rule, "features land on `working-1.6` first, then port back", made
 every feature land twice. A doc or a memory that still says it is out of date.
@@ -155,14 +155,15 @@ the version is no longer in git. fog-workflows' daily sweep still covers fork
 PRs and direct pushes for those two, and skips the version on any branch
 carrying `write-version-file.sh`.
 
-### `working-1.6` is gated by a branch ruleset
+### Long-lived branches are gated by a branch ruleset
 
-`working-1.6` is frozen (see **Feature development order**). This section
-records how its gate worked. `dev-branch` carries its own pull request,
-merge queue, and required-check rules.
+`working-1.6` is deleted (see **Feature development order**). Its gate, the
+ruleset `long-lived branches: pull request gate` (it was named `working-1.6
+pull request gate`), now covers `dev-branch` and `working-1.8`. This section
+records how the gate works. It was written for `working-1.6`, so its examples
+name that branch.
 
-`working-1.6` carries a ruleset (`working-1.6 pull request gate`), so landing work
-there is not a plain `git push`:
+The ruleset gates a branch, so landing work there is not a plain `git push`:
 
 - **changes arrive by pull request** — the rule that pins the merge method also
   requires one, so a direct push is rejected for everyone except the
