@@ -60,6 +60,12 @@ class RpfWorld
     public $listOversize = false;
     /** @var int the grant's HTTP status */
     public $grantStatus = 201;
+    /**
+     * The image row the grant carries (#3050).
+     *
+     * @var array
+     */
+    public $imageRow = [];
     /** @var string the pin of the content server */
     public $pin;
     /** @var string the transfer token the last grant minted */
@@ -177,7 +183,7 @@ class RpfWorld
             return $deliver(
                 json_encode(
                     [
-                        'image' => [], 'generation' => $this->generation, 'manifest' => hash('sha256', $this->manifestBody()),
+                        'image' => $this->imageRow, 'generation' => $this->generation, 'manifest' => hash('sha256', $this->manifestBody()),
                         'url' => 'https://src.example.test/fog/service/content.php', 'pin' => $this->pin,
                         'token' => $this->token, 'expires' => gmdate('Y-m-d\TH:i:s\Z', time() + 3600),
                     ]

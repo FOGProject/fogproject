@@ -5309,6 +5309,9 @@ abstract class FOGPage extends FOGBase
                         'class' => 'ImagePartitionType',
                         'namefield' => 'name',
                     ],
+                    // By name, because architecture ids differ between
+                    // servers (#3050). Import still reads an id.
+                    'archID' => ['class' => 'Architecture', 'namefield' => 'name'],
                 ];
             case 'Storagenode':
                 // The childClass for the "storagenode" node is
