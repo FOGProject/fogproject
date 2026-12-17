@@ -3011,6 +3011,26 @@ dbRootSocketPossible() {
 dbRootSocketWorks() {
     $sqlclient $sqloptionsroot --protocol=socket --password="fog-socket-probe-not-a-password" -N -B --execute="SELECT 1" >>$error_log 2>&1
 }
+# #3058: root accounts for hosts other than localhost (root@127.0.0.1,
+# root@::1, root@%) that have no password let anyone who reaches the database
+# over TCP in as root; socket sign-in cannot apply to them. Prints the host of
+# each such account that is not locked yet, one per line. It reads the
+# account's own (last) sign-in method; a hand-made chain with a blank method
+# earlier in it is not detected. MariaDB 10.4 and later (mysql.global_priv).
+dbRootOpenHosts() {
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT Host FROM mysql.global_priv WHERE User='root' AND Host<>'localhost' AND IFNULL(JSON_VALUE(Priv, '\$.account_locked'), '0') NOT IN ('1', 'true') AND IFNULL(JSON_VALUE(Priv, '\$.plugin'), 'mysql_native_password') IN ('mysql_native_password', '') AND IFNULL(JSON_VALUE(Priv, '\$.authentication_string'), '') = ''" 2>>$error_log
+}
+# #3058: locks 'root'@'<host>' for each host given. ACCOUNT UNLOCK undoes it;
+# the account, its grants and its password stay.
+dbRootLockHosts() {
+    local host="" sql=""
+    for host in "$@"; do
+        host=${host//\\/\\\\}
+        sql+="ALTER USER 'root'@'${host//\'/\'\'}' ACCOUNT LOCK;"
+    done
+    [[ -n $sql ]] || return 0
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="$sql" >>$error_log 2>&1
+}
 # #3057: switches 'root'@'localhost' to socket sign-in. $1 is its password
 # this run, empty when it has none.
 # With none: only a root whose stored password really is blank is changed (a
@@ -8142,6 +8162,38 @@ configureMySql() {
             echo
         fi
         snmysqlstoragepass=$($sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+    fi
+    # #3058: root accounts for other hosts with no password stay open over
+    # TCP whatever root@localhost does. Lock them, with the same consent as
+    # the socket switch: -y does it, an interactive run asks, default Yes.
+    # Before the "Skipped" return, so every update with root access checks.
+    if [[ $connect_as_root -eq 0 ]] && dbRootSocketPossible; then
+        local -a dbRootOpen=()
+        mapfile -t dbRootOpen < <(dbRootOpenHosts)
+        if [[ ${#dbRootOpen[@]} -gt 0 ]]; then
+            local dbRootLockAnswer="Y" dbRootNames="${dbRootOpen[*]/#/root@}"
+            if [[ -z $autoaccept ]]; then
+                echo
+                echo "   These database root accounts have no password, and anyone who"
+                echo "   reaches the database over TCP can sign in with them: ${dbRootNames}"
+                echo "   The installer can lock them (ACCOUNT UNLOCK undoes it)."
+                echo -n "   Lock them? [Y/n] "
+                read -r dbRootLockAnswer
+                dbRootLockAnswer=${dbRootLockAnswer:-Y}
+            fi
+            if [[ ${dbRootLockAnswer^^} == Y* ]]; then
+                if dbRootLockHosts "${dbRootOpen[@]}"; then
+                    # Said on every run that locks, -y included, as above.
+                    echo
+                    echo "   * Locked the database accounts ${dbRootNames}: they had no"
+                    echo "     password. A program that signed in with one now gets"
+                    echo "     Access denied. What to do:"
+                    echo "     https://docs.fogproject.org/kb/troubleshooting/db-root-access-denied-after-update"
+                else
+                    echo "   Could not lock the database accounts ${dbRootNames}; see $error_log"
+                fi
+            fi
+        fi
     fi
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogmaster=$?
