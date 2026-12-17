@@ -15,8 +15,32 @@ Documentation: <https://docs.fogproject.org>
 
 ## Install
 
-Install and update your Linux server first. Then download FOG and run the installer
-as root.
+Install and update your Linux server first.
+
+### One command
+
+As root, run:
+
+```
+curl -fsSL https://raw.githubusercontent.com/FOGProject/fogproject/stable/bin/bootstrap.sh | bash
+```
+
+The script installs git, clones FOG to `/root/fogproject`, and starts the installer.
+Pass options after `bash -s --`:
+
+| Option | What it does |
+|---|---|
+| `--channel stable\|patches\|beta\|rc` | The line to install. The default is `stable` |
+| `--branch <name>` | Check out a branch or a tag, for example to test a pull request |
+| `--git-path <dir>` | Clone to another folder |
+| `-y` | Run the installer unattended |
+
+For example, to install the latest patches:
+`curl -fsSL https://raw.githubusercontent.com/FOGProject/fogproject/stable/bin/bootstrap.sh | bash -s -- --channel patches`
+
+### From a clone
+
+Download FOG and run the installer as root.
 
 ```
 git clone https://github.com/FOGProject/fogproject.git
@@ -96,6 +120,11 @@ Reference files in this repository:
   mass import and export, per object type.
 - [docs/GROUP_SHARED_STATE.md](docs/GROUP_SHARED_STATE.md): how the group edit page
   shows what the member hosts share.
+
+## Donate
+
+FOG is free, and volunteers build it. To support the project, donate at
+<https://fogproject.org/donate>.
 
 ## Development
 
