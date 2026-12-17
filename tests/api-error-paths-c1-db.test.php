@@ -268,6 +268,41 @@ foreach (['[null]' => '[null]', '[[1]]' => '[[1]]'] as $name => $json) {
     $r = $req('POST', '/fog/group/join', '{"names":["c1nest' . md5($name) . '"],"hosts":' . $json . '}');
     echo "info: hosts $name answers " . $r['status'] . "\n";
 }
+// ---------------------------------------------------------------- row 64
+// `names` is a list of strings: anything else is 400 (422 on v1), field
+// `names`, before any write.
+$badNames = [
+    'a string' => '"abc"',
+    'an integer' => '1',
+    'true' => 'true',
+    'a float' => '1.5',
+    'an empty object' => '{}',
+    'an object' => '{"a":"b"}',
+    'a list with an integer' => '["c1n64a",1]',
+    'a list with null' => '["c1n64b",null]',
+    'a list with a list' => '["c1n64c",["x"]]',
+    'a list with an object' => '["c1n64d",{"a":1}]',
+];
+foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
+    $label = $v1 ? 'v1' : 'unversioned';
+    foreach ($badNames as $name => $json) {
+        $groups = $count('groups');
+        $r = $req('POST', $prefix . '/group/join', '{"names":' . $json . '}');
+        $body = json_decode($r['body'], true);
+        $t->check("$label: names as $name answers " . ($v1 ? '422' : '400'), ($v1 ? 422 : 400) === $r['status']);
+        $t->check("$label: names as $name names the field", ['names'] === array_column((array)($body['errors'] ?? []), 'field'));
+        $t->check("$label: names as $name is validation.invalid", 'validation.invalid' === ($body['code'] ?? ''));
+        $t->check("$label: names as $name creates no group", $groups === $count('groups'));
+    }
+    $r = $req('POST', $prefix . '/group/join', '{"names":[]}');
+    $t->check("$label: an empty names list stays accepted (201)", 201 === $r['status']);
+    $r = $req('POST', $prefix . '/group/join', '{"names":["c1n64ok' . md5($prefix) . '"]}');
+    $t->check("$label: a list of strings is still created (201)", 201 === $r['status']);
+    foreach (['null names' => '{"names":null}', 'absent names' => '{}'] as $name => $json) {
+        $r = $req('POST', $prefix . '/group/join', $json);
+        $t->check("$label: $name is not refused by the names check (got " . $r['status'] . ')', !in_array($r['status'], [400, 422], true));
+    }
+}
 // The check is after the permission gate: a caller without group.create gets 403.
 $groups = $count('groups');
 $r = $asViewer('POST', '/fog/group/join', '{"names":["c1viewer"],"hosts":"abc"}');

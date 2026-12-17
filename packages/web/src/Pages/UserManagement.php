@@ -92,14 +92,6 @@ class UserManagement extends FOGPage
             'USER_TYPES_FILTER',
             ['types' => &$types]
         );
-        if ($this->obj instanceof User
-            && $this->obj->isValid()
-            && !$this->obj->get('token')
-        ) {
-            $this->obj
-                ->set('token', self::createSecToken())
-                ->save();
-        }
         return $this;
     }
     /**
@@ -2125,6 +2117,12 @@ class UserManagement extends FOGPage
         // spaces only, keeps the stored token.
         if ('' !== $apitoken) {
             $this->obj->set('token', $apitoken);
+        } elseif ($apien && '' === (string)$this->obj->get('token')) {
+            // The legacy header needs a stored token to match. Opening the
+            // page used to mint one for every account that lacked it (row 73);
+            // now it is minted here, when the admin saves the API tab with the
+            // header on and the account has none.
+            $this->obj->set('token', self::createSecToken());
         }
     }
     /**

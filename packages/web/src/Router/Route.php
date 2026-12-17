@@ -1723,9 +1723,9 @@ class Route extends FOGBase
          *   for the client secret exchange.
          * - any other v1 route over plain HTTP that carries an API
          *   credential (a Bearer token, Basic auth, or a fog-api-token or
-         *   fog-user-token header; see _presentsApiCredential()): 403
-         *   auth.tls_required, unless FOG_API_ALLOW_HTTP is exactly '1'. A
-         *   session cookie on its own is not a credential here.
+         *   fog-user-token header; see _presentsApiCredential()), or a
+         *   session cookie (see _presentsSession()): 403
+         *   auth.tls_required, unless FOG_API_ALLOW_HTTP is exactly '1'.
          * - an unversioned route over plain HTTP: the same answer as
          *   before, with a Deprecation header and a Link to the docs, sent
          *   here so it is on every response including an error.
@@ -1737,7 +1737,7 @@ class Route extends FOGBase
                 if (self::$_oauthTokenPath) {
                     OAuthToken::refuseInsecure();
                 }
-                if (self::_presentsApiCredential()
+                if ((self::_presentsApiCredential() || self::_presentsSession())
                     && '1' !== (string)$allowHttp
                 ) {
                     self::sendResponse(
@@ -5056,7 +5056,7 @@ class Route extends FOGBase
      * header. It reads the headers as sent, not decoded: a value that does
      * not decode still crossed the network in clear text. A blank header is
      * not a credential. It never reads the database, so a refusal still
-     * looks up nothing. A session cookie is not a credential here.
+     * looks up nothing. A session cookie is _presentsSession()'s.
      *
      * @return bool
      */
@@ -5077,6 +5077,20 @@ class Route extends FOGBase
         }
 
         return false;
+    }
+    /**
+     * Whether the request carries a PHP session cookie.
+     *
+     * The plain-HTTP gate on /api/v1 reads this. It reads the cookie name
+     * only and never loads the session, so a refusal starts no session and
+     * writes no audit row. An empty cookie is not a session, as init.php
+     * counts it.
+     *
+     * @return bool
+     */
+    private static function _presentsSession()
+    {
+        return '' !== (string)($_COOKIE[session_name()] ?? '');
     }
     /**
      * A legacy token header, base64-decoded and trimmed.
@@ -18961,6 +18975,29 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('hosts', 'validation.invalid', $message)
             );
+        }
+        // `names` is a list of strings or it is not sent, as `hosts` above.
+        // A scalar, an object or a list with a non-string reached the
+        // foreach below unchecked. Refused here, before any write. null,
+        // absent and [] are unchanged; so is a falsy scalar, as for `hosts`.
+        if (isset($vars->names) && $vars->names) {
+            $namesOk = is_array($vars->names);
+            if ($namesOk) {
+                foreach ($vars->names as $raw) {
+                    if (!is_string($raw)) {
+                        $namesOk = false;
+                        break;
+                    }
+                }
+            }
+            if (!$namesOk) {
+                $message = _('names must be a list of strings');
+                self::setErrorMessage(
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem('names', 'validation.invalid', $message)
+                );
+            }
         }
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
