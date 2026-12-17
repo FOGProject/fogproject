@@ -10543,6 +10543,9 @@ msgstr "ファイルはアップロードされませんでした"
 msgid "No file was uploaded"
 msgstr "ファイルはアップロードされませんでした"
 
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
+
 msgid "No files in the boot directory."
 msgstr "ブートディレクトリにファイルがありません。"
 

@@ -11437,6 +11437,9 @@ msgstr "没有文件被上传"
 msgid "No file was uploaded"
 msgstr "没有文件被上传"
 
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
+
 #, fuzzy
 msgid "No files in the boot directory."
 msgstr "无法创建管理单元工作"

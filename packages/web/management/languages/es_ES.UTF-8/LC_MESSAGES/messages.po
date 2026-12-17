@@ -11512,6 +11512,9 @@ msgstr "Ningún archivo fue subido"
 msgid "No file was uploaded"
 msgstr "Ningún archivo fue subido"
 
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
+
 #, fuzzy
 msgid "No files in the boot directory."
 msgstr "No se pudo crear Complemento de empleo"

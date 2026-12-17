@@ -11281,6 +11281,9 @@ msgstr "Nessun file è stato caricato"
 msgid "No file was uploaded"
 msgstr "Nessun file è stato caricato"
 
+msgid "No file was uploaded over HTTPS; the previous image is kept"
+msgstr ""
+
 #, fuzzy
 msgid "No files in the boot directory."
 msgstr "Impossibile creare Snapin lavoro"
