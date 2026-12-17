@@ -705,5 +705,362 @@ return [
                 ];
             },
         ],
+        [
+            // Group the stock iPXE menu into submenus (#3052): Registration,
+            // Imaging, Secure Boot Enrollment and Tools. fog.local,
+            // fog.keyreg, fog.advanced and fog.advancedlogin stay on top.
+            //
+            // The stock values below are literals, because a step is frozen
+            // and must not read a class that can change. A row moves only
+            // when it is the stock row, byte for byte: description,
+            // parameters, arguments and visibility, no default, no hotkey,
+            // no WinPE media, top level, not a submenu. An administrator's
+            // edit keeps the row on the top menu. A password or a network
+            // limit on a row is not a change: both hold at any depth. A
+            // registration profile's entry (fog.reg.<slug>) moves the same
+            // way, when it is what the profile wrote.
+            //
+            // A group gets statements only when one of its rows moves.
+            // run() reads the rows and plans. Each statement then re-checks
+            // when it runs: the submenu is found by name and inserted only
+            // when none exists, and a row moves by a compare-and-set UPDATE.
+            // So a second updater, a row edited between the read and the
+            // write, or a stop partway cannot move a row twice or leave two
+            // submenus. The submenu goes in before its items, so a stop
+            // leaves a valid tree (at worst an empty submenu, which the boot
+            // menu hides), and the next run finishes the work.
+            //
+            // Each submenu is visible to every host (regMenu 2): the boot
+            // menu hides a submenu with nothing visible in it. Registration
+            // holds only entries for an unregistered host, so a registered
+            // host does not see it. An item order of 20 is left free in
+            // Registration, for Replace Existing Host (#3049).
+            'id' => 'gh3052-menu-submenus',
+            'requires' => ['gh2914-pxemenu-winpe'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                // The login chain and the NIC lines, as the positional steps
+                // wrote them.
+                $nicTail = 'isset ${netX/mac} && param macboot ${netX/mac} ||';
+                for ($nic = 1; $nic <= 7; $nic++) {
+                    $nicTail .= "\n" . sprintf(
+                        'isset ${net%1$d/mac} && param mac%1$d ${net%1$d/mac}'
+                        . ' || goto bootme',
+                        $nic
+                    );
+                }
+                $login = function (string $flags) use ($nicTail): string {
+                    return 'login' . "\n"
+                        . 'params' . "\n"
+                        . 'param mac0 ${net0/mac}' . "\n"
+                        . 'param arch ${arch}' . "\n"
+                        . 'param username ${username}' . "\n"
+                        . 'param password ${password}' . "\n"
+                        . $flags . "\n"
+                        . $nicTail;
+                };
+                $pin = function (string $what, string $flag) use ($nicTail): string {
+                    return 'echo -n Please enter the ' . $what . ' PIN > ' . "\n"
+                        . 'read bootpin' . "\n"
+                        . 'params' . "\n"
+                        . 'param mac0 ${net0/mac}' . "\n"
+                        . 'param arch ${arch}' . "\n"
+                        . 'param bootpin ${bootpin}' . "\n"
+                        . $flag . "\n"
+                        . $nicTail;
+                };
+                // name => [description, params, args, regMenu, order]
+                $groups = [
+                    'registration' => [
+                        'name' => 'fog.menu.registration',
+                        'desc' => 'Registration',
+                        'items' => [
+                            'fog.reginput' => [
+                                'Perform Full Host Registration and Inventory',
+                                '', 'mode=manreg', 0, 10,
+                            ],
+                            'fog.reg' => [
+                                'Quick Registration and Inventory',
+                                '', 'mode=autoreg', 0, 30,
+                            ],
+                        ],
+                    ],
+                    'imaging' => [
+                        'name' => 'fog.menu.imaging',
+                        'desc' => 'Imaging',
+                        'items' => [
+                            'fog.deployimage' => [
+                                'Deploy Image',
+                                $login('param qihost 1'), null, 2, 10,
+                            ],
+                            'fog.deployimagepin' => [
+                                'Deploy Image by PIN',
+                                $pin('image', 'param imagePinDeploy 1'),
+                                null, 2, 20,
+                            ],
+                            'fog.multijoin' => [
+                                'Join Multicast Session',
+                                $login('param sessionJoin 1'), null, 2, 30,
+                            ],
+                            'fog.multijoinpin' => [
+                                'Join Multicast Session by PIN',
+                                $pin('session', 'param sessionPinJoin 1'),
+                                null, 2, 40,
+                            ],
+                        ],
+                    ],
+                    'secureboot' => [
+                        'name' => 'fog.menu.secureboot',
+                        'desc' => 'Secure Boot Enrollment',
+                        'items' => [
+                            'fog.enrollsecureboot' => [
+                                'Enroll Secure Boot Key (MOK attended setup)',
+                                '', null, 2, 10,
+                            ],
+                            'fog.enrollsecurebootunattended' => [
+                                'Enroll Secure Boot Key (Unattended - secure '
+                                . 'boot in setup mode required)',
+                                '', 'mode=enrollsb', 2, 20,
+                            ],
+                        ],
+                    ],
+                    'tools' => [
+                        'name' => 'fog.menu.tools',
+                        'desc' => 'Tools',
+                        'items' => [
+                            'fog.sysinfo' => [
+                                'Client System Information (Compatibility)',
+                                '', 'mode=sysinfo', 2, 10,
+                            ],
+                            'fog.memtest' => [
+                                'Run Memtest86+', '', null, 2, 20,
+                            ],
+                            'fog.debug' => [
+                                'Debug Mode',
+                                $login('param debugAccess 1'),
+                                'mode=onlydebug', 3, 30,
+                            ],
+                            'fog.fwinventory' => [
+                                'Firmware Inventory',
+                                $login('param fwTask 1' . "\n"
+                                    . 'param fwtype inventory'),
+                                null, 1, 40,
+                            ],
+                            'fog.fwupdate' => [
+                                'Firmware Update',
+                                $login('param fwTask 1' . "\n"
+                                    . 'param fwtype update'),
+                                null, 1, 50,
+                            ],
+                        ],
+                    ],
+                ];
+                $res = $db->query(
+                    "SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeParams`, "
+                    . "`pxeRegOnly`, `pxeArgs`, `pxeDefault`, "
+                    . "CAST(`pxeHotKeyEnable` AS CHAR) AS `hotkey`, "
+                    . "`pxeKeySequence`, `pxeParentID`, `pxeSubmenu`, "
+                    . "`pxeWinpeID` FROM `pxeMenu`"
+                );
+                if (false !== $res->error) {
+                    $error = (string)$db->error;
+                    return [
+                        function () use ($error) {
+                            return $error;
+                        },
+                    ];
+                }
+                $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                $byName = [];
+                $byID = [];
+                foreach ((array)$rows as $row) {
+                    $byName[(string)$row['pxeName']][] = $row;
+                    $byID[(int)$row['pxeID']] = $row;
+                }
+                // Whether a row is the stock row: every value that decides
+                // what the entry does, and nothing an admin may set by the
+                // menu's own controls (a password, a network limit, order).
+                $unchanged = function (
+                    array $row,
+                    array $stock
+                ): bool {
+                    return (string)$row['pxeDesc'] === $stock[0]
+                        && (string)$row['pxeParams'] === $stock[1]
+                        && (null === $stock[2]
+                            ? null === $row['pxeArgs']
+                            : (string)$row['pxeArgs'] === $stock[2]
+                                && null !== $row['pxeArgs'])
+                        && (int)$row['pxeRegOnly'] === $stock[3]
+                        && 0 === (int)$row['pxeDefault']
+                        && '0' === (string)$row['hotkey']
+                        && '' === (string)$row['pxeKeySequence']
+                        && (null === $row['pxeParentID']
+                            || 0 === (int)$row['pxeParentID'])
+                        && 0 === (int)$row['pxeSubmenu']
+                        && null === $row['pxeWinpeID'];
+                };
+                // A submenu row that is already there, and may be reused.
+                $usableSubmenu = function (array $row, array $group): bool {
+                    return 1 === (int)$row['pxeSubmenu']
+                        && (null === $row['pxeParentID']
+                            || 0 === (int)$row['pxeParentID'])
+                        && null === $row['pxeWinpeID']
+                        && (string)$row['pxeDesc'] === $group['desc']
+                        && 2 === (int)$row['pxeRegOnly'];
+                };
+                // The registration profiles' entries: each profile names the
+                // entry it owns by id.
+                $res = $db->query(
+                    "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLES` "
+                    . "WHERE `TABLE_SCHEMA` = DATABASE() "
+                    . "AND `TABLE_NAME` = 'regProfiles'"
+                );
+                $profiles = [];
+                if (0 < (int)$res->fetch()->get('c')) {
+                    $res = $db->query(
+                        "SELECT `rpName`, `rpSlug`, `rpEnabled`, `rpMenuID` "
+                        . "FROM `regProfiles` WHERE `rpMenuID` IS NOT NULL"
+                    );
+                    $profiles = (array)$res->fetch(
+                        \PDO::FETCH_ASSOC,
+                        'fetch_all'
+                    )->get();
+                }
+                $ids = [];
+                $statements = [];
+                foreach ($groups as $key => $group) {
+                    $moves = [];
+                    foreach ($group['items'] as $name => $stock) {
+                        $found = $byName[$name] ?? [];
+                        if (1 === count($found)
+                            && $unchanged($found[0], $stock)
+                        ) {
+                            $moves[] = [(int)$found[0]['pxeID'], $stock];
+                        }
+                    }
+                    if ('registration' === $key) {
+                        foreach ($profiles as $profile) {
+                            $row = $byID[(int)$profile['rpMenuID']] ?? null;
+                            $stock = [
+                                'Register: ' . $profile['rpName'],
+                                '',
+                                'mode=autoreg regprofile=' . $profile['rpSlug'],
+                                (int)$profile['rpEnabled'] ? 0 : 7,
+                                31,
+                            ];
+                            if (null !== $row
+                                && 'fog.reg.' . $profile['rpSlug']
+                                    === (string)$row['pxeName']
+                                && $unchanged($row, $stock)
+                            ) {
+                                $moves[] = [(int)$row['pxeID'], $stock];
+                            }
+                        }
+                    }
+                    if ([] === $moves) {
+                        continue;
+                    }
+                    // A row with the submenu's name that cannot be reused is
+                    // an administrator's: no second row, nothing moves.
+                    $there = $byName[$group['name']] ?? [];
+                    if (count($there) > 1
+                        || (1 === count($there)
+                            && !$usableSubmenu($there[0], $group))
+                    ) {
+                        continue;
+                    }
+                    $statements[] = function () use ($db, $group, $key, &$ids, $usableSubmenu) {
+                        $res = $db->query(
+                            "SELECT `pxeID`, `pxeDesc`, `pxeRegOnly`, "
+                            . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID` "
+                            . "FROM `pxeMenu` WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $group['name']]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $there = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        if (count($there) > 1
+                            || (1 === count($there)
+                                && !$usableSubmenu($there[0], $group))
+                        ) {
+                            $ids[$key] = null;
+                            return true;
+                        }
+                        if (1 === count($there)) {
+                            $ids[$key] = (int)$there[0]['pxeID'];
+                            return true;
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) VALUES "
+                            . "(:name, :desc, '', 2, NULL, 0, '0', '', 1, "
+                            . "NULL, 1, NULL)",
+                            [],
+                            [':name' => $group['name'], ':desc' => $group['desc']]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $ids[$key] = $db->insertId();
+                        return true;
+                    };
+                    foreach ($moves as $move) {
+                        $statements[] = function () use ($db, $key, $move, &$ids) {
+                            if (empty($ids[$key])) {
+                                return true;
+                            }
+                            $stock = $move[1];
+                            $params = [
+                                ':sub' => $ids[$key],
+                                ':ord' => $stock[4],
+                                ':id' => $move[0],
+                                ':desc' => $stock[0],
+                                ':params' => $stock[1],
+                                ':reg' => $stock[3],
+                            ];
+                            if (null !== $stock[2]) {
+                                $params[':args'] = $stock[2];
+                            }
+                            // Compare-and-set: the row moves only while it
+                            // still is the stock row at the top level.
+                            $res = $db->query(
+                                "UPDATE `pxeMenu` SET `pxeParentID` = :sub, "
+                                . "`pxeOrder` = :ord WHERE `pxeID` = :id "
+                                . "AND (`pxeParentID` IS NULL "
+                                . "OR `pxeParentID` = 0) "
+                                . "AND BINARY `pxeParams` = :params "
+                                . "AND BINARY `pxeDesc` = :desc "
+                                . "AND `pxeRegOnly` = :reg AND "
+                                . (null === $stock[2]
+                                    ? "`pxeArgs` IS NULL"
+                                    : "BINARY `pxeArgs` = :args")
+                                . " AND `pxeDefault` = 0 "
+                                . "AND CAST(`pxeHotKeyEnable` AS CHAR) = '0' "
+                                . "AND `pxeKeySequence` = '' "
+                                . "AND `pxeWinpeID` IS NULL "
+                                . "AND `pxeSubmenu` = 0",
+                                [],
+                                $params
+                            );
+                            return false === $res->error
+                                ? true
+                                : (string)$db->error;
+                        };
+                    }
+                }
+                return $statements;
+            },
+        ],
     ],
 ];
