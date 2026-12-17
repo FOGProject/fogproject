@@ -3810,7 +3810,8 @@ class OpenAPI extends FOGBase
                     self::_idsResponse()
                     + self::_errorResponse(
                         self::$_v1 ? '422' : '400',
-                        self::_joinHostsInvalid()
+                        self::_joinHostsInvalid() . ' '
+                        . self::_joinNamesInvalid()
                     )
                     + self::_errorResponse(
                         '409',
@@ -5364,6 +5365,19 @@ class OpenAPI extends FOGBase
             . 'true or an object answers `validation.invalid`, with `hosts` '
             . 'in `errors`. Nothing is written, and no group is created. '
             . '`null`, `false`, `""`, `0`, `"0"` and `[]` are a no-op.');
+    }
+    /**
+     * The refusal of a `names` that is not a list of strings (scorecard row
+     * 64), for the POST /group/join error response beside the `hosts` one.
+     *
+     * @return string
+     */
+    private static function _joinNamesInvalid()
+    {
+        return _('`names` is sent and is not a list of strings: a string, a '
+            . 'number, true, an object, or a list with an element that is '
+            . 'not a string answers `validation.invalid`, with `names` in '
+            . '`errors`. Nothing is written, and no group is created.');
     }
     /**
      * The sentence a host write adds for a MAC another host owns (#2763).
