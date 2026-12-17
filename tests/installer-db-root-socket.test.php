@@ -146,6 +146,10 @@ false === strpos($log, 'ALTER USER') || $fails[] = 'ed25519 root: an ALTER USER 
 if (!preg_match('#if \[\[ -z \$mysqlrootauth \]\] && dbRootSocketPossible; then\s*\n\s*local dbRootSocketAnswer="Y"\s*\n\s*if \[\[ -z \$autoaccept \]\]; then\s*\n(?:[^\n]*\n){1,10}?\s*fi\s*\n\s*if \[\[ \$\{dbRootSocketAnswer\^\^\} == Y\* \]\]; then\s*\n\s*if dbRootUseSocket ""; then#', $src)) {
     $fails[] = 'a blank root does not default to socket sign-in (asked only without -y) and switch';
 }
+// A switch of a blank root says so on the console, -y included, with the KB.
+if (!preg_match('#if dbRootUseSocket ""; then\s*\n\s*mysqlrootauth="unix_socket"\s*\n(?:\s*\#[^\n]*\n)*(?:\s*echo[^\n]*\n){1,8}?\s*echo "[^"]*kb/troubleshooting/db-root-access-denied-after-update"#', $src)) {
+    $fails[] = 'a switch of a blank root does not tell the admin, with the KB link';
+}
 // The Incomplete text: an echo of the hash-copy SQL, so no password is typed.
 if (!preg_match('#^\s*echo "\s*SET @s = CONCAT\(\'ALTER USER \'\'root\'\'@\'\'localhost\'\' IDENTIFIED VIA unix_socket OR mysql_native_password USING#m', $src)) {
     $fails[] = 'the Incomplete text does not print the one-time hash-copy ALTER USER';
