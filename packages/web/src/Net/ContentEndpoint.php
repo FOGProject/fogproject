@@ -1242,8 +1242,8 @@ class ContentEndpoint extends FOGBase
      * that no NFS client can write. The order of the answers, first match
      * wins:
      *
-     *  - 401 a token or task id of the wrong shape, no such task, a token
-     *    that is not the task's upload token (a read, transfer, snapin or
+     *  - 401 a token of the wrong shape, no task holds this token as its
+     *    upload token (a read, transfer, snapin or
      *    node credential included), a task that is not live or not a
      *    capture, a node record that is not this machine, or a node that
      *    does not take captures. A failed lookup fails closed, as a 500;

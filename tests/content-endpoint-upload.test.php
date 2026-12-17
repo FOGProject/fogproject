@@ -76,7 +76,7 @@ $_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
 $_SERVER['FOG_SEND_ROOT'] = $store;
 
 $tok = [];
-foreach (['one', 'other', 'remote', 'deploy', 'canceled', 'finished', 'off', 'read'] as $n) {
+foreach (['one', 'other', 'remote', 'deploy', 'canceled', 'finished', 'off', 'read', 'folded'] as $n) {
     $tok[$n] = bin2hex(random_bytes(32));
 }
 $tables = [
@@ -90,6 +90,10 @@ $tables = [
         // No upload token: it holds a read token only.
         7 => ['taskID' => 7, 'taskHostID' => 1, 'taskStateID' => 3, 'taskNFSMemberID' => 5, 'taskTypeID' => 2, 'taskUploadTokenHash' => '', 'ttKernelArgs' => ''],
         // A finished (Complete) capture: its token ended with the task.
+        // A live capture whose stored hash differs from the 'folded' token's
+        // hash only in case: a case-folding collation matches it, and only
+        // hash_equals() refuses it.
+        9 => ['taskID' => 9, 'taskHostID' => 1, 'taskStateID' => 3, 'taskNFSMemberID' => 5, 'taskTypeID' => 2, 'taskUploadTokenHash' => strtoupper(hash('sha256', $tok['folded'])), 'ttKernelArgs' => ''],
         8 => ['taskID' => 8, 'taskHostID' => 1, 'taskStateID' => 4, 'taskNFSMemberID' => 5, 'taskTypeID' => 2, 'taskUploadTokenHash' => hash('sha256', $tok['finished']), 'ttKernelArgs' => ''],
     ],
     'nodes' => [
@@ -114,7 +118,9 @@ $io = [
             }
             $found = [];
             foreach ($tables['tasks'] as $r) {
-                if ($binds[':hash'] === $r['taskUploadTokenHash']) {
+                // MySQL's default collation folds case, as the real
+                // lookup does; the endpoint must undo that itself.
+                if (0 === strcasecmp($binds[':hash'], $r['taskUploadTokenHash'])) {
                     $found[] = $r;
                 }
             }
@@ -248,23 +254,23 @@ $reset($tok['one']);
 $put($tok['one'], 'keep.img', 0, 'KEEP');
 $state = $snap($dir);
 $bad = [
-    'no token' => [null, '1'],
-    'an empty token' => ['', '1'],
-    'a short token' => [substr($tok['one'], 0, 63), '1'],
-    'an upper-case token' => [strtoupper($tok['one']), '1'],
-    'a wrong token' => [str_repeat('0', 64), '1'],
-    'a read token of the task' => [$tok['read'], '1'],
-    'a token of a task on another node' => [$tok['remote'], '3'],
-    'a canceled task' => [$tok['canceled'], '5'],
-    'a finished task' => [$tok['finished'], '8'],
-    'a deploy task' => [$tok['deploy'], '4'],
-    'a node that does not take captures' => [$tok['off'], '6'],
+    'no token' => null,
+    'an empty token' => '',
+    'a short token' => substr($tok['one'], 0, 63),
+    'an upper-case token' => strtoupper($tok['one']),
+    'a wrong token' => str_repeat('0', 64),
+    'a read token of the task' => $tok['read'],
+    'a token of a task on another node' => $tok['remote'],
+    'a canceled task' => $tok['canceled'],
+    'a finished task' => $tok['finished'],
+    'a deploy task' => $tok['deploy'],
+    'a node that does not take captures' => $tok['off'],
+    'a stored hash that matches only when case is folded' => $tok['folded'],
 ];
-foreach ($bad as $label => $pair) {
-    list($token, $task) = $pair;
-    $a = $ask($token, ['op' => 'put', 'task' => $task, 'path' => 'x.img', 'offset' => '0'], 'PUT', 'DATA');
-    $b = $ask($token, ['op' => 'reset', 'task' => $task], 'POST');
-    $c = $ask($token, ['op' => 'commit', 'task' => $task, 'path' => 'keep.img', 'size' => '4', 'sha256' => hash('sha256', 'KEEP')], 'POST');
+foreach ($bad as $label => $token) {
+    $a = $ask($token, ['op' => 'put', 'path' => 'x.img', 'offset' => '0'], 'PUT', 'DATA');
+    $b = $ask($token, ['op' => 'reset'], 'POST');
+    $c = $ask($token, ['op' => 'commit', 'path' => 'keep.img', 'size' => '4', 'sha256' => hash('sha256', 'KEEP')], 'POST');
     $t->check(
         "401 and no write for $label",
         401 === $a['status'] && 401 === $b['status'] && 401 === $c['status'] && $state === $snap($dir)

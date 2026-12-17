@@ -24,11 +24,11 @@ use FOG\Router\Route;
  * the header `Authorization: Bearer <token>`, the token that hostinfo.php sent
  * in fogcontenttoken. A query string would put it in the access log.
  *
- * A capture uploads over the same entry point (#3028): PUT ?op=put&task=N
- * &path=P&offset=O appends a piece, POST ?op=reset&task=N clears the staging
- * folder, and POST ?op=commit&task=N&path=P&size=S&sha256=H names the file
- * once its size and SHA-256 match. The credential is the upload token that
- * hostinfo.php sent in fogcontentuptoken.
+ * A capture uploads over the same entry point (#3028): PUT ?op=put&path=P
+ * &offset=O appends a piece, POST ?op=reset clears the staging folder, and
+ * POST ?op=commit&path=P&size=S&sha256=H names the file once its size and
+ * SHA-256 match. The credential is the upload token that hostinfo.php sent
+ * in fogcontentuptoken, and it alone names the task.
  *
  * Thin on purpose: ContentEndpoint::handle() decides everything, so a test
  * drives every status code without a web server.
