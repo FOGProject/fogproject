@@ -4342,14 +4342,6 @@ msgid "Config File"
 msgstr "Archivo de configuración de la impresora"
 
 #, fuzzy
-msgid "Configuration Import/Export"
-msgstr "Configuración"
-
-#, fuzzy
-msgid "Configuration Save"
-msgstr "Configuración"
-
-#, fuzzy
 msgid "Confirm"
 msgstr "tarea no válido"
 
@@ -5173,6 +5165,10 @@ msgstr ""
 #, fuzzy
 msgid "Data"
 msgstr "Sin datos"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "actualización de la base no"
 
 #, fuzzy
 msgid "Database Error"
@@ -7220,9 +7216,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -23549,23 +23542,11 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "Gestión de usuarios"
 
 msgid "iPXE Menu"
 msgstr "Menú iPXE"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "Configuración del menú de arranque PXE FOG"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23586,10 +23567,6 @@ msgstr "Crear nueva entrada de menú gpxe"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "Menú iPXE"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24639,6 +24616,14 @@ msgstr[1] "No un número"
 #~ msgstr "Configuración"
 
 #, fuzzy
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Configuración"
+
+#, fuzzy
+#~ msgid "Configuration Save"
+#~ msgstr "Configuración"
+
+#, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "La gestión de contraseñas"
 
@@ -25553,8 +25538,24 @@ msgstr[1] "No un número"
 #~ msgstr "ha dejado de ser destruido"
 
 #, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Configuración del menú de arranque PXE FOG"
+
+#, fuzzy
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "Configuración del menú de arranque PXE FOG"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 #~ msgid "min (all)"

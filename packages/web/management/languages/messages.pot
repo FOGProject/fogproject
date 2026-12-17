@@ -3862,12 +3862,6 @@ msgstr ""
 msgid "Config File"
 msgstr ""
 
-msgid "Configuration Import/Export"
-msgstr ""
-
-msgid "Configuration Save"
-msgstr ""
-
 msgid "Confirm"
 msgstr ""
 
@@ -4571,6 +4565,9 @@ msgid "Dashboard"
 msgstr ""
 
 msgid "Data"
+msgstr ""
+
+msgid "Database Backup & Restore"
 msgstr ""
 
 msgid "Database Error"
@@ -6326,9 +6323,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -20419,19 +20413,10 @@ msgstr[1] ""
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr ""
-
-msgid "iPXE Config Update Success"
-msgstr ""
-
 msgid "iPXE Management"
 msgstr ""
 
 msgid "iPXE Menu"
-msgstr ""
-
-msgid "iPXE Menu Configuration"
 msgstr ""
 
 msgid "iPXE Menu Create Fail"
@@ -20447,9 +20432,6 @@ msgid "iPXE New Menu Entry"
 msgstr ""
 
 msgid "iPXE boot menu"
-msgstr ""
-
-msgid "iPXE config successfully stored!"
 msgstr ""
 
 msgid "iPXE menu item"

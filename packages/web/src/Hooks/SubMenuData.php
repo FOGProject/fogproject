@@ -101,12 +101,11 @@ class SubMenuData extends Hook
                 $arguments['menu'] = [
                     'home' => _('Home'),
                     'certificates' => _('Certificates'),
-                    'pxemenu' => _('iPXE Menu Configuration'),
                     'customizepxe' => _('iPXE Menu Item Settings'),
                     'newMenu' => _('iPXE New Menu Entry'),
                     'maclist' => _('MAC Address List'),
                     'settings' => _('FOG Settings'),
-                    'config' => _('Configuration Save')
+                    'config' => _('Database Backup & Restore')
                 ];
                 break;
                 // Moved out of the 'about' list above. Kept in step with the

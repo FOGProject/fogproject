@@ -4285,12 +4285,6 @@ msgstr "Modello di computer"
 msgid "Config File"
 msgstr "File di configurazione"
 
-msgid "Configuration Import/Export"
-msgstr "Configurazione Importazione/Esportazione"
-
-msgid "Configuration Save"
-msgstr "Salva configurazione"
-
 #, fuzzy
 msgid "Confirm"
 msgstr "Conferma il task"
@@ -5111,6 +5105,10 @@ msgstr "scrivania"
 #, fuzzy
 msgid "Data"
 msgstr "Nessun dato"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Aggiornamento del database non riuscito"
 
 #, fuzzy
 msgid "Database Error"
@@ -7123,9 +7121,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -23157,24 +23152,12 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "Aggiornamento Snapin fallito"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "Elemento iPXE aggiornato con successo"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "Gestione LDAP"
 
 #, fuzzy
 msgid "iPXE Menu"
 msgstr "iPXE nuova voce di menu"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "Configurazione generale iPXE"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23193,10 +23176,6 @@ msgstr "iPXE nuova voce di menu"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "iPXE nuova voce di menu"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "Le impostazioni sono state memorizzate correttamente!"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24229,6 +24208,12 @@ msgstr[1] "Non è un numero"
 #~ msgid "Configuration"
 #~ msgstr "Configurazione"
 
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Configurazione Importazione/Esportazione"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Salva configurazione"
+
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "Cambia password"
@@ -25236,8 +25221,24 @@ msgstr[1] "Non è un numero"
 #~ msgid "has failed to destroy"
 #~ msgstr "è fallita la distruzione"
 
+#, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "Aggiornamento Snapin fallito"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "Elemento iPXE aggiornato con successo"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Configurazione generale iPXE"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "iPXE Personalizzazione menu"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "Le impostazioni sono state memorizzate correttamente!"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "se usato non correttamente può potenzialmente"

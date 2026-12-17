@@ -4076,12 +4076,6 @@ msgstr "SID komputera"
 msgid "Config File"
 msgstr "Plik konfiguracyjny"
 
-msgid "Configuration Import/Export"
-msgstr "Import/eksport konfiguracji"
-
-msgid "Configuration Save"
-msgstr "Zapis konfiguracji"
-
 msgid "Confirm"
 msgstr "Potwierdź"
 
@@ -4838,6 +4832,10 @@ msgstr "Panel główny"
 #, fuzzy
 msgid "Data"
 msgstr "Brak danych"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Wymagana aktualizacja bazy danych."
 
 msgid "Database Error"
 msgstr "Błąd bazy danych"
@@ -6695,9 +6693,6 @@ msgstr "Aby zarejestrować certyfikat przez Live USB, skopiuj trzy pliki na pami
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Dla udziału sieciowego/SMB użyj ścieżki, np."
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
-msgstr "Dla elementów związanych z poleceniami iPXE (np. colour, cpair itp.) kliknij "
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "Dla kont technicznych i integracji bezobsługowych. Token działa z uprawnieniami ról użytkownika, a dziennik audytu zapisuje, dla kogo go wystawiono."
@@ -21769,20 +21764,11 @@ msgstr[2] "godz."
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr "Aktualizacja konfiguracji iPXE nie powiodła się"
-
-msgid "iPXE Config Update Success"
-msgstr "Zaktualizowano konfigurację iPXE"
-
 msgid "iPXE Management"
 msgstr "Zarządzanie iPXE"
 
 msgid "iPXE Menu"
 msgstr "Menu iPXE"
-
-msgid "iPXE Menu Configuration"
-msgstr "Konfiguracja menu iPXE"
 
 msgid "iPXE Menu Create Fail"
 msgstr "Nie udało się utworzyć menu iPXE"
@@ -21799,9 +21785,6 @@ msgstr "Nowa pozycja menu iPXE"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "Menu iPXE"
-
-msgid "iPXE config successfully stored!"
-msgstr "Zapisano konfigurację iPXE!"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -22662,6 +22645,12 @@ msgstr[2] "Problem"
 #~ msgid "Configuration"
 #~ msgstr "Konfiguracja"
 
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Import/eksport konfiguracji"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Zapis konfiguracji"
+
 #, fuzzy
 #~ msgid "Could not create a temporary file."
 #~ msgstr "Nie udało się utworzyć pliku tymczasowego."
@@ -22752,6 +22741,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Fields withheld from list responses are returned here."
 #~ msgstr "Pola ukryte w odpowiedziach listy są tutaj zwracane."
+
+#~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
+#~ msgstr "Dla elementów związanych z poleceniami iPXE (np. colour, cpair itp.) kliknij "
 
 #~ msgid "Graphical"
 #~ msgstr "Graficzny"
@@ -23099,8 +23091,20 @@ msgstr[2] "Problem"
 #~ msgid "either because you have updated"
 #~ msgstr "albo dlatego, że zaktualizowano"
 
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "Aktualizacja konfiguracji iPXE nie powiodła się"
+
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "Zaktualizowano konfigurację iPXE"
+
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Konfiguracja menu iPXE"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "Dostosowanie menu iPXE"
+
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "Zapisano konfigurację iPXE!"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "przy nieprawidłowym użyciu może potencjalnie"

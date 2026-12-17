@@ -18,7 +18,6 @@ use FOG\Audit\Audit;
 use FOG\Audit\Retention;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
-use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\Mysqldump;
@@ -28,7 +27,6 @@ use FOG\Items\OAuthClient;
 use FOG\Items\Role;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
-use FOG\Managers\KeySequenceManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Router\HTTPResponseCodes;
@@ -55,6 +53,31 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
+    /**
+     * The settings the retired iPXE Menu Configuration page saved (#3040).
+     * settingsPost() fires PXEMENU_POST when a save includes one of them, so
+     * a plugin that listened for that page's save still hears it.
+     *
+     * @var string[]
+     */
+    const PXEMENU_EVENT_KEYS = [
+        'FOG_ADVANCED_MENU_LOGIN',
+        'FOG_BOOT_EXIT_TYPE',
+        'FOG_EFI_BOOT_EXIT_TYPE',
+        'FOG_IPXE_BG_FILE',
+        'FOG_IPXE_HOST_CPAIRS',
+        'FOG_IPXE_INVALID_HOST_COLOURS',
+        'FOG_IPXE_MAIN_COLOURS',
+        'FOG_IPXE_MAIN_CPAIRS',
+        'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
+        'FOG_IPXE_VALID_HOST_COLOURS',
+        'FOG_KEY_SEQUENCE',
+        'FOG_NO_MENU',
+        'FOG_PXE_ADVANCED',
+        'FOG_PXE_HIDDENMENU_TIMEOUT',
+        'FOG_PXE_MENU_HIDDEN',
+        'FOG_PXE_MENU_TIMEOUT',
+    ];
     /**
      * The node this page enacts for.
      *
@@ -2114,316 +2137,19 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * Display the ipxe menu configurations.
+     * The iPXE Menu Configuration page, which is part of FOG Settings now.
+     *
+     * Its 16 settings are on FOG Settings. Kept as a redirect, not deleted,
+     * because the old URL is in bookmarks and in the fog-docs pages. GET
+     * only, so no POST is redirected.
      *
      * @return void
      */
     public function pxemenu()
     {
-        $this->title = _('iPXE Menu Configuration');
-
-        $this->headerData = [
-            _('Setting'),
-            _('Value')
-        ];
-
-        $this->attributes = [
-            [],
-            []
-        ];
-
-        echo $this->_box(
-            $this->title,
-            $this->process(
-                12,
-                'ipxe-table',
-                '',
-                'display table table-bordered table-striped'
-            ),
-            [
-                'help' => _('For ipxe command related items (e.g. colour, cpair, etc...) click ')
-                . '<a href="http://ipxe.org/cmd" target="_blank">'
-                . _('here')
-                . '</a>'
-            ]
-        );
-    }
-    /**
-     * Ipxe Menu List getter.
-     *
-     * @return void
-     */
-    public function getIpxeList()
-    {
-        header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-        $ServicesToSee = [
-            'FOG_ADVANCED_MENU_LOGIN',
-            'FOG_BOOT_EXIT_TYPE',
-            'FOG_EFI_BOOT_EXIT_TYPE',
-            'FOG_IPXE_BG_FILE',
-            'FOG_IPXE_HOST_CPAIRS',
-            'FOG_IPXE_INVALID_HOST_COLOURS',
-            'FOG_IPXE_MAIN_COLOURS',
-            'FOG_IPXE_MAIN_CPAIRS',
-            'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
-            'FOG_IPXE_VALID_HOST_COLOURS',
-            'FOG_KEY_SEQUENCE',
-            'FOG_NO_MENU',
-            'FOG_PXE_ADVANCED',
-            'FOG_PXE_HIDDENMENU_TIMEOUT',
-            'FOG_PXE_MENU_HIDDEN',
-            'FOG_PXE_MENU_TIMEOUT'
-        ];
-        $needstobecheckbox = [
-            $ServicesToSee[0] => true,
-            $ServicesToSee[11] => true,
-            $ServicesToSee[14] => true
-        ];
-        $needstobenumeric = [
-            $ServicesToSee[13] => true,
-            $ServicesToSee[15] => true
-        ];
-        $where = "`settingKey` IN ('"
-            . implode("','", $ServicesToSee)
-            . "')";
-        $settingMan = new SettingManager();
-        $table = $settingMan->getTable();
-        $dbcolumns = $settingMan->getColumns();
-        $sqlStr = $settingMan->getQueryStr();
-        $filterStr = $settingMan->getFilterStr();
-        $totalStr = $settingMan->getTotalStr()
-            . ($where ? ' WHERE ' . $where : '');
-        $columns = [];
-        foreach ($dbcolumns as $common => &$real) {
-            $columns[] = [
-                'db' => $real,
-                'dt' => $common
-            ];
-            // Only the value field carries the rendered input column; binding
-            // it to settingValue lets the global search match values too.
-            if ($common !== 'value') {
-                continue;
-            }
-            $columns[] = [
-                'db' => $real,
-                'dt' => 'inputValue',
-                'formatter' => function ($d, $row) use (
-                    $needstobenumeric,
-                    $needstobecheckbox
-                ) {
-                    switch ($row['settingKey']) {
-                        case 'FOG_KEY_SEQUENCE':
-                            $input = (new KeySequenceManager())
-                                ->buildSelectBox(
-                                    $row['settingValue'],
-                                    $row['settingID']
-                                );
-                            break;
-                        case 'FOG_BOOT_EXIT_TYPE':
-                        case 'FOG_EFI_BOOT_EXIT_TYPE':
-                            $input = Setting::buildExitSelector(
-                                $row['settingID'],
-                                $row['settingValue'],
-                                false,
-                                $row['settingKey']
-                            );
-                            break;
-                        case (isset($needstobecheckbox[$row['settingKey']])):
-                            $input = self::makeInput(
-                                '',
-                                $row['settingID'],
-                                '',
-                                'checkbox',
-                                $row['settingKey'],
-                                '',
-                                false,
-                                false,
-                                -1,
-                                -1,
-                                ($row['settingValue'] > 0 ? 'checked' : '')
-                            );
-                            break;
-                        case (isset($needstobenumeric[$row['settingKey']])):
-                            $input = self::makeInput(
-                                'form-control',
-                                $row['settingID'],
-                                '',
-                                'number',
-                                $row['settingKey'],
-                                $row['settingValue']
-                            );
-                            break;
-                        default:
-                            $input = self::makeTextarea(
-                                'form-control',
-                                $row['settingID'],
-                                '',
-                                $row['settingKey'],
-                                $row['settingValue']
-                            );
-                    }
-                    return $input;
-                }
-            ];
-            unset($real);
-        }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                $table,
-                'settingID',
-                $columns,
-                $sqlStr,
-                $filterStr,
-                $totalStr,
-                $where
-            )
-        ));
-    }
-    /**
-     * Stores the changes made.
-     *
-     * @return void
-     */
-    public function pxemenuPost()
-    {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-        self::$HookManager->processEvent('PXEMENU_POST');
-        $ServicesToSee = [
-            'FOG_ADVANCED_MENU_LOGIN',
-            'FOG_BOOT_EXIT_TYPE',
-            'FOG_EFI_BOOT_EXIT_TYPE',
-            'FOG_IPXE_BG_FILE',
-            'FOG_IPXE_HOST_CPAIRS',
-            'FOG_IPXE_INVALID_HOST_COLOURS',
-            'FOG_IPXE_MAIN_COLOURS',
-            'FOG_IPXE_MAIN_CPAIRS',
-            'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
-            'FOG_IPXE_VALID_HOST_COLOURS',
-            'FOG_KEY_SEQUENCE',
-            'FOG_NO_MENU',
-            'FOG_PXE_ADVANCED',
-            'FOG_PXE_HIDDENMENU_TIMEOUT',
-            'FOG_PXE_MENU_HIDDEN',
-            'FOG_PXE_MENU_TIMEOUT'
-        ];
-        $checkbox = [
-            'FOG_ADVANCED_MENU_LOGIN' => true,
-            'FOG_NO_MENU' => true,
-            'FOG_PXE_MENU_HIDDEN' => true
-        ];
-        $needstobenumeric = [
-            $ServicesToSee[13] => true,
-            $ServicesToSee[15] => true
-        ];
-
-        $serverFault = false;
-        try {
-            parse_str(
-                file_get_contents('php://input'),
-                $vars
-            );
-            $items = [];
-            foreach ($vars as $key => &$val) {
-                $id = self::_settingIdFor($key);
-                $Service = Route::getItem('setting', $id);
-                $set = trim($val);
-                if (!$Service) {
-                    continue;
-                }
-                $name = trim($Service->name);
-                // The posted key is a setting ID, and this handler used to
-                // write any row an ID named. The form owns only the settings
-                // in $ServicesToSee: any other ID, such as the one for
-                // FOG_DEBUG_SSH_KEYS, would be written here unnormalized and
-                // unaudited. So the check is on the loaded setting's name.
-                if (!in_array($name, $ServicesToSee, true)) {
-                    continue;
-                }
-                $val = trim($Service->value);
-                if ($val == $set) {
-                    continue;
-                }
-                if (isset($checkbox[$name])) {
-                    $set = intval($set) < 1 ? 0 : 1;
-                } elseif (isset($needstobenumeric[$name])) {
-                    if (isset($needstobenumeric[$name]) && !is_numeric($set)) {
-                        throw new \Exception(
-                            $name . ' ' . _('value must be numeric')
-                        );
-                    }
-                }
-                unset($val);
-                $items[] = [
-                    $id,
-                    $name,
-                    $set,
-                    trim((string) $Service->description),
-                    trim((string) $Service->category)
-                ];
-                unset($Service);
-                unset($val);
-            }
-            if (count($items) > 0) {
-                $SettingMan = new SettingManager();
-                /*
-                 * settingDesc and settingCategory are named even though this
-                 * saver never changes them, and the values are the ones just
-                 * read back. globalSettings declares both longtext NOT NULL
-                 * with no DEFAULT -- a longtext could not carry one on the
-                 * MySQL versions FOG supports -- so an INSERT that leaves
-                 * them out is error 1364 on a strict server, which is what
-                 * saving any setting became once GH-1245 stopped PDODB
-                 * clearing sql_mode.
-                 *
-                 * insertBatch() now backfills a column like this on its own,
-                 * so this is belt and braces rather than the fix. It is worth
-                 * having anyway: the backfill can only supply '', and if a
-                 * setting row is ever genuinely absent this writes the real
-                 * description and category instead of blanking them.
-                 */
-                $insert_fields = [
-                    'id',
-                    'name',
-                    'value',
-                    'description',
-                    'category'
-                ];
-                if (!$SettingMan->insertBatch($insert_fields, $items)) {
-                    $serverFault = true;
-                    throw new \Exception(_('Settings update failed!'));
-                }
-                // Writes globalSettings directly rather than through
-                // setSetting(), so nothing invalidated the shared settings
-                // cache. See the matching flush in settingsPost().
-                FOGBase::clearSettingsCache();
-            }
-            $code = HTTPResponseCodes::HTTP_ACCEPTED;
-            $msg = json_encode(
-                [
-                    'msg' => _('iPXE config successfully stored!'),
-                    'title' => _('iPXE Config Update Success')
-                ]
-            );
-        } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-            $msg = json_encode(
-                [
-                    'error' => $e->getMessage(),
-                    'title' => _('iPXE Config Update Fail')
-                ]
-            );
-        }
-        $this->jsonSend($code, $msg);
+        // All 16 settings the old page held are in this one category; a text
+        // search would miss the ones whose key does not say "ipxe".
+        self::redirect('?node=about&sub=settings&cat=FOG+Boot+Settings');
     }
     /**
      * Network Services, which now lives at its own node.
@@ -3031,11 +2757,11 @@ class FOGConfigurationPage extends FOGPage
              * included, which is what makes "put the default back on the
              * previous kernel" a selection rather than a typed guess.
              *
-             * These cases used to live in getIpxeList(), whose $ServicesToSee
-             * allow-list does not contain any of these keys -- so the switch
-             * arm never ran and this page rendered the default kernel as a
-             * plain text box. This is the renderer the settings page actually
-             * uses.
+             * These cases used to live in the renderer of the iPXE Menu
+             * Configuration page, whose allow-list did not contain any of
+             * these keys -- so the switch arm never ran and the settings page
+             * rendered the default kernel as a plain text box. This is the
+             * renderer the settings page actually uses.
              *
              * The role differs per key and that is the point:
              * FOG_MEMTEST_KERNEL is NAMED for a kernel but points at a boot
@@ -3557,6 +3283,25 @@ class FOGConfigurationPage extends FOGPage
                     $row['settingValue']
                 );
                 break;
+            case 'FOG_PXE_ADVANCED':
+            case 'FOG_IPXE_MAIN_COLOURS':
+            case 'FOG_IPXE_MAIN_CPAIRS':
+            case 'FOG_IPXE_MAIN_FALLBACK_CPAIRS':
+            case 'FOG_IPXE_VALID_HOST_COLOURS':
+            case 'FOG_IPXE_INVALID_HOST_COLOURS':
+            case 'FOG_IPXE_HOST_CPAIRS':
+                // Multi-line iPXE values: one iPXE command or color pair
+                // per line. A text input strips the line breaks on save and
+                // joins the lines into one command. These seven were edited
+                // in a textarea on the retired iPXE Menu Configuration page.
+                $input = self::makeTextarea(
+                    'form-control',
+                    $row['settingID'],
+                    '',
+                    $row['settingKey'],
+                    $row['settingValue']
+                );
+                break;
             default:
                 $type = 'text';
                 if (isset($needstobenumeric[$row['settingKey']])) {
@@ -3672,6 +3417,9 @@ class FOGConfigurationPage extends FOGPage
             $items = [];
             // [before, after] when this post changes FOG_DEBUG_SSH_KEYS.
             $debugKeysChange = null;
+            // PXEMENU_POST fires once per save, before any value is written,
+            // as it did at the top of the retired pxemenuPost().
+            $pxemenuEventFired = false;
             foreach ($combined as $key => &$val) {
                 // Resolved into its own variable: $key stays the posted key
                 // because the $_FILES lookup below is keyed by what the form
@@ -3689,6 +3437,12 @@ class FOGConfigurationPage extends FOGPage
                 // stale form field must not overwrite it from here.
                 if (isset($meta['hidden'][$name])) {
                     continue;
+                }
+                if (!$pxemenuEventFired
+                    && in_array($name, self::PXEMENU_EVENT_KEYS, true)
+                ) {
+                    self::$HookManager->processEvent('PXEMENU_POST');
+                    $pxemenuEventFired = true;
                 }
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {
@@ -4755,7 +4509,7 @@ class FOGConfigurationPage extends FOGPage
     {
         self::$HookManager->processEvent('CONFIGURATION');
 
-        $this->title = _('Configuration Import/Export');
+        $this->title = _('Database Backup & Restore');
 
         $labelClass = 'col-sm-3 col-form-label';
 

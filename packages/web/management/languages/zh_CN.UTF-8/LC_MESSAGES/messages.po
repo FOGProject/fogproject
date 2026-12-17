@@ -4329,13 +4329,6 @@ msgid "Config File"
 msgstr "打印机配置文件"
 
 #, fuzzy
-msgid "Configuration Import/Export"
-msgstr "组态"
-
-msgid "Configuration Save"
-msgstr "配置保存"
-
-#, fuzzy
 msgid "Confirm"
 msgstr "任务无效"
 
@@ -5161,6 +5154,10 @@ msgstr "仪表板"
 #, fuzzy
 msgid "Data"
 msgstr "没有数据"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "数据库更新失败"
 
 #, fuzzy
 msgid "Database Error"
@@ -7194,9 +7191,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -23452,24 +23446,12 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "管理单元更新失败"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "安装/升级成功！"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "LDAP管理"
 
 #, fuzzy
 msgid "iPXE Menu"
 msgstr "iPXE新的菜单项"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "iPXE菜单配置"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23489,10 +23471,6 @@ msgstr "iPXE新的菜单项"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "iPXE新的菜单项"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "已成功更新"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24546,6 +24524,13 @@ msgstr[1] "不是一个数字"
 #~ msgstr "组态"
 
 #, fuzzy
+#~ msgid "Configuration Import/Export"
+#~ msgstr "组态"
+
+#~ msgid "Configuration Save"
+#~ msgstr "配置保存"
+
+#, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "管理密码"
 
@@ -25477,8 +25462,24 @@ msgstr[1] "不是一个数字"
 #~ msgid "has failed to destroy"
 #~ msgstr "未能被销毁"
 
+#, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "管理单元更新失败"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "安装/升级成功！"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "iPXE菜单配置"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "iPXE菜单定制"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "已成功更新"
 
 #, fuzzy
 #~ msgid "min (all)"

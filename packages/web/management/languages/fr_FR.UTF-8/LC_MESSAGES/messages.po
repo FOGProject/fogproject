@@ -4087,12 +4087,6 @@ msgstr "SID de l'ordinateur"
 msgid "Config File"
 msgstr "Fichier de configuration"
 
-msgid "Configuration Import/Export"
-msgstr "Importation/exportation de la configuration"
-
-msgid "Configuration Save"
-msgstr "Enregistrer la configuration"
-
 msgid "Confirm"
 msgstr "Confirmer"
 
@@ -4851,6 +4845,10 @@ msgstr "Tableau de bord"
 #, fuzzy
 msgid "Data"
 msgstr "Pas de données"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Mise à jour de la base de données requise."
 
 msgid "Database Error"
 msgstr "Erreur de base de données"
@@ -6714,9 +6712,6 @@ msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers su
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Pour un partage réseau/SMB, indiquez son chemin, par exemple"
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
-msgstr "Pour les éléments liés aux commandes ipxe (par exemple, couleur, cpair, etc.), cliquez "
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "Pour les comptes de service et les intégrations automatisées, le jeton est associé aux rôles de l'utilisateur et le journal d'audit indique que vous l'avez émis pour lui."
@@ -21871,20 +21866,11 @@ msgstr[1] "h"
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr "Échec de la mise à jour de la configuration iPXE"
-
-msgid "iPXE Config Update Success"
-msgstr "Mise à jour de la configuration iPXE réussie"
-
 msgid "iPXE Management"
 msgstr "Gestion iPXE"
 
 msgid "iPXE Menu"
 msgstr "Menu iPXE"
-
-msgid "iPXE Menu Configuration"
-msgstr "Configuration du menu iPXE"
 
 msgid "iPXE Menu Create Fail"
 msgstr "Échec de la création du menu iPXE"
@@ -21901,9 +21887,6 @@ msgstr "Nouvelle entrée du menu iPXE"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "Menu iPXE"
-
-msgid "iPXE config successfully stored!"
-msgstr "Configuration iPXE enregistrée avec succès !"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -22917,6 +22900,12 @@ msgstr[1] "Problème"
 #~ msgid "Configuration"
 #~ msgstr "Configuration"
 
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Importation/exportation de la configuration"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Enregistrer la configuration"
+
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "gestion Mot de passe"
@@ -23082,6 +23071,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "Je ne suis pas le serveur web de brouillard"
+
+#~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
+#~ msgstr "Pour les éléments liés aux commandes ipxe (par exemple, couleur, cpair, etc.), cliquez "
 
 #~ msgid "Graphical"
 #~ msgstr "Graphique"
@@ -23937,8 +23929,20 @@ msgstr[1] "Problème"
 #~ msgid "has failed to destroy"
 #~ msgstr "n'a pas réussi à détruire"
 
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "Échec de la mise à jour de la configuration iPXE"
+
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "Mise à jour de la configuration iPXE réussie"
+
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Configuration du menu iPXE"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "Personnalisation du menu iPXE"
+
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "Configuration iPXE enregistrée avec succès !"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "Utilisée incorrectement, elle pourrait potentiellement"

@@ -4071,12 +4071,6 @@ msgstr "コンピューターモデル"
 msgid "Config File"
 msgstr "構成ファイル"
 
-msgid "Configuration Import/Export"
-msgstr "構成のインポート/エクスポート"
-
-msgid "Configuration Save"
-msgstr "構成を保存"
-
 msgid "Confirm"
 msgstr "確認"
 
@@ -4834,6 +4828,10 @@ msgstr "ダッシュボード"
 #, fuzzy
 msgid "Data"
 msgstr "データなし"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "データベース障害"
 
 msgid "Database Error"
 msgstr "データベースエラー"
@@ -6705,9 +6703,6 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
-msgstr "iPXE コマンド関連の項目（colour、cpair など）については、こちらをクリック: "
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "サービスアカウントや無人運用の連携向けです。トークンは対象ユーザーのロールに基づく権限で動作し、そのユーザー向けに発行したことが監査ログに記録されます。"
@@ -21891,20 +21886,11 @@ msgstr[0] "時間"
 msgid "https://example.com/hook"
 msgstr ""
 
-msgid "iPXE Config Update Fail"
-msgstr "iPXE 構成の更新に失敗しました"
-
-msgid "iPXE Config Update Success"
-msgstr "iPXE 構成を更新しました"
-
 msgid "iPXE Management"
 msgstr "iPXE 管理"
 
 msgid "iPXE Menu"
 msgstr "iPXE メニュー"
-
-msgid "iPXE Menu Configuration"
-msgstr "iPXE メニュー設定"
 
 msgid "iPXE Menu Create Fail"
 msgstr "iPXE メニューの作成に失敗しました"
@@ -21921,9 +21907,6 @@ msgstr "新しい iPXE メニューエントリ"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "iPXE メニュー"
-
-msgid "iPXE config successfully stored!"
-msgstr "iPXE 構成を保存しました！"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -23027,6 +23010,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Configuration"
 #~ msgstr "構成"
 
+#~ msgid "Configuration Import/Export"
+#~ msgstr "構成のインポート/エクスポート"
+
+#~ msgid "Configuration Save"
+#~ msgstr "構成を保存"
+
 #~ msgid "Confirm password"
 #~ msgstr "パスワードの確認"
 
@@ -23069,9 +23058,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Data must be an array or a callable item."
 #~ msgstr "データは配列または呼び出し可能な項目である必要があります。"
-
-#~ msgid "Database Failure"
-#~ msgstr "データベース障害"
 
 #~ msgid "Database Reverted"
 #~ msgstr "データベースを元に戻しました"
@@ -23421,6 +23407,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "For example, a GPO policy to push"
 #~ msgstr "たとえば、配布用の GPO ポリシー"
+
+#~ msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
+#~ msgstr "iPXE コマンド関連の項目（colour、cpair など）については、こちらをクリック: "
 
 #~ msgid "Found login information"
 #~ msgstr "ログイン情報が見つかりました"
@@ -25225,17 +25214,29 @@ msgstr[0] "数値ではありません"
 #~ msgid "help with any aspect of FOG"
 #~ msgstr "FOG に関するあらゆるサポート"
 
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "iPXE 構成の更新に失敗しました"
+
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "iPXE 構成を更新しました"
+
 #~ msgid "iPXE Item Remove Success"
 #~ msgstr "iPXE 項目を削除しました"
 
 #~ msgid "iPXE Item create failed!"
 #~ msgstr "iPXE 項目の作成に失敗しました！"
 
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "iPXE メニュー設定"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "iPXE メニューのカスタマイズ"
 
 #~ msgid "iPXE Menu Settings"
 #~ msgstr "iPXE メニュー設定"
+
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "iPXE 構成を保存しました！"
 
 #~ msgid "iPXE syntax is very finicky when it comes to editing"
 #~ msgstr "iPXE 構文は編集時の判定が非常に厳密です"

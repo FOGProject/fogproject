@@ -4329,13 +4329,6 @@ msgid "Config File"
 msgstr "Printer Arquivo de Configuração"
 
 #, fuzzy
-msgid "Configuration Import/Export"
-msgstr "Configuração"
-
-msgid "Configuration Save"
-msgstr "Guardar configuração"
-
-#, fuzzy
 msgid "Confirm"
 msgstr "tarefa inválido"
 
@@ -5161,6 +5154,10 @@ msgstr "painel de instrumentos"
 #, fuzzy
 msgid "Data"
 msgstr "No Data"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Atualização de banco de dados falhou"
 
 #, fuzzy
 msgid "Database Error"
@@ -7194,9 +7191,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -23452,24 +23446,12 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "atualização Snapin falhou"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "Instalar / Atualizar sucesso!"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "Gestão LDAP"
 
 #, fuzzy
 msgid "iPXE Menu"
 msgstr "gpxe nova opção no menu"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "Configuração do menu gpxe"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23489,10 +23471,6 @@ msgstr "gpxe nova opção no menu"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "gpxe nova opção no menu"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "foi atualizado com sucesso"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24546,6 +24524,13 @@ msgstr[1] "Não é um número"
 #~ msgstr "Configuração"
 
 #, fuzzy
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Configuração"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Guardar configuração"
+
+#, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "Gerenciamento de senha"
 
@@ -25477,8 +25462,24 @@ msgstr[1] "Não é um número"
 #~ msgid "has failed to destroy"
 #~ msgstr "falhou para ser destruído"
 
+#, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "atualização Snapin falhou"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "Configuração do menu gpxe"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "gpxe Menu Customization"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "foi atualizado com sucesso"
 
 #, fuzzy
 #~ msgid "min (all)"

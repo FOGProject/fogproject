@@ -4330,13 +4330,6 @@ msgid "Config File"
 msgstr "Config-Datei"
 
 #, fuzzy
-msgid "Configuration Import/Export"
-msgstr "Konfiguration Import/Export"
-
-msgid "Configuration Save"
-msgstr "Konfiguration speichern"
-
-#, fuzzy
 msgid "Confirm"
 msgstr "Bestätige Task"
 
@@ -5162,6 +5155,10 @@ msgstr "Dashboard"
 #, fuzzy
 msgid "Data"
 msgstr "Keine Daten"
+
+#, fuzzy
+msgid "Database Backup & Restore"
+msgstr "Datenbankupdate fehlgeschlagen"
 
 #, fuzzy
 msgid "Database Error"
@@ -7197,9 +7194,6 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
-msgstr ""
-
-msgid "For ipxe command related items (e.g. colour, cpair, etc...) click "
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -23476,24 +23470,12 @@ msgid "https://example.com/hook"
 msgstr ""
 
 #, fuzzy
-msgid "iPXE Config Update Fail"
-msgstr "Snapin Update fehlgeschlagen"
-
-#, fuzzy
-msgid "iPXE Config Update Success"
-msgstr "iPXE Element erfolgreich aktualisiert!"
-
-#, fuzzy
 msgid "iPXE Management"
 msgstr "LDAP-Verwaltung"
 
 #, fuzzy
 msgid "iPXE Menu"
 msgstr "iPXE neuen Menü-Eintrag"
-
-#, fuzzy
-msgid "iPXE Menu Configuration"
-msgstr "iPXE allg. Konfiguration"
 
 #, fuzzy
 msgid "iPXE Menu Create Fail"
@@ -23513,10 +23495,6 @@ msgstr "iPXE neuen Menü-Eintrag"
 #, fuzzy
 msgid "iPXE boot menu"
 msgstr "iPXE neuen Menü-Eintrag"
-
-#, fuzzy
-msgid "iPXE config successfully stored!"
-msgstr "Einstellungen erfolgreich gespeichert!"
 
 #, fuzzy
 msgid "iPXE menu item"
@@ -24583,6 +24561,13 @@ msgstr[1] "Keine Zahl"
 #~ msgstr "Konfiguration"
 
 #, fuzzy
+#~ msgid "Configuration Import/Export"
+#~ msgstr "Konfiguration Import/Export"
+
+#~ msgid "Configuration Save"
+#~ msgstr "Konfiguration speichern"
+
+#, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "Passwort ändern"
 
@@ -25617,8 +25602,24 @@ msgstr[1] "Keine Zahl"
 #~ msgid "has failed to destroy"
 #~ msgstr "konnte nicht zerstört werden"
 
+#, fuzzy
+#~ msgid "iPXE Config Update Fail"
+#~ msgstr "Snapin Update fehlgeschlagen"
+
+#, fuzzy
+#~ msgid "iPXE Config Update Success"
+#~ msgstr "iPXE Element erfolgreich aktualisiert!"
+
+#, fuzzy
+#~ msgid "iPXE Menu Configuration"
+#~ msgstr "iPXE allg. Konfiguration"
+
 #~ msgid "iPXE Menu Customization"
 #~ msgstr "iPXE Menüanpassung"
+
+#, fuzzy
+#~ msgid "iPXE config successfully stored!"
+#~ msgstr "Einstellungen erfolgreich gespeichert!"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "kann im Falle einer fehlerhaften Eingabe"
