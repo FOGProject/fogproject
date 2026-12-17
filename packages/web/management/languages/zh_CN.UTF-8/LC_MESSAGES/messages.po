@@ -91,6 +91,10 @@ msgid "%1$d of %2$d complete"
 msgstr "无法读取临时文件"
 
 #, php-format
+msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
+msgstr ""
+
+#, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
 
@@ -236,6 +240,10 @@ msgstr[0] "打印机已经存在"
 msgstr[1] "打印机已经存在"
 
 #, php-format
+msgid "%1$s: %2$d host(s) have no address, so no row covers them. A row of this location created with Move hosts checked pins them to its site."
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s"
 msgstr ""
 
@@ -335,6 +343,10 @@ msgstr[1] ""
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
+msgstr ""
+
+#, php-format
+msgid "%d host(s) could not leave their location, so Location still decides for them."
 msgstr ""
 
 #, php-format
@@ -1070,6 +1082,12 @@ msgstr ""
 msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
 msgstr ""
 
+msgid "A host in a location ignores every scope, so a scope does nothing for it until you take it out of the location. The helper moves each host to its new scope, or pins it to its site when no new scope covers it."
+msgstr ""
+
+msgid "A host in a location ignores every scope. With Move hosts checked, FOG takes the location's hosts whose address is in the new scope out of the location, so the scope decides for them. FOG pins the location's other hosts to the same site and takes them out too. Clear Move hosts to keep the hosts of that network in the location."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -1339,6 +1357,9 @@ msgstr ""
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "图像名是必需的！"
+
+msgid "A scope is saved disabled, and it hands out no addresses."
+msgstr ""
 
 #, fuzzy
 msgid "A scope with this name already exists."
@@ -1714,6 +1735,9 @@ msgstr "行动"
 
 msgid "Actions"
 msgstr "操作"
+
+msgid "Activate Location again to run the helper."
+msgstr ""
 
 msgid "Activate Plugins"
 msgstr "激活插件"
@@ -2373,7 +2397,7 @@ msgstr ""
 msgid "Always `no-store`."
 msgstr ""
 
-msgid "An API credential (Bearer, Basic, or the fog-api-token or fog-user-token header) sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
+msgid "An API credential (Bearer, Basic, the fog-api-token or fog-user-token header) or a session cookie sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
 msgstr ""
 
 msgid "An API credential is accepted over HTTPS only."
@@ -3258,8 +3282,15 @@ msgstr "启动选项："
 msgid "Boot files"
 msgstr "启动选项："
 
+msgid "Boot files come from site nodes. Use the scope checkbox."
+msgstr ""
+
 msgid "Boot files from"
 msgstr ""
+
+#, fuzzy
+msgid "Boot files from site nodes"
+msgstr "启动选项："
 
 msgid "Boot menu order saved!"
 msgstr ""
@@ -4904,6 +4935,10 @@ msgid "Create rule"
 msgstr "新建%s"
 
 #, fuzzy
+msgid "Create selected scopes"
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Create task form fail"
 msgstr "用户创建"
 
@@ -5853,6 +5888,9 @@ msgid "Each id must be a whole number."
 msgstr "事件必须是字符串"
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
+msgstr ""
+
+msgid "Each row is a site scope for the network that the hosts of a location checked in from. You can change the prefix and the name."
 msgstr ""
 
 msgid "Each row must be an object"
@@ -8160,6 +8198,10 @@ msgstr "目录"
 msgid "Hosts assigned"
 msgstr "无关联的节点"
 
+#, fuzzy
+msgid "Hosts covered"
+msgstr "不可用"
+
 #, fuzzy, php-format
 msgid "Hosts in %d sites"
 msgstr "主机图片"
@@ -10273,12 +10315,23 @@ msgstr "安装/升级成功！"
 msgid "Location added!"
 msgstr "地点名称"
 
+#, fuzzy
+msgid "Location could not count its host links, so nothing was removed."
+msgstr "无法读取临时文件"
+
 msgid "Location is a plugin that allows your FOG Server"
+msgstr ""
+
+msgid "Location is retired in FOG 1.8. Network scopes now do its job by address:"
 msgstr ""
 
 #, fuzzy
 msgid "Location schema"
 msgstr "位置"
+
+#, php-format
+msgid "Location still links %d host(s). Run Move from Location to scopes, or remove the hosts from their locations, then uninstall."
+msgstr ""
 
 #, fuzzy
 msgid "Location update failed!"
@@ -10908,6 +10961,10 @@ msgstr ""
 msgid "Move down"
 msgstr ""
 
+#, fuzzy
+msgid "Move hosts"
+msgstr "主办"
+
 msgid "Move into the submenu above"
 msgstr ""
 
@@ -10939,6 +10996,10 @@ msgstr "组播"
 #, fuzzy
 msgid "Multicast Sessions"
 msgstr "开始多播会话"
+
+#, fuzzy
+msgid "Multicast runs from the site node."
+msgstr "|这不是主节点"
 
 #, fuzzy
 msgid "Multicast session"
@@ -12331,6 +12392,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was saved. Fix the rows marked."
+msgstr ""
+
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -13532,6 +13596,9 @@ msgstr ""
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr ""
 
+msgid "Prefix"
+msgstr ""
+
 msgid "Prefix and router"
 msgstr ""
 
@@ -13717,6 +13784,10 @@ msgstr ""
 #, fuzzy
 msgid "Project"
 msgstr "目的"
+
+#, fuzzy
+msgid "Propose scopes from locations"
+msgstr "从位置仁/ Inits"
 
 #, fuzzy
 msgid "Proposed address"
@@ -13980,6 +14051,10 @@ msgstr "删除所选"
 
 msgid "Read the current pin"
 msgstr ""
+
+#, fuzzy
+msgid "Read the documentation"
+msgstr "位置"
 
 msgid "Read-only"
 msgstr ""
@@ -15273,6 +15348,10 @@ msgstr "安装/升级成功！"
 msgid "Scope"
 msgstr ""
 
+#, fuzzy
+msgid "Scope Name"
+msgstr "模块名称"
+
 msgid "Scopes"
 msgstr ""
 
@@ -16179,6 +16258,10 @@ msgid "Site node %s has not started this session. Either FOGMulticastManager is 
 msgstr ""
 
 #, fuzzy
+msgid "Site nodes"
+msgstr "存储节点"
+
+#, fuzzy
 msgid "Site nodes from storage group"
 msgstr "主存储组"
 
@@ -16494,6 +16577,9 @@ msgid "Snapins Overview"
 msgstr "组"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
+msgstr ""
+
+msgid "Snapins come from site nodes."
 msgstr ""
 
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
@@ -17015,6 +17101,10 @@ msgstr "存储节点更新"
 #, fuzzy
 msgid "Storage group"
 msgstr "存储组"
+
+#, fuzzy, php-format
+msgid "Storage group %s (its enabled nodes at boot)"
+msgstr "存储组更新"
 
 #, fuzzy, php-format
 msgid "Storage group %s:"
@@ -19635,6 +19725,9 @@ msgstr "捐款将被禁用"
 msgid "The scope was enabled."
 msgstr "没有文件被上传"
 
+msgid "The scope will use the storage nodes inside its network."
+msgstr ""
+
 #, fuzzy
 msgid "The scopes granted, space-separated."
 msgstr "没有文件被上传"
@@ -20649,6 +20742,10 @@ msgstr ""
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
 
+#, fuzzy
+msgid "This location does not exist."
+msgstr "方法不存在"
+
 #, fuzzy, php-format
 msgid "This machine already registered as %s"
 msgstr "已注册为"
@@ -20686,6 +20783,10 @@ msgstr ""
 #, fuzzy
 msgid "This network overlaps the primary network of the FOG server."
 msgstr "有此服务器上没有snapins。"
+
+#, php-format
+msgid "This network overlaps the scope %s. No host of this location moves to that scope."
+msgstr ""
 
 #, fuzzy
 msgid "This node could not be found"
@@ -20948,6 +21049,10 @@ msgstr ""
 
 msgid "This version is the same as the text in the editor."
 msgstr ""
+
+#, fuzzy
+msgid "This version of FOG has no network scopes."
+msgstr "方法不存在"
 
 msgid "This will allow you to configure how services"
 msgstr ""
@@ -22800,7 +22905,14 @@ msgstr "您必须指定别名和端口"
 msgid "You need permission to change reservations and to view groups."
 msgstr "没有连接到数据库"
 
+#, fuzzy
+msgid "You need permission to change settings to create scopes."
+msgstr "没有连接到数据库"
+
 msgid "You own it, so you may rename, re-share or delete it."
+msgstr ""
+
+msgid "You set all of them on Network > DHCP Scopes."
 msgstr ""
 
 msgid "You were logged out due to inactivity."
@@ -22842,6 +22954,9 @@ msgid "`hosts` is sent and is not a list: a string, a number, true or an object 
 msgstr ""
 
 msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgstr ""
+
+msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
 msgstr ""
 
 msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. No file was written. Upload under another name, or change that snapin first."
@@ -23594,6 +23709,10 @@ msgstr "没有指定的图像"
 
 msgid "names looked up"
 msgstr ""
+
+#, fuzzy
+msgid "names must be a list of strings"
+msgstr "事件必须是字符串"
 
 #, php-format
 msgid "needs FOG %s or newer; this server is %s"
@@ -25129,10 +25248,6 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "存储节点删除"
-
-#, fuzzy, php-format
-#~ msgid "Storage group %s has no master node."
-#~ msgstr "存储组更新"
 
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"

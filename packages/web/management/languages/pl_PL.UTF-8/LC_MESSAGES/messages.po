@@ -85,6 +85,10 @@ msgid "%1$d of %2$d complete"
 msgstr "nie można ukończyć"
 
 #, php-format
+msgid "%1$d scope(s) created. They are disabled. %2$d host(s) were taken out of their location, so the scope now decides for them. %3$d host(s) outside the new scopes were pinned to their site."
+msgstr ""
+
+#, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr "Nie udało się usunąć %1$s „%2$s” (ID %3$s)"
 
@@ -231,6 +235,10 @@ msgstr[1] "%1$s: %2$s"
 msgstr[2] "%1$s: %2$s"
 
 #, php-format
+msgid "%1$s: %2$d host(s) have no address, so no row covers them. A row of this location created with Move hosts checked pins them to its site."
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s"
 msgstr "%1$s: %2$s"
 
@@ -335,6 +343,10 @@ msgstr[2] ""
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d komputerów ma przypisany obraz, którego nie może uruchomić"
+
+#, php-format
+msgid "%d host(s) could not leave their location, so Location still decides for them."
+msgstr ""
 
 #, php-format
 msgid "%d hosts in this group already have a task"
@@ -1063,6 +1075,12 @@ msgstr "Komputer, na którym wykonano obrazowanie w tym przedziale, uznaje się 
 msgid "A host import by a caller without full access, when a row names the catch-all or a site the caller does not belong to. Nothing is imported."
 msgstr ""
 
+msgid "A host in a location ignores every scope, so a scope does nothing for it until you take it out of the location. The helper moves each host to its new scope, or pins it to its site when no new scope covers it."
+msgstr ""
+
+msgid "A host in a location ignores every scope. With Move hosts checked, FOG takes the location's hosts whose address is in the new scope out of the location, so the scope decides for them. FOG pins the location's other hosts to the same site and takes them out too. Clear Move hosts to keep the hosts of that network in the location."
+msgstr ""
+
 msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
@@ -1320,6 +1338,9 @@ msgstr "Zaplanowane zadanie może używać tylko automatycznego wyboru rodziny a
 
 msgid "A scheduled time is required"
 msgstr "Wymagany termin wykonania"
+
+msgid "A scope is saved disabled, and it hands out no addresses."
+msgstr ""
 
 #, fuzzy
 msgid "A scope with this name already exists."
@@ -1666,6 +1687,9 @@ msgstr "Działanie"
 
 msgid "Actions"
 msgstr "Działania"
+
+msgid "Activate Location again to run the helper."
+msgstr ""
 
 msgid "Activate Plugins"
 msgstr "Włącz wtyczki"
@@ -2244,7 +2268,7 @@ msgstr ""
 msgid "Always `no-store`."
 msgstr ""
 
-msgid "An API credential (Bearer, Basic, or the fog-api-token or fog-user-token header) sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
+msgid "An API credential (Bearer, Basic, the fog-api-token or fog-user-token header) or a session cookie sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
 msgstr ""
 
 #, fuzzy
@@ -3087,7 +3111,14 @@ msgstr "Błąd pliku rozruchowego"
 msgid "Boot files"
 msgstr "Pliki rozruchowe"
 
+msgid "Boot files come from site nodes. Use the scope checkbox."
+msgstr ""
+
 msgid "Boot files from"
+msgstr "Pliki rozruchowe z"
+
+#, fuzzy
+msgid "Boot files from site nodes"
 msgstr "Pliki rozruchowe z"
 
 msgid "Boot menu order saved!"
@@ -4585,6 +4616,10 @@ msgstr "Utwórz nowe zadanie"
 msgid "Create rule"
 msgstr "Utwórz nowy"
 
+#, fuzzy
+msgid "Create selected scopes"
+msgstr "Anuluj zaznaczone zadania."
+
 msgid "Create task form fail"
 msgstr "Nie udało się utworzyć formularza zadania"
 
@@ -5453,6 +5488,9 @@ msgstr "musi być liczbą całkowitą od 0 do 100"
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "Każdy z poniższych certyfikatów jest publiczny. Możesz go pobrać, aby dodać ten serwer do zaufanych na innym komputerze, przekazać audytorowi łańcuch lub sprawdzić, jaki certyfikat otrzymuje klient. Porównaj odcisk SHA-256 z magazynem zaufania klienta przy diagnozie problemów z uwierzytelnianiem. Klucze prywatne nie są udostępniane — ta strona nie może ich odczytać ani przekazać."
+
+msgid "Each row is a site scope for the network that the hosts of a location checked in from. You can change the prefix and the name."
+msgstr ""
 
 #, fuzzy
 msgid "Each row must be an object"
@@ -7548,6 +7586,10 @@ msgstr "Komputery w grupie katalogowej"
 msgid "Hosts assigned"
 msgstr "Przypisane komputery"
 
+#, fuzzy
+msgid "Hosts covered"
+msgstr "Nie zapisano"
+
 #, fuzzy, php-format
 msgid "Hosts in %d sites"
 msgstr "Komputery i obrazy"
@@ -9446,11 +9488,22 @@ msgstr "Pomyślnie zaktualizowano: lokalizacja"
 msgid "Location added!"
 msgstr "Dodano: lokalizacja!"
 
+#, fuzzy
+msgid "Location could not count its host links, so nothing was removed."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
 msgid "Location is a plugin that allows your FOG Server"
 msgstr "Lokalizacja to wtyczka umożliwiająca serwerowi FOG"
 
+msgid "Location is retired in FOG 1.8. Network scopes now do its job by address:"
+msgstr ""
+
 msgid "Location schema"
 msgstr "Schemat lokalizacji"
+
+#, php-format
+msgid "Location still links %d host(s). Run Move from Location to scopes, or remove the hosts from their locations, then uninstall."
+msgstr ""
 
 msgid "Location update failed!"
 msgstr "Aktualizacja lokalizacji nie powiodła się!"
@@ -10007,6 +10060,10 @@ msgstr "Przenieś"
 msgid "Move down"
 msgstr "Przenieś w dół"
 
+#, fuzzy
+msgid "Move hosts"
+msgstr "komputery"
+
 msgid "Move into the submenu above"
 msgstr ""
 
@@ -10034,6 +10091,10 @@ msgstr "Obraz multicast"
 
 msgid "Multicast Sessions"
 msgstr "Sesje multicast"
+
+#, fuzzy
+msgid "Multicast runs from the site node."
+msgstr " | To nie jest główny węzeł"
 
 msgid "Multicast session"
 msgstr "Sesja multicast"
@@ -11345,6 +11406,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was saved. Fix the rows marked."
+msgstr ""
+
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -12437,6 +12501,10 @@ msgstr "Preferowane zamiast bezpośredniego przypisania do roli: grupa użytkown
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr "Preferowane zamiast bezpośredniego przypisania do roli: grupa użytkowników przechowuje role, więc zasady są w jednym miejscu, a dostawca decyduje jedynie o przynależności do grup."
 
+#, fuzzy
+msgid "Prefix"
+msgstr "tylko do odczytu"
+
 msgid "Prefix and router"
 msgstr ""
 
@@ -12607,6 +12675,10 @@ msgstr "Postęp"
 
 msgid "Project"
 msgstr "Projekt"
+
+#, fuzzy
+msgid "Propose scopes from locations"
+msgstr "Jądra i obrazy init z lokalizacji"
 
 #, fuzzy
 msgid "Proposed address"
@@ -12845,6 +12917,10 @@ msgstr "Odczytaj jeden zapisany filtr"
 
 #, fuzzy
 msgid "Read the current pin"
+msgstr "pozostaw puste, aby zachować bieżący"
+
+#, fuzzy
+msgid "Read the documentation"
 msgstr "pozostaw puste, aby zachować bieżący"
 
 #, fuzzy
@@ -14051,6 +14127,10 @@ msgstr "Pomyślnie zaktualizowano schemat!"
 msgid "Scope"
 msgstr "Zakres"
 
+#, fuzzy
+msgid "Scope Name"
+msgstr "Nazwa roli"
+
 msgid "Scopes"
 msgstr "Zakresy uprawnień"
 
@@ -14892,6 +14972,10 @@ msgid "Site node %s has not started this session. Either FOGMulticastManager is 
 msgstr ""
 
 #, fuzzy
+msgid "Site nodes"
+msgstr "Węzły magazynu"
+
+#, fuzzy
 msgid "Site nodes from storage group"
 msgstr "obrazy do grupy magazynu"
 
@@ -15163,6 +15247,9 @@ msgid "Snapins Overview"
 msgstr "Kolejność grup"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
+msgstr ""
+
+msgid "Snapins come from site nodes."
 msgstr ""
 
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
@@ -15623,6 +15710,10 @@ msgstr "Zaktualizowano: węzeł magazynowania!"
 #, fuzzy
 msgid "Storage group"
 msgstr "Grupa magazynowania"
+
+#, fuzzy, php-format
+msgid "Storage group %s (its enabled nodes at boot)"
+msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy, php-format
 msgid "Storage group %s:"
@@ -18143,6 +18234,9 @@ msgstr "Zapisano preferencję."
 msgid "The scope was enabled."
 msgstr "Wyczyszczono preferencję."
 
+msgid "The scope will use the storage nodes inside its network."
+msgstr ""
+
 #, fuzzy
 msgid "The scopes granted, space-separated."
 msgstr "Usunięto filtr."
@@ -19151,6 +19245,10 @@ msgstr "Taką wartość pokazuje własny ekran „View key” MokManager po reje
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr "To oprogramowanie zgłoszone jako zainstalowane przez komputery (dane agenta), a nie programy, które FOG ma skonfigurowane do instalacji."
 
+#, fuzzy
+msgid "This location does not exist."
+msgstr "Obraz nie istnieje."
+
 #, php-format
 msgid "This machine already registered as %s"
 msgstr "Ta maszyna jest już zarejestrowana jako %s"
@@ -19189,6 +19287,10 @@ msgstr ""
 #, fuzzy
 msgid "This network overlaps the primary network of the FOG server."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, php-format
+msgid "This network overlaps the scope %s. No host of this location moves to that scope."
+msgstr ""
 
 msgid "This node could not be found"
 msgstr "Nie znaleziono tego węzła"
@@ -19450,6 +19552,10 @@ msgstr "Ta nazwa jest zbyt długa"
 #, fuzzy
 msgid "This version is the same as the text in the editor."
 msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
+
+#, fuzzy
+msgid "This version of FOG has no network scopes."
+msgstr "Obraz nie istnieje."
 
 msgid "This will allow you to configure how services"
 msgstr "Pozwala skonfigurować sposób działania usług"
@@ -21159,8 +21265,15 @@ msgstr "Musisz wybrać działanie do wykonania"
 msgid "You need permission to change reservations and to view groups."
 msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
 
+#, fuzzy
+msgid "You need permission to change settings to create scopes."
+msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
+
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr "Jesteś właścicielem, więc możesz zmienić nazwę, ponownie udostępnić lub usunąć filtr."
+
+msgid "You set all of them on Network > DHCP Scopes."
+msgstr ""
 
 msgid "You were logged out due to inactivity."
 msgstr "Wylogowano Cię z powodu bezczynności."
@@ -21201,6 +21314,9 @@ msgid "`hosts` is sent and is not a list: a string, a number, true or an object 
 msgstr ""
 
 msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgstr ""
+
+msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
 msgstr ""
 
 msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. No file was written. Upload under another name, or change that snapin first."
@@ -21884,6 +22000,10 @@ msgstr "musi być podane"
 
 msgid "names looked up"
 msgstr "wyszukane nazwy"
+
+#, fuzzy
+msgid "names must be a list of strings"
+msgstr "Nazwa klasy musi być łańcuchem znaków"
 
 #, php-format
 msgid "needs FOG %s or newer; this server is %s"
@@ -22855,10 +22975,6 @@ msgstr[2] "Problem"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "Usunięto węzeł magazynu"
-
-#, fuzzy, php-format
-#~ msgid "Storage group %s has no master node."
-#~ msgstr "grupa nie ma włączonego węzła głównego"
 
 #~ msgid "System Tools"
 #~ msgstr "Narzędzia systemowe"
