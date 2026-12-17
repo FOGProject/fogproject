@@ -62,7 +62,8 @@ $menuRow = function ($id, $name, $params, $regOnly, $order) {
         'pxeID' => $id, 'pxeName' => $name, 'pxeDesc' => '',
         'pxeParams' => $params, 'pxeRegOnly' => $regOnly, 'pxeArgs' => null,
         'pxeDefault' => 0, 'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '',
-        'pxeOrder' => $order
+        'pxeOrder' => $order, 'pxeParentID' => null, 'pxeSubmenu' => 0,
+        'pxeWinpeID' => null
     ];
 };
 
@@ -133,13 +134,17 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         $r = $world->menu[(int) $params[':id']] ?? null;
         return $r ?: [];
     }
-    if (false !== strpos($sql, 'SELECT `pxeOrder` FROM `pxeMenu`')) {
+    if (false !== strpos($sql, 'SELECT `pxeOrder`,`pxeParentID` FROM `pxeMenu`')) {
+        $found = [];
         foreach ($world->menu as $row) {
             if ($row['pxeName'] === $params[':name']) {
-                return [['pxeOrder' => $row['pxeOrder']]];
+                $found[] = [
+                    'pxeOrder' => $row['pxeOrder'],
+                    'pxeParentID' => $row['pxeParentID'] ?? null
+                ];
             }
         }
-        return [];
+        return $found;
     }
     if (0 === strpos($sql, 'INSERT INTO `regProfiles`')) {
         $id = (int) ($params[':rpID_insert'] ?? 0);
@@ -292,6 +297,11 @@ $t->check('the visibility values are the menu select\'s own',
     )
 );
 $t->check('the hand-made row is untouched by a create', 'my entry' === $world->menu[8]['pxeName']);
+
+$t->check(
+    'with fog.reg on the top menu, the new row has no parent',
+    null === ($row['pxeParentID'] ?? null)
+);
 
 // --- a description edited by hand survives, until the profile is renamed ---
 $world->menu[20]['pxeDesc'] = 'my words';
@@ -591,5 +601,35 @@ $t->check(
 $world->profiles[3]['rpMenuID'] = null;
 $cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
 $t->check('the cascade names no table when no profile owns a row', [] === $cascade);
+
+// --- a new entry goes in beside Quick Registration (#3052) -----------------
+// fog.reg sits in submenu 50, at order 30: the new entry joins that submenu,
+// at order 31.
+$reset();
+$world->menu[50] = $menuRow(50, 'fog.menu.registration', '', 2, 1);
+$world->menu[50]['pxeSubmenu'] = 1;
+$world->menu[5]['pxeOrder'] = 30;
+$world->menu[5]['pxeParentID'] = 50;
+$profile($base)->save();
+$row = $world->menu[20] ?? [];
+$t->check(
+    'with fog.reg in a submenu, the new row joins that submenu',
+    50 === (int) ($row['pxeParentID'] ?? 0)
+);
+$t->check(
+    'and it sits directly after fog.reg in that submenu (order 31)',
+    31 === (int) ($row['pxeOrder'] ?? -1)
+);
+// Two fog.reg rows: there is no one place to follow, so the entry stays on top.
+$reset();
+$world->menu[50] = $menuRow(50, 'fog.menu.registration', '', 2, 1);
+$world->menu[50]['pxeSubmenu'] = 1;
+$world->menu[5]['pxeParentID'] = 50;
+$world->menu[6] = $menuRow(6, 'fog.reg', 'mode=autoreg', 0, 6);
+$profile($base)->save();
+$t->check(
+    'with two fog.reg rows, the new row has no parent',
+    null === ($world->menu[20]['pxeParentID'] ?? null)
+);
 
 $t->finish();
