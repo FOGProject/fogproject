@@ -436,7 +436,11 @@ This slice decides:
 - **The move.** `TaskQueue::_moveUpload()` takes its source from
   `dev-https/<mac>` when the task's `taskUploadTokenHash` is not empty.
   Otherwise it takes `dev/<mac>`. There is no fallback between the two. A
-  stale NFS capture must never land as the image. The move writes nothing to
+  stale NFS capture must never land as the image. FOS can fail to use a
+  minted token, for example when the reply is lost. Then `dev-https/<mac>`
+  stays empty. So the move first lists the staging folder. With no committed
+  file in it, the checkout fails, and the previous image stays. FOS also
+  stops the task in that case, so it never captures over NFS. The move writes nothing to
   the database and deletes nothing before the rename. The endpoint never
   creates the staging folder, so after the rename no `put` or `commit` can
   add to it. The move then deletes each `*.part` file in the image folder.

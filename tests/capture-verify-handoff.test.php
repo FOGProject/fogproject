@@ -246,7 +246,7 @@ $t->check(
 \FOGTest\Ssh::$renames = [];
 \FOGTest\Ssh::$unlinked = [];
 \FOGTest\Ssh::$order = [];
-\FOGTest\Ssh::$listing = [];
+\FOGTest\Ssh::$listing = ['d1p2.img'];
 \FOGTest\Ssh::$destListing = ['d1p2.img.000', 'd1p2.img.001.part', 'x.PART', 'y.part.keep'];
 list($events, $error) = runHandoff(false);
 $t->check(
@@ -257,16 +257,27 @@ $t->check(
     'an upload token: no DB write and no delete before the rename; only *.part is swept after it',
     ['rename', 'unlink /images/img7/d1p2.img.001.part'] === \FOGTest\Ssh::$order
 );
-// An empty staging folder is not a reason to take dev/<MAC>: the hash says
-// the capture went over HTTPS, and a stale NFS capture must never land.
-\FOGTest\Ssh::$renames = [];
-\FOGTest\Ssh::$order = [];
-\FOGTest\Ssh::$destListing = [];
-runHandoff(false);
-$t->check(
-    'an upload token never falls back to dev/<posted MAC>',
-    [['/images/dev-https/001122334455', '/images/img7']] === \FOGTest\Ssh::$renames
-);
+// A minted token that FOS did not use leaves dev-https/<MAC> empty, and the
+// capture went to dev/<MAC> over NFS. Neither folder may land: an empty
+// staging folder, or one with only .part files or dotfiles, or one that
+// cannot be listed, fails the checkout before the old image is touched.
+foreach ([
+    'an empty staging folder' => [],
+    'a staging folder with only uncommitted pieces' => ['d1p2.img.part', '.hdr'],
+    'a staging folder that cannot be listed' => false,
+] as $label => $listing) {
+    \FOGTest\Ssh::$renames = [];
+    \FOGTest\Ssh::$order = [];
+    \FOGTest\Ssh::$listing = $listing;
+    \FOGTest\Ssh::$destListing = [];
+    list($events, $error) = runHandoff(false);
+    $t->check(
+        "an upload token with $label: the checkout fails and nothing is moved",
+        false !== strpos($error, 'No file was uploaded over HTTPS')
+            && [] === \FOGTest\Ssh::$renames && [] === \FOGTest\Ssh::$order
+    );
+}
+\FOGTest\Ssh::$listing = ['d1p2.img'];
 // The capture has landed when the sweep runs: a failed delete is logged and
 // the move succeeds, so a checkout retry never moves a folder that is gone.
 \FOGTest\Ssh::$unlinked = [];

@@ -852,6 +852,31 @@ class TaskQueue extends TaskingElement
         if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
             throw new \Exception(_('Unable to connect to ssh during move upload'));
         }
+        // A token was minted, but FOS may not have used it: a lost or unusable
+        // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
+        // made it, empty. Moving that over the image would delete the previous
+        // image for nothing. So the staging folder must hold a committed file
+        // (not a .part, not a dotfile), or the checkout fails and both stay.
+        if ($staged) {
+            $entries = self::$FOGSSH->listDir($src);
+            $committed = is_array($entries) ? array_filter(
+                $entries,
+                function ($entry) use ($isPart): bool {
+                    $entry = (string)$entry;
+                    return '' !== $entry && '.' !== $entry[0] && !$isPart($entry);
+                }
+            ) : [];
+            if (!$committed) {
+                self::$FOGSSH->disconnect();
+                throw new \Exception(
+                    sprintf(
+                        '%s: %s',
+                        _('No file was uploaded over HTTPS; the previous image is kept'),
+                        $src
+                    )
+                );
+            }
+        }
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
