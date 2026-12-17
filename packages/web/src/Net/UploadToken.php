@@ -46,12 +46,13 @@ use FOG\Boot\FosTlsPin;
  * The token is 64 hex characters from random_bytes(32), and the task stores
  * only its sha256, in its own column: ContentToken::forTask() clears the read
  * token hash for every capture. A successful mint replaces any earlier hash,
- * so only the latest boot of the task can upload. A call that offers nothing
- * leaves the hash as it is: FOS calls hostinfo.php several times per boot and
- * only one call asks with contentup=1. Nothing else clears the hash at
- * checkout: the live-state check in ContentEndpoint ends the token, and
- * TaskQueue::_moveUpload() reads the hash to find the staging folder, then
- * clears it before the move.
+ * so only the latest boot of the task can upload. FOS calls hostinfo.php
+ * several times per boot and only one call asks with contentup=1. A call that
+ * does not ask writes nothing. The call that asks mints a hash or clears it,
+ * so a stored hash always means "this boot uploads over HTTPS".
+ * TaskQueue::_moveUpload() relies on that: it moves the staging folder when
+ * the hash is set, with no NFS fallback, and never clears the hash. The
+ * live-state check in ContentEndpoint ends the token when the task ends.
  *
  * The UPDATE, the host MAC and the SFTP step go through $io, so a test needs
  * no database and no node.

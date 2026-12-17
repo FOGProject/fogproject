@@ -272,11 +272,15 @@ $t->check(
 \FOGTest\Ssh::$unlinked = [];
 \FOGTest\Ssh::$destListing = ['late.img.part'];
 \FOGTest\Ssh::$failUnlink = 'late.img.part';
+\FOGTest\Audit::$outcomes = [];
 list($events, $error) = runHandoff(false);
 \FOGTest\Ssh::$failUnlink = '';
+$partial = array_values(array_filter(\FOGTest\Audit::$outcomes, function ($o) {
+    return \FOG\Audit\Audit::PARTIAL === $o[0] && false !== strpos($o[1], '/images/img7/late.img.part');
+}));
 $t->check(
-    'a .part file in the image folder that cannot be deleted does not fail the move',
-    '' === $error
+    'a .part file in the image folder that cannot be deleted does not fail the move, and is recorded as partial',
+    '' === $error && 1 === count($partial)
 );
 \FOGTest\Task::$uploadHash = '';
 \FOGTest\Ssh::$destListing = [];
