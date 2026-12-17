@@ -450,4 +450,65 @@ $t->check(
     && ['fog.reginput'] === ($got['fog.menu.registration'] ?? null)
 );
 
+// A profile entry with its regProfiles row, for cases 12 and 13.
+$addLab = static function () use ($pdo): int {
+    $pdo->exec(
+        "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, `pxeRegOnly`, `pxeArgs`, `pxeOrder`) VALUES "
+        . "('fog.reg.lab', 'Register: Lab', '', 0, 'mode=autoreg regprofile=lab', 32)"
+    );
+    $id = (int)$pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+    $pdo->exec(
+        "INSERT INTO `regProfiles` (`rpName`, `rpSlug`, `rpMask`, `rpEnabled`, `rpMenuID`) VALUES "
+        . "('Lab', 'lab', 'LAB-', 1, $id)"
+    );
+    return $id;
+};
+
+// 12. fog.reg edited between the plan and the write: its compare-and-set
+// misses, so the profile entry must stay on top with it.
+$fresh();
+$addLab();
+$statements = $step['run']();
+$pdo->exec("UPDATE `pxeMenu` SET `pxeDesc` = 'Register quickly' WHERE `pxeName` = 'fog.reg'");
+$failed = null;
+foreach ($statements as $statement) {
+    $sink->reset();
+    if (!$exec($statement, $stepId, $statements)) {
+        $failed = $sink->first();
+        break;
+    }
+}
+$got = $tree();
+$t->check(
+    '12. fog.reg edited after the plan: it and the profile entry stay on top: ' . (string)$failed,
+    null === $failed
+    && in_array('fog.reg', $got['top'], true)
+    && in_array('fog.reg.lab', $got['top'], true)
+    && ['fog.reginput'] === ($got['fog.menu.registration'] ?? null)
+);
+
+// 13. fog.reg already in the step's Registration submenu from an earlier,
+// interrupted run: the profile entry still joins it.
+$fresh();
+$addLab();
+$pdo->exec(
+    "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeRegOnly`, `pxeOrder`, `pxeSubmenu`) "
+    . "VALUES ('fog.menu.registration', 'Registration', 2, 1, 1)"
+);
+$subId = (int)$pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+$pdo->exec(
+    "UPDATE `pxeMenu` SET `pxeParentID` = $subId, `pxeOrder` = 10 WHERE `pxeName` = 'fog.reginput'"
+);
+$pdo->exec(
+    "UPDATE `pxeMenu` SET `pxeParentID` = $subId, `pxeOrder` = 30 WHERE `pxeName` = 'fog.reg'"
+);
+$err = $runSteps([$step]);
+$got = $tree();
+$t->check('13. the step runs: ' . (string)$err, null === $err);
+$t->check(
+    '13. with fog.reg already in Registration, the profile entry joins it',
+    ['fog.reginput', 'fog.reg', 'fog.reg.lab'] === ($got['fog.menu.registration'] ?? null)
+    && 1 === $count('fog.menu.registration')
+);
+
 $t->finish();

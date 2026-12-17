@@ -1051,7 +1051,9 @@ return [
                                     === (string)$row['pxeName']
                                 && $unchanged($row, $item)
                             ) {
-                                $moves[] = [(int)$row['pxeID'], $item];
+                                // Third element: a profile entry, which
+                                // moves only once fog.reg is in the submenu.
+                                $moves[] = [(int)$row['pxeID'], $item, true];
                             }
                         }
                     }
@@ -1104,6 +1106,29 @@ return [
                                 return true;
                             }
                             $item = $move[1];
+                            if (!empty($move[2])) {
+                                // A profile entry follows fog.reg. The plan
+                                // saw fog.reg move, but an edit between the
+                                // plan and fog.reg's own compare-and-set can
+                                // have kept it on top. Re-read where it is.
+                                $res = $db->query(
+                                    "SELECT `pxeParentID` FROM `pxeMenu` "
+                                    . "WHERE BINARY `pxeName` = 'fog.reg'",
+                                    []
+                                );
+                                if (false !== $res->error) {
+                                    return (string)$db->error;
+                                }
+                                $quickReg = (array)$res->fetch(
+                                    \PDO::FETCH_ASSOC,
+                                    'fetch_all'
+                                )->get();
+                                if (1 !== count($quickReg)
+                                    || (int)$quickReg[0]['pxeParentID'] !== (int)$ids[$key]
+                                ) {
+                                    return true;
+                                }
+                            }
                             $params = [
                                 ':sub' => $ids[$key],
                                 ':ord' => $item['order'],
