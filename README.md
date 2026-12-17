@@ -1,127 +1,136 @@
-# FOGProject starting point
+# FOG Project
 
-## Introduction
+FOG is a free, open-source system to image, deploy and manage computers over the
+network. Clients boot from the network with PXE and iPXE, and FOS (FOG's own Linux)
+captures or deploys the disk image with Partclone. A web UI and a REST API control
+everything.
 
- FOG is a free open-source cloning/imaging/rescue suite/inventory management system. FOG can be used to image Windows XP, Vista, Windows 7, Windows 8/8.1, Windows 10, and Windows 11 PCs using PXE, PartClone, and a Web GUI to tie it together. Includes features like memory and disk test, disk wipe, av scan, task scheduling, inventory management, remote deployment of OS's, and remote installation of software packages. Features can be triggered through the web GUI, once the client machine has been registered with FOG.
+- Capture and deploy Windows and Linux images, by unicast or multicast.
+- Register hosts from the boot menu, and keep a hardware inventory.
+- Manage enrolled computers with the [FOG Agent](https://github.com/FOGProject/fog-agent):
+  install software through Chocolatey or winget on Windows, and flatpak or snap on
+  Linux, run snapins (one-off scripts and
+  installers), add printers, rename hosts and join them to Active Directory.
+- Schedule tasks, wipe disks, and run memory and disk tests.
+- Spread images over storage nodes and sites.
 
-## Versioning and branches
+Documentation: <https://docs.fogproject.org>
 
-FOG uses a versioning schema that follows the general principles of semantic versioning with some adjustments to fit the development lifecycle. You can find the automatic release workflows in the [fog-workflows repo](https://github.com/FOGProject/fog-workflows) and the distro install tests in https://github.com/FOGProject/fogproject-install-validation
+## Install
 
- 
+Install and update your Linux server first.
 
+### One command
 
-| Workflow | Status |
-|----------|--------|
-| Release | [![Stable Release](https://github.com/FOGProject/fog-workflows/actions/workflows/stable-releases.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/stable-releases.yml) |
-| RHEL Distros | [![AlmaLinux 10](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_alma_10.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_alma_10.yml) [![AlmaLinux 9](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_alma_9.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_alma_9.yml) [![Debian 12](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_debian_12.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_debian_12.yml) [![Debian 13](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_debian_13.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_debian_13.yml) [![Fedora 40](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_40.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_40.yml) [![Fedora 41](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_41.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_41.yml) [![Fedora 42](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_42.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_fedora_42.yml) [![Rocky 10](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_rocky_10.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_rocky_10.yml) [![Rocky 9](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_rocky_9.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_rocky_9.yml) [![Ubuntu 22.04](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_ubuntu_22_04.yml/badge.svg)](https://github.com/FOGProject/fogproject-install-validation/actions/workflows/distro_ubuntu_22_04.yml)|
+As root, run:
 
-* The default branch of `stable` will always have the latest patch release, for most users this is where you want to install from.
-* The `master` branch has the baseline of the latest Minor release. You should not typically install from here as it won't include security patches released since the baseline was set.
-* `dev-branch` is where the latest patch release changes are staged and tested. You can install from dev-branch to help test bug-fixes, security-fixes, and minor feature enhancements on a more frequent cadence.
-* `working-*` and `feature-named` branches are where work on the next Major or Minor release take place. They can be used to install and test the current beta version or specific working features.
+```
+curl -fsSL https://raw.githubusercontent.com/FOGProject/fogproject/stable/bin/bootstrap.sh | bash
+```
 
-This gives us a Production, Staging, and Dev branches to follow standard devops practices.
+The script installs git, clones FOG to `/root/fogproject`, and starts the installer.
+Pass options after `bash -s --`:
 
-| Dev Cycle Stage  | Channel   | Branches                    | Version Property Associated |
-|------------------|-----------|-----------------------------|-----------------------------|
-| Production       | `stable`  | stable, master              | Minor and Patch |
-| Staging          | `patches` | dev-branch                  | Patch |
-| Dev              | `beta`    | working-*, {feature-name}   | Major, Minor |
+| Option | What it does |
+|---|---|
+| `--channel stable\|patches\|beta\|rc` | The line to install. The default is `stable` |
+| `--branch <name>` | Check out a branch or a tag, for example to test a pull request |
+| `--git-path <dir>` | Clone to another folder |
+| `-y` | Run the installer unattended |
 
-The **Channel** column is the value to put in `FOG_update_channel` in
-`.fogsettings`, or to pass to `bin/updatefog.sh --channel`. It is the same word
-as the `FOG_CHANNEL` your server reports, in lowercase — one vocabulary for
-both, so the value you configure and the value you read back agree.
+For example, to install the latest patches:
+`curl -fsSL https://raw.githubusercontent.com/FOGProject/fogproject/stable/bin/bootstrap.sh | bash -s -- --channel patches`
 
-> The earlier spellings `staging` and `dev` mean `patches` and `beta`
-> respectively, and are still accepted so existing servers keep updating. They
-> are no longer the documented names: `dev` in particular pointed at
-> `working-1.6`, not at `dev-branch`, which read as a typo and was not one.
+### From a clone
 
-See also: [Version Sync Automation](https://docs.fogproject.org/en/latest/version-sync-automation) for how `FOG_VERSION`/`FOG_CHANNEL` are kept in sync with git state on each branch.
+Download FOG and run the installer as root.
 
-Current version on each of the main branches (updated automatically - see the doc above):
+```
+git clone https://github.com/FOGProject/fogproject.git
+cd fogproject/bin
+sudo ./installfog.sh
+```
+
+The clone checks out `stable`, the latest release. Most sites want this.
+
+To install the latest patches before the next release, check out `dev-branch` before
+you run the installer:
+
+```
+git clone https://github.com/FOGProject/fogproject.git
+cd fogproject
+git checkout dev-branch
+cd bin
+sudo ./installfog.sh
+```
+
+A ZIP or a tar archive works too:
+`https://github.com/FOGProject/fogproject/archive/stable.zip` or
+`https://github.com/FOGProject/fogproject/archive/stable.tar.gz`.
+
+Installation guide: <https://docs.fogproject.org/en/latest/installation/server/>
+
+## Branches and update channels
+
+| Channel | Branch | What it holds |
+|---|---|---|
+| `stable` | [`stable`](https://github.com/FOGProject/fogproject/tree/stable) | The latest release. `master` holds the same release, without the patches that follow it |
+| `patches` | [`dev-branch`](https://github.com/FOGProject/fogproject/tree/dev-branch) | Bug fixes, security fixes and small features for the current release. They go to `stable` with the next release |
+| `beta` | [`working-1.8`](https://github.com/FOGProject/fogproject/tree/working-1.8) | The next release, in development. The updater picks the newest `working-*` branch |
+
+The channel is the value of `FOG_update_channel` in `.fogsettings`, or the value of
+`bin/updatefog.sh --channel`. Your server reports the same word in `FOG_CHANNEL`. The
+older names `staging` and `dev` still work, and mean `patches` and `beta`.
 
 | Channel | Version |
 |---|---|
-| [`Stable`](https://github.com/FOGProject/fogproject/tree/stable) | [![stable version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/stable.json)](https://github.com/FOGProject/fogproject/tree/stable) |
-| [`Patches`](https://github.com/FOGProject/fogproject/tree/dev-branch) | [![dev-branch version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/dev-branch.json)](https://github.com/FOGProject/fogproject/tree/dev-branch) |
-| [`Beta`](https://github.com/FOGProject/fogproject/tree/working-1.6) | [![working-1.6 version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/working-1.6.json)](https://github.com/FOGProject/fogproject/tree/working-1.6) |
+| Stable | [![stable version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/stable.json)](https://github.com/FOGProject/fogproject/tree/stable) |
+| Patches | [![dev-branch version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/dev-branch.json)](https://github.com/FOGProject/fogproject/tree/dev-branch) |
+| Beta | [![beta version](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fog-workflows/main/badges/beta.json)](https://github.com/FOGProject/fogproject/branches/all?query=working-) |
 
-### Version Format
+### Version numbers
 
-Our versions are formatted in a x.x.x.x format like so:
+| Version | Example | Where |
+|---|---|---|
+| `Major.Minor.Patch` | `1.7.2` | A release, on `stable` and `master` |
+| `Major.Minor.Patch.N` | `1.7.2.14` | `dev-branch`: the release plus N commits |
+| `Major.Minor.0-beta.N` | `1.8.0-beta.120` | A `working-*` branch |
+| `Major.Minor.0-RC-N` | `1.6.0-RC-21` | A release candidate, on an `rc-*` branch |
 
-`{CodeBaseMajor}.{Major}.{Minor}.{Patch}`
+## Install tests
 
-| Version Property | Description                                                                                                           | Example |
-|------------------|-----------------------------------------------------------------------------------------------------------------------|-----------|
-| CodeBaseMajor    | Major code baseline changes and API breaking changes, requires formal release                                         | 1.x.x.x   |
-| Major            | Major feature additions and UI changes, potential breaking changes within the same code base, requires formal release | 1.5.x.x   |
-| Minor            | Non-breaking major feature enhancements, requires formal release                                                      | 1.5.10.x  |
-| Patch            | On-going Bug and security fixes and feature enhancements, automated releases                                          | 1.5.10.41 |
+The installer is tested on each supported distribution in
+[fog-workflows](https://github.com/FOGProject/fog-workflows).
 
+| Workflow | Status |
+|---|---|
+| Release | [![Stable Release](https://github.com/FOGProject/fog-workflows/actions/workflows/stable-releases.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/stable-releases.yml) |
+| All distributions | [![All distros](https://github.com/FOGProject/fog-workflows/actions/workflows/run_all_distros.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/run_all_distros.yml) |
+| AlmaLinux | [![AlmaLinux 10](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_alma_10.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_alma_10.yml) [![AlmaLinux 9](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_alma_9.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_alma_9.yml) |
+| Debian | [![Debian 13](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_debian_13.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_debian_13.yml) [![Debian 12](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_debian_12.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/distro_debian_12.yml) |
+| Ubuntu | [![Ubuntu 24.04](https://github.com/FOGProject/fog-workflows/actions/workflows/extra_distro_ubuntu_24_04.yml/badge.svg)](https://github.com/FOGProject/fog-workflows/actions/workflows/extra_distro_ubuntu_24_04.yml) |
 
-## Install stable version
+## Help
 
-0. Install and update your linux server distro
+- Documentation: <https://docs.fogproject.org>
+- Forum: <https://forums.fogproject.org>
+- Bugs and feature requests: [GitHub issues](https://github.com/FOGProject/fogproject/issues)
+- The old wiki (<https://wiki.fogproject.org>) is kept for reference. It describes
+  older releases.
 
-1. Download the installation file(s)
+Reference files in this repository:
 
-* All that is needed to start installation is to download the files to perform the install. Choose one of the following methods you prefer;
+- [docs/CSV_IMPORT_EXPORT.md](docs/CSV_IMPORT_EXPORT.md): the file format of the
+  mass import and export, per object type.
+- [docs/GROUP_SHARED_STATE.md](docs/GROUP_SHARED_STATE.md): how the group edit page
+  shows what the member hosts share.
 
-  * **ZIP archive** `wget https://github.com/FOGProject/fogproject/archive/stable.zip; unzip stable.zip`
+## Donate
 
-  * **TAR/GZ archive** `wget https://github.com/FOGProject/fogproject/archive/stable.tar.gz; tar xzf stable.tar.gz`
-
-  * **git** `git clone https://github.com/fogproject/fogproject.git fogproject-stable`
-
-2. Run the install script **as root** and follow all prompts accordingly
-
-```
-sudo -i
-cd /path/to/fogproject-stable/bin
-./installfog.sh
-```
-
-3. You should now be ready to use FOG
-
-## Install latest development version
-
-0. Install and update your linux server distro
-
-1. Download the installation file(s)
-
-* All that is needed to start the installation is to download the files to perform the install. Choose one of the following methods you prefer;
-
-  * **git** `git clone https://github.com/fogproject/fogproject.git fogproject-dev-branch; cd fogproject-dev-branch; git checkout dev-branch` (**recommended if you want to keep up with current developments!**
-
-  * **ZIP archive** `wget https://github.com/FOGProject/fogproject/archive/dev-branch.zip; unzip dev-branch.zip`
-
-  * **TAR/GZ archive** `wget https://github.com/FOGProject/fogproject/archive/dev-branch.tar.gz; tar xzf dev-branch.tar.gz`
-
-2. Run the install script **as root** and follow all prompts accordingly
-
-```
-sudo -i
-cd /path/to/fogproject-dev-branch/bin
-./installfog.sh
-```
-3. You should now be ready to use FOG
-
-All should now be installed and you can start configuring and registering systems. Please see: http://fogproject.org/wiki/index.php/Managing_FOG to assist you in setting up further.
-
-There are many resources for assistance.
- - **CSV Import/Export:** see [docs/CSV_IMPORT_EXPORT.md](docs/CSV_IMPORT_EXPORT.md) for the mass import/export file format — headered or positional columns per object type, and the associations column.
- - **Group shared state:** see [docs/GROUP_SHARED_STATE.md](docs/GROUP_SHARED_STATE.md) for how the group edit page surfaces what member hosts share — tri‑state associations (snapins/printers/modules) and no‑clobber config values (AD, auto‑logout, kernel/general, default printer).
- - **docs:** https://docs.fogproject.org for documentation. (New docs, under construction)
- - **Wiki:** http://fogproject.org/wiki for any information. (Legacy docs)
- - **Forum:** http://fogproject.org/forum.
- - **Email:** A Developer directly. If a dev permits a change, they can have themselves added on the wiki/Credits page.
+FOG is free, and volunteers build it. To support the project, donate at
+<https://fogproject.org/donate>.
 
 ## Development
 
- Download the source with git and checkout the branch `dev-branch` for the latest code or a more specific feature branch you would like to help work on.
-
- For further details please check out the [information on contributing to the project](CONTRIBUTING.md).
+Base your branch and your pull request on `dev-branch`. Work for the next release goes
+to the newest `working-*` branch. See [CONTRIBUTING.md](CONTRIBUTING.md).
