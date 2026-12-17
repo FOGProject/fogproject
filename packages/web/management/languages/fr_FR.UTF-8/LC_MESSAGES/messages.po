@@ -28,6 +28,9 @@ msgstr " * Le calcul de la taille des images est désactivé globalement."
 msgid " * Image verification is globally disabled"
 msgstr " * La réplication d'images est globalement désactivée."
 
+msgid " * Kept in the queue: at least one storage node still holds the file."
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr " * Le service multicast est désactivé globalement."
 
@@ -239,7 +242,27 @@ msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s : %2$s sur %3$s"
 
 #, php-format
+msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %2$s stays the only sender and the image is not copied to the other groups. Check the image folder on %4$s, then use Confirm branch copy or Use primary copy on the image's Storage Groups tab."
+msgstr ""
+
+#, php-format
+msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group holds the newest copy again"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the source or a pending capture changed; not copying to %2$s now"
 msgstr ""
 
 #, php-format
@@ -457,6 +480,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "désactivé"
+
+#, fuzzy, php-format
+msgid "%s (landing not confirmed)"
+msgstr "La préférence a été enregistrée."
 
 #, fuzzy, php-format
 msgid "%s (master node)"
@@ -808,16 +835,6 @@ msgstr "?expand accepte : %1$s, ou all. Chaque jeton de relation un-à-plusieur
 msgid "A .tar.gz holding one directory named for the plugin, with config/plugin.config.php inside it."
 msgstr "Un fichier .tar.gz contenant un répertoire portant le nom du plugin, avec le fichier config/plugin.config.php à l'intérieur."
 
-msgid "A Bearer token is accepted over HTTPS only."
-msgstr ""
-
-#, fuzzy
-msgid "A Bearer token needs HTTPS"
-msgstr "L'utilisateur actuel n'est pas valide."
-
-msgid "A Bearer token sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
-msgstr ""
-
 msgid "A CA certificate is refused. Replacing FOG's own root is a migration rather than a setting -- see the Using your own PKI tab."
 msgstr "Le certificat d'autorité de certification est refusé. Le remplacement du certificat racine de FOG est une migration et non un paramètre ; consultez l'onglet « Utilisation de votre propre infrastructure à clés publiques »."
 
@@ -933,6 +950,9 @@ msgid "A denied agent keeps asking and keeps being refused until it is enrolled 
 msgstr "Un agent dont l'accès a été refusé continue de demander et de se voir refuser l'accès jusqu'à ce qu'il soit enregistré avec une nouvelle clé."
 
 msgid "A different domain needs a new Web CA, which only the installer can create."
+msgstr ""
+
+msgid "A different key is waiting for approval"
 msgstr ""
 
 msgid "A directory rejoin result the server refuses. The reason codes include these: it names another attempt, revision, task or fingerprint than the stored plan (rejoin_result_mismatch), arrives out of order (rejoin_result_out_of_order), changed meanwhile (rejoin_result_changed), reports a native failure as success (rejoin_native_success_required), finds a different or unverifiable directory account (rejoin_target_changed, rename_identity_unverified, rename_target_unverified), or reports verified without a healthy secure channel, a changed boot, the planned name and the planned domain (rejoin_verification_incomplete). A directory outage or a lookup error (rejoin_directory_unavailable, rejoin_lookup_failed), a concurrent change (rejoin_plan_changed, rejoin_deadlock_retry) or an unreadable stored state (rejoin_state_invalid) is also a 409; retry later. Nothing is recorded."
@@ -1322,6 +1342,9 @@ msgstr "Un rôle portant ce nom existe déjà !"
 msgid "A session id is required."
 msgstr "Le nom de l'autorisation est obligatoire."
 
+msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
+msgstr ""
+
 msgid "A short summary, translated."
 msgstr ""
 
@@ -1380,6 +1403,9 @@ msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Un nœud de stockage doit appartenir à un groupe de stockage. Ajoutez-le plutôt au groupe souhaité ; cela le déplacera, et un groupe sans nœuds restants convient parfaitement."
+
+msgid "A submenu cannot be a WinPE entry."
+msgstr ""
 
 msgid "A submenu cannot be the default item."
 msgstr ""
@@ -1723,6 +1749,10 @@ msgstr "Ajouter une nouvelle adresse MAC"
 
 msgid "Add VLAN"
 msgstr ""
+
+#, fuzzy
+msgid "Add WinPE boot media failed!"
+msgstr "L'ajout du site a échoué !"
 
 #, fuzzy
 msgid "Add a Server Name"
@@ -2113,6 +2143,9 @@ msgstr "Toutes les imprimantes"
 msgid "All Types"
 msgstr "Tous types"
 
+msgid "All WinPE Boot Media"
+msgstr ""
+
 msgid "All are structural (column type or nullability), not orphan rows -- bin/fk-orphan-scan.php will report none."
 msgstr "Toutes sont structurelles (type de colonne ou possibilité de valeurs nulles), et non des lignes orphelines ; bin/fk-orphan-scan.php n’en signalera aucune."
 
@@ -2208,6 +2241,17 @@ msgstr ""
 
 msgid "Always `no-store`."
 msgstr ""
+
+msgid "An API credential (Bearer, Basic, or the fog-api-token or fog-user-token header) sent over plain HTTP is refused (`auth.tls_required`), unless FOG_API_ALLOW_HTTP is on."
+msgstr ""
+
+#, fuzzy
+msgid "An API credential is accepted over HTTPS only."
+msgstr "Ce point de terminaison accepte uniquement les requêtes POST."
+
+#, fuzzy
+msgid "An API credential needs HTTPS"
+msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "An API error. Branch on `code`. `error` repeats `detail` for clients written before the problem document."
 msgstr ""
@@ -2386,6 +2430,9 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+msgid "Another change to this WinPE media is in progress. Try again when it finishes."
+msgstr ""
+
 #, fuzzy
 msgid "Another manufacturer has this name."
 msgstr "La préférence a été enregistrée."
@@ -2441,7 +2488,7 @@ msgstr ""
 msgid "Any version"
 msgstr "Toute version"
 
-msgid "Anyone on the path can read it and use it until it expires or you revoke it."
+msgid "Anyone on the path can read it and use it until it expires or you change or revoke it."
 msgstr ""
 
 msgid "Anyone signing in through one of these directory groups is placed in this user group. Membership granted this way is recomputed on every sign in."
@@ -2532,6 +2579,10 @@ msgstr "Approuver tous les résultats correspondants"
 
 msgid "Approve or deny an agent enrollment"
 msgstr "Approuver ou refuser l'inscription d'un agent"
+
+#, fuzzy
+msgid "Approve pending key"
+msgstr "Approuver les agents en attente"
 
 msgid "Approve selected"
 msgstr "Approuver la sélection"
@@ -2819,8 +2870,8 @@ msgstr "Entrée d'audit"
 msgid "Audit row was not stored"
 msgstr "La ligne d'audit n'a pas été enregistrée."
 
-msgid "Authenticated but not permitted."
-msgstr "Authentifié mais non autorisé."
+msgid "Authenticated but not permitted. When only a Bearer token's scope list is missing the permission, the answer also carries a WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"<permission>\" header (RFC 6750 section 3.1)."
+msgstr ""
 
 msgid "Authenticated by the client certificate enrollment issued, verified by the web server and bound to the host by its key fingerprint before the route runs; no token or session applies. Records the check-in and answers with the revision of the host's desired state, plus the state itself when the applied revision the agent sent is not current or it asked for it. The revision is opaque: compared for equality, never parsed. A certificate that no longer binds to a live host gets 401, which tells the agent to enroll again. The request may also carry facts about the host -- hardware inventory, the installed-program list -- sent only when their content hash moved or the answer asked; the same conditional as the state, run in the other direction."
 msgstr "L'authentification s'effectue par l'émission d'un certificat client, vérifiée par le serveur web et liée à l'hôte par son empreinte numérique avant l'exécution de la route ; aucun jeton ni session n'est requis. L'enregistrement de la connexion et la réponse contiennent la révision de l'état souhaité de l'hôte, ainsi que l'état lui-même si la révision appliquée envoyée par l'agent n'est plus à jour ou si elle a été demandée. La révision est opaque : elle est comparée pour vérifier son égalité, mais jamais analysée. Un certificat qui n'est plus lié à un hôte actif renvoie une erreur 401, indiquant à l'agent de se réinscrire. La requête peut également contenir des informations sur l'hôte (inventaire matériel, liste des programmes installés), envoyées uniquement lorsque leur hachage de contenu a été modifié ou que la réponse a été demandée ; la même condition s'applique que pour l'état, mais dans l'autre sens."
@@ -2882,6 +2933,9 @@ msgstr "Téléchargements disponibles"
 
 msgid "Awaiting reboot"
 msgstr "En attente de redémarrage"
+
+msgid "BCD store (bcd)"
+msgstr ""
 
 msgid "BIOS Date"
 msgstr "Date du BIOS"
@@ -3048,6 +3102,10 @@ msgstr ""
 #, fuzzy
 msgid "Boot options"
 msgstr "Options de démarrage"
+
+#, fuzzy
+msgid "Branch Copy Confirmed"
+msgstr "Confirmer"
 
 msgid "Broadcast Address"
 msgstr "Adresse de diffusion"
@@ -3301,6 +3359,10 @@ msgstr "Impossible de se connecter à la base de données"
 
 msgid "Cannot create"
 msgstr "Impossible de créer"
+
+#, fuzzy
+msgid "Cannot create the folder"
+msgstr "Impossible de créer le fichier temporaire."
 
 #. translators: %1$s what is being deleted (e.g. "this storage
 #. group"), %2$s one of the things still referring to it (e.g.
@@ -3660,9 +3722,16 @@ msgstr ""
 msgid "Choose a version."
 msgstr "Choisissez un utilisateur"
 
+msgid "Choose all three files: the BCD store, boot.sdi and boot.wim."
+msgstr ""
+
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Choisissez un utilisateur"
+
+#, fuzzy
+msgid "Choose site storage nodes or a storage group, not both."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 #, fuzzy
 msgid "Choose the networks from the list."
@@ -3878,6 +3947,10 @@ msgstr "Gestion des clients"
 msgid "Client secret"
 msgstr "Secret du client"
 
+#, fuzzy
+msgid "Client type"
+msgstr "Types d'événements"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas exécuter cette tâche, car ils ne démarreront pas FOS. Veuillez suivre les étapes manuelles ci-dessous."
 
@@ -3893,7 +3966,10 @@ msgstr "Les clients en mode configuration peuvent être inscrits en planifiant l
 msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
 msgstr ""
 
-msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
+msgid "Clients on this network use the enabled nodes of this group, read at each boot. A node you add to the group later serves this network with no change here. Leave Site storage nodes empty to use a group."
+msgstr ""
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use the storage group below, or else every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
 msgstr ""
 
 msgid "Clone"
@@ -3981,11 +4057,19 @@ msgstr "Enregistrer la configuration"
 msgid "Confirm"
 msgstr "Confirmer"
 
+#, fuzzy
+msgid "Confirm Branch Copy Failed"
+msgstr "Confirmer la suppression"
+
 msgid "Confirm Download"
 msgstr "Confirmer le téléchargement"
 
 msgid "Confirm Retry"
 msgstr "Confirmer la nouvelle tentative"
+
+#, fuzzy
+msgid "Confirm branch copy"
+msgstr "Action d'alimentation inconnue"
 
 msgid "Confirm delete"
 msgstr "Confirmer la suppression"
@@ -4137,6 +4221,10 @@ msgstr "Impossible d'appliquer %s : %s"
 #, fuzzy
 msgid "Could not check for the catch-all site, so the change is refused"
 msgstr "Impossible de créer le site par défaut"
+
+#, php-format
+msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
 
 msgid "Could not create the catch-all site"
 msgstr "Impossible de créer le site par défaut"
@@ -4444,6 +4532,10 @@ msgstr "Créer un nouvel utilisateur"
 msgid "Create New User Group"
 msgstr "Créer un nouveau groupe d'utilisateurs"
 
+#, fuzzy
+msgid "Create New WinPE Boot Media"
+msgstr "Créer une nouvelle clé Windows"
+
 msgid "Create New Windows Key"
 msgstr "Créer une nouvelle clé Windows"
 
@@ -4601,6 +4693,10 @@ msgstr "Périmètres d'autorisation (scopes)"
 #, fuzzy
 msgid "DHCP Scopes"
 msgstr "Périmètres d'autorisation (scopes)"
+
+#, fuzzy
+msgid "DHCP enabled"
+msgstr "API activée"
 
 msgid "DHCP engine"
 msgstr ""
@@ -4897,6 +4993,9 @@ msgstr "Enregistrement de l'hôte"
 
 msgid "Delete associated hosts"
 msgstr "Supprimer les hôtes associés"
+
+msgid "Delete boot media one set at a time."
+msgstr ""
 
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
@@ -5514,6 +5613,10 @@ msgstr "SB Inscrit"
 msgid "Enroll from the command line"
 msgstr "Inscrivez-vous depuis la ligne de commande"
 
+#, fuzzy
+msgid "Enrolled"
+msgstr "SB Inscrit"
+
 msgid "Enrolled Certificate (SHA-256)"
 msgstr "Certificat enregistré (SHA-256)"
 
@@ -5670,6 +5773,9 @@ msgid "Every selected host already has a task."
 msgstr "Aucun hôte disponible pour la tâche"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
+
+msgid "Every site uses these values. Clients load the boot file from this server. A site storage node serves only the FOS kernel and init, set on DHCP Scopes."
 msgstr ""
 
 msgid "Everything this client can hold"
@@ -6199,6 +6305,10 @@ msgstr "Échec de la création du répertoire snapin"
 msgid "Failed to create task"
 msgstr "Impossible de créer la tâche"
 
+#, fuzzy
+msgid "Failed to create the media folder on the storage host."
+msgstr "Impossible de créer un inventaire pour cet hôte"
+
 msgid "Failed to decrypt data on server"
 msgstr "Échec du déchiffrement des données sur le serveur"
 
@@ -6223,6 +6333,17 @@ msgstr "Échec de l'installation du fichier logo"
 msgid "Failed to issue a boot token"
 msgstr "Impossible d'émettre le jeton !"
 
+msgid "Failed to mark the media incomplete before replacing its files."
+msgstr ""
+
+#, fuzzy
+msgid "Failed to move an uploaded file into place."
+msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
+
+#, fuzzy
+msgid "Failed to move the existing file aside."
+msgstr "Échec de la suppression du fichier snapin existant"
+
 #, fuzzy
 msgid "Failed to move the existing snapin file aside"
 msgstr "Échec de la suppression du fichier snapin existant"
@@ -6240,6 +6361,10 @@ msgid "Failed to move the uploaded snapin file into place: %s"
 msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
 
 msgid "Failed to move uploaded file."
+msgstr "Impossible de déplacer le fichier téléversé."
+
+#, fuzzy
+msgid "Failed to read the uploaded file."
 msgstr "Impossible de déplacer le fichier téléversé."
 
 msgid "Failed to record task state changes"
@@ -6260,6 +6385,10 @@ msgstr "Échec de la suppression des hôtes"
 #, fuzzy
 msgid "Failed to save the task"
 msgstr "Impossible de créer la tâche"
+
+#, fuzzy
+msgid "Failed to set the mode of an uploaded file."
+msgstr "Impossible de déplacer le fichier téléversé."
 
 msgid "Failed to uninstall "
 msgstr "Échec de la désinstallation "
@@ -6835,6 +6964,10 @@ msgstr "Graphique activé"
 
 msgid "Group"
 msgstr "Groupe"
+
+#, php-format
+msgid "Group %s holds the newest copy"
+msgstr ""
 
 msgid "Group Association"
 msgstr "Association de groupe"
@@ -7580,6 +7713,9 @@ msgstr ""
 msgid "IPv6 router advertisements"
 msgstr ""
 
+msgid "ISC dhcpd example"
+msgstr ""
+
 msgid "ISO 8601 with an offset or Z, for example 2026-12-06T08:00:00Z."
 msgstr ""
 
@@ -7680,6 +7816,10 @@ msgstr "Adresse de rendez-vous multicast invalide ignorée"
 
 msgid "Image"
 msgstr "Image"
+
+#, php-format
+msgid "Image %1$s already has a capture task (host %2$s). Cancel it first."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Image %1$s: %2$s"
@@ -8194,6 +8334,13 @@ msgstr "Inclure"
 msgid "Include password hashes in \"CSV (All)\" and \"JSON (All)\""
 msgstr "Inclure les empreintes de mots de passe dans « CSV (Tous) »"
 
+#, fuzzy
+msgid "Incomplete"
+msgstr "Terminé"
+
+msgid "Incomplete: upload all three files"
+msgstr ""
+
 #, php-format
 msgid "Index page of: %s%s"
 msgstr "Page d'index de : %s%s"
@@ -8562,9 +8709,6 @@ msgstr "Émetteur"
 
 msgid "Issuer URL"
 msgstr "URL de l'émetteur"
-
-msgid "It also depends on the Secure Boot and boot delay settings of this server."
-msgstr ""
 
 msgid "It answers `validation.invalid`, with `pass` in `errors`. Nothing is written."
 msgstr ""
@@ -9198,6 +9342,10 @@ msgstr "Lister tous les groupes d'utilisateurs"
 msgid "List All Users"
 msgstr "Lister tous les utilisateurs"
 
+#, fuzzy
+msgid "List All WinPE Boot Media"
+msgstr "Lister toutes les imprimantes"
+
 msgid "List Available Plugins"
 msgstr "Liste des plugins disponibles"
 
@@ -9664,6 +9812,9 @@ msgstr "Peut être envoyé avec Content-Encoding: gzip ; la liste des logiciels 
 #, fuzzy
 msgid "Media errors"
 msgstr "Dernière erreur"
+
+msgid "Media makes this a WinPE entry. Its Parameters are not used. An entry whose media is not Ready is not shown in the boot menu. WinPE boots on x86 clients only."
+msgstr ""
 
 msgid "Member"
 msgstr "Membre"
@@ -10134,6 +10285,21 @@ msgstr "Échec de la suppression"
 msgid "New script"
 msgstr "Description"
 
+#, fuzzy
+msgid "Newest Copy"
+msgstr "Dernier déploiement"
+
+msgid "Newest copy"
+msgstr ""
+
+#, php-format
+msgid "Newest copy: %s"
+msgstr ""
+
+#, php-format
+msgid "Newest copy: %s (landing not confirmed)"
+msgstr ""
+
 msgid "Newest first. `attempts` lists every attempt of a delivery, newest first, and `attemptCount` is their number. `lastResponse` and the `response` of an attempt, the first 1 KiB of an answer of the endpoint, and the `error` of an attempt, which can name an internal address, are in a row only for a caller that holds webhook.edit."
 msgstr ""
 
@@ -10306,6 +10472,10 @@ msgstr "Aucun champ transmis"
 
 msgid "No fields were set to change"
 msgstr "Aucun champ n'a été configuré pour être modifié."
+
+#, fuzzy
+msgid "No file was given."
+msgstr "Aucun fichier n’a été téléversé"
 
 msgid "No file was uploaded"
 msgstr "Aucun fichier n’a été téléversé"
@@ -10488,6 +10658,9 @@ msgstr "Aucun emplacement disponible"
 msgid "No password imported; set one before this user can sign in"
 msgstr "Aucun mot de passe importé ; veuillez en définir un avant que cet utilisateur puisse se connecter."
 
+msgid "No password in this row. An export leaves it out; add the node password in the pass column."
+msgstr ""
+
 msgid "No password is needed. Issue this account a token from its API tab, or from FOG Configuration &rarr; API Tokens, once it has been created."
 msgstr "Aucun mot de passe n'est requis. Attribuez un jeton à ce compte depuis son onglet API ou depuis Configuration FOG &rarr; Jetons API, une fois celui-ci créé."
 
@@ -10657,6 +10830,10 @@ msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 msgid "No storage group matches."
 msgstr "Correspondances regroupées."
 
+#, fuzzy
+msgid "No storage group on this server has this name."
+msgstr "Une entrée de menu existe déjà sous ce nom !"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -10740,6 +10917,9 @@ msgstr ""
 #, fuzzy
 msgid "No such image."
 msgstr "Utilisateur inexistant."
+
+msgid "No such key is waiting for approval. Nothing was changed."
+msgstr ""
 
 #, fuzzy
 msgid "No such linked image."
@@ -10887,6 +11067,10 @@ msgstr "Hôtes sur Task"
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
 msgstr ""
 
+#, fuzzy
+msgid "None: use the host address"
+msgstr "Veuillez utiliser un autre nom d'hôte"
+
 msgid "Normal Snapin"
 msgstr "Snapin classique"
 
@@ -10909,11 +11093,22 @@ msgstr ""
 msgid "Not a WinGet package identifier"
 msgstr ""
 
+#, fuzzy
+msgid "Not a boot file name"
+msgstr "Indiquez le nom de votre fichier de démarrage DHCP à"
+
 msgid "Not a certificate request, or one for a key other than the one this certificate proved."
 msgstr "Il ne s’agit pas d’une demande de certificat valide, ou elle concerne une autre clé que celle authentifiée par ce certificat."
 
+msgid "Not a folder (or missing); the installer makes it"
+msgstr ""
+
 msgid "Not a number"
 msgstr "Ce n'est pas un nombre"
+
+#, fuzzy
+msgid "Not a real folder"
+msgstr "Non enregistré"
 
 msgid "Not a recognizable SQL dump."
 msgstr "Il ne s'agit pas d'un dump SQL reconnaissable."
@@ -10949,9 +11144,20 @@ msgstr "Non enregistré"
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun résultat n'a été affiché. Exécutez la tâche « Enroll Secure Boot » pour le vérifier, ou définissez « Enrolled Via » sur « mok » après confirmation."
 
+#, php-format
+msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it."
+msgstr ""
+
 #, fuzzy
 msgid "Not discovered"
 msgstr "Non enregistré"
+
+msgid "Not enough free space for the download"
+msgstr ""
 
 #, php-format
 msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
@@ -10960,6 +11166,10 @@ msgstr ""
 #, php-format
 msgid "Not enough free space on the storage node: the restore needs %1$s, %2$s is free"
 msgstr ""
+
+#, fuzzy
+msgid "Not enrolled"
+msgstr "Plugins installés"
 
 msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
@@ -11002,6 +11212,10 @@ msgid "Not recorded"
 msgstr "Non enregistré"
 
 #, fuzzy
+msgid "Not recorded by the installer"
+msgstr "Installateur intelligent"
+
+#, fuzzy
 msgid "Not recoverable"
 msgstr "Non enregistré"
 
@@ -11033,6 +11247,10 @@ msgstr ""
 
 #, php-format
 msgid "Not restored: restore its parent menu %1$s first (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 #, php-format
@@ -11119,6 +11337,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Not syncing sync path %1$s (id %2$d): %3$s"
 msgstr "Snapin non synchronisé"
+
+#, fuzzy
+msgid "Not uploaded yet."
+msgstr "Non signalé"
 
 msgid "Not yet seen"
 msgstr "Pas encore vu"
@@ -11438,9 +11660,6 @@ msgstr "Seuls les administrateurs peuvent l'utiliser jusqu'à ce que le plugin d
 msgid "Only administrators may use it until the plugin registers a matching permission node."
 msgstr "Seuls les administrateurs peuvent l'utiliser jusqu'à ce que le plugin enregistre un nœud d'autorisation correspondant."
 
-msgid "Only allowed to have"
-msgstr "Autorisé uniquement à avoir"
-
 msgid "Only an administrator may grant full access."
 msgstr "Seul un administrateur peut accorder un accès complet."
 
@@ -11534,6 +11753,10 @@ msgstr "Opérations sur %s."
 
 msgid "Option 66, TFTP server"
 msgstr ""
+
+#, fuzzy
+msgid "Option 67 boot file"
+msgstr "Fichiers de démarrage"
 
 msgid "Option 67, boot file"
 msgstr ""
@@ -11920,6 +12143,10 @@ msgstr "Confirmer"
 #, fuzzy
 msgid "Pin from the source server"
 msgstr "Je ne suis pas le serveur web de FOG"
+
+#, fuzzy, php-format
+msgid "Pin of %s not updated"
+msgstr "Plugins mis à jour !"
 
 #, fuzzy, php-format
 msgid "Pin of %s updated"
@@ -12316,6 +12543,10 @@ msgstr "Problème"
 msgid "Primary"
 msgstr "Primaire"
 
+#, fuzzy
+msgid "Primary Copy Restored"
+msgstr "Utilisateur principal"
+
 msgid "Primary MAC"
 msgstr "MAC primaire"
 
@@ -12614,6 +12845,9 @@ msgid "Queues one `webhook.test` delivery for this endpoint only and returns at 
 msgstr ""
 
 msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
+msgstr ""
+
+msgid "Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern."
 msgstr ""
 
 msgid "Quick tasks"
@@ -13141,6 +13375,21 @@ msgstr "Bande passante de réplication"
 
 msgid "Replication already running with PID"
 msgstr "La réplication est déjà en cours avec le PID"
+
+msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
+#, fuzzy
+msgid "Report Key"
+msgstr "Signalé"
+
+#, fuzzy
+msgid "Report Key Approve Fail"
+msgstr "Échec de l'approbation de l'adresse MAC"
+
+#, fuzzy
+msgid "Report Key Approve Success"
+msgstr "Approbation de l'hôte réussie"
 
 msgid "Report Management"
 msgstr "Gestion des rapports"
@@ -14477,6 +14726,9 @@ msgstr ""
 msgid "Set the upstream DNS servers in the Network Settings."
 msgstr ""
 
+msgid "Set up ProxyDHCP with dnsmasq."
+msgstr ""
+
 msgid "Sets `protected` and the `label` of a generation. A protected generation is never removed by the trim that keeps the newest generations, does not count toward the keep number, and cannot be deleted until the protection is removed. Give at least one key. The label is trimmed, has no control character and is at most 255 characters. The change applies only to an `archived` or `broken` generation. Needs image.edit."
 msgstr ""
 
@@ -14714,8 +14966,16 @@ msgid "Site node %s has not started this session. Either FOGMulticastManager is 
 msgstr ""
 
 #, fuzzy
+msgid "Site nodes from storage group"
+msgstr "images vers un groupe de stockage"
+
+#, fuzzy
 msgid "Site only"
 msgstr "Hôtes uniquement"
+
+#, fuzzy
+msgid "Site scope"
+msgstr "Supprimer la sélection"
 
 #, fuzzy
 msgid "Site storage nodes"
@@ -14790,9 +15050,6 @@ msgstr "Ignoré, ce type de tâche n'existe pas."
 msgid "Skipping, not a PluginTask"
 msgstr "Ignoré : il ne s'agit pas d'une tâche de plugin"
 
-msgid "Skipping, will need manual removal"
-msgstr "Ignoré : suppression manuelle nécessaire"
-
 msgid "Slack Accounts"
 msgstr "Comptes Slack"
 
@@ -14824,6 +15081,10 @@ msgstr "Installateur intelligent"
 
 msgid "Snapin"
 msgstr "Snapin"
+
+#, php-format
+msgid "Snapin %1$s (id %2$d) names the file %3$s on this node and gets it from another storage group. The file is not replaced."
+msgstr ""
 
 msgid "Snapin Arguments"
 msgstr "Arguments du snapin"
@@ -15440,6 +15701,10 @@ msgstr "Nœud de stockage mis à jour !"
 msgid "Storage group"
 msgstr "Groupe de stockage"
 
+#, fuzzy, php-format
+msgid "Storage group %s:"
+msgstr "Groupe de stockage"
+
 #, fuzzy
 msgid "Storage group:"
 msgstr "Groupe de stockage"
@@ -15447,6 +15712,13 @@ msgstr "Groupe de stockage"
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+#, fuzzy
+msgid "Storage node views"
+msgstr "nœuds de stockage"
+
+msgid "Storage node views skipped; grant the account CREATE on the node database"
+msgstr ""
 
 msgid "Storage nodes"
 msgstr "nœuds de stockage"
@@ -15467,6 +15739,10 @@ msgstr "Rapport de stockage"
 #, fuzzy
 msgid "Stored."
 msgstr "Nœud de stockage"
+
+#, php-format
+msgid "Stored: %1$s bytes, SHA-256 %2$s. Choose a file only to replace it."
+msgstr ""
 
 msgid "Streams a full SQL dump as an attachment."
 msgstr "Transmet un dump SQL complet en pièce jointe."
@@ -16082,6 +16358,10 @@ msgstr ""
 msgid "The %s section of the file holds too many objects."
 msgstr ""
 
+#, php-format
+msgid "The %s write was not made: the main server did not take it"
+msgstr ""
+
 msgid "The API is disabled"
 msgstr "L'API est désactivée"
 
@@ -16321,6 +16601,14 @@ msgid "The URL points at this server (%s)"
 msgstr "Il n'y a pas de %s sur ce serveur"
 
 #, fuzzy
+msgid "The WinPE media does not exist."
+msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "The WinPE media is not valid."
+msgstr "L'image n'est pas activée."
+
+#, fuzzy
 msgid "The access token."
 msgstr "Jeton d'accès"
 
@@ -16414,7 +16702,7 @@ msgid "The archive is not on the master node of the primary storage group, an im
 msgstr ""
 
 #, fuzzy, php-format
-msgid "The archive is on %s, which is not the master node of the primary storage group of this image."
+msgid "The archive is on %s, which is not the master node of one of this image's storage groups."
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 msgid "The archive must hold exactly one plugin directory."
@@ -16473,12 +16761,16 @@ msgid "The boot file check could not read its data"
 msgstr "L'archive n'a pas pu être extraite."
 
 #, fuzzy
-msgid "The boot file depends on the client architecture."
+msgid "The boot file depends on the client type. See the table."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
 #, fuzzy
 msgid "The boot file directory is missing"
 msgstr "Le répertoire de démarrage est illisible."
+
+#, fuzzy
+msgid "The boot file names could not be read on this server."
+msgstr "L'archive n'a pas pu être extraite."
 
 #, fuzzy
 msgid "The boot file pass cannot reach this node over SSH"
@@ -16494,6 +16786,17 @@ msgstr "L'archive n'a pas pu être extraite."
 #, fuzzy
 msgid "The boot file pass has no pin for the main server"
 msgstr "L'autorité de certification racine importée a été supprimée."
+
+#, fuzzy
+msgid "The boot file pass skipped a name that does not fit its role"
+msgstr "L'autorité de certification racine importée a été supprimée."
+
+#, fuzzy
+msgid "The boot file probe runs on the main server only"
+msgstr "L'autorité de certification racine importée a été supprimée."
+
+msgid "The branch copy is the newest copy. It hands back after the primary group has it."
+msgstr ""
 
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
@@ -16511,6 +16814,10 @@ msgstr "qu’occupe cette image sur le serveur."
 
 msgid "The calling user's preferences."
 msgstr "Préférences de l'utilisateur appelant."
+
+#, fuzzy
+msgid "The capture storage node is not an enabled master node"
+msgstr "Le groupe ne possède aucun nœud maître activé."
 
 #, php-format
 msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
@@ -16570,6 +16877,10 @@ msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+#, php-format
+msgid "The copy in %1$s becomes the newest copy. The primary group's copy will be replaced by it, then %1$s hands back."
 msgstr ""
 
 msgid "The copy is being repaired; no result is written yet"
@@ -16724,6 +17035,10 @@ msgstr ""
 msgid "The example values are placeholders. Edit them before you send the request. Sending it creates an account that can sign in."
 msgstr ""
 
+#, fuzzy
+msgid "The examples need the address of this server, which the installer did not record."
+msgstr "qu’occupe cette image sur le serveur."
+
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
 msgstr ""
 
@@ -16751,6 +17066,14 @@ msgstr "qui est vide"
 msgid "The file could not be deleted."
 msgstr "L'archive n'a pas pu être extraite."
 
+#, php-format
+msgid "The file for %s is not the right kind of file. Its first bytes do not match."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The file for %s was not received as an upload."
+msgstr "Un filtre doit comporter une grille et un nom."
+
 #, fuzzy
 msgid "The file has a field that this version does not know."
 msgstr "L'agent utilise un protocole que ce serveur ne prend pas en charge."
@@ -16773,10 +17096,22 @@ msgstr "Le fichier lui-même."
 msgid "The file must be CSV with a header row, or JSON."
 msgstr ""
 
+msgid "The file must be a BCD store: a Windows registry hive that starts with \"regf\"."
+msgstr ""
+
+msgid "The file must be a boot.sdi file that starts with \"$SDI0001\"."
+msgstr ""
+
+msgid "The file must be a boot.wim file, a Windows image that starts with \"MSWIM\"."
+msgstr ""
+
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
 msgstr ""
 
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
+msgstr ""
+
+msgid "The files are stored, but the database was not updated. The media is incomplete."
 msgstr ""
 
 msgid "The files of the local copy changed since the last pull. Accept the source copy to replace it."
@@ -17113,6 +17448,9 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
+msgid "The installer recorded no boot file names on this server, so there are no examples."
+msgstr ""
+
 #, fuzzy
 msgid "The installers for the legacy FOG Client"
 msgstr "Les installateurs pour le client FOG"
@@ -17155,6 +17493,10 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 #, fuzzy
 msgid "The label must be text."
 msgstr "Ce fichier est trop volumineux pour être un certificat."
+
+#, fuzzy
+msgid "The landing is not stuck any more. Nothing changed."
+msgstr "Le signataire est indisponible ; rien n'a changé."
 
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
 msgstr ""
@@ -17218,6 +17560,14 @@ msgstr ""
 
 msgid "The mail command refused the email."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The main server did not take the node report (HTTP %d)"
+msgstr "Le fournisseur d'identité a refusé la connexion (%s)"
+
+#, fuzzy, php-format
+msgid "The main server refused a %1$s result: %2$s"
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, php-format
 msgid "The manifest calls this plugin '%s' but the directory is '%s'. They must match."
@@ -17308,6 +17658,9 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 msgid "The name %s is used by the boot menu itself."
 msgstr "Aucun hôte disponible pour exécuter une tâche"
 
+msgid "The name and description were saved. The files were not replaced."
+msgstr ""
+
 #, fuzzy
 msgid "The name does not match the interface. Type the name exactly."
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
@@ -17366,6 +17719,10 @@ msgstr ""
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
 
+#, fuzzy
+msgid "The network scope does not exist."
+msgstr "Le fichier n'existe pas."
+
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
 
@@ -17402,6 +17759,10 @@ msgstr ""
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr "Le nœud a accepté le mot de passe mais pas la clé SSH FOG."
 
+#, fuzzy, php-format
+msgid "The node credentials were not fetched from the main server (%s)"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
 msgid "The node did not answer on the network"
 msgstr "Le nœud n'a pas répondu sur le réseau"
 
@@ -17415,6 +17776,17 @@ msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veui
 
 msgid "The node refused the SSH login for"
 msgstr "Le nœud a refusé la connexion SSH pour"
+
+#, fuzzy
+msgid "The node report is not sent: no pin for the main server"
+msgstr "L'autorité de certification racine importée a été supprimée."
+
+#, fuzzy
+msgid "The node report is not sent: the report cannot be signed"
+msgstr "n'existe pas et ne peut être créé"
+
+msgid "The node report is not sent: this node has no report key"
+msgstr ""
 
 msgid "The node trying to be used is currently"
 msgstr "Le nœud qui tente d'être utilisé est actuellement"
@@ -17641,10 +18013,20 @@ msgstr "L'opération précédente sur le répertoire nécessite une vérificatio
 msgid "The previous directory operation requires review. Preserve its evidence, then use \"Clear directory operation review\" to record your decision. Retry cannot clear it."
 msgstr "L'opération d'annuaire précédente nécessite une vérification. Conservez les preuves, puis utilisez « Effacer la vérification de l'opération d'annuaire » pour enregistrer votre décision. Une nouvelle tentative ne permettra pas de l'effacer."
 
+msgid "The previous files could not be restored. The media is incomplete. Upload all three files again."
+msgstr ""
+
 msgid "The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review."
 msgstr "L'opération précédente a peut-être modifié cet ordinateur ou son compte d'annuaire. Effacer l'enregistrement de votre décision ne la rétablit pas. L'agent peut conserver une trace de révision locale jusqu'à sa propre révision."
 
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
+msgstr ""
+
+#, php-format
+msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
+msgstr ""
+
+msgid "The primary group's copy is the newest copy again."
 msgstr ""
 
 msgid "The primary mac associated is"
@@ -17692,6 +18074,10 @@ msgstr "La signature de la version est illisible."
 
 msgid "The renewed certificate, leaf then chain."
 msgstr "Le certificat renouvelé, avec le certificat final en premier, suivi de la chaîne de certification."
+
+#, fuzzy
+msgid "The report key is approved."
+msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "The reported software list is larger than the server accepts."
 msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
@@ -18282,6 +18668,10 @@ msgstr "Le fichier téléversé n'a pas été reçu."
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "Échec du téléversement (erreur %s). Le fichier dépasse peut-être la limite post_max_size, actuellement fixée à %s."
 
+#, fuzzy, php-format
+msgid "The upload of %s failed. The file may be larger than the server accepts."
+msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
+
 msgid "The uploaded file exceeds the max_file_size"
 msgstr "Le fichier téléversé dépasse la taille maximale autorisée (max_file_size)."
 
@@ -18488,6 +18878,13 @@ msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
 msgstr ""
 
 msgid "This VLAN is not waiting for a confirmation."
+msgstr ""
+
+#, php-format
+msgid "This WinPE media is used by the iPXE menu entry %s. Change or delete that entry first."
+msgstr ""
+
+msgid "This WinPE media was deleted. Its files were not stored."
 msgstr ""
 
 #, php-format
@@ -19055,6 +19452,9 @@ msgstr "Le certificat web de ce serveur est déjà résolu en dehors de l'infras
 msgid "This servers ip(s)"
 msgstr "Adresse(s) IP de ce serveur"
 
+msgid "This service runs on the main server only. This storage node install holds it idle."
+msgstr ""
+
 msgid "This setting cannot be changed for this DHCP engine."
 msgstr ""
 
@@ -19226,6 +19626,10 @@ msgstr "Échec de la création du jeton"
 msgid "Token Save Success"
 msgstr "Création du jeton réussie"
 
+#, fuzzy
+msgid "Token URL"
+msgstr "Lignes de jetons."
+
 msgid "Token created. Copy it now."
 msgstr "Jeton créé. Copiez-le maintenant."
 
@@ -19239,8 +19643,9 @@ msgstr "Lignes de jetons."
 msgid "Too large to compare."
 msgstr "ou commencer à fonctionner"
 
-msgid "Too many MACs"
-msgstr "Trop d’adresses MAC"
+#, php-format
+msgid "Too many MACs. Only allowed to have %d additional macs."
+msgstr ""
 
 msgid "Too many failed sign-in attempts"
 msgstr ""
@@ -19332,7 +19737,7 @@ msgstr ""
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Activez cette option pour un certificat Let's Encrypt ou un certificat acheté. Cela empêche FOG de réémettre le certificat principal, empêche le verrouillage de la clé privée par la racine (ce qui empêcherait le renouvellement de cette clé) et redirige le démarrage réseau vers HTTPS sans reconstruction iPXE, car iPXE en amont effectue déjà une vérification croisée des autorités de certification publiques."
 
-msgid "Turning this on lets a Bearer token cross the network in clear text."
+msgid "Turning this on lets an API credential cross the network in clear text: a Bearer token, a Basic auth password, or the fog-api-token and fog-user-token headers."
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
@@ -19603,6 +20008,10 @@ msgid "Unknown field(s) for %s: %s"
 msgstr "Champ inconnu pour %s : %s"
 
 #, fuzzy
+msgid "Unknown file."
+msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
+
+#, fuzzy
 msgid "Unknown filter field"
 msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
 
@@ -19860,8 +20269,15 @@ msgstr "Utiliser la fonction de correspondance de groupe"
 msgid "Use LDAP SSL"
 msgstr "Utiliser LDAP SSL"
 
+msgid "Use Primary Copy Failed"
+msgstr ""
+
 msgid "Use [FOG_SNAPIN_PATH] in the arguments to point at the folder where the pack is unzipped on the client."
 msgstr "Utilisez [FOG_SNAPIN_PATH] dans les arguments pour indiquer le dossier où le pack est décompressé sur le client."
+
+#, fuzzy
+msgid "Use primary copy"
+msgstr "Retirer le statut principal"
 
 msgid "Use processEvent instead"
 msgstr "Utilisez plutôt processEvent"
@@ -20120,6 +20536,10 @@ msgid "Vendor"
 msgstr "Fabricant du BIOS"
 
 #, fuzzy
+msgid "Vendor class match"
+msgstr "Correspondances regroupées."
+
+#, fuzzy
 msgid "Verification requested."
 msgstr "Certificat en cours d'utilisation"
 
@@ -20374,9 +20794,6 @@ msgstr ""
 msgid "When"
 msgstr "Quand"
 
-msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
-msgstr ""
-
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr ""
 
@@ -20451,10 +20868,58 @@ msgstr ""
 msgid "Will link on save"
 msgstr ""
 
+msgid "Will retry on the next cycle"
+msgstr ""
+
 msgid "Will stop managing"
 msgstr ""
 
 msgid "WinGet only. The FOG server downloads the installer once and hosts download it from this server. Only for public winget-pkgs packages: anyone on the network can download a cached file."
+msgstr ""
+
+#, fuzzy
+msgid "WinPE Boot Media"
+msgstr "Menu iPXE"
+
+msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
+msgstr ""
+
+#, fuzzy
+msgid "WinPE Boot Media Create Fail"
+msgstr "Échec de la création du menu iPXE"
+
+#, fuzzy
+msgid "WinPE Boot Media Create Success"
+msgstr "Création du menu iPXE réussie"
+
+#, fuzzy
+msgid "WinPE Boot Media Management"
+msgstr "Gestion des clés Windows"
+
+#, fuzzy
+msgid "WinPE Boot Media Update Fail"
+msgstr "Échec de la mise à jour de la clé Windows"
+
+#, fuzzy
+msgid "WinPE Boot Media Update Success"
+msgstr "Mise à jour de la clé Windows réussie"
+
+#, fuzzy
+msgid "WinPE boot media added!"
+msgstr "Clé Windows ajoutée !"
+
+#, fuzzy
+msgid "WinPE boot media update failed!"
+msgstr "La mise à jour de la clé Windows a échoué !"
+
+#, fuzzy
+msgid "WinPE boot media updated!"
+msgstr "Clé Windows mise à jour !"
+
+msgid "WinPE media"
+msgstr ""
+
+msgid "WinPE media: could not remove the leftover file"
 msgstr ""
 
 msgid "Window size must be greater than 1"
@@ -20841,6 +21306,9 @@ msgstr ""
 msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
 msgstr ""
 
+msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. No file was written. Upload under another name, or change that snapin first."
+msgstr ""
+
 msgid "`true` when the answer is the stored answer of an earlier request with the same `Idempotency-Key`, and this request ran nothing."
 msgstr ""
 
@@ -20859,9 +21327,6 @@ msgstr "absent"
 
 msgid "access"
 msgstr "accès"
-
-msgid "additional macs"
-msgstr "adresses MAC supplémentaires"
 
 msgid "admin@example.com"
 msgstr ""
@@ -20979,6 +21444,12 @@ msgstr ""
 msgid "boot.php did not answer."
 msgstr ""
 
+msgid "boot.sdi"
+msgstr ""
+
+msgid "boot.wim"
+msgstr ""
+
 msgid "but bind password is not set"
 msgstr "mais le mot de passe de liaison n'est pas défini"
 
@@ -21067,6 +21538,9 @@ msgstr "directive spécifiée dans le formulaire HTML"
 
 msgid "disabled"
 msgstr "désactivé"
+
+msgid "dnsmasq ProxyDHCP example"
+msgstr ""
 
 msgid "dnsmasq does not serve a relayed IPv6 scope. Use the Direct kind, or switch the DHCP engine to Kea."
 msgstr ""
@@ -21473,7 +21947,8 @@ msgstr ""
 msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. The file name must not be named by another snapin stored in the same place (409 `resource.duplicate`, field `file`); a file that no snapin names is replaced. Names matching /ssl/i are refused -- that path is reserved."
 msgstr "Le format multipart/form-data est utilisé, et non JSON. Le fichier est placé sur le nœud de stockage principal du groupe spécifié, puis FOGSnapinReplicator le propage aux autres nœuds du groupe selon son cycle normal. Tout fichier existant portant le même nom de base est écrasé, conformément à l'interface utilisateur. Les noms correspondant à /ssl/i sont refusés : ce chemin est réservé."
 
-msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
+#, fuzzy
+msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place. A file that a snapin names in the same place is refused before any transfer (409 `resource.duplicate`, field `snapinfiles`), and then no file is written; a file that no snapin names is replaced."
 msgstr "Données multipart/form-data, et non JSON. Transport uniquement : aucune ligne snapin n'est créée ni modifiée. L'appelant prépare ainsi les fichiers à joindre ultérieurement. Le nom du champ doit être snapinfiles[], même pour un seul fichier. Chaque fichier est validé avant tout transfert, mais en cas d'échec lors du traitement d'un lot, les fichiers précédents restent en place."
 
 msgid "multiple places to get your image"
@@ -21531,6 +22006,10 @@ msgstr "fichiers dans le manifeste"
 
 msgid "no enabled master node answered the probe"
 msgstr "Aucun nœud maître activé n'a répondu à la sonde"
+
+#, fuzzy
+msgid "no enabled nodes"
+msgstr "nœuds de stockage"
 
 #, fuzzy
 msgid "no history"
@@ -22260,6 +22739,9 @@ msgstr[1] "Problème"
 #~ msgid "Attempting to ping host"
 #~ msgstr "Tenter de faire un ping"
 
+#~ msgid "Authenticated but not permitted."
+#~ msgstr "Authentifié mais non autorisé."
+
 #~ msgid "Authentication missing or invalid."
 #~ msgstr "Authentification manquante ou invalide."
 
@@ -22866,10 +23348,6 @@ msgstr[1] "Problème"
 #~ msgstr "Modifier Groupe"
 
 #, fuzzy
-#~ msgid "Not Installed"
-#~ msgstr "Plugins installés"
-
-#, fuzzy
 #~ msgid "Not a live task of this host's job."
 #~ msgstr "Aucune tâche active trouvée pour Host"
 
@@ -22883,6 +23361,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Online State"
 #~ msgstr "En ligne"
+
+#~ msgid "Only allowed to have"
+#~ msgstr "Autorisé uniquement à avoir"
 
 #~ msgid "Open Source Computer Cloning Solution"
 #~ msgstr "Solution open source de clonage d'ordinateurs"
@@ -22995,6 +23476,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "Association Image"
+
+#~ msgid "Skipping, will need manual removal"
+#~ msgstr "Ignoré : suppression manuelle nécessaire"
 
 #~ msgid "Snapin Client"
 #~ msgstr "Client du snapin"
@@ -23163,6 +23647,9 @@ msgstr[1] "Problème"
 #~ msgid "Time Already Exists"
 #~ msgstr "Cette heure existe déjà"
 
+#~ msgid "Too many MACs"
+#~ msgstr "Trop d’adresses MAC"
+
 #~ msgid "Total Rows"
 #~ msgstr "Nombre de lignes"
 
@@ -23255,6 +23742,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
 #~ msgstr "Votre version des systèmes de PHP ne suffit pas. Vous avez la version %s version %s est nécessaire."
+
+#~ msgid "additional macs"
+#~ msgstr "adresses MAC supplémentaires"
 
 #~ msgid "all current storage nodes"
 #~ msgstr "tous les nœuds de stockage actuels"
