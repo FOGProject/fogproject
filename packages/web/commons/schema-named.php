@@ -1173,5 +1173,30 @@ return [
                 return $statements;
             },
         ],
+        [
+            'id' => 'gh3053-registration-secure-boot',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('hosts', 'hostSbRegistrationPending')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            'ALTER TABLE hosts ADD hostSbRegistrationPending tinyint(1) NOT NULL DEFAULT 0'
+                        );
+                        return false === $res->error ? true : (string) $db->error;
+                    },
+                    "INSERT IGNORE INTO globalSettings "
+                    . "(settingKey, settingDesc, settingValue, settingCategory) VALUES "
+                    . "('FOG_REGISTRATION_SB_SETUP', "
+                    . "'Enroll Secure Boot during registration in UEFI Setup Mode. "
+                    . "This replaces db, KEK and PK. OEM key entries may be lost. "
+                    . "Keep the BitLocker recovery key available. (Default off)', "
+                    . "'0', 'FOG Boot Settings')",
+                ];
+            },
+        ],
     ],
 ];

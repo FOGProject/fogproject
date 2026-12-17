@@ -48,6 +48,8 @@ class Registration extends FOGBase
      * @var array
      */
     protected $MACs = [];
+
+    private bool $_registrationAccepted = false;
     /**
      * The host's primary mac.
      *
@@ -115,6 +117,12 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
+            if (null !== filter_input(INPUT_POST, 'regcomplete')) {
+                echo 'sb-v1' === filter_input(INPUT_POST, 'regcomplete')
+                    ? $this->_completeSecureBootRegistration()
+                    : '##refused';
+                return;
+            }
             if ($this->regExists($check)) {
                 throw new \Exception();
             }
@@ -147,10 +155,114 @@ class Registration extends FOGBase
                 $this->_quickRegAuto();
             }
             $this->_recordNewMachineFirmware();
+            if ($this->_registrationAccepted) {
+                self::_acknowledgeRegistration();
+            }
         } catch (\Exception $e) {
             die($e->getMessage());
         }
     }
+    /**
+     * Emit a versioned acknowledgement only for an accepted registration.
+     * The hashes bind the downloaded files to this registration response.
+     */
+    private static function _acknowledgeRegistration(): void
+    {
+        if ('1' !== filter_input(INPUT_POST, 'regsb')) {
+            return;
+        }
+        $reply = '#!register-ok-v1 ' . (int) self::$Host->get('id');
+        if (self::_registrationEnrollmentEnabled()) {
+            $hashes = [];
+            $cert = SecureBootState::certPath();
+            foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
+                $path = dirname($cert) . DS . $name;
+                if (!is_readable($path) || !($hash = hash_file('sha256', $path))) {
+                    $hashes = [];
+                    break;
+                }
+                $hashes[] = $hash;
+            }
+            if (!$hashes) {
+                echo "\n" . _('Secure Boot enrollment skipped: the server is missing an enrollment file.') . "\n";
+            } else {
+                $ready = self::$DB->query(
+                    'UPDATE hosts SET hostSbRegistrationPending = 1 WHERE hostID = :id',
+                    [],
+                    [':id' => (int) self::$Host->get('id')]
+                );
+                if (false === $ready->error && $ready->affectedRows() === 1) {
+                    $reply .= ' setup ' . implode(' ', $hashes);
+                }
+            }
+        }
+        echo "\n" . $reply . "\n";
+    }
+
+    private static function _registrationEnrollmentEnabled(): bool
+    {
+        return '1' === self::getSetting('FOG_REGISTRATION_SB_SETUP');
+    }
+
+    /**
+     * Record a client report through the registration endpoint, before any
+     * host creation, MAC attachment, counter claim or task creation.
+     */
+    private function _completeSecureBootRegistration(): string
+    {
+        $expectedID = filter_input(INPUT_POST, 'registeredid', FILTER_VALIDATE_INT);
+        $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
+        if (!$expectedID
+            || !$this->PriMAC
+            || 'db' !== filter_input(INPUT_POST, 'result')
+            || '' === $cert
+            || $cert !== SecureBootState::serverFingerprint()
+            || !self::_registrationEnrollmentEnabled()
+        ) {
+            return '##refused';
+        }
+
+        // Resolve through registration's MAC and SMBIOS rules without calling
+        // regExists(), which can attach a previously unknown adapter.
+        $smbios = $this->_smbiosFromRequest();
+        $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
+        $mode = self::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
+        $smbiosID = in_array($mode, SmbiosIdentity::MODES, true)
+            ? (int) HostManager::resolveHostBySmbios($smbios)
+            : 0;
+        $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
+        if ($hostID && MachineIdentity::serialClash($hostID, $smbios) !== null) {
+            $hostID = $mode === 'register' ? $smbiosID : 0;
+        }
+        if ($hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)) {
+            return '##refused';
+        }
+
+        // An atomic conditional update makes duplicates harmless and also
+        // preserves a newer enrollment record from a task or administrator.
+        $result = self::$DB->query(
+            "UPDATE hosts SET hostSbEnrolled = :stamp, "
+            . "hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert, "
+            . "hostSbRegistrationPending = 0 "
+            . "WHERE hostID = :id AND hostPending = 0 AND hostSbRegistrationPending = 1 "
+            . "AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
+            . "AND COALESCE(hostSbEnrollCert, '') = ''",
+            [],
+            [
+                ':id' => $hostID,
+                ':cert' => $cert,
+                ':stamp' => self::niceDate()->format('Y-m-d H:i:s'),
+            ]
+        );
+        if (false !== $result->error) {
+            return '##refused';
+        }
+        $host = new Host($hostID);
+        return $host->get('sbenrollvia') === 'registration'
+            && $host->get('sbenrollcert') === $cert
+            ? '##ok' : '##refused';
+    }
+
     /**
      * Checks if the host exists or not.
      *
@@ -619,6 +731,7 @@ class Registration extends FOGBase
                 ->set('other1', $other1)
                 ->set('other2', $other2)
                 ->save();
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
@@ -1084,6 +1197,7 @@ class Registration extends FOGBase
             } catch (\Exception $e) {
                 echo $e->getMessage();
             }
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
@@ -1150,9 +1264,8 @@ class Registration extends FOGBase
                 'HOST_REGISTER',
                 ['Host' => &self::$Host]
             );
-            throw new \Exception(
-                _('Done, without imaging!')
-            );
+            $this->_registrationAccepted = true;
+            echo _('Done, without imaging!');
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
