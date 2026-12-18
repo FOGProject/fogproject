@@ -243,19 +243,19 @@ $actual = implode("\n", $lines) . "\n";
 if ($update) {
     file_put_contents($fixture, $actual);
     echo 'updated ' . $fixture . ' (' . count($lines) . " columns)\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 if (!is_readable($fixture)) {
     fwrite(STDERR, "FAIL: fixture missing: $fixture\n");
     fwrite(STDERR, "Run with --update to create it.\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 $expected = file_get_contents($fixture);
 
 if ($expected === $actual) {
     echo 'ok  ' . count($lines) . " columns across " . count($classes) . " classes\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 // A whole-file dump of 628 lines is not a report. Show only what moved.
@@ -294,4 +294,4 @@ fwrite(
     . count($want) . ' expected columns, ' . count($got) . " found).\n"
     . "If that was intended, re-run with --update and commit the fixture.\n"
 );
-exit(1);
+FogTestHarness::verdict(1);

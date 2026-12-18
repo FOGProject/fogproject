@@ -226,7 +226,8 @@ if ('' !== $case) {
         echo 'EXCEPTION: ' . get_class($e) . ': ' . $e->getMessage() . "\n"
             . implode("\n", array_slice(explode("\n", $e->getTraceAsString()), 0, 6)) . "\n";
     }
-    exit(0);
+    // This child reports to the parent below, which decides pass or fail.
+    FogTestHarness::verdict(0);
 }
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -427,7 +428,7 @@ if (count($fails) > 0) {
     foreach ($fails as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "ok: the node boot, content and service reads run against the node views\n";
-exit(0);
+FogTestHarness::verdict(0);

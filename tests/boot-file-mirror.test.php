@@ -80,7 +80,7 @@ if ('main' === $mode || 'node' === $mode) {
             'probeQuery' => false !== strpos($all, 'networkScopes'),
         ]
     ) . "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 require __DIR__ . '/lib/fog-test-harness.php';

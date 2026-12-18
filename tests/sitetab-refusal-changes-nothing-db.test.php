@@ -202,7 +202,7 @@ if (false !== getenv('STP_CHILD_DB')) {
     // Through editPost(), so the answer is the one the browser gets.
     $answer = stpEditPost($node, $cases[$node], (string)getenv('STP_CHILD_SITE'));
     echo STP_MARKER . json_encode($answer) . "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 $t = new FogChecks();
 

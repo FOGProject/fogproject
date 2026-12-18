@@ -96,7 +96,7 @@ if ('worker' === ($argv[1] ?? '')) {
     }
     $child = MulticastSession::childFor($parent, $node, $group);
     echo json_encode(['child' => $child ? (int)$child->get('id') : null]), "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 // A second kind of worker: an admin-created session, which picks a port and
@@ -122,7 +122,7 @@ if ('allocworker' === ($argv[1] ?? '')) {
         }
     );
     echo json_encode(['port' => $port]), "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 FogTestHarness::boot('multicast-site-child-db');

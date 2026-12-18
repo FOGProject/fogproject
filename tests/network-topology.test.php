@@ -313,6 +313,8 @@ if ($topoIsChild) {
     register_shutdown_function(function () {
         echo TOPO_MARK . json_encode($GLOBALS['topoLog']) . "\n";
     });
+    // A handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new NetworkManagement();
     if ('grid' === $mode) {
         $_POST = $input;
@@ -326,7 +328,7 @@ if ($topoIsChild) {
         $page->nettopology();
         echo ob_get_clean();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**

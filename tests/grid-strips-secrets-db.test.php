@@ -245,6 +245,8 @@ if (false !== getenv('GRIDSTRIP_NODE')) {
         stream_wrapper_register('php', GssBodyStream::class);
     }
     $_GET = ['node' => $node, 'sub' => 'list'];
+    // Every emitter ends with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     if (isset($special[$node])) {
         // [page node, page class, method that echoes, owner id or 0]
         list($pageNode, $class, $method, $ownerId) = $special[$node];
@@ -259,7 +261,7 @@ if (false !== getenv('GRIDSTRIP_NODE')) {
     }
     // Every emitter ends with exit: reaching here means it did not.
     echo "CHILD-DID-NOT-EXIT";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 // Parent: the scratch database, the seed rows, one child per page.

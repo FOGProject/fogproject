@@ -76,7 +76,7 @@ if ($failures) {
     foreach ($failures as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 fwrite(STDERR, "ok  $checks checks passed\n");
-exit(0);
+FogTestHarness::verdict(0);

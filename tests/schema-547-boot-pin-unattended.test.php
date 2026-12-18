@@ -212,7 +212,7 @@ $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 547 boot PIN unattended\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 547 adds bootPins.bpUnattended after bpSecret, default 0, once over two runs\n";
-exit(0);
+FogTestHarness::verdict(0);

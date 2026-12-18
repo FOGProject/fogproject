@@ -37,7 +37,7 @@ foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
 }
 if (null !== $childCase) {
     runChild($childCase);
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -115,6 +115,8 @@ function runChild($case)
     register_shutdown_function(function () use ($db) {
         fwrite(STDERR, 'SQL:' . json_encode($db->pdo->log) . "\n");
     });
+    // Both handlers end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     if ('list' === $handler) {
         $page->getExportList();
     }

@@ -133,13 +133,15 @@ if ('' !== $snpChild) {
     $GLOBALS['id'] = 1;
     $GLOBALS['filter_input_fixture'][INPUT_POST] = ['pin' => SnpPage::$pin];
     $GLOBALS['filter_input_fixture'][INPUT_GET] = ['pin' => SnpPage::$pin];
+    // The handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     try {
         (new SnpPage())->{$snpChild}();
         echo 'REACHED_THE_END';
     } catch (EfdSent $sent) {
         echo 'REACHED_THE_HANDLER status=' . $sent->status . ' reads=' . SnpPage::reads();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();
