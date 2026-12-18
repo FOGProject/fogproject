@@ -7373,6 +7373,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
 msgid "History"
 msgstr "履歴の IP アドレス"
 
