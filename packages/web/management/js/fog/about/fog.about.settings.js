@@ -199,8 +199,12 @@
   // body. Safe to call again after a fragment reload.
   function initSettings() {
     $('#settings-content .jscolor').each(function() {
-      var color = $('#FOG_COMPANY_COLOR').val();
-      new jscolor(this, {'value': color});
+      // Each picker starts from its own value. It read FOG_COMPANY_COLOR for
+      // every picker, which would paint FOG_SERVER_COLOR with it (#3044).
+      // An empty one stays empty: a value of '' would show (and then save)
+      // FFFFFF, and an empty FOG_SERVER_COLOR means "no color".
+      var color = $(this).val();
+      new jscolor(this, color ? {'value': color} : {'required': false});
     });
     $('#settings-content .slider').slider();
     $('#settings-content [data-bs-toggle="tooltip"]').tooltip();

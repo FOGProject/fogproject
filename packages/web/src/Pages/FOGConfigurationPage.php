@@ -3058,6 +3058,7 @@ class FOGConfigurationPage extends FOGPage
                 $input = ob_get_clean();
                 break;
             case 'FOG_COMPANY_COLOR':
+            case 'FOG_SERVER_COLOR': // #3044: same color picker
                 $input = self::makeInput(
                     'jscolor {required:false} {refine: false} form-control',
                     $row['settingID'],

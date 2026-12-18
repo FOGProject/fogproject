@@ -1481,6 +1481,26 @@ return [
             },
         ],
         [
+            // Server identity on every signed-in page (#3044). A label and a
+            // color tell several FOG servers apart. Both default to '' (off),
+            // so an upgrade changes no page. INSERT IGNORE keeps a value an
+            // admin already set, and a second run changes nothing.
+            'id' => 'gh3044-server-identity',
+            'run' => function (): array {
+                return [
+                    "INSERT IGNORE INTO `globalSettings` "
+                    . "(`settingKey`, `settingDesc`, `settingValue`, "
+                    . "`settingCategory`) VALUES "
+                    . "('FOG_SERVER_LABEL', 'A short name shown on every "
+                    . "page of this server, e.g. Production, Test, Backup, "
+                    . "Remote Site.', '', 'Rebranding'),"
+                    . "('FOG_SERVER_COLOR', 'Hex color (6 digits) for the "
+                    . "label and a stripe at the top of every page of this "
+                    . "server.', '', 'Rebranding')",
+                ];
+            },
+        ],
+        [
             // When a host's hardware was replaced from PXE (#3049).
             // hosts.hostReplacedTime is written by FOG\Boot\HostReplace with
             // direct SQL, and service/inventory.php reads it through
