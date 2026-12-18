@@ -1189,6 +1189,11 @@ return [
             // default, hotkey, key sequence or WinPE media, top level, not a
             // submenu. An administrator's edit keeps it on top.
             //
+            // A Tools submenu that holds a menu password or a network scope
+            // is not reused: the boot menu applies both to every item under
+            // a submenu, so the move would gate the entry. It stays on top.
+            // The compare-and-set re-checks this at write time.
+            //
             // run() reads and plans. Each statement re-checks when it runs:
             // the Tools submenu is found by name and inserted only when none
             // exists (the same row gh3052 writes), and the row moves by a
@@ -1266,6 +1271,56 @@ return [
                                 && (string)$there[0]['pxeDesc'] === $toolsDesc
                                 && 2 === (int)$there[0]['pxeRegOnly']));
                 };
+                // The gates an administrator can put on a submenu: a menu
+                // password and a network scope. The boot menu applies each
+                // to every item under the submenu, so moving a row under a
+                // gated Tools would silently gate it. A table the database
+                // does not have holds no gate. Returns the tables that exist
+                // as [table, column] pairs, or null when the read fails.
+                $gateTables = function () use ($db): ?array {
+                    $found = [];
+                    foreach ([
+                        ['pxeMenuPasswords', 'pmpMenuID'],
+                        ['pxeMenuScopes', 'pmsMenuID'],
+                    ] as $gate) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM "
+                            . "`information_schema`.`TABLES` WHERE "
+                            . "`TABLE_SCHEMA` = DATABASE() "
+                            . "AND `TABLE_NAME` = '" . $gate[0] . "'"
+                        );
+                        if (false !== $res->error) {
+                            return null;
+                        }
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            $found[] = $gate;
+                        }
+                    }
+                    return $found;
+                };
+                // Whether a gate references the submenu with this id: true or
+                // false, or null when a read fails.
+                $isGated = function (int $id) use ($db, $gateTables): ?bool {
+                    $tables = $gateTables();
+                    if (null === $tables) {
+                        return null;
+                    }
+                    foreach ($tables as $gate) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `" . $gate[0]
+                            . "` WHERE `" . $gate[1] . "` = :id",
+                            [],
+                            [':id' => $id]
+                        );
+                        if (false !== $res->error) {
+                            return null;
+                        }
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
                 // The stock row, byte for byte, as gh3052's $unchanged.
                 if (1 !== count($keyreg)
                     || (string)$keyreg[0]['pxeDesc'] !== $stockDesc
@@ -1283,10 +1338,19 @@ return [
                 ) {
                     return [];
                 }
+                if (1 === count($tools)) {
+                    $gated = $isGated((int)$tools[0]['pxeID']);
+                    if (null === $gated) {
+                        return $failWith();
+                    }
+                    if ($gated) {
+                        return [];
+                    }
+                }
                 $keyregID = (int)$keyreg[0]['pxeID'];
                 $subID = 0;
                 return [
-                    function () use ($db, $toolsName, $toolsDesc, $blocked, &$subID) {
+                    function () use ($db, $toolsName, $toolsDesc, $blocked, $isGated, &$subID) {
                         $res = $db->query(
                             "SELECT `pxeID`, `pxeDesc`, `pxeRegOnly`, "
                             . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID` "
@@ -1305,7 +1369,12 @@ return [
                             return true;
                         }
                         if (1 === count($there)) {
-                            $subID = (int)$there[0]['pxeID'];
+                            // A gate added since the plan blocks the move.
+                            $gated = $isGated((int)$there[0]['pxeID']);
+                            if (null === $gated) {
+                                return (string)$db->error;
+                            }
+                            $subID = $gated ? 0 : (int)$there[0]['pxeID'];
                             return true;
                         }
                         $res = $db->query(
@@ -1325,9 +1394,24 @@ return [
                         $subID = $db->insertId();
                         return true;
                     },
-                    function () use ($db, $keyregID, $stockDesc, $stockParams, &$subID) {
+                    function () use ($db, $keyregID, $stockDesc, $stockParams, $gateTables, &$subID) {
                         if (empty($subID)) {
                             return true;
+                        }
+                        $tables = $gateTables();
+                        if (null === $tables) {
+                            return (string)$db->error;
+                        }
+                        // A gate on the submenu added after the check above
+                        // makes the compare-and-set miss: NOT EXISTS per
+                        // gate table that the database has.
+                        $gateSql = '';
+                        $gateParams = [];
+                        foreach ($tables as $n => $gate) {
+                            $gateSql .= " AND NOT EXISTS (SELECT 1 FROM `"
+                                . $gate[0] . "` WHERE `" . $gate[1]
+                                . "` = :g" . $n . ")";
+                            $gateParams[':g' . $n] = $subID;
                         }
                         // Compare-and-set: the row moves only while it still
                         // is the stock row at the top level.
@@ -1344,14 +1428,14 @@ return [
                             . "AND CAST(`pxeHotKeyEnable` AS CHAR) = '0' "
                             . "AND BINARY `pxeKeySequence` = '' "
                             . "AND `pxeWinpeID` IS NULL "
-                            . "AND `pxeSubmenu` = 0",
+                            . "AND `pxeSubmenu` = 0" . $gateSql,
                             [],
                             [
                                 ':sub' => $subID,
                                 ':id' => $keyregID,
                                 ':params' => $stockParams,
                                 ':desc' => $stockDesc,
-                            ]
+                            ] + $gateParams
                         );
                         return false === $res->error
                             ? true

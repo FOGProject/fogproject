@@ -16,6 +16,8 @@
  *  4. Tools absent: the step creates it (as gh3052 does) and the row lands in it.
  *  5. An administrator's row named fog.menu.tools that is not a submenu:
  *     nothing moves and no second row is made.
+ *  5b. A Tools row with a menu password, a network scope or a changed
+ *     regMenu blocks the move, also when the gate lands after the plan.
  *  6. A row edited between the plan and the write stays on top.
  *  7. CRLF parameters (#3054) still count as the stock row.
  *  8. A duplicated or missing fog.keyreg plans nothing.
@@ -266,6 +268,63 @@ $t->check(
     null === $err && $sumBefore === $sum() && 1 === $count('fog.menu.tools')
     && in_array('fog.keyreg', $tree()['top'], true)
 );
+
+// 5b. Tools gated by the administrator: a menu password, a network scope, or
+// hidden from some hosts (regMenu changed). Keyreg stays on top, nothing changes.
+$toolsId = static function () use ($pdo): int {
+    return (int)$pdo->query(
+        "SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = 'fog.menu.tools'"
+    )->fetchColumn();
+};
+$gates = [
+    'a menu password' => static function () use ($pdo, $toolsId): void {
+        $pdo->exec(
+            "INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (" . $toolsId() . ", 'x')"
+        );
+    },
+    'a network scope' => static function () use ($pdo, $toolsId): void {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        $pdo->exec(
+            "INSERT INTO `pxeMenuScopes` (`pmsMenuID`, `pmsScopeID`) VALUES (" . $toolsId() . ", 1)"
+        );
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    },
+    'a changed regMenu' => static function () use ($pdo): void {
+        $pdo->exec("UPDATE `pxeMenu` SET `pxeRegOnly` = 1 WHERE `pxeName` = 'fog.menu.tools'");
+    },
+];
+foreach ($gates as $what => $gate) {
+    $fresh();
+    $gate();
+    $sumBefore = $sum();
+    $plan = $step['run']();
+    $err = $runSteps([$step]);
+    $t->check(
+        "5b. Tools with $what: the step plans nothing, keyreg stays on top, nothing changes: " . (string)$err,
+        null === $err && [] === $plan && $sumBefore === $sum()
+        && in_array('fog.keyreg', $tree()['top'], true)
+    );
+}
+// A gate added between the plan and the write.
+foreach (['a menu password', 'a network scope'] as $what) {
+    $fresh();
+    $statements = $step['run']();
+    $t->check("5b. ($what, late) the plan has statements", [] !== $statements);
+    $gates[$what]();
+    $failed = null;
+    foreach ($statements as $statement) {
+        $sink->reset();
+        if (!$exec($statement, $stepId, $statements)) {
+            $failed = $sink->first();
+            break;
+        }
+    }
+    $t->check(
+        "5b. a gate ($what) added after the plan keeps keyreg on top: " . (string)$failed,
+        null === $failed && in_array('fog.keyreg', $tree()['top'], true)
+        && 5 === count($tree()['fog.menu.tools'] ?? [])
+    );
+}
 
 // 6. A row edited between the plan and the write.
 $fresh();
