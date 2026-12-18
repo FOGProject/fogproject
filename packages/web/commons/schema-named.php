@@ -1193,5 +1193,21 @@ return [
                 ];
             },
         ],
+        [
+            'id' => 'gh3034-recyclebin-desc-recently-deleted',
+            'requires' => ['gh3040-recyclebin-desc-deleted-menu-items'],
+            'run' => function (): array {
+                return [
+                    "UPDATE `globalSettings` SET `settingDesc` = "
+                    . "'How many days deleted printers and iPXE menu items "
+                    . "stay in Recently Deleted. 0 keeps them until someone "
+                    . "deletes them permanently. (Default 30)' "
+                    . "WHERE `settingKey` = 'FOG_RECYCLEBIN_RETENTION_DAYS' "
+                    . "AND `settingDesc` = 'How many days a deleted item stays "
+                    . "in Deleted Menu Items before it is removed for good. "
+                    . "0 keeps it until someone deletes it permanently. (Default 30)'",
+                ];
+            },
+        ],
     ],
 ];

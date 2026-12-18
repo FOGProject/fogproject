@@ -1913,6 +1913,15 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // The shared grid can be opened with either supported view grant.
+        if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
+            return self::can('printer.view') ? 'printer.view' : 'ipxe.view';
+        }
+        if ('recyclebin' === $node
+            && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)
+        ) {
+            return self::_recycleBinPermission('recyclebinrestore' === $sub);
+        }
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];
@@ -2015,6 +2024,51 @@ class Authorization extends FOGBase
         $map = self::REPORT_NODES;
 
         return $map[$name] ?? 'report';
+    }
+    /**
+     * The permission a Recently Deleted restore or purge needs, from the
+     * type of the selected deletedObjects row.
+     *
+     * Restore creates an object, so it needs `<type>.create`. A purge needs
+     * `<type>.delete`. The type comes from the row itself, never from the
+     * request, and only a type in RecycleBin::types() resolves. A missing
+     * row, a bad ID or an unknown type resolves to a permission no role can
+     * hold, as an unregistered page node does.
+     *
+     * @param bool $restore true for a restore, false for a purge
+     *
+     * @return string
+     */
+    private static function _recycleBinPermission($restore)
+    {
+        $deny = 'unmapped.recyclebin';
+        $ids = filter_input(
+            INPUT_POST,
+            'remitems',
+            FILTER_VALIDATE_INT,
+            FILTER_REQUIRE_ARRAY
+        );
+        if (!is_array($ids) || 1 !== count($ids) || (int)reset($ids) < 1) {
+            return $deny;
+        }
+        try {
+            $res = self::$DB->query(
+                'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
+                [],
+                [':id' => (int)reset($ids)]
+            );
+            $row = false === $res->error
+                ? $res->fetch(\PDO::FETCH_ASSOC)->get()
+                : null;
+        } catch (\Exception $e) {
+            return $deny;
+        }
+        $type = is_array($row) ? (string)($row['doType'] ?? '') : '';
+        $types = \FOG\Items\RecycleBin::types();
+        if (!isset($types[$type])) {
+            return $deny;
+        }
+        return $types[$type]['node'] . ($restore ? '.create' : '.delete');
     }
     /**
      * Map a base sub name to an action by naming convention.

@@ -727,7 +727,7 @@ abstract class FOGController extends FOGBase
      *
      * @return string
      */
-    private function _historyText($outcome, $error = '')
+    protected function _historyText($outcome, $error = '')
     {
         $msg = sprintf(
             '%s ID: %s',
