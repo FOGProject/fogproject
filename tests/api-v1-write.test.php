@@ -50,8 +50,7 @@ $t = new FogChecks();
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the v1 write cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $env = ['SNAP_V1_CLASS' => 'image', 'SNAP_V1_WRITES' => '1', 'SNAP_V1_BINDS' => '1'];

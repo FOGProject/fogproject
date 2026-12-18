@@ -70,7 +70,6 @@ if ('' !== $snpChild) {
     $pdo = efdBoot('snpin');
 }
 $pdo->exec("SET SESSION sql_mode = ''");
-$t = new FogChecks();
 // The page's render reads a node's online state through this probe.
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
 
@@ -142,6 +141,8 @@ if ('' !== $snpChild) {
     }
     exit(0);
 }
+
+$t = new FogChecks();
 
 const SNP_PIN_A = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const SNP_PIN_B = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';

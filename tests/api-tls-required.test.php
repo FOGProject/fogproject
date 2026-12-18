@@ -183,8 +183,7 @@ function apiTlsChild(array $settings, array $server, $uri, $method = 'GET', $ses
 $t = new FogChecks();
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 $allow =['FOG_API_ALLOW_HTTP' => '1'];
 $bogus = ['HTTP_AUTHORIZATION' => 'Bearer fog_notarealtoken'];

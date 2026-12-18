@@ -121,8 +121,7 @@ $t = new FogChecks();
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('the content-type cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $line = child('html-page');

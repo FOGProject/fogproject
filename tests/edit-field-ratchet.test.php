@@ -84,7 +84,6 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('edit-field-ratchet');
 FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /**
  * The starting rows: [count, mechanism, unrendered tabs].
@@ -228,6 +227,8 @@ if ('--render' === ($argv[1] ?? '')) {
     echo "<!--RATCHET-END-->\n";
     exit(0);
 }
+
+$t = new FogChecks();
 
 /**
  * The states beyond blank and full, per class: name => [overrides, the

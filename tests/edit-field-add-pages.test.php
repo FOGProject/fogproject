@@ -34,7 +34,6 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('edit-field-add-pages');
 FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 // A storage group answers "who is your master" through this event. The fake
 // database has no node, and the snapin create form asks.
@@ -204,6 +203,8 @@ if (in_array('--print', $argv, true)) {
     }
     exit(0);
 }
+$t = new FogChecks();
+
 foreach ($pages as $label => $unused) {
     $t->check(
         "$label: the create page renders",

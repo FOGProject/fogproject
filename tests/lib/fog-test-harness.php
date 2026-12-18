@@ -781,11 +781,67 @@ class FogTestHarness
  */
 class FogChecks
 {
+    /** @var bool whether this test process reached its verdict */
+    private static $finished = false;
+
+    /** @var int|false|null PID owning the shutdown check */
+    private static $pid = null;
+
     /** @var array */
     public $failures = [];
 
     /** @var int */
     public $count = 0;
+
+    /**
+     * Require an explicit verdict once a test starts using this helper.
+     */
+    public function __construct()
+    {
+        if ('cli' !== PHP_SAPI) {
+            return;
+        }
+        $pid = getmypid();
+        if (self::$pid === $pid) {
+            return;
+        }
+        self::$pid = $pid;
+        self::$finished = false;
+        $name = basename($_SERVER['SCRIPT_FILENAME'] ?? 'PHP test');
+        register_shutdown_function(
+            static function () use ($pid, $name): void {
+                // A forked worker inherits callbacks, but owns its exit status.
+                if ($pid !== getmypid() || self::$finished) {
+                    return;
+                }
+                // Exiting from a shutdown callback cancels callbacks still
+                // in the queue. Enqueue the verdict after test cleanups.
+                register_shutdown_function(
+                    static function () use ($name): void {
+                        fwrite(STDERR, "\nFAIL: $name exited before FogChecks::finish()\n");
+                        exit(1);
+                    }
+                );
+            }
+        );
+    }
+
+    /**
+     * Report an intentional skip after starting a test.
+     *
+     * @param string $reason why the test cannot run
+     *
+     * @return void
+     */
+    public function skip(string $reason): void
+    {
+        if ($this->failures) {
+            $this->finish();
+        }
+        echo "SKIP: $reason\n";
+        self::$finished = true;
+        exit(0);
+    }
 
     /**
      * @param string $label what is being asserted
@@ -805,9 +861,11 @@ class FogChecks
     /**
      * Print the verdict and exit with the suite's convention.
      *
+     * @param string $suffix optional detail after the successful check count
+     *
      * @return void
      */
-    public function finish()
+    public function finish(string $suffix = '')
     {
         if (count($this->failures)) {
             fwrite(
@@ -817,9 +875,11 @@ class FogChecks
             foreach ($this->failures as $f) {
                 fwrite(STDERR, "  - $f\n");
             }
+            self::$finished = true;
             exit(1);
         }
-        echo 'ok  ' . $this->count . " checks passed\n";
+        echo 'ok  ' . $this->count . ' checks passed' . $suffix . "\n";
+        self::$finished = true;
         exit(0);
     }
 }

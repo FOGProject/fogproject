@@ -50,7 +50,6 @@ require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 
 FogTestHarness::boot('group-target-hosts');
 $db = FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /** Every statement the fake database saw, with its bound values. */
 $calls = [];
@@ -403,6 +402,8 @@ if ('deletegroup' === ($argv[1] ?? '')) {
     $page->delete();
     exit(0);
 }
+
+$t = new FogChecks();
 
 /**
  * Runs the real FOGPage::clearAES() on a saved group in a child process.

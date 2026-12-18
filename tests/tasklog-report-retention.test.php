@@ -139,11 +139,7 @@ if (false === $dsn || '' === $dsn) {
     echo "SKIP  no FOG_TEST_DSN set; the read path was not exercised\n";
     // The writer checks above still ran; report them rather than throwing
     // the work away, but do not fail the suite for a missing database.
-    if (count($t->failures)) {
-        $t->finish();
-    }
-    echo 'ok  ' . $t->count . " checks passed (writer half only)\n";
-    exit(0);
+    $t->finish(' (writer half only)');
 }
 if (!in_array('mysql', \PDO::getAvailableDrivers(), true)) {
     fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but pdo_mysql is missing.\n");
