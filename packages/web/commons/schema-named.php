@@ -1500,5 +1500,117 @@ return [
                 ];
             },
         ],
+        [
+            // Every WinPE media gets a boot menu entry by itself (#3104),
+            // inside a stock WinPE submenu (fog.menu.winpe) that sits in the
+            // stock Imaging submenu (fog.menu.imaging). The boot menu hides
+            // an empty submenu and an entry whose media cannot boot, so the
+            // menu needs no render change.
+            //
+            // The WinPE submenu is made only when no row of that name
+            // exists. A row of that name that is not a submenu, or more than
+            // one, is an administrator's: no submenu and no entries are
+            // made. Its parent is the Imaging submenu when exactly one
+            // submenu of that name exists, else the top level.
+            //
+            // A media that a menu entry boots already (an administrator put
+            // it on the menu by hand) gets no second entry, and neither does
+            // a media whose entry name is taken. Each statement re-checks
+            // when it runs, so a second run changes nothing.
+            // The entries carry no display order, so they sort by id.
+            'id' => 'gh3104-winpe-submenu',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                $subName = 'fog.menu.winpe';
+                return [
+                    function () use ($db, $subName) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `pxeMenu` "
+                            . "WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $subName]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "SELECT `pxeID` FROM `pxeMenu` WHERE BINARY "
+                            . "`pxeName` = 'fog.menu.imaging' "
+                            . "AND `pxeSubmenu` = 1"
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $imaging = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        $parent = 1 === count($imaging)
+                            ? (string)(int)$imaging[0]['pxeID']
+                            : 'NULL';
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) VALUES "
+                            . "(:name, 'WinPE', '', 2, NULL, 0, '0', '', 50, "
+                            . $parent . ", 1, NULL)",
+                            [],
+                            [':name' => $subName]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                    function () use ($db, $subName) {
+                        $res = $db->query(
+                            "SELECT `pxeID`, `pxeSubmenu` FROM `pxeMenu` "
+                            . "WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $subName]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $there = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        if (1 !== count($there) || 1 !== (int)$there[0]['pxeSubmenu']) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) "
+                            . "SELECT CONCAT('fog.winpe.', `m`.`wpmID`), "
+                            . "`m`.`wpmName`, '', 2, NULL, 0, '0', '', NULL, "
+                            . ":sub, 0, `m`.`wpmID` FROM `winpeMedia` `m` "
+                            . "WHERE NOT EXISTS (SELECT 1 FROM `pxeMenu` `p` "
+                            . "WHERE `p`.`pxeWinpeID` = `m`.`wpmID`) "
+                            . "AND NOT EXISTS (SELECT 1 FROM `pxeMenu` `q` "
+                            . "WHERE BINARY `q`.`pxeName` = "
+                            . "CONCAT('fog.winpe.', `m`.`wpmID`)) "
+                            . "ORDER BY `m`.`wpmID`",
+                            [],
+                            [':sub' => (int)$there[0]['pxeID']]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];
