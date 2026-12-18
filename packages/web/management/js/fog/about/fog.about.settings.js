@@ -72,10 +72,14 @@
     var anyVisible = false;
     $('.settings-panel').each(function() {
       var $panel = $(this),
-        anyRow = false;
+        anyRow = false,
+        // A term that names the category ("Rebranding") shows every row in
+        // it, as unisearch's category match does.
+        catHit = ($panel.attr('data-cat') || '').toLowerCase()
+          .indexOf(term) !== -1;
       $panel.find('.settings-row').each(function() {
         var hay = $(this).attr('data-search') || '';
-        if (hay.indexOf(term) !== -1) {
+        if (catHit || hay.indexOf(term) !== -1) {
           $(this).removeClass('d-none');
           anyRow = true;
         } else {

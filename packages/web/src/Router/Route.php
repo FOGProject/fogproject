@@ -10618,8 +10618,14 @@ class Route extends FOGBase
                 // the two drift nothing fails -- the values just quietly
                 // become findable again. Calling the real predicate keeps
                 // one rule in one place.
-                $w = " OR `settingValue` LIKE :item3 ESCAPE '!'";
+                //
+                // The category is matched too: "Rebranding" lists every
+                // setting in that category. A category is not a secret, so
+                // a credential row it matches is kept (see below).
+                $w = " OR `settingValue` LIKE :item3 ESCAPE '!'"
+                    . " OR `settingCategory` LIKE :item4 ESCAPE '!'";
                 $params['item3'] = $like;
+                $params['item4'] = $like;
                 break;
             case 'storagenode':
                 $w = " OR `ngmHostname` LIKE :item3 ESCAPE '!'";
@@ -10643,7 +10649,10 @@ class Route extends FOGBase
             $class,
             "`{$classVars['databaseTable']}`.`{$idCol}`"
         );
-        $sql = "SELECT `{$idCol}`,`{$nameCol}`
+        // A setting row also returns its category, so the credential
+        // check below can tell a category match from a value match.
+        $catSel = 'setting' === $class ? ',`settingCategory`' : '';
+        $sql = "SELECT `{$idCol}`,`{$nameCol}`{$catSel}
             FROM `{$classVars['databaseTable']}`
         {$j}
         WHERE ({$idArm}`{$nameCol}` LIKE :item2 ESCAPE '!'
@@ -10688,7 +10697,8 @@ class Route extends FOGBase
                 $sid = (string)$val[$idCol];
                 $skey = (string)$val[$nameCol];
                 $visible = false !== stripos($sid, $item)
-                    || false !== stripos($skey, $item);
+                    || false !== stripos($skey, $item)
+                    || false !== stripos((string)($val['settingCategory'] ?? ''), $item);
                 if (!$visible && self::isSensitiveSetting($skey)) {
                     continue;
                 }

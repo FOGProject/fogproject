@@ -16486,7 +16486,8 @@ msgstr ""
 msgid "Test send"
 msgstr "Dernière activité"
 
-msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
+#, fuzzy
+msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value and category."
 msgstr "Texte à comparer avec l'identifiant et le nom. Certaines classes correspondent davantage : hôte également sur l'adresse MAC, nœud de stockage sur le nom d'hôte du nœud, paramètre sur la valeur."
 
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."
