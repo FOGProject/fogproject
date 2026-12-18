@@ -3547,7 +3547,7 @@ class OpenAPI extends FOGBase
                         'schema' => ['type' => 'string'],
                         'description' => _('Text to match against the id and name. A few '
                             . 'classes match more: host also on MAC, storagenode '
-                            . 'on node hostname, setting on value.')
+                            . 'on node hostname, setting on value and category.')
                     ]
                 ],
                 'get' => self::_op(
