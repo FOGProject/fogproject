@@ -20,7 +20,7 @@ if (PHP_SAPI === 'cli-server') {
     restore_error_handler();
     apiRouteBindRealDb(getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
-    new Registration();
+    new Registration(($_SERVER['REQUEST_URI'] ?? '') === '/check');
     return;
 }
 
@@ -99,8 +99,8 @@ for ($attempt = 0; $attempt < 50; ++$attempt) {
     }
     usleep(20000);
 }
-$post = static function (array $body) use ($address, $root): string {
-    $reply = file_get_contents('http://' . $address, false, stream_context_create([
+$post = static function (array $body, string $path = '/') use ($address, $root): string {
+    $reply = file_get_contents('http://' . $address . $path, false, stream_context_create([
         'http' => [
             'method' => 'POST',
             'header' => 'Content-Type: application/x-www-form-urlencoded',
@@ -163,12 +163,14 @@ $ack = $post($mac + ['regsb' => '1']);
 preg_match('/#!register-ok-v1 ([0-9]+) setup (.+)$/D', $ack, $matches);
 $t->check('accepted registration publishes the four exact file hashes', ($matches[2] ?? '') === implode(' ', $hashes));
 $id = (int)($matches[1] ?? 0);
-$t->check('duplicate registration receives no new authorization', false === strpos($post($mac + ['regsb' => '1']), '#!register-ok-v1'));
-$t->check('refused profile receives no authorization', false === strpos($post([
+$t->check('duplicate registration sends an explicit refusal', false !== strpos(
+    $post($mac + ['regsb' => '1']), '#!register-refused-v1'
+));
+$t->check('refused profile receives an explicit refusal', false !== strpos($post([
     'mac' => base64_encode('02:00:00:00:12:05'),
     'regsb' => '1',
     'regprofile' => 'missing-profile',
-]), '#!register-ok-v1'));
+]), '#!register-refused-v1'));
 
 $report = $mac + [
     'regcomplete' => 'sb-v1',
@@ -190,6 +192,9 @@ foreach ([
     $t->check('refuse ' . json_encode($wrong), '##refused' === $post($wrong + $report));
 }
 $t->check('invalid reports leave enrollment blank', empty($host($id)['hostSbEnrollVia']));
+$t->check('the check-only entry refuses a report without consuming the window',
+    '##refused' === $post(['result' => 'none'] + $report, '/check')
+    && $host($id)['hostSbRegistrationPending'] !== null);
 $t->check('successful report acknowledged', '##ok' === $post($report));
 $enrolled = $host($id);
 $t->check('stores registration provenance', 'registration' === $enrolled['hostSbEnrollVia']);
@@ -197,4 +202,59 @@ $t->check('stores canonical fingerprint', strtoupper(implode(':', str_split($has
 $t->check('stores a timestamp and leaves observed Secure Boot state untouched', !empty($enrolled['hostSbEnrolled']) && empty($enrolled['hostSbState']));
 $t->check('retry returns the same result and leaves host untouched', '##ok' === $post($report) && $enrolled === $host($id));
 $t->check('completion creates no host, MAC, inventory or task', $before === $counts());
+$t->check('success clears the registration window', $enrolled['hostSbRegistrationPending'] === null);
+$t->check('an existing client without the readiness flag never opens a window', $host($oldID)['hostSbRegistrationPending'] === null);
+$t->check('an unreported accepted registration has a bounded window', (int)$pdo->query(
+    "SELECT COUNT(*) FROM hosts WHERE hostName = 'full-fixture' "
+    . "AND hostSbRegistrationPending BETWEEN CURRENT_TIMESTAMP AND TIMESTAMPADD(MINUTE, 15, CURRENT_TIMESTAMP)"
+)->fetchColumn() === 1);
+
+$unready = $post(['mac' => base64_encode('02:00:00:00:12:0c'), 'regsb' => '0']);
+preg_match('/#!register-ok-v1 ([0-9]+) setup-unavailable$/D', $unready, $unreadyMatch);
+$t->check('a capable client outside Setup Mode is informed without opening a reporting window',
+    isset($unreadyMatch[1]) && $host((int)$unreadyMatch[1])['hostSbRegistrationPending'] === null);
+
+$open = static function (string $address) use ($post): array {
+    $mac = ['mac' => base64_encode($address)];
+    $ack = $post($mac + ['regsb' => '1']);
+    if (!preg_match('/#!register-ok-v1 ([0-9]+) setup /', $ack, $matches)) {
+        throw new RuntimeException('Expected an open window: ' . $ack);
+    }
+    return $mac + ['registeredid' => (int)$matches[1], 'regcomplete' => 'sb-v1'];
+};
+
+$close = $open('02:00:00:00:12:09');
+$closeID = $close['registeredid'];
+$certBefore = $host($closeID)['hostSbEnrollCert'];
+$setting->execute(['FOG_REGISTRATION_SB_SETUP', '0']);
+$t->check('terminal skip or failure closes the window even after disabling the option', '##ok' === $post($close + ['result' => 'none']));
+$setting->execute(['FOG_REGISTRATION_SB_SETUP', '1']);
+$t->check('duplicate terminal close is harmless', '##ok' === $post($close + ['result' => 'none']));
+$closed = $host($closeID);
+$t->check('closing the window does not record an enrollment', $closed['hostSbRegistrationPending'] === null
+    && empty($closed['hostSbEnrollVia']) && $closed['hostSbEnrollCert'] === $certBefore);
+$t->check('a late success after an explicit close cannot change the host', '##refused' === $post(
+    $close + ['result' => 'db', 'cert' => $hashes[0]]
+) && $closed === $host($closeID));
+$t->check('a close after reported success cannot change the recorded result', '##ok' === $post(
+    ['result' => 'none'] + $report
+) && $enrolled === $host($id));
+
+$expired = $open('02:00:00:00:12:0a');
+$expiredID = $expired['registeredid'];
+$pdo->prepare(
+    'UPDATE hosts SET hostSbRegistrationPending = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP) WHERE hostID = ?'
+)->execute([$expiredID]);
+$t->check('an expired window refuses success after a disconnected registration', '##refused' === $post(
+    $expired + ['result' => 'db', 'cert' => $hashes[0]]
+) && empty($host($expiredID)['hostSbEnrollVia']));
+$t->check('an expired window can still be closed', '##ok' === $post($expired + ['result' => 'none'])
+    && $host($expiredID)['hostSbRegistrationPending'] === null);
+
+rename($root . '/service/secureboot/PK.auth', $root . '/PK.auth');
+$unavailable = $post(['mac' => base64_encode('02:00:00:00:12:0b'), 'regsb' => '1']);
+preg_match('/#!register-ok-v1 ([0-9]+) setup-unavailable$/D', $unavailable, $unavailableMatch);
+$t->check('missing enrollment files yield an explicit refusal without opening a window',
+    isset($unavailableMatch[1]) && $host((int)$unavailableMatch[1])['hostSbRegistrationPending'] === null);
+rename($root . '/PK.auth', $root . '/service/secureboot/PK.auth');
 $t->finish();

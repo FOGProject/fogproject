@@ -1184,7 +1184,7 @@ return [
                             return true;
                         }
                         $res = $db->query(
-                            'ALTER TABLE hosts ADD hostSbRegistrationPending tinyint(1) NOT NULL DEFAULT 0'
+                            'ALTER TABLE hosts ADD hostSbRegistrationPending timestamp NULL DEFAULT NULL'
                         );
                         return false === $res->error ? true : (string) $db->error;
                     },

@@ -49,6 +49,9 @@ class Registration extends FOGBase
      */
     protected $MACs = [];
 
+    // Inventory, enrollment and a retry normally finish in one boot.
+    private const SB_REGISTRATION_MINUTES = 15;
+
     private bool $_registrationAccepted = false;
     /**
      * The host's primary mac.
@@ -109,6 +112,7 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        $completion = filter_input(INPUT_POST, 'regcomplete');
         try {
             $this->MACs = self::getHostItem(
                 false,
@@ -117,8 +121,8 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
-            if (null !== filter_input(INPUT_POST, 'regcomplete')) {
-                echo 'sb-v1' === filter_input(INPUT_POST, 'regcomplete')
+            if (null !== $completion) {
+                echo !$check && 'sb-v1' === $completion
                     ? $this->_completeSecureBootRegistration()
                     : '##refused';
                 return;
@@ -159,7 +163,18 @@ class Registration extends FOGBase
                 self::_acknowledgeRegistration();
             }
         } catch (\Exception $e) {
-            die($e->getMessage());
+            echo null === $completion ? $e->getMessage() : '##refused';
+        } finally {
+            if (!$check
+                && null === $completion
+                && !$this->_registrationAccepted
+                && in_array(filter_input(INPUT_POST, 'regsb'), ['0', '1'], true)
+                && self::_registrationEnrollmentEnabled()
+            ) {
+                // A capable client can distinguish this refusal from the
+                // human-readable reply of an older server.
+                echo "\n#!register-refused-v1\n";
+            }
         }
     }
     /**
@@ -168,11 +183,13 @@ class Registration extends FOGBase
      */
     private static function _acknowledgeRegistration(): void
     {
-        if ('1' !== filter_input(INPUT_POST, 'regsb')) {
+        $readyForSetup = filter_input(INPUT_POST, 'regsb');
+        if (!in_array($readyForSetup, ['0', '1'], true)) {
             return;
         }
         $reply = '#!register-ok-v1 ' . (int) self::$Host->get('id');
-        if (self::_registrationEnrollmentEnabled()) {
+        $setup = self::_registrationEnrollmentEnabled() ? ' setup-unavailable' : '';
+        if ('' !== $setup && '1' === $readyForSetup) {
             $hashes = [];
             $cert = SecureBootState::certPath();
             foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
@@ -187,16 +204,17 @@ class Registration extends FOGBase
                 echo "\n" . _('Secure Boot enrollment skipped: the server is missing an enrollment file.') . "\n";
             } else {
                 $ready = self::$DB->query(
-                    'UPDATE hosts SET hostSbRegistrationPending = 1 WHERE hostID = :id',
+                    'UPDATE hosts SET hostSbRegistrationPending = TIMESTAMPADD(MINUTE, '
+                    . self::SB_REGISTRATION_MINUTES . ', CURRENT_TIMESTAMP) WHERE hostID = :id',
                     [],
                     [':id' => (int) self::$Host->get('id')]
                 );
                 if (false === $ready->error && $ready->affectedRows() === 1) {
-                    $reply .= ' setup ' . implode(' ', $hashes);
+                    $setup = ' setup ' . implode(' ', $hashes);
                 }
             }
         }
-        echo "\n" . $reply . "\n";
+        echo "\n" . $reply . $setup . "\n";
     }
 
     private static function _registrationEnrollmentEnabled(): bool
@@ -211,14 +229,8 @@ class Registration extends FOGBase
     private function _completeSecureBootRegistration(): string
     {
         $expectedID = filter_input(INPUT_POST, 'registeredid', FILTER_VALIDATE_INT);
-        $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
-        if (!$expectedID
-            || !$this->PriMAC
-            || 'db' !== filter_input(INPUT_POST, 'result')
-            || '' === $cert
-            || $cert !== SecureBootState::serverFingerprint()
-            || !self::_registrationEnrollmentEnabled()
-        ) {
+        $outcome = filter_input(INPUT_POST, 'result');
+        if (!$expectedID || !$this->PriMAC || !in_array($outcome, ['db', 'none'], true)) {
             return '##refused';
         }
 
@@ -238,13 +250,33 @@ class Registration extends FOGBase
             return '##refused';
         }
 
+        // A terminal outcome without Route C closes the window even if
+        // enrollment was disabled in the meantime. Repeated closes are no-ops.
+        if ($outcome === 'none') {
+            $result = self::$DB->query(
+                'UPDATE hosts SET hostSbRegistrationPending = NULL '
+                . 'WHERE hostID = :id AND hostPending = 0 AND hostSbRegistrationPending IS NOT NULL',
+                [],
+                [':id' => $hostID]
+            );
+            return false === $result->error ? '##ok' : '##refused';
+        }
+
+        $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
+        if ('' === $cert || $cert !== SecureBootState::serverFingerprint()
+            || !self::_registrationEnrollmentEnabled()
+        ) {
+            return '##refused';
+        }
+
         // An atomic conditional update makes duplicates harmless and also
         // preserves a newer enrollment record from a task or administrator.
         $result = self::$DB->query(
             "UPDATE hosts SET hostSbEnrolled = :stamp, "
             . "hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert, "
-            . "hostSbRegistrationPending = 0 "
-            . "WHERE hostID = :id AND hostPending = 0 AND hostSbRegistrationPending = 1 "
+            . "hostSbRegistrationPending = NULL "
+            . "WHERE hostID = :id AND hostPending = 0 "
+            . "AND hostSbRegistrationPending > CURRENT_TIMESTAMP "
             . "AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
             . "AND COALESCE(hostSbEnrollCert, '') = ''",
             [],
