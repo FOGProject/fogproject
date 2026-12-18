@@ -56,22 +56,7 @@ class PrinterSnapshot extends FOGBase
         $id = (int)$row['pID'];
         $snapshot = ['printer' => self::_pick($row, self::FIELDS), 'links' => []];
         foreach (self::LINKS as $table => $definition) {
-            $fields = $definition['fields'];
-            $predicate = '`' . $fields[0] . '` = :id';
-            $bind = [':id' => $id];
-            if ('bundleItems' === $table) {
-                $predicate .= ' AND `biType` = :type';
-                $bind[':type'] = BundleItem::TYPE_PRINTER;
-            }
-            $rows = self::_rows(
-                'SELECT `' . implode('`,`', $fields) . '` FROM `' . $table
-                . '` WHERE ' . $predicate . ' ORDER BY `' . $fields[1] . '` FOR UPDATE',
-                $bind
-            );
-            foreach ($rows as $link) {
-                self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
-            }
-            $snapshot['links'][$table] = $rows;
+            $snapshot['links'][$table] = self::_scopedLinkRows($table, $definition, $id, true);
         }
         return json_encode($snapshot, JSON_THROW_ON_ERROR);
     }
@@ -90,21 +75,43 @@ class PrinterSnapshot extends FOGBase
     public static function assertDeleteInScope($id)
     {
         foreach (self::LINKS as $table => $definition) {
-            $fields = $definition['fields'];
-            $predicate = '`' . $fields[0] . '` = :id';
-            $bind = [':id' => (int)$id];
-            if ('bundleItems' === $table) {
-                $predicate .= ' AND `biType` = :type';
-                $bind[':type'] = BundleItem::TYPE_PRINTER;
-            }
-            $rows = self::_rows(
-                'SELECT `' . $fields[1] . '` FROM `' . $table . '` WHERE ' . $predicate,
-                $bind
-            );
-            foreach ($rows as $link) {
-                self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
-            }
+            self::_scopedLinkRows($table, $definition, (int)$id, false);
         }
+    }
+
+    /**
+     * Reads one link table of the printer and throws when a row reaches a
+     * host, group or bundle outside the caller's sites. capture() and
+     * assertDeleteInScope() share it, so the two checks cannot drift.
+     *
+     * @param string $table      the link table, a key of LINKS
+     * @param array  $definition its LINKS entry
+     * @param int    $id         the printer ID
+     * @param bool   $lock       true: every field, ordered, FOR UPDATE
+     *
+     * @throws \Exception code 403 for a link outside the caller's sites
+     *
+     * @return array the link rows
+     */
+    private static function _scopedLinkRows($table, array $definition, $id, $lock)
+    {
+        $fields = $definition['fields'];
+        $predicate = '`' . $fields[0] . '` = :id';
+        $bind = [':id' => $id];
+        if ('bundleItems' === $table) {
+            $predicate .= ' AND `biType` = :type';
+            $bind[':type'] = BundleItem::TYPE_PRINTER;
+        }
+        $columns = $lock ? implode('`,`', $fields) : $fields[1];
+        $sql = 'SELECT `' . $columns . '` FROM `' . $table . '` WHERE ' . $predicate;
+        if ($lock) {
+            $sql .= ' ORDER BY `' . $fields[1] . '` FOR UPDATE';
+        }
+        $rows = self::_rows($sql, $bind);
+        foreach ($rows as $link) {
+            self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
+        }
+        return $rows;
     }
 
     /**

@@ -355,13 +355,6 @@ class Printer extends FOGController
      */
     public function failedDestroyText($error)
     {
-        $text = \Closure::bind(
-            function ($outcome, $error) {
-                return $this->_historyText($outcome, $error);
-            },
-            $this,
-            FOGController::class
-        );
-        return $text('has failed to destroy', $error);
+        return $this->_historyText('has failed to destroy', $error);
     }
 }

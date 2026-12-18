@@ -232,19 +232,19 @@ class RecycleBinManagement extends FOGPage
             'host' => _('Host #%d (%s) was restored without the default printer flag.'),
             'group' => _('Group #%d (%s) was restored without the default printer flag.')
         ];
+        // A pair with no sentence of its own still gets a line, so no
+        // skipped link disappears from the notes.
         $skipped = [];
         foreach ($report['skipped'] as $item) {
-            $format = $skippedText[$item['type']][$item['reason']] ?? null;
-            if (null !== $format) {
-                $skipped[] = sprintf($format, $item['id']);
-            }
+            $format = $skippedText[$item['type']][$item['reason']]
+                ?? _('Assignment #%d was not restored.');
+            $skipped[] = sprintf($format, $item['id']);
         }
         $defaultOff = [];
         foreach ($report['defaultOff'] as $item) {
-            $format = $defaultOffText[$item['type']] ?? null;
-            if (null !== $format) {
-                $defaultOff[] = sprintf($format, $item['id'], $item['name']);
-            }
+            $format = $defaultOffText[$item['type']]
+                ?? _('Assignment #%d (%s) was restored without the default printer flag.');
+            $defaultOff[] = sprintf($format, $item['id'], $item['name']);
         }
         $this->_jsonExit(
             200,

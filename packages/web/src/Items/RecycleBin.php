@@ -178,6 +178,7 @@ class RecycleBin extends FOGBase
         }
         return (int)self::$DB->insertId();
     }
+
     /**
      * Refuses a printer delete that capturePrinter() would refuse, before
      * the route fires DELETEMASS_API. capturePrinter() checks again under

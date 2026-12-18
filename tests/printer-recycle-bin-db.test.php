@@ -79,6 +79,23 @@ if ('1' === getenv('SNAP_CHILD')) {
                     global $DB;
                     $DB->query('DELETE FROM `printers` WHERE `pID` = 602');
                 }
+                if ('late' === $hook) {
+                    // A plugin cascade addition, and a printer that matches
+                    // the delete only after the hook fired.
+                    $args['removeItems']['groupassociation'] = ['hostID' => [12]];
+                    global $DB;
+                    $DB->query("INSERT INTO `printers` (`pID`,`pAlias`) VALUES (642,'Late printer')");
+                    $DB->query('INSERT INTO `printerAssoc` (`paHostID`,`paPrinterID`,`paIsDefault`) VALUES (12,642,0)');
+                }
+                if ('disjoint' === $hook) {
+                    // A concurrent delete takes the only fired printer and
+                    // another one appears: no locked printer was fired.
+                    $args['removeItems']['groupassociation'] = ['hostID' => [13]];
+                    global $DB;
+                    $DB->query('DELETE FROM `printers` WHERE `pID` = 643');
+                    $DB->query("INSERT INTO `printers` (`pID`,`pAlias`) VALUES (644,'Appeared printer')");
+                    $DB->query('INSERT INTO `printerAssoc` (`paHostID`,`paPrinterID`,`paIsDefault`) VALUES (13,644,0)');
+                }
             });
         }
         $node = 'printer';
@@ -436,6 +453,29 @@ $r = $page('mass', 'remitems[]=601001&remitems[]=602', ['BIN_HOOK' => 'concurren
 $t->check('locked printers inside the fired set keep the listener additions (' . $r['status'] . ')',
     200 === $r['status'] && 0 === $count('SELECT COUNT(*) FROM printers WHERE pID IN (601001,602)')
     && $binID(601001) > 0 && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=11'));
+unlink($probe);
+
+// A printer that matches only after the hook fired: the listener's map still
+// applies to the fired one, and the late one gets the built-in cascade.
+$probe = tempnam(sys_get_temp_dir(), 'binprobe');
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (641,'Fired printer')");
+$pdo->exec("INSERT INTO groupMembers (gmGroupID,gmHostID) VALUES (26,12),(26,13)");
+$r = $page('mass', 'remitems[]=641&remitems[]=642', ['BIN_HOOK' => 'late', 'BIN_PROBE' => $probe]);
+$t->check('a late printer gets the built-in cascade and the fired one keeps the listener additions (' . $r['status'] . ')',
+    200 === $r['status'] && 0 === $count('SELECT COUNT(*) FROM printers WHERE pID IN (641,642)')
+    && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=12')
+    && 0 === $count('SELECT COUNT(*) FROM printerAssoc WHERE paPrinterID=642'));
+unlink($probe);
+
+// No locked printer was fired: the listener's map is dropped, and the
+// printer that appeared gets the built-in cascade alone.
+$probe = tempnam(sys_get_temp_dir(), 'binprobe');
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (643,'Taken printer')");
+$r = $page('mass', 'remitems[]=643&remitems[]=644', ['BIN_HOOK' => 'disjoint', 'BIN_PROBE' => $probe]);
+$t->check('a disjoint locked set drops the listener additions and cascades the new printer (' . $r['status'] . ')',
+    200 === $r['status'] && 0 === $count('SELECT COUNT(*) FROM printers WHERE pID IN (643,644)')
+    && 1 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=13')
+    && 0 === $count('SELECT COUNT(*) FROM printerAssoc WHERE paPrinterID=644'));
 unlink($probe);
 
 // A database error in the scope check is not a skipped owner: it rolls back.
