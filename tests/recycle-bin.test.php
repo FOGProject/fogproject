@@ -764,7 +764,12 @@ $t->check(
     ['ipxemenu.deleted', 'ipxemenu.deleted'] === binAuditTypes()
 );
 
-$massBody = $blockAfter($routeSrc, 'public static function deletemass(');
+$massMethod = new \ReflectionMethod(Route::class, 'deletemass');
+$massBody = implode('', array_slice(
+    explode("\n", $routeSrc),
+    $massMethod->getStartLine() - 1,
+    $massMethod->getEndLine() - $massMethod->getStartLine() + 1
+));
 $outerBlock = $blockAfter($massBody, 'if (self::$_deleteDepth < 1)');
 $captureAt = strpos($outerBlock, 'RecycleBin::captureMenus(');
 $guardAt = strpos($outerBlock, 'PXEMenuOptions::assertNoItemsLeftBehind');
