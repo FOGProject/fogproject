@@ -51,6 +51,26 @@ $t->check(
     count($jsFiles) > 0
 );
 
+// A node whose menu offers Export and Import needs its own scripts. Without
+// fog.<node>.export.js the loader falls back to fog.<node>.list.js and the
+// export grid is never drawn (#3081: Software). The loop below reads only
+// the scripts that exist, so it cannot see a missing one; this check can.
+// A plugin node (location) has no core js directory and is skipped.
+$exportStrings = new \ReflectionMethod('FOG\\Base\\FOGPage', '_nodeExportStrings');
+$exportStrings->setAccessible(true);
+foreach (glob($web . '/management/js/fog/*', GLOB_ONLYDIR) as $dir) {
+    $node = basename($dir);
+    if (!$exportStrings->invoke(null, $node)) {
+        continue;
+    }
+    foreach (['export', 'import'] as $sub) {
+        $t->check(
+            sprintf('%s menu offers %s: fog.%s.%s.js exists', $node, $sub, $node, $sub),
+            is_file(sprintf('%s/fog.%s.%s.js', $dir, $node, $sub))
+        );
+    }
+}
+
 // Any page class will do as the vehicle: _buildExportColumns() reads nothing
 // but $this->childClass, which FOGPage::__construct sets to ucfirst($node).
 $pageClass = new \ReflectionClass('FOG\\Pages\\HostManagement');
