@@ -1134,6 +1134,7 @@ class RemoteServerManagement extends FOGPage
                 // a 401 or 403 (409 here) when it may not. Anything else, such
                 // as a source that ignores ?group=, cannot be judged.
                 $probe = bin2hex(random_bytes(16));
+                $groupReadable = false;
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
                         $answer = json_decode(
@@ -1142,6 +1143,7 @@ class RemoteServerManagement extends FOGPage
                         );
                         if (is_array($answer) && isset($answer['error'])) {
                             $add('ok', 'source', sprintf(_('The token can read %s for Pull group.'), $perm));
+                            $groupReadable = $groupReadable || 'group' === $class;
                         } else {
                             $add('warn', 'source', sprintf(_('The source did not answer as expected for %s. Pull group may not work.'), $perm));
                         }
@@ -1162,6 +1164,27 @@ class RemoteServerManagement extends FOGPage
                                 _('A source on an older FOG release cannot be checked for this. Update the source.')
                             );
                         }
+                    }
+                }
+                // group.view alone is not enough on a source with sites: a
+                // user in no site, or in a site that holds no groups, reads
+                // an empty list with no error. Count what the token sees.
+                if ($groupReadable) {
+                    try {
+                        $seen = count(self::_exportRowsOf($row, $token, 'group', ''));
+                        if ($seen > 0) {
+                            $add('ok', 'source', sprintf(ngettext('The token sees %d group on the source for Pull group.', 'The token sees %d groups on the source for Pull group.', $seen), $seen));
+                        } else {
+                            $add(
+                                'warn',
+                                'source',
+                                _('The token sees no groups on the source, so Pull group has nothing to offer.'),
+                                _('If the source uses sites, put the token\'s user in a site that holds the groups to pull. A user in no site sees none.'),
+                                $sourceUsers
+                            );
+                        }
+                    } catch (\Exception $e) {
+                        $add('warn', 'source', sprintf(_('The groups on the source could not be counted: %s'), $e->getMessage()));
                     }
                 }
             }
