@@ -592,6 +592,21 @@ namespace {
         && isset($changes['hardwareModel']) && 'T580 (id 1, manual 1)' === $changes['hardwareModel']['acOldValue']
         && isset($changes['agentSeats']) && 0 === strpos($changes['agentSeats']['acOldValue'], 'windows:ffffffffffffffff')
     );
+    $perField = [];
+    foreach ($rows('SELECT `acField` FROM `auditChange`') as $c) {
+        $perField[$c['acField']] = ($perField[$c['acField']] ?? 0) + 1;
+    }
+    $t->check(
+        '(h) each field has one change row on the header: ' . json_encode($perField),
+        [] === array_filter($perField, static function ($n) {
+            return 1 !== $n;
+        }) && isset($perField['sysuuid'], $perField['sysserial'], $perField['mbserial'])
+    );
+    $t->check(
+        '(h) archID and the model show the NULL the row holds',
+        'NULL' === ($changes['archID']['acNewValue'] ?? '') && '1' === ($changes['archID']['acOldValue'] ?? '')
+        && 'NULL (manual 0)' === ($changes['hardwareModel']['acNewValue'] ?? '')
+    );
     $t->check(
         '(h) the keys are named in the audit but never written into it',
         isset($changes['legacyClientKey'])
@@ -631,11 +646,15 @@ namespace {
     $f = $base();
     $macs = $macsOf($preview($f));
     $body = $request(['action' => 'commit', 'expectmacs' => $macs, 'doimage' => '1'] + $f);
-    $task = $rows('SELECT `taskCreateBy`, `taskStateID`, `taskTypeID` FROM `tasks` WHERE `taskHostID` = 1');
+    $task = $rows('SELECT `taskCreateBy`, `taskStateID`, `taskTypeID`, `taskName` FROM `tasks` WHERE `taskHostID` = 1');
     $t->check(
         '(l) replaced and a deploy task made by the account: ' . $body,
         "#!ok\nDone, with imaging" === $body
         && 1 === count($task) && 'replacer' === $task[0]['taskCreateBy'] && '1' === $task[0]['taskTypeID']
+    );
+    $t->check(
+        '(l) the task is named Replace Host Deploy - replhost, not AutoRegTask: ' . ($task[0]['taskName'] ?? ''),
+        0 === strpos((string)($task[0]['taskName'] ?? ''), 'Replace Host Deploy - replhost ')
     );
     // (l2) The same commit again, with its deploy task still queued.
     $body = $request(['action' => 'commit', 'expectmacs' => $macs, 'doimage' => '1'] + $f);

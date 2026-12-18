@@ -830,7 +830,8 @@ class HostReplace extends FOGBase
                 try {
                     Registration::queueDeploy(
                         new Host($hostID),
-                        $this->_username
+                        $this->_username,
+                        'Replace Host Deploy'
                     );
                 } catch (\Exception $e) {
                     // queueDeploy() always throws; the message is the outcome.
@@ -996,16 +997,14 @@ class HostReplace extends FOGBase
         }
         $stored = SmbiosIdentity::storable($smbios);
         $diff = ['macs' => [implode(',', $oldMacs), implode(',', $macs)]];
-        foreach (array_keys(self::IDENTITY_COLUMNS) as $field) {
-            $old = (string)$Inventory->get($field);
-            $new = (string)($stored[$field] ?? '');
-            if ($old !== $new) {
-                $diff[$field] = [$old, $new];
-            }
-        }
+        // The firmware identity is not listed here: the inventory save in C9
+        // records every inventory field it changes (sysuuid, sysserial,
+        // mbserial, caseasset, memserials) on this header. Listing them
+        // again wrote each change row twice.
         $more = [
-            'hardwareModel' => [$modelText, ''],
-            'archID' => [(string)$hostRow['hostArchID'], ''],
+            // The new values are what the host row holds after C8: NULL.
+            'hardwareModel' => [$modelText, 'NULL (manual 0)'],
+            'archID' => [(string)$hostRow['hostArchID'], 'NULL'],
             'secureBoot' => [('///' === $sb ? '' : $sb), ''],
             'agentSeats' => [implode(',', $seatText), ''],
             'legacyClientKey' => [
@@ -1015,7 +1014,7 @@ class HostReplace extends FOGBase
             ],
         ];
         foreach ($more as $field => $pair) {
-            if ($pair[0] !== $pair[1]) {
+            if ('' !== $pair[0]) {
                 $diff[$field] = $pair;
             }
         }

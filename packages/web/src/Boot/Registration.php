@@ -730,11 +730,16 @@ class Registration extends FOGBase
      *
      * @param Host   $Host     the host to image
      * @param string $username the task's creator
+     * @param string $taskName the task's name, before the host and the time
      *
      * @throws \Exception always; the message is the outcome
      * @return void
      */
-    public static function queueDeploy(Host $Host, $username)
+    public static function queueDeploy(
+        Host $Host,
+        $username,
+        $taskName = 'AutoRegTask'
+    )
     {
         if (!$Host->get('token')) {
             $Host->getManager()->update(
@@ -773,7 +778,7 @@ class Registration extends FOGBase
         }
         $task = $Host->createImagePackage(
             $tasktype,
-            'AutoRegTask',
+            $taskName,
             false,
             false,
             true,
