@@ -633,8 +633,7 @@ aivGlobalKeep(2);
 // file; the parent must read the same one.
 \FOGTestArchive\Svc::$machineId = ImageArchiveStore::localMachineId();
 if ('' === \FOGTestArchive\Svc::$machineId) {
-    echo "SKIP  this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)\n";
-    exit(0);
+    $t->skip("this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)");
 }
 
 // ---------------------------------------------------------------------------

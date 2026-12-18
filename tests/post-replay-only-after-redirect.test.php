@@ -228,8 +228,7 @@ $t = new FogChecks();
 $cgiBin = trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
 if ('' === $cgiBin) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 // A unique name from tempnam(), turned into a directory, so two runs at once

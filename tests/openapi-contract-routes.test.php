@@ -667,9 +667,6 @@ foreach ([false, true] as $v1) {
     $counts[$label] = $c;
 }
 
-if (count($t->failures)) {
-    $t->finish();
-}
 $line = [];
 foreach ($counts as $label => $c) {
     $line[] = sprintf(
@@ -688,5 +685,4 @@ foreach ($counts as $label => $c) {
         $c['allowed']
     );
 }
-echo 'ok  ' . $t->count . ' checks passed; ' . implode('; ', $line) . "\n";
-exit(0);
+$t->finish('; ' . implode('; ', $line));

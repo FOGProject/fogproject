@@ -52,7 +52,6 @@ require_once __DIR__ . '/lib/filter-input-fixture.php';
 // The framework is booted before the page classes below extend its classes.
 // The child binds to the parent's database further down.
 $pdo = null;
-$t = new FogChecks();
 if (false === getenv('STP_CHILD_DB')) {
     $pdo = efdBoot('sitetab');
 } else {
@@ -205,6 +204,8 @@ if (false !== getenv('STP_CHILD_DB')) {
     echo STP_MARKER . json_encode($answer) . "\n";
     exit(0);
 }
+$t = new FogChecks();
+
 // Only the parent gets here, and it booted above.
 if (!$pdo instanceof \PDO) {
     fwrite(STDERR, "FAIL: the parent did not boot a database\n");
