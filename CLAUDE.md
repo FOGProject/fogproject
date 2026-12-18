@@ -40,12 +40,25 @@ with one pull request (`dev-branch` → `working-*`) after fixes land, so the
 Beta line has every fix without a second pull request for each one. This is
 the maintenance-branch model Git (`maint` → `master`) and Mercurial (`stable`
 → `default`) use. Named schema steps (ADR 0064) are what make it safe: two
-lines can each add steps without a number collision. A fix the Beta line
-needs before the next merge-up can also go in as a second pull request of the
-same branch into `working-*`; it merges cleanly because `working-*` was cut
-from `dev-branch`. A bug found only in `working-*` code is fixed on
-`working-*`. Never merge `working-*` into `dev-branch`: that would ship Beta
-features to `stable`.
+lines can each add steps without a number collision. Never merge `working-*`
+into `dev-branch`: that would ship Beta features to `stable`.
+
+Where a bug fix goes, and whether a merge-up follows:
+
+| Where the bug is found | First check | Fix on | Merge-up |
+|---|---|---|---|
+| `working-*` | Is the same code on `dev-branch`? (`git show origin/dev-branch:<file>`) Yes | `dev-branch` | yes |
+| `working-*` | Same check: No, the code exists only on `working-*` | `working-*` | no |
+| `dev-branch` | Does `working-*` still have the bug? Yes | `dev-branch` | yes |
+| `dev-branch` | Same check: No, `working-*` already changed that code | `dev-branch` | no |
+
+The merge-up is part of the fix: whoever merges the fix opens the
+`dev-branch` → `working-*` pull request next, not "later". Do not open a second
+pull request of the fix branch into `working-*`. The only exception is a bug
+that blocks the Beta line itself (it cannot build, install or pass CI) while a
+merge-up cannot run. Wanting to test the fix on `working-*` sooner is not that
+exception. In the last row of the table, the next merge-up still carries the
+commit; if it conflicts, keep `working-*`'s version.
 
 A milestone names the release a change ships in, not its base: a bug fix on the
 1.9 milestone still goes to `dev-branch`.

@@ -121,8 +121,7 @@ $t = new FogChecks();
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the uncaught-handler case did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $r = problemCgi(

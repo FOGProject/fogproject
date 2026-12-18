@@ -979,17 +979,37 @@ class ContentEndpoint extends FOGBase
             $marks[] = ':s' . $i;
             $binds[':s' . $i] = $state;
         }
-        $rows = $io['rows'](
+        return self::_taskByHash(
             'SELECT `taskID`, `taskImageID`, `taskNFSMemberID`, '
             . '`taskReadTokenHash` FROM `tasks` '
             . 'WHERE `taskReadTokenHash` = :hash '
             . 'AND `taskStateID` IN (' . implode(',', $marks) . ')',
-            $binds
+            $binds,
+            'taskReadTokenHash',
+            $io
         );
-        foreach ($rows as $row) {
+    }
+    /**
+     * The first task whose stored hash matches exactly.
+     *
+     * @param string $sql        the task lookup with a bound hash
+     * @param array  $binds      the bound values, including :hash
+     * @param string $hashColumn the selected hash field in the result row
+     * @param array  $io         the seams
+     *
+     * @return array|null
+     */
+    private static function _taskByHash(
+        string $sql,
+        array $binds,
+        string $hashColumn,
+        array $io
+    ): ?array {
+        $hash = $binds[':hash'];
+        foreach ($io['rows']($sql, $binds) as $row) {
             // The SQL match can fold case or trailing space (collation), so
             // this guards against that folding, not against timing.
-            if (hash_equals((string)$row['taskReadTokenHash'], $hash)) {
+            if (hash_equals((string)$row[$hashColumn], $hash)) {
                 return $row;
             }
         }
@@ -1327,22 +1347,15 @@ class ContentEndpoint extends FOGBase
     private static function _uploadFolder(string $token, array $io): array
     {
         $unauthorized = ['response' => self::_text(401, 'unauthorized')];
-        $hash = hash('sha256', $token);
-        $row = null;
-        foreach ($io['rows'](
+        $row = self::_taskByHash(
             'SELECT `taskID`, `taskHostID`, `taskStateID`, `taskNFSMemberID`, '
             . '`taskTypeID`, `taskUploadTokenHash`, `ttKernelArgs` '
             . 'FROM `tasks` LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID` '
             . 'WHERE `taskUploadTokenHash` = :hash',
-            [':hash' => $hash]
-        ) as $candidate) {
-            // The SQL match can fold case or trailing space (collation), so
-            // this guards against that folding, as _task() does.
-            if (hash_equals((string)$candidate['taskUploadTokenHash'], $hash)) {
-                $row = $candidate;
-                break;
-            }
-        }
+            [':hash' => hash('sha256', $token)],
+            'taskUploadTokenHash',
+            $io
+        );
         if (null === $row) {
             return $unauthorized;
         }

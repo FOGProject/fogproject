@@ -475,8 +475,7 @@ $checks = new FogChecks();
 // Only when php-cgi is missing: CI fails, a local box without it skips.
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('expand-hostcount-scope');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $checks->skip("no php-cgi binary");
 }
 
 // --- E1. host ?expand=groups -----------------------------------------------

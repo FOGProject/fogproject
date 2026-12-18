@@ -975,7 +975,9 @@ class DashboardPage extends FOGPage
         self::displayAlert(
             _('Host login records are kept forever'),
             sprintf(
-                '%s <a href="?node=about&sub=settings"><b>%s</b></a> %s',
+                // The link opens FOG Settings filtered to the retention
+                // setting this notice is about.
+                '%s <a href="?node=about&sub=settings&search=FOG_USERTRACKING_RETENTION_DAYS"><b>%s</b></a> %s',
                 _('This server records which person signed in to which '
                     . 'machine, and when, and no retention window is set. '
                     . 'Click'),

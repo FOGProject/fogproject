@@ -41,8 +41,7 @@ require __DIR__ . '/lib/fog-test-harness.php';
 $t = new FogChecks();
 
 if ('' === trim((string)shell_exec('command -v openssl 2>/dev/null'))) {
-    echo "SKIP  no openssl command; the daemon's CA check is not run\n";
-    exit(0);
+    $t->skip("no openssl command; the daemon's CA check is not run");
 }
 $work = (getenv('FOG_TEST_WORK') ?: sys_get_temp_dir()) . '/fog-namesd-' . getmypid();
 mkdir($work, 0700, true);

@@ -474,8 +474,7 @@ mkdir($stubs);
 // file; the parent must read the same one.
 \FOGTestRebuild\Svc::$machineId = ImageArchiveStore::localMachineId();
 if ('' === \FOGTestRebuild\Svc::$machineId) {
-    echo "SKIP  this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)\n";
-    exit(0);
+    $t->skip("this machine has no id (/etc/machine-id, /var/lib/dbus/machine-id, /etc/hostname)");
 }
 \FOGTestRebuild\Svc::$nodes = [(object)['id' => 3, 'ftppath' => $root, 'name' => 'n3']];
 // FOG_ARCHIVE_VIA_API=1 (tests/image-archive-rebuild-via-node-report.test.php):

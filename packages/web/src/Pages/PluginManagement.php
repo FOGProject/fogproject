@@ -303,6 +303,13 @@ class PluginManagement extends FOGPage
         if ('' !== $blocked) {
             echo '<div class="alert alert-warning mb-0">'
                 . \Initiator::e($blocked)
+                // The setting the reason names opens filtered to it.
+                . (
+                    self::getSetting('FOG_PLUGIN_UI_INSTALL_ENABLED')
+                    ? ''
+                    : ' <a href="?node=about&sub=settings&search=FOG_PLUGIN_UI_INSTALL_ENABLED">'
+                        . _('Open the setting') . '</a>'
+                )
                 . '</div>';
             exit;
         }

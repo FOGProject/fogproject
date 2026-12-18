@@ -66,12 +66,13 @@ class ReportToken extends FOGBase
         // A FOS that does not ask gets no token, and the earlier boot's
         // token stops working.
         if (!$asked) {
-            self::_store($Task, '', $io);
+            ContentToken::storeTaskHash($Task, 'reportTokenHash', '', $io);
             return '';
         }
         $token = bin2hex(random_bytes(32));
-        if (!self::_store($Task, hash('sha256', $token), $io)) {
-            self::_store($Task, '', $io);
+        $hash = hash('sha256', $token);
+        if (!ContentToken::storeTaskHash($Task, 'reportTokenHash', $hash, $io)) {
+            ContentToken::storeTaskHash($Task, 'reportTokenHash', '', $io);
             return '';
         }
         return $token;
@@ -186,34 +187,5 @@ class ReportToken extends FOGBase
             }
         }
         return true;
-    }
-    /**
-     * Save the task's report token hash, and keep the object in step.
-     *
-     * A narrow UPDATE, not a Task::save(): hostinfo.php runs while the task
-     * checks in, and a full save would write back every stale field. Task
-     * lists reportTokenHash in $databaseFieldsInsertOnly, so no other save()
-     * writes it.
-     *
-     * @param object $Task the task
-     * @param string $hash the sha256, or ''
-     * @param array  $io   the seams
-     *
-     * @return bool whether the row holds $hash
-     */
-    private static function _store($Task, string $hash, array $io): bool
-    {
-        if ('' === $hash && '' === (string)$Task->get('reportTokenHash')) {
-            return true;
-        }
-        $ok = $io['exec'](
-            'UPDATE `tasks` SET `taskReportTokenHash` = :hash '
-            . 'WHERE `taskID` = :id',
-            [':hash' => $hash, ':id' => (int)$Task->get('id')]
-        );
-        if ($ok) {
-            $Task->set('reportTokenHash', $hash);
-        }
-        return $ok;
     }
 }

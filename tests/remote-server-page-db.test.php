@@ -970,7 +970,26 @@ $before = $snapshot();
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
-    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
+    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
+);
+$t->check(
+    'test: it counts the groups the token sees on the source',
+    false !== strpos((string)($body['data'][4]['message'] ?? ''), 'sees 1 group ')
+);
+// A source with sites answers an empty list, with no error, to a user in
+// no site: group.view passes, and the count step warns and names sites.
+$savedGroups = $world->exports['group'];
+$emptyDoc = json_decode($savedGroups, true);
+$emptyDoc['rows'] = [];
+$world->exports['group'] = (string)json_encode($emptyDoc);
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$world->exports['group'] = $savedGroups;
+$countCheck = $body['data'][4] ?? [];
+$t->check(
+    'test: a token that sees no groups warns, names sites and links to the source users',
+    200 === $status && 'ok' === ($levels($body)[2] ?? '') && 'warn' === ($countCheck['level'] ?? '')
+    && false !== strpos((string)($countCheck['fix'] ?? ''), 'site')
+    && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
 );
 $t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
@@ -1018,7 +1037,7 @@ $t->check(
 $replCheck = array_slice((array)($body['data'] ?? []), -1)[0] ?? [];
 $t->check(
     'test: the replication step is here and links to FOG Settings',
-    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings' === ($replCheck['link'] ?? '')
+    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings&search=SYNCREPLICATORIMAGESENABLED' === ($replCheck['link'] ?? '')
 );
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
 \FOG\Base\FOGBase::clearSettingsCache();
