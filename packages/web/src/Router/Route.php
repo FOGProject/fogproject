@@ -8170,6 +8170,8 @@ class Route extends FOGBase
                 );
                 $st->execute([':n' => $groupName]);
                 $groupID = (int)$st->fetchColumn();
+                // The link is unbuffered: an open cursor fails the next query (2014).
+                $st->closeCursor();
                 // A group outside the caller's site scope answers as unknown,
                 // so the name of a group cannot be probed.
                 $inScope = Authorization::scopedObjectIDs('group');

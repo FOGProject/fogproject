@@ -777,6 +777,39 @@ $names = function (string $doc): array {
 };
 $t->check('source: the group export narrowed to lab is lab alone', ['lab'] === $names($exported['group']));
 $t->check('source: the host export narrowed to lab is its hosts, not pc9', ['pc1', 'pc2'] === $names($exported['host']));
+// The same export through the route, as GET /{class}/export?group=lab. The
+// route reads the group's id on the PDODB link, which is unbuffered: a read
+// that leaves its cursor open fails the export's next query with 2014. The
+// test's link is buffered, so it is set unbuffered here, as PDODB opens it.
+$routeLink = FogTestHarness::getStatic('FOGBase', 'DB')->link();
+$routeLink->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+$t->check(
+    'route export: the link under test is unbuffered, as PDODB opens it',
+    false === (bool)$routeLink->getAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY)
+);
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+// Route::queryParam() reads filter_input() (null under the CLI), then the query string.
+$_SERVER['QUERY_STRING'] = 'group=lab';
+$routeExport = [];
+foreach (['group', 'host'] as $cls) {
+    try {
+        \FOG\Router\Route::classExport($cls);
+        $routeExport[$cls] = [null, ''];
+    } catch (\RuntimeException $e) {
+        $routeExport[$cls] = [$e->getCode(), $e->getMessage()];
+    }
+}
+FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
+unset($_SERVER['QUERY_STRING']);
+$routeLink->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+$t->check(
+    'route export: ?group=lab on the group export answers 200 with lab alone',
+    200 === $routeExport['group'][0] && ['lab'] === $names($routeExport['group'][1])
+);
+$t->check(
+    'route export: ?group=lab on the host export answers 200 with pc1 and pc2',
+    200 === $routeExport['host'][0] && ['pc1', 'pc2'] === $names($routeExport['host'][1])
+);
 $pdo->exec('DELETE FROM `groupMembers`');
 $pdo->exec('DELETE FROM `hostMAC` WHERE `hmHostID` IN (81, 82, 89)');
 $pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (81, 82, 89)');
