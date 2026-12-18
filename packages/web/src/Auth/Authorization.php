@@ -493,6 +493,15 @@ class Authorization extends FOGBase
             '' => 'task.task',
             'list' => 'task.task'
         ],
+        // Client Settings saves from its main view: indexPost() and
+        // listPost() both call editPost(), and the page's forms post to
+        // sub=list (FOGPage turns an empty sub into 'list'). By convention
+        // '' and 'list' are view on a POST too, so a service.view holder
+        // could save every module's settings. A POST needs service.edit.
+        'service' => [
+            '' => ['GET' => 'service.view', 'POST' => 'service.edit'],
+            'list' => ['GET' => 'service.view', 'POST' => 'service.edit']
+        ],
         'user' => [
             'userapitokenlist' => 'apitoken.view',
             'userapitokenenable' => 'apitoken.edit',
