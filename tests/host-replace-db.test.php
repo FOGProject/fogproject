@@ -603,9 +603,9 @@ namespace {
         }) && isset($perField['sysuuid'], $perField['sysserial'], $perField['mbserial'])
     );
     $t->check(
-        '(h) archID and the model show the NULL the row holds',
-        'NULL' === ($changes['archID']['acNewValue'] ?? '') && '1' === ($changes['archID']['acOldValue'] ?? '')
-        && 'NULL (manual 0)' === ($changes['hardwareModel']['acNewValue'] ?? '')
+        '(h) archID and the model show empty, as the audit stores an unredacted NULL',
+        '' === ($changes['archID']['acNewValue'] ?? null) && '1' === ($changes['archID']['acOldValue'] ?? '')
+        && '(manual 0)' === ($changes['hardwareModel']['acNewValue'] ?? '')
     );
     $t->check(
         '(h) the keys are named in the audit but never written into it',

@@ -1002,9 +1002,11 @@ class HostReplace extends FOGBase
         // mbserial, caseasset, memserials) on this header. Listing them
         // again wrote each change row twice.
         $more = [
-            // The new values are what the host row holds after C8: NULL.
-            'hardwareModel' => [$modelText, 'NULL (manual 0)'],
-            'archID' => [(string)$hostRow['hostArchID'], 'NULL'],
+            // The host row holds NULL after C8. An audit change row stores an
+            // unredacted NULL as '' (Audit: a real NULL means redacted), so
+            // the new value is '' as on the host edit page.
+            'hardwareModel' => [$modelText, '(manual 0)'],
+            'archID' => [(string)$hostRow['hostArchID'], ''],
             'secureBoot' => [('///' === $sb ? '' : $sb), ''],
             'agentSeats' => [implode(',', $seatText), ''],
             'legacyClientKey' => [
