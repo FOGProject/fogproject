@@ -339,6 +339,7 @@ return array(
     'FOG\\Managers\\RegProfileManager' => $baseDir . '/src/Managers/RegProfileManager.php',
     'FOG\\Managers\\RemoteImageManager' => $baseDir . '/src/Managers/RemoteImageManager.php',
     'FOG\\Managers\\RemoteServerManager' => $baseDir . '/src/Managers/RemoteServerManager.php',
+    'FOG\\Managers\\RemoteSyncOverview' => $baseDir . '/src/Managers/RemoteSyncOverview.php',
     'FOG\\Managers\\RoleManager' => $baseDir . '/src/Managers/RoleManager.php',
     'FOG\\Managers\\RolePermissionManager' => $baseDir . '/src/Managers/RolePermissionManager.php',
     'FOG\\Managers\\RoleUserAssociationManager' => $baseDir . '/src/Managers/RoleUserAssociationManager.php',

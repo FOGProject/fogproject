@@ -149,4 +149,92 @@
     fitNodes();
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSyncOverview, PANE_POLL_MS);
+
+    var remote = $('#syncpath-remote-pane');
+    if (!remote.length) {
+        return;
+    }
+
+    var remoteRows = [],
+        remoteLoaded = false,
+        remotePending = false,
+        remoteI18n = remote.data('i18n'),
+        remoteFeedback = remote.find('[role="status"]'),
+        remoteBody = remote.find('tbody'),
+        remoteSearch = $('#syncpath-remote-search'),
+        remoteStatus = $('#syncpath-remote-status');
+
+    function renderRemote() {
+        if (!remoteLoaded) {
+            return;
+        }
+        var term = remoteSearch.val().trim().toLocaleLowerCase(),
+            status = remoteStatus.val(),
+            fragment = document.createDocumentFragment();
+        remoteRows.forEach(function(row) {
+            var matches = [row.source, row.group, row.image].some(function(value) {
+                return value.toLocaleLowerCase().indexOf(term) !== -1;
+            });
+            if (!matches || (status && row.status !== status)) {
+                return;
+            }
+            var tr = document.createElement('tr'),
+                source = [row.source],
+                details = [row.sourceError, row.detail].filter(Boolean).join(' ');
+            if (!row.enabled) {
+                source.push(remoteI18n.disabled);
+            }
+            if (row.unreachableSince) {
+                source.push(remoteI18n.unreachable.replace('%s', function() {
+                    return row.unreachableSince;
+                }));
+            }
+            var values = [
+                source.join(' · '), row.group, row.image,
+                row.sourceGeneration, row.targetGeneration, remoteI18n.states[row.status],
+                row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details
+            ];
+            values.forEach(function(value) {
+                if (typeof value === 'boolean') {
+                    value = value ? remoteI18n.yes : remoteI18n.no;
+                }
+                tr.insertCell().textContent = value == null || value === '' ? '—' : value;
+            });
+            fragment.appendChild(tr);
+        });
+        remoteFeedback.text(!remoteRows.length ? remoteI18n.empty
+            : (fragment.childNodes.length ? '' : remoteI18n.noMatches));
+        remoteBody.empty().append(fragment);
+    }
+
+    function loadRemote() {
+        if (remotePending || !document.contains(remote[0]) || !remote.hasClass('active')) {
+            return;
+        }
+        remotePending = true;
+        if (!remoteLoaded) {
+            remoteFeedback.text(remoteI18n.loading);
+        }
+        $.ajax({
+            url: '../management/index.php?node=syncpath&sub=getOverviewRemoteImages',
+            dataType: 'json',
+            timeout: 15000
+        }).done(function(data) {
+            remoteRows = data.rows || [];
+            remoteLoaded = true;
+            renderRemote();
+        }).fail(function() {
+            remoteRows = [];
+            remoteLoaded = false;
+            remoteBody.empty();
+            remoteFeedback.text(remoteI18n.loadFail);
+        }).always(function() {
+            remotePending = false;
+        });
+    }
+
+    remoteSearch.on('input', renderRemote);
+    remoteStatus.on('change', renderRemote);
+    $('#syncpath-remote-tab').on('shown.bs.tab', loadRemote);
+    setInterval(loadRemote, 60000);
 })(jQuery);

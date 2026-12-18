@@ -376,6 +376,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Managers\\RegProfileManager' => __DIR__ . '/../..' . '/src/Managers/RegProfileManager.php',
         'FOG\\Managers\\RemoteImageManager' => __DIR__ . '/../..' . '/src/Managers/RemoteImageManager.php',
         'FOG\\Managers\\RemoteServerManager' => __DIR__ . '/../..' . '/src/Managers/RemoteServerManager.php',
+        'FOG\\Managers\\RemoteSyncOverview' => __DIR__ . '/../..' . '/src/Managers/RemoteSyncOverview.php',
         'FOG\\Managers\\RoleManager' => __DIR__ . '/../..' . '/src/Managers/RoleManager.php',
         'FOG\\Managers\\RolePermissionManager' => __DIR__ . '/../..' . '/src/Managers/RolePermissionManager.php',
         'FOG\\Managers\\RoleUserAssociationManager' => __DIR__ . '/../..' . '/src/Managers/RoleUserAssociationManager.php',
