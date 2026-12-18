@@ -302,8 +302,10 @@ if ('child' === ($argv[1] ?? '')) {
     $prop = $ref->getProperty('obj');
     $prop->setAccessible(true);
     $prop->setValue($page, $host);
+    // The endpoint ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->getDiskHealth();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 FogTestHarness::boot('disk-health-history');

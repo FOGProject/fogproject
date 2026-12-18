@@ -144,7 +144,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 508
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 508 hostIP\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 508 widens hosts.hostIP to varchar(45), twice, with the index and row intact\n";
-exit(0);
+FogTestHarness::verdict(0);

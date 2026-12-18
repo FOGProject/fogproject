@@ -71,7 +71,7 @@ if ('main' === $mode || 'node' === $mode) {
                 || false !== strpos($all, 'nfsGroupMembers'),
         ]
     ) . "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 require __DIR__ . '/lib/fog-test-harness.php';

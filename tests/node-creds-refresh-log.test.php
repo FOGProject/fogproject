@@ -53,7 +53,7 @@ if (count($fails) > 0) {
     foreach ($fails as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "ok: a failed credential fetch is logged once\n";
-exit(0);
+FogTestHarness::verdict(0);

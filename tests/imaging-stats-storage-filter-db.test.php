@@ -205,7 +205,7 @@ $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 if ($failures) {
     fwrite(STDERR, "FAIL: imaging stats storage filter\n  - "
         . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  runsPerDayByKind filters by storage group and node over the whole run\n";
-exit(0);
+FogTestHarness::verdict(0);

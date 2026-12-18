@@ -303,4 +303,4 @@ printf(
     count($results),
     $failed
 );
-exit($failed > 0 ? 1 : 0);
+FogTestHarness::verdict($failed > 0 ? 1 : 0);

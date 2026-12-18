@@ -29,7 +29,7 @@ try {
         $code = $e->getCode();
     }
     echo json_encode(['reason' => $reason, 'code' => $code, 'in_transaction' => $pdo->inTransaction()]), "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 } catch (\Throwable $e) {
     fwrite(STDERR, json_encode(['class' => get_class($e), 'reason' => $e->getMessage()]) . "\n");
     exit(1);
