@@ -1008,7 +1008,7 @@ class ContentEndpoint extends FOGBase
         $hash = $binds[':hash'];
         foreach ($io['rows']($sql, $binds) as $row) {
             // The SQL match can fold case or trailing space (collation), so
-            // require an exact hash match after the SQL lookup.
+            // this guards against that folding, not against timing.
             if (hash_equals((string)$row[$hashColumn], $hash)) {
                 return $row;
             }

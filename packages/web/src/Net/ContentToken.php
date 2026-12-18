@@ -338,7 +338,10 @@ class ContentToken extends FOGBase
     /**
      * Save a read, report or upload hash and keep the task object in step.
      *
-     * A narrow UPDATE keeps stale task fields out of the write.
+     * A narrow UPDATE, not a Task::save(): hostinfo.php runs while the task
+     * checks in, and a full save would write back every stale field. Task
+     * lists readTokenHash, reportTokenHash and uploadTokenHash in
+     * $databaseFieldsInsertOnly, so no other save() writes them.
      *
      * @param object $Task  the task
      * @param string $field the task field, one of the keys in HASH_COLUMNS
