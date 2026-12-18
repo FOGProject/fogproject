@@ -727,10 +727,6 @@ abstract class FOGPage extends FOGBase
                 _('Network'),
                 'fas fa-network-wired'
             ],
-            'recyclebin' => [
-                _('Recently Deleted'),
-                'fas fa-trash-restore'
-            ],
             'about' => [
                 _('FOG Configuration'),
                 'fas fa-wrench'
@@ -838,6 +834,10 @@ abstract class FOGPage extends FOGBase
             'client' => [
                 _('FOG Client'),
                 'fas fa-cloud-arrow-down'
+            ],
+            'recyclebin' => [
+                _('Recently Deleted'),
+                'fas fa-trash-restore'
             ]
         ];
         $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
