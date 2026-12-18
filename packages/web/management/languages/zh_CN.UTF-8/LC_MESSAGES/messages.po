@@ -7869,6 +7869,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "图片"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "图片"
+
+#, fuzzy
 msgid "History"
 msgstr "登录历史记录"
 

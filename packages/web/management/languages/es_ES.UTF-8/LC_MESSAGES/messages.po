@@ -7896,6 +7896,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Imagen"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Imagen"
+
+#, fuzzy
 msgid "History"
 msgstr "replicador de imagen"
 
