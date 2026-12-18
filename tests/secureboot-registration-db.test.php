@@ -7,6 +7,7 @@
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Boot\Registration;
+use FOG\Items\Schema;
 
 require __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -44,25 +45,69 @@ foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
     $hashes[] = hash('sha256', $fixture);
 }
 
-$schema = require dirname(__DIR__) . '/packages/web/commons/schema-named.php';
-$step = array_column($schema['steps'], 'run', 'id')['gh3053-registration-secure-boot'];
-$run = static function () use ($step, $pdo, $t) {
-    foreach ($step->bindTo(null, FOGBase::class)() as $statement) {
-        if (is_string($statement)) {
-            $pdo->exec($statement);
-        } else {
-            $t->check('named DDL succeeds twice', true === $statement());
+$originStep = 'gh3053-registration-secure-boot';
+$repairStep = 'gh3053-registration-pending-type';
+$step = array_column(Schema::namedSteps(), 'run', 'id')[$originStep];
+$exec = static function ($statement) use ($pdo): bool {
+    if (is_string($statement)) {
+        return false !== $pdo->exec($statement);
+    }
+    return true === $statement();
+};
+$run = static function () use ($step, $exec): bool {
+    foreach ($step() as $statement) {
+        if (!$exec($statement)) {
+            return false;
         }
     }
+    return true;
 };
-// Exercise the existing-table upgrade and the fresh table shape in the
-// manifest that the first run created.
-$run();
+$type = static function () use ($pdo): string {
+    return strtolower((string) $pdo->query(
+        "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+        . "AND TABLE_NAME = 'hosts' AND COLUMN_NAME = 'hostSbRegistrationPending'"
+    )->fetchColumn());
+};
+$t->check('the original step is a no-op on the current column', $type() === 'varchar(85)' && $run());
 $pdo->exec('ALTER TABLE hosts DROP COLUMN hostSbRegistrationPending');
-$run();
+$t->check('the original step adds a missing pending column', $run() && $type() === 'varchar(85)');
+
+$pdo->exec('ALTER TABLE hosts MODIFY COLUMN hostSbRegistrationPending timestamp NULL DEFAULT NULL');
+$t->check('the original step repairs a pre-existing timestamp', $run() && $type() === 'varchar(85)');
+$pdo->exec('ALTER TABLE hosts MODIFY COLUMN hostSbRegistrationPending tinyint(1) NOT NULL DEFAULT 0');
+$t->check('the original step repairs the earlier draft flag as well', $run() && $type() === 'varchar(85)');
 $t->check('setting defaults off', '0' === $pdo->query(
     "SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP'"
 )->fetchColumn());
+
+// Simulate an earlier draft install that already recorded the original ID.
+// The real runner must skip it and execute only the newly named repair.
+$t->check('the named ledger exists', null === Schema::ensureNamedLedger());
+foreach (Schema::namedIds() as $stepID) {
+    if ($stepID !== $repairStep && null !== Schema::recordNamed($stepID)) {
+        throw new \RuntimeException('Could not seed the named schema ledger');
+    }
+}
+$pdo->exec('ALTER TABLE hosts MODIFY COLUMN hostSbRegistrationPending timestamp NULL DEFAULT NULL');
+$pdo->exec(
+    "INSERT INTO hosts (hostName, hostSbRegistrationPending) VALUES "
+    . "('old-regsb', '2030-01-01 00:00:00')"
+);
+$pdo->exec("UPDATE globalSettings SET settingValue = '1' WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP'");
+$out = Schema::runNamedSteps($exec);
+$t->check('a previously recorded original step leaves the new repair pending and runnable',
+    $out['ran'] === [$repairStep] && $out['failed'] === null && $out['error'] === null && $type() === 'varchar(85)');
+$t->check('the repair leaves the older host and its transient deadline text intact',
+    '2030-01-01 00:00:00' === $pdo->query(
+        "SELECT hostSbRegistrationPending FROM hosts WHERE hostName = 'old-regsb'"
+    )->fetchColumn());
+$t->check('the named repair leaves the enabled setting unchanged', '1' === $pdo->query(
+    "SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP'"
+)->fetchColumn());
+$out = Schema::runNamedSteps($exec);
+$t->check('a second updater run finds both steps recorded and does nothing',
+    $out['ran'] === [] && $out['failed'] === null && $out['error'] === null);
+$pdo->exec("UPDATE globalSettings SET settingValue = '0' WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP'");
 
 $setting = $pdo->prepare(
     "INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES (?, '', ?, 'Test') "
