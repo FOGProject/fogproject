@@ -1,0 +1,217 @@
+<?php
+/**
+ * Recently Deleted management page.
+ *
+ * PHP version 7.4+
+ *
+ * @category RecycleBinManagement
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Pages;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGPage;
+use FOG\Items\RecycleBin;
+
+/**
+ * Lists and manages authorized recycle bin entries.
+ */
+class RecycleBinManagement extends FOGPage
+{
+    /** The node this page answers for. */
+    public $node = 'recyclebin';
+
+    /** The grid supplies its own actions, so omit the generic delete button. */
+    public $selectable = false;
+
+    /**
+     * Initializes the Recently Deleted page.
+     *
+     * @param string $name the page title
+     */
+    public function __construct($name = '')
+    {
+        $this->name = $name ?: _('Recently Deleted');
+        parent::__construct($this->name);
+    }
+
+    /**
+     * Shows the shared recycle bin. The iPXE node keeps its detailed view.
+     *
+     * @param mixed ...$args unused page arguments
+     *
+     * @return void
+     */
+    public function index(...$args)
+    {
+        $this->title = _('Recently Deleted');
+        $this->headerData = [
+            _('Object type'), _('Name'), _('Deleted at'), _('Deleted by'), _('Retention remaining')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $options = '<option value="">' . _('All types') . '</option>';
+        foreach (RecycleBin::types() as $type => $entry) {
+            if (Authorization::can($entry['node'] . '.view')) {
+                $options .= '<option value="' . \Initiator::e($type) . '">'
+                    . \Initiator::e($entry['label']) . '</option>';
+            }
+        }
+        $filter = '<label for="recycleBinType">' . _('Object type') . '</label>'
+            . ' <select id="recycleBinType" class="form-select form-select-sm w-auto d-inline-block">'
+            . $options . '</select>';
+        $buttons = self::makeButton(
+            'recycleBinPurge',
+            _('Delete permanently'),
+            'btn btn-danger float-start',
+            'disabled'
+        ) . self::makeButton(
+            'recycleBinRestore',
+            _('Restore'),
+            'btn btn-primary float-end',
+            'disabled'
+        );
+        $modal = self::makeModal(
+            'recycleBinPurgeModal',
+            _('Confirm delete'),
+            '<p>' . _('The selected item will be deleted permanently.') . '</p>',
+            self::makeButton(
+                'cancelRecycleBinPurge',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ) . self::makeButton(
+                'confirmRecycleBinPurge',
+                _('Delete {0} {node}'),
+                'btn btn-outline-secondary float-end'
+            ),
+            '',
+            'danger'
+        );
+        echo $this->_box(
+            $this->title,
+            $filter . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false),
+            ['footer' => $modal]
+        );
+    }
+
+    /**
+     * Serves the metadata grid through the same gate on GET and POST.
+     *
+     * @return void
+     */
+    public function recyclebinlist()
+    {
+        $this->recyclebinlistPost();
+    }
+
+    /**
+     * Returns only metadata for object types the actor may view.
+     *
+     * @return void
+     */
+    public function recyclebinlistPost()
+    {
+        self::checkAuthAndCSRF();
+        $filter = (string)filter_input(INPUT_POST, 'type');
+        $rows = [];
+        try {
+            foreach (RecycleBin::types() as $type => $entry) {
+                if ('' !== $filter && $type !== $filter) {
+                    continue;
+                }
+                $restore = Authorization::can($entry['node'] . '.create');
+                $purge = Authorization::can($entry['node'] . '.delete');
+                foreach (RecycleBin::listObjects($type) as $row) {
+                    $rows[] = $row + [
+                        'node' => $entry['node'],
+                        'restore' => $restore,
+                        'purge' => $purge
+                    ];
+                }
+            }
+        } catch (\Exception $e) {
+            $this->_jsonExit(500, ['error' => _('Unable to read Recently Deleted.')]);
+        }
+        $this->_jsonExit(200, ['data' => $rows]);
+    }
+
+    /**
+     * Refuses a restore sent without POST.
+     *
+     * @return void
+     */
+    public function recyclebinrestore()
+    {
+        $this->_jsonExit(405, [
+            'error' => _('This endpoint only accepts POST.'),
+            'title' => _('Restore Failed')
+        ]);
+    }
+
+    /**
+     * Refuses a permanent deletion sent without POST.
+     *
+     * @return void
+     */
+    public function recyclebinpurge()
+    {
+        $this->_jsonExit(405, [
+            'error' => _('This endpoint only accepts POST.'),
+            'title' => _('Delete Failed')
+        ]);
+    }
+
+    /**
+     * Restores a printer selected in the shared grid.
+     *
+     * @return void
+     */
+    public function recyclebinrestorePost()
+    {
+        $this->_changeRecycleBinPrinter(true);
+    }
+
+    /**
+     * Permanently removes a printer snapshot selected in the shared grid.
+     *
+     * @return void
+     */
+    public function recyclebinpurgePost()
+    {
+        $this->_changeRecycleBinPrinter(false);
+    }
+
+    /**
+     * Applies the printer action after authentication and CSRF validation.
+     *
+     * @param bool $restore whether to restore the printer
+     *
+     * @return void
+     */
+    private function _changeRecycleBinPrinter($restore)
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        $ids = filter_input(INPUT_POST, 'remitems', FILTER_VALIDATE_INT, FILTER_REQUIRE_ARRAY);
+        if (!is_array($ids) || count($ids) !== 1 || (int)reset($ids) < 1) {
+            $this->_jsonExit(400, ['error' => _('Select one deleted printer.')]);
+        }
+        try {
+            RecycleBin::changePrinter((int)reset($ids), $restore);
+        } catch (\Throwable $e) {
+            $status = (int)$e->getCode();
+            if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
+                $this->_jsonExit($status, ['error' => $e->getMessage()]);
+            }
+            self::error('Printer recycle bin: ' . self::stripQueryDebug($e->getMessage()));
+            $this->_jsonExit(500, ['error' => _('The printer recycle bin operation failed.')]);
+        }
+        $this->_jsonExit(
+            200,
+            ['msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.')]
+        );
+    }
+}

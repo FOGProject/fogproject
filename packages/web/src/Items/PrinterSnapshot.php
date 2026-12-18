@@ -1,0 +1,266 @@
+<?php
+/**
+ * Captures and restores managed printers and their assignments.
+ *
+ * PHP version 7.4+
+ *
+ * @category PrinterSnapshot
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+
+/**
+ * Printer snapshot handler. The caller owns the database transaction.
+ */
+class PrinterSnapshot extends FOGBase
+{
+    /** The complete managed configuration, including its original identity. */
+    private const FIELDS = [
+        'pID', 'pAlias', 'pDesc', 'pPort', 'pDefFile', 'pModel', 'pConfig',
+        'pConfigFile', 'pIP', 'pURI'
+    ];
+
+    /** Assignments without their surrogate row IDs. */
+    private const LINKS = [
+        'printerAssoc' => [
+            'fields' => ['paPrinterID', 'paHostID', 'paIsDefault', 'paAppliedAt', 'paError'],
+            'owner' => ['hosts', 'hostID', 'host'],
+            'default' => 'paIsDefault'
+        ],
+        'groupPrinterAssoc' => [
+            'fields' => ['gpaPrinterID', 'gpaGroupID', 'gpaIsDefault'],
+            'owner' => ['groups', 'groupID', 'group'],
+            'default' => 'gpaIsDefault'
+        ],
+        'bundleItems' => [
+            'fields' => ['biItemID', 'biBundleID', 'biType', 'biSequence', 'biState'],
+            'owner' => ['bundles', 'bID', 'bundle']
+        ]
+    ];
+
+    /**
+     * Captures the locked printer and locks the assignments before deletion.
+     *
+     * @param array $row the live printer
+     *
+     * @return string
+     */
+    public static function capture(array $row)
+    {
+        $id = (int)$row['pID'];
+        $snapshot = ['printer' => self::_pick($row, self::FIELDS), 'links' => []];
+        foreach (self::LINKS as $table => $definition) {
+            $fields = $definition['fields'];
+            $predicate = '`' . $fields[0] . '` = :id';
+            $bind = [':id' => $id];
+            if ('bundleItems' === $table) {
+                $predicate .= ' AND `biType` = :type';
+                $bind[':type'] = BundleItem::TYPE_PRINTER;
+            }
+            $rows = self::_rows(
+                'SELECT `' . implode('`,`', $fields) . '` FROM `' . $table
+                . '` WHERE ' . $predicate . ' ORDER BY `' . $fields[1] . '` FOR UPDATE',
+                $bind
+            );
+            foreach ($rows as $link) {
+                self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
+            }
+            $snapshot['links'][$table] = $rows;
+        }
+        return json_encode($snapshot, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Restores the printer and each assignment or throws before commit.
+     *
+     * @param int    $id      the archived printer ID
+     * @param string $name    the archived printer name
+     * @param string $encoded the stored snapshot
+     *
+     * @return void
+     */
+    public static function restore($id, $name, $encoded)
+    {
+        $snapshot = json_decode($encoded, true);
+        $row = $snapshot['printer'] ?? null;
+        if (!is_array($row) || (int)($row['pID'] ?? 0) !== $id
+            || ($row['pAlias'] ?? null) !== $name
+        ) {
+            throw new \RuntimeException(_('The printer snapshot is incomplete or invalid.'), 409);
+        }
+        if (self::_rows('SELECT `pID` FROM `printers` WHERE `pID` = :id FOR UPDATE', [':id' => $id])) {
+            throw new \RuntimeException(_('The original printer ID is already in use.'), 409);
+        }
+        if (self::_rows('SELECT `pID` FROM `printers` WHERE `pAlias` = :name FOR UPDATE', [':name' => $name])) {
+            throw new \RuntimeException(_('The original printer name is already in use.'), 409);
+        }
+
+        $links = [];
+        foreach (self::LINKS as $table => $definition) {
+            $rows = $snapshot['links'][$table] ?? null;
+            if (!is_array($rows)) {
+                throw new \RuntimeException(_('The printer snapshot is missing assignment data.'), 409);
+            }
+            $fields = $definition['fields'];
+            foreach ($rows as $link) {
+                $link = self::_pick($link, $fields);
+                if ((int)$link[$fields[0]] !== $id
+                    || ('bundleItems' === $table && BundleItem::TYPE_PRINTER !== $link['biType'])
+                ) {
+                    throw new \RuntimeException(_('The printer snapshot contains an invalid assignment.'), 409);
+                }
+                self::_assertRestorableLink($table, $definition, $link);
+                $links[$table][] = $link;
+            }
+        }
+
+        self::_insert('printers', self::_pick($row, self::FIELDS));
+        foreach ($links as $table => $rows) {
+            foreach ($rows as $link) {
+                self::_insert($table, $link);
+            }
+        }
+    }
+
+    /**
+     * Locks and validates an assignment endpoint and checks for conflicts.
+     *
+     * @param string $table      the assignment table
+     * @param array  $definition the table definition
+     * @param array  $row        the archived assignment
+     *
+     * @return void
+     */
+    private static function _assertRestorableLink($table, array $definition, array $row)
+    {
+        list($printer, $owner) = $definition['fields'];
+        list($ownerTable, $ownerKey, $node) = $definition['owner'];
+        $ownerID = (int)$row[$owner];
+        if (!self::_rows(
+            'SELECT `' . $ownerKey . '` FROM `' . $ownerTable
+            . '` WHERE `' . $ownerKey . '` = :id FOR UPDATE',
+            [':id' => $ownerID]
+        )) {
+            $messages = [
+                'host' => _('A host assigned to this printer no longer exists.'),
+                'group' => _('A group assigned to this printer no longer exists.'),
+                'bundle' => _('A bundle containing this printer no longer exists.')
+            ];
+            throw new \RuntimeException($messages[$node], 409);
+        }
+        self::_assertOwnerScope($node, $ownerID);
+        $where = '`' . $owner . '` = :owner';
+        $bind = [':owner' => $ownerID];
+        $default = $definition['default'] ?? null;
+        if ('bundle' === $node) {
+            $where .= ' AND `biType` = :type AND `biItemID` = :printer';
+            $bind[':type'] = BundleItem::TYPE_PRINTER;
+            $bind[':printer'] = (int)$row[$printer];
+        }
+        $columns = $default ? '`' . $printer . '`,`' . $default . '`' : '`' . $printer . '`';
+        $existing = self::_rows(
+            'SELECT ' . $columns . ' FROM `' . $table . '` WHERE ' . $where . ' FOR UPDATE',
+            $bind
+        );
+        foreach ($existing as $assignment) {
+            if ((int)$assignment[$printer] === (int)$row[$printer]
+                || ($default && (int)$row[$default] > 0 && (int)$assignment[$default] > 0)
+            ) {
+                throw new \RuntimeException(
+                    _('An assignment or default printer conflicts with this snapshot.'),
+                    409
+                );
+            }
+        }
+    }
+
+    /**
+     * Enforces the linked host, group or bundle scope.
+     *
+     * @param string $node the owner node
+     * @param int    $id   the owner ID
+     *
+     * @return void
+     */
+    private static function _assertOwnerScope($node, $id)
+    {
+        if (!Authorization::objectInScope($node, $id)) {
+            throw new \RuntimeException(_('A printer assignment is outside your sites.'), 403);
+        }
+        if ('group' === $node && (new Group($id))->hasMembersOutsideScope()) {
+            throw new \RuntimeException(_('An assigned group reaches hosts outside your sites.'), 403);
+        }
+        if ('bundle' === $node) {
+            (new Bundle($id))->assertItemsChangeable();
+        }
+    }
+
+    /**
+     * Selects just the known fields, refusing an incomplete row.
+     *
+     * @param array $row    the input row
+     * @param array $fields the required fields
+     *
+     * @return array
+     */
+    private static function _pick(array $row, array $fields)
+    {
+        $selected = array_intersect_key($row, array_flip($fields));
+        if (count($selected) !== count($fields)) {
+            throw new \RuntimeException(_('The printer snapshot is incomplete or invalid.'), 409);
+        }
+        return $selected;
+    }
+
+    /**
+     * Inserts a validated row using the handler's fixed column names.
+     *
+     * @param string $table the table
+     * @param array  $row   the row data
+     *
+     * @return void
+     */
+    private static function _insert($table, array $row)
+    {
+        $bind = [];
+        foreach ($row as $field => $value) {
+            $bind[':' . $field] = $value;
+        }
+        try {
+            self::$DB->query(
+                'INSERT INTO `' . $table . '` (`' . implode('`,`', array_keys($row))
+                . '`) VALUES (' . implode(',', array_keys($bind)) . ')',
+                [],
+                $bind
+            );
+        } catch (\PDOException $e) {
+            if (1062 === (int)($e->errorInfo[1] ?? 0)) {
+                throw new \RuntimeException(
+                    _('A printer or assignment conflicts with this snapshot.'),
+                    409
+                );
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Reads rows on the transaction's error-throwing connection.
+     *
+     * @param string $sql  the query
+     * @param array  $bind the parameters
+     *
+     * @return array
+     */
+    private static function _rows($sql, array $bind)
+    {
+        return (array)self::$DB->query($sql, [], $bind)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+    }
+}

@@ -727,6 +727,10 @@ abstract class FOGPage extends FOGBase
                 _('Network'),
                 'fas fa-network-wired'
             ],
+            'recyclebin' => [
+                _('Recently Deleted'),
+                'fas fa-trash-restore'
+            ],
             'about' => [
                 _('FOG Configuration'),
                 'fas fa-wrench'
@@ -1108,7 +1112,7 @@ abstract class FOGPage extends FOGBase
             [
                 'label' => _('Administration'),
                 'nodes' => [
-                    'about', 'apidocs', 'apitokens', 'webhooks', 'user',
+                    'about', 'recyclebin', 'apidocs', 'apitokens', 'webhooks', 'user',
                     'usergroup', 'role', 'site', 'plugin',
                 ],
             ],
@@ -1638,6 +1642,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'recyclebin':
                 $menu = [];
                 break;
                 // Kernel Update and Initrd Update, moved out of the 'about'

@@ -588,6 +588,8 @@ class Authorization extends FOGBase
         'recentlydeletedlist' => 'ipxe.view',
         'recentlydeletedrestore' => 'ipxe.create',
         'recentlydeletedpurge' => 'ipxe.delete',
+        'recyclebinrestore' => 'printer.create',
+        'recyclebinpurge' => 'printer.delete',
         // Inherited FOGPage subs that change HOSTS (#2627). Every page node
         // inherits them as ?sub=, so without an entry here they resolve to
         // the requesting node's permission: a role holding only printer.edit
@@ -1913,6 +1915,10 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // The shared grid can be opened with either supported view grant.
+        if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
+            return self::can('printer.view') ? 'printer.view' : 'ipxe.view';
+        }
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];
