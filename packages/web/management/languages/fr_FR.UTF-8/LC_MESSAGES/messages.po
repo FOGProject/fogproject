@@ -11794,6 +11794,10 @@ msgstr "Créer une nouvelle tâche de session"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "Créer une nouvelle tâche de session"
+
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
 

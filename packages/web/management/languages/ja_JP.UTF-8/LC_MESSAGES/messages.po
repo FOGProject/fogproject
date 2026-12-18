@@ -11800,6 +11800,10 @@ msgstr "新しいセッションタスクを作成"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "新しいセッションタスクを作成"
+
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
 

@@ -11746,6 +11746,10 @@ msgstr "Utwórz nowe zadanie sesji"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "Utwórz nowe zadanie sesji"
+
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
 
