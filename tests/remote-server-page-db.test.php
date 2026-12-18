@@ -125,7 +125,8 @@ $imageDef = [
 ];
 // The requests the source saw. An object, so a reset and the fetcher's writes are one value.
 $seen = new RspSeen();
-ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef, $seen) {
+$hostExportTimesOut = false;
+ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef, $seen, &$hostExportTimesOut) {
     $bearer = '';
     foreach ((array)($options[CURLOPT_HTTPHEADER] ?? []) as $h) {
         if (0 === strpos($h, 'Authorization: Bearer ')) {
@@ -148,6 +149,9 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
         if (in_array($m[1], $world->exportDenied, true)) {
             $onBody('x', 403);
             return ['status' => 403, 'error' => '', 'errno' => 0, 'headers' => []];
+        }
+        if ('host' === $m[1] && $hostExportTimesOut) {
+            return ['status' => 0, 'error' => 'Operation timed out', 'errno' => 28, 'headers' => []];
         }
         // A source on this slice answers 404 for a group it does not have.
         parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
@@ -847,6 +851,10 @@ $seen->reset();
 list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
+$t->check(
+    'pull group does not warn that the hosts it imported are unknown',
+    false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
+);
 $urls = array_column($seen->all(), 'url');
 $t->check('a pulled host joins the pulled group only, not a local group of another source group', [] === $inGroup('lab2'));
 $t->check(
@@ -860,6 +868,43 @@ $t->check(
     'pull group again skips the names that exist and adds nothing',
     202 === $status && 2 === $count('hosts') && 1 === $labGroups()
 );
+// A re-pull is add-only, even if a source changes the same host's
+// configuration or its primary MAC, or sends a different name for its MAC.
+$pdo->exec("UPDATE hosts SET hostDesc = 'receiver description' WHERE hostName = 'pc1'");
+$pdo->exec("UPDATE `groups` SET groupDesc = 'receiver group' WHERE groupName = 'lab'");
+$pdo->exec(
+    "INSERT INTO groupMembers (gmHostID, gmGroupID) "
+    . "SELECT h.hostID, g.groupID FROM hosts h, `groups` g WHERE h.hostName = 'pc1' AND g.groupName = 'lab2'"
+);
+$receiver = function () use ($pdo): array {
+    $out = [];
+    foreach ([
+        'hosts' => 'hostID', 'groups' => 'groupID',
+        'hostMAC' => 'hmID', 'groupMembers' => 'gmID'
+    ] as $table => $id) {
+        $out[$table] = $pdo->query("SELECT * FROM `$table` ORDER BY `$id`")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    return $out;
+};
+$before = $receiver();
+$source = json_decode($exported['host'], true);
+foreach ($source['rows'] as $i => $item) {
+    if ('pc1' === $item['name']) {
+        $source['rows'][$i]['description'] = 'source description';
+        $source['rows'][$i]['primac'] = '02:00:00:00:89:01';
+    }
+    if ('pc2' === $item['name']) {
+        $source['rows'][$i]['name'] = 'pc2-source-name';
+    }
+}
+$world->exports['host'] = (string)json_encode($source);
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group preserves local host and group settings, MAC ownership and memberships on conflicts',
+    202 === $status && $before === $receiver() && ['pc1'] === $inGroup('lab2')
+);
+$world->exports = $exported;
+
 $cut = json_decode($exported['host'], true);
 $cut['truncated'] = true;
 $world->exports['host'] = (string)json_encode($cut);
@@ -872,6 +917,19 @@ $t->check(
     'a host export the source cut short imports nothing, the group neither',
     502 === $status && 0 === $count('hosts') && 0 === $labGroups()
 );
+// A timeout or source-side authorization failure after the group response
+// also leaves the destination untouched.
+$world->exports = $exported;
+$before = $receiver();
+$hostExportTimesOut = true;
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check('host export timeout commits nothing after the group response', 502 === $status && $before === $receiver());
+$hostExportTimesOut = false;
+$world->exportDenied = ['host'];
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check('host export denied at source commits nothing after the group response', 409 === $status && $before === $receiver());
+$world->exportDenied = [];
+
 // A source that ignores ?group= answers every row: only the group and its
 // hosts are imported.
 $world->exports = $unfiltered;
@@ -886,6 +944,22 @@ $pdo->exec('DELETE FROM `hosts`');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'nosuch']);
 $t->check('a group the source does not have imports nothing', 404 === $status && 0 === $count('hosts'));
+
+// A new group must get members from host rows that were imported. A name
+// match in the group export must not enroll an existing, different host.
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`) VALUES (81, 'pc1', 'receiver host')");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (81, '02:00:00:00:89:02', 1)");
+$pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 72)");
+$world->exports = $exported;
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group only associates newly imported hosts, preserving the existing host membership',
+    202 === $status && ['pc2'] === $inGroup('lab') && ['pc1'] === $inGroup('lab2')
+);
+$pdo->exec('DELETE FROM `groupMembers`');
+$pdo->exec('DELETE FROM `hostMAC`');
+$pdo->exec('DELETE FROM `hosts`');
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 
 // #2867: a site-limited user with two sites. The source names no site, so
 // without a destination the import cannot choose one and refuses. With one
