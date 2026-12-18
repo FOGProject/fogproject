@@ -918,13 +918,22 @@ class IpxeManagement extends FOGPage
         return $items;
     }
     /**
-     * The params the form posted, trimmed.
+     * The params the form posted, with LF line ends, trimmed.
+     *
+     * A browser posts a textarea with CRLF. Keeping the CR rewrote the stored
+     * params on a save that changed nothing in them (#3054).
      *
      * @return string
      */
     private static function _postedParams()
     {
-        return trim((string)filter_input(INPUT_POST, 'params'));
+        return trim(
+            str_replace(
+                ["\r\n", "\r"],
+                "\n",
+                (string)filter_input(INPUT_POST, 'params')
+            )
+        );
     }
     /**
      * The posted menu item name, read the same way by every save path.

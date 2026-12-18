@@ -483,5 +483,50 @@ $t->check(
     && 0 === (int)rpfRow($pdo, 'SELECT imageEnabled FROM images WHERE imageID = 10')['imageEnabled']
 );
 
+// ---------------------------------------------------------------------------
+// #3050: a pull that moves a new source generation copies the source's
+// architecture (by name), sector size, size and capture time.
+// ---------------------------------------------------------------------------
+$pdo->exec("INSERT IGNORE INTO `architectures` (`archName`) VALUES ('x86_64'), ('arm64')");
+$arm = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName` = 'arm64'")->fetchColumn();
+$meta = function () use ($pdo) {
+    return rpfRow($pdo, 'SELECT imageArchID, imageSectorSize, imageSize, imageDateTime FROM images WHERE imageID = 10');
+};
+$pullGen2 = function (array $row) use ($world, $gen1, $pdo, $restoreLocal, $clearStaging, $reset, $pass) {
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+    $pdo->exec("UPDATE images SET imageArchID = NULL, imageSectorSize = NULL, imageSize = '', imageDateTime = '2020-01-01 00:00:00' WHERE imageID = 10");
+    $world->generation = 2;
+    $world->files = $gen1;
+    $world->imageRow = $row;
+    $pass();
+    $world->imageRow = [];
+};
+$pullGen2([
+    'archID' => 'ARM64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07',
+]);
+$m = $meta();
+$t->check(
+    'a new source generation: the architecture (by name), sector size, size and capture time are copied (' . json_encode($m) . ')',
+    $arm === (int)$m['imageArchID'] && 4096 === (int)$m['imageSectorSize'] && '1:2:3' === $m['imageSize']
+    && '2026-03-04 05:06:07' === $m['imageDateTime'] && 'idle' === $link()['riState']
+);
+$pullGen2([
+    'archID' => 'no-such-arch', 'sectorsize' => '999', 'size' => str_repeat('x', 300), 'createdTime' => 'not a date',
+]);
+$m = $meta();
+$t->check(
+    'bad values: an unknown architecture and a bad sector size are NULL, a long size and a bad date are skipped (' . json_encode($m) . ')',
+    null === $m['imageArchID'] && null === $m['imageSectorSize'] && '' === $m['imageSize'] && '2020-01-01 00:00:00' === $m['imageDateTime']
+    && 'idle' === $link()['riState']
+);
+$pullGen2(['archID' => '7']);
+$m = $meta();
+$t->check(
+    'an older source sends an architecture id: it is skipped, and the keys it lacks leave the fields alone',
+    null === $m['imageArchID'] && null === $m['imageSectorSize'] && '' === $m['imageSize'] && '2020-01-01 00:00:00' === $m['imageDateTime']
+);
+
 ImagePull::$fetcher = null;
 $t->finish();

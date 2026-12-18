@@ -69,14 +69,15 @@ if (!preg_match('#-z \$missingGrants && -z \$staleRevokes#', $block)) {
 //    reaching the prompt.
 if (!preg_match(
     '#if ! \$sqlclient \$sqloptionsroot[^\n]*SELECT 1[^\n]*; then\s*\n'
-    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT SELECT ON \$\{DB_name\}_node\.\*[^\n]*\n(?:[^\n]*\n){0,12}?'
-    . '(?:[^\n]*\n){0,12}?\s*return#',
+    . '(?:[^\n]*\n){1,12}?[^\n]*GRANT SELECT ON \\\\?`?\$\{DB_name\}_node\\\\?`?\.\*[^\n]*\n(?:[^\n]*\n){0,20}?'
+    . '(?:[^\n]*\n){0,20}?\s*return#',
     $block
 )) {
     $fails[] = 'a server missing only SELECT, whose root probe fails, would reach'
         . ' the root password prompt';
 }
-if (!preg_match('#done <<<"\$staleRevokes"\s*\n\s*fi\s*\n\s*return#', $block)) {
+// The lines between the REVOKE list and the return only echo (the re-run note).
+if (!preg_match('#done <<<"\$staleRevokes"\s*\n\s*fi\s*\n(?:\s*(?:\#|if \[\[ -n \$(?:missingGrants|viewsUnread)|if dbRootSocketPossible; then|echo |fi\b)[^\n]*\n){0,24}\s*return#', $block)) {
     $fails[] = 'a server with only stale rights, whose root probe fails, does not'
         . ' print the REVOKE lines and return';
 }

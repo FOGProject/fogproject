@@ -23,10 +23,32 @@ FOG Project is an open-source network imaging and endpoint management system. It
 
 ## Feature development order
 
-**All work lands on `dev-branch`.** `dev-branch` is the patch line for the
-release on `stable`. It is not tied to one version: after 1.6.0 it carried
-1.6.x, then 1.7.x, and since 1.8.0 (2026-12-17) it carries 1.8.x. Base every branch and every pull request on
-it, for features and fixes alike.
+**Pick the base by what the change can break** (Tom, 2026-12-17):
+
+| Change | Base | Why |
+|---|---|---|
+| A bug fix, a security fix, a minor enhancement | `dev-branch` | Most users run `stable`. `dev-branch` feeds `stable`, so it carries only what cannot break the current line |
+| A feature, a major change, a new subsystem | the current `working-*` (`working-1.9` today) | The Beta line, tested before it becomes the next release |
+
+`dev-branch` is the patch line for the release on `stable`. It is not tied to
+one version: after 1.6.0 it carried 1.6.x, then 1.7.x, and since 1.8.0
+(2026-12-17) it carries 1.8.x. `stable` is a store of `dev-branch`, so more
+people test the fixes.
+
+**Fixes flow forward by a merge-up.** `dev-branch` is merged into `working-*`
+with one pull request (`dev-branch` → `working-*`) after fixes land, so the
+Beta line has every fix without a second pull request for each one. This is
+the maintenance-branch model Git (`maint` → `master`) and Mercurial (`stable`
+→ `default`) use. Named schema steps (ADR 0064) are what make it safe: two
+lines can each add steps without a number collision. A fix the Beta line
+needs before the next merge-up can also go in as a second pull request of the
+same branch into `working-*`; it merges cleanly because `working-*` was cut
+from `dev-branch`. A bug found only in `working-*` code is fixed on
+`working-*`. Never merge `working-*` into `dev-branch`: that would ship Beta
+features to `stable`.
+
+A milestone names the release a change ships in, not its base: a bug fix on the
+1.9 milestone still goes to `dev-branch`.
 
 `working-1.6` was deleted on 2026-12-16, with its `frozen after 1.6.0`
 ruleset. Its last commit was `98ac5bb732`. The FOGUpdater change in #2043
@@ -35,8 +57,10 @@ ruleset. Its last commit was `98ac5bb732`. The FOGUpdater change in #2043
 Beta channel, so their Beta update fails: update those to `stable` first.
 Each beta line gets its own `working-*` name.
 
-The old rule, "features land on `working-1.6` first, then port back", made
-every feature land twice. A doc or a memory that still says it is out of date.
+The older rule, "features land on `working-1.6` first, then port back", made
+every feature land twice. A feature now lands once, on `working-*`. A doc or a
+memory that says "all work lands on `dev-branch`" or "port features back" is
+out of date.
 
 1.8.0 was released on 2026-12-17 from `working-1.8`: `master`, `stable` and
 `dev-branch` fast-forwarded to its release merge (`95c91a0aff`, tag `1.8.0`).

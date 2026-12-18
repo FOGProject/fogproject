@@ -13055,6 +13055,9 @@ msgstr "このサーバーの CA を組み込んで iPXE を再ビルド"
 msgid "Receive"
 msgstr "受信"
 
+msgid "Received, in megabits per second, rounded to 2 places."
+msgstr ""
+
 msgid "Recent"
 msgstr "最近"
 
@@ -14583,6 +14586,9 @@ msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
 msgstr ""
 
 msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
+msgstr ""
+
+msgid "Sent, in megabits per second, rounded to 2 places."
 msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
@@ -17571,6 +17577,9 @@ msgstr ""
 msgid "The installers for the legacy FOG Client"
 msgstr "FOG クライアント用インストーラー"
 
+msgid "The interface name, or \"Unknown\" in the server's language."
+msgstr ""
+
 msgid "The issuer URL is too long"
 msgstr "発行者 URL が長すぎます"
 
@@ -20055,11 +20064,11 @@ msgstr "帰属先不明"
 msgid "Unauthenticated, because this is how an agent obtains the client certificate it will authenticate with afterward. The agent posts a certificate signing request and its firmware identity; the server resolves the machine the way iPXE registration does and answers issued, pending or denied. Pending is the normal first answer for a machine nobody has approved yet -- the agent polls until an admin decides on /agent/enrollment/{id}/{action}, an enrollment token pre-approves it, or the server itself imaged the host recently (FOG_AGENT_ENROLL_DEPLOY_WINDOW). A pending agent can do nothing else: without a certificate no other agent route accepts it. Protocol 1."
 msgstr "認証不要です。エージェントが以降の認証に使用するクライアント証明書を取得するためのエンドポイントです。エージェントは証明書署名要求とファームウェアの識別情報を送信します。サーバーは iPXE 登録と同じ方法で対象端末を特定し、issued（発行済み）、pending（保留中）、denied（拒否）のいずれかを返します。まだ管理者に承認されていない端末には、通常、最初に pending が返されます。エージェントは、管理者が /agent/enrollment/{id}/{action} で判断するか、登録トークンによって事前承認されるか、サーバーが最近そのホストのイメージ処理を行ったことによって承認されるまで（FOG_AGENT_ENROLL_DEPLOY_WINDOW）、ポーリングを続けます。保留中のエージェントはほかの操作を実行できません。証明書がなければ、ほかのエージェント用ルートでは認証が受け付けられないためです。プロトコル 1。"
 
-msgid "Unauthenticated."
-msgstr "認証不要です。"
-
 msgid "Unauthenticated. Also reachable as /system/status. The cheap way to read the paging bounds -- the same values appear as x-fog-paging on this document, which is several hundred kilobytes larger."
 msgstr "認証不要です。/system/status からも取得できます。ページングの上限値を軽量に取得する方法です。同じ値は、このドキュメントの x-fog-paging にも記載されていますが、そちらは数百 KB 大きくなります。"
+
+msgid "Unauthenticated. Samples the interface for 0.2 seconds. A name that is not an interface of this server answers 200 with dev set to \"Unknown\" (in the server's language) and rx and tx set to 0."
+msgstr ""
 
 msgid "Unauthorized"
 msgstr "認証が必要です"
@@ -24929,6 +24938,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"
+
+#~ msgid "Unauthenticated."
+#~ msgstr "認証不要です。"
 
 #~ msgid "Unknown capability or status, or an item for a capability with no item reports."
 #~ msgstr "不明な機能または状態が指定されたか、項目レポートに対応していない機能の項目が指定されました。"

@@ -321,6 +321,9 @@ class RemotePull extends FOGBase
             return null;
         }
         return [
+            // The image definition the source exports (#3050). Read by
+            // imageMetadata(); an older source sends the row without some keys.
+            'image' => is_array($doc['image'] ?? null) ? $doc['image'] : [],
             'generation' => $doc['generation'],
             'manifest' => $doc['manifest'],
             'url' => $doc['url'],
@@ -329,6 +332,70 @@ class RemotePull extends FOGBase
             'expires' => (int)strtotime($doc['expires']),
             'checked' => $checked
         ];
+    }
+    /**
+     * The image fields a pull copies from the source's image row (#3050),
+     * friendly key => images column.
+     *
+     * @var array
+     */
+    const IMAGE_METADATA = [
+        'archID' => 'imageArchID',
+        'sectorsize' => 'imageSectorSize',
+        'size' => 'imageSize',
+        'createdTime' => 'imageDateTime'
+    ];
+    /**
+     * The longest imageSize the column holds.
+     *
+     * @var int
+     */
+    const IMAGE_SIZE_MAX = 255;
+    /**
+     * The checked metadata of a source image row, to write to a local image.
+     *
+     * Only the keys the row carries are answered, so a source that sends
+     * fewer keys leaves the other fields as they are. The architecture
+     * arrives by name and is looked up here: an unknown name is NULL. A
+     * number is skipped, because an older source sends the id, which means
+     * another row on this server. A sector size other than 512 or 4096 is
+     * NULL. A date that is not Y-m-d H:i:s, or a size that is not a string
+     * of the column's length or less, is skipped.
+     *
+     * @param array $image The image row of the grant.
+     *
+     * @return array friendly key => value (null writes NULL)
+     */
+    public static function imageMetadata(array $image): array
+    {
+        $out = [];
+        if (array_key_exists('archID', $image) && (is_string($image['archID']) || null === $image['archID'])) {
+            $name = trim((string)$image['archID']);
+            if ('' === $name) {
+                $out['archID'] = null;
+            } elseif (!ctype_digit($name)) {
+                $found = self::rows(
+                    'SELECT `archID` FROM `architectures` WHERE LOWER(`archName`) = :n LIMIT 1',
+                    [':n' => strtolower($name)]
+                );
+                $out['archID'] = isset($found[0]) ? (int)$found[0]['archID'] : null;
+            }
+        }
+        if (array_key_exists('sectorsize', $image)) {
+            $sector = $image['sectorsize'];
+            $out['sectorsize'] = (is_int($sector) || (is_string($sector) && ctype_digit($sector)))
+                && in_array((int)$sector, [512, 4096], true) ? (int)$sector : null;
+        }
+        if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX) {
+            $out['size'] = $image['size'];
+        }
+        if (is_string($image['createdTime'] ?? null)) {
+            $when = \DateTime::createFromFormat('!Y-m-d H:i:s', $image['createdTime']);
+            if (false !== $when && $when->format('Y-m-d H:i:s') === $image['createdTime']) {
+                $out['createdTime'] = $image['createdTime'];
+            }
+        }
+        return $out;
     }
     /**
      * Whether a picked image may be stored under a local path.

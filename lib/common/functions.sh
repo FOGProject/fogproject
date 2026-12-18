@@ -2732,17 +2732,22 @@ updateDB() {
     # (five archive and restore tables, #2974, and fourteen more).
     # One note for both places that tell the operator (external database and
     # failed root probe), and one table list for them and for the probe.
-    local staleGrantNote=" * FOG 1.8 storage nodes write nothing to the database; they report each
-   result to the main server, so the storage account keeps SELECT only."
-    local staleGrantTables="" staleTable="" staleCols=""
+    # Two lines, so each caller indents the second under its own bullet.
+    local staleGrantNote="FOG 1.8 storage nodes write nothing to the database; they report each"
+    local staleGrantNote2="result to the main server, so the storage account keeps SELECT only."
+    local staleGrantTables="" staleTable="" staleCols="" masterAcct=""
     staleGrantTables=$(fogstorageStaleGrantTables)
     if [[ ${DB_external} == yes ]]; then
+        # The master account as the server names it, for the GRANT line
+        # below. It needs no root: the master reads its own name.
+        masterAcct=$(fogMasterDbAccount)
         echo " * Skipping fogstorage DB user management (External Database Mode)"
         # The installer changes no grant here, so the operator revokes them.
         # An earlier install can hold the column-level form, the table-level
         # form, or both; print both for each table. A REVOKE of a right not
         # held is error 1147 or 1141.
-        echo "${staleGrantNote}"
+        echo " * ${staleGrantNote}"
+        echo "   ${staleGrantNote2}"
         echo "   If fogstorage holds them, the database admin runs:"
         # An earlier install, or an admin, can hold write rights on the whole
         # database (INSERT, UPDATE and so on, or ALL PRIVILEGES on db.*). The
@@ -2759,12 +2764,17 @@ updateDB() {
             [[ -n $staleCols ]] && echo "     REVOKE ${staleCols} ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
             echo "     REVOKE INSERT, UPDATE, DELETE ON \`${DB_name}\`.\`${staleTable}\` FROM 'fogstorage'@'%';"
         done
+        # An install from 1.5.8 on also granted imagingLog, which ADR 0022
+        # dropped. The list cannot name a dropped table, so say the rule.
+        echo "   Revoke any other right that SHOW GRANTS FOR 'fogstorage'@'%' lists on one table of \`${DB_name}\`."
         # #2998: a storage node reads the views in ${DB_name}_node, never the
         # main database. The schema deploy builds the views as ${DB_user}.
         echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
-        echo "     GRANT ALL ON \`${DB_name}_node\`.* TO '${DB_user}'@'<its host>';"
+        echo "     GRANT ALL ON \`${DB_name}_node\`.* TO ${masterAcct};"
         echo "     GRANT SELECT ON \`${DB_name}_node\`.* TO 'fogstorage'@'%';"
-        echo "   Run the schema deploy (Install/Update in the web UI) so the views exist, then:"
+        # The installer's schema deploy rebuilds the views on every run, also
+        # when the schema is current. The web UI offers no deploy then.
+        echo "   Run this installer again so the views exist, then:"
         echo "     REVOKE SELECT ON \`${DB_name}\`.* FROM 'fogstorage'@'%';"
         echo "   A line that fails with error 1141 or 1147 names a right the account does not hold; skip it."
         # Return cleanly, skipping the GRANT/ALTER commands below
@@ -2780,13 +2790,13 @@ updateDB() {
     # would fail on a correct account and send the installer off to ask for
     # the database root password. A connection that fails is read as "the
     # grants need redoing".
-    local nodeGrants="" missingGrants="" staleRevokes=""
+    local nodeGrants="" missingGrants="" staleRevokes="" viewsUnread=""
     nodeGrants=$($sqlclient ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         # Skip only when SELECT on the whole database is held and none of the
-        # stale write rights is: the 19 tables of fogstorageStaleGrantTables
-        # (the #2964 archive rights and the node write rights of #2988), and
+        # stale rights is: any right on one table of ${DB_name} (the #2964
+        # archive rights, the node write rights of #2988, imagingLog), and
         # any privilege but SELECT on the whole database. An account with ALL
         # PRIVILEGES on the database is not skipped. SELECT is checked on the
         # node views (#2998), as SELECT on the main database is revoked.
@@ -2798,8 +2808,13 @@ updateDB() {
             local staleMain=""
             staleMain=$(fogstorageMainSelectRevoke "${DB_name}" <<<"$nodeGrants")
             [[ -n $staleMain ]] && staleRevokes="${staleRevokes:+${staleRevokes}$'\n'}${staleMain}"
+        elif [[ -z $missingGrants ]]; then
+            # SELECT on the views is held but they do not answer: the view
+            # build failed (the reason is in the PHP error log). Nodes still
+            # read all of ${DB_name}, so this is not a skip.
+            viewsUnread=1
         fi
-        if [[ -z $missingGrants && -z $staleRevokes ]]; then
+        if [[ -z $missingGrants && -z $staleRevokes && -z $viewsUnread ]]; then
             echo "Skipped"
             return
         fi
@@ -2809,18 +2824,43 @@ updateDB() {
         if ! $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
             echo "Incomplete"
             echo "fogstorage lacks:${missingGrants}; it holds rights to revoke: ${staleRevokes}; the database root probe failed (error above), so neither was run" >>$error_log
+            # A node falls back to reading the whole main database while
+            # ${DB_name}_node is not usable (PDODB), so nothing stops working.
             if [[ -n $missingGrants ]]; then
-                echo "   * Storage nodes cannot read the database until the database root user runs:"
-                echo "     CREATE DATABASE IF NOT EXISTS ${DB_name}_node;"
-                echo "     GRANT ALL ON ${DB_name}_node.* TO '${DB_user}'@'<its host>';"
-                echo "     GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%';"
+                masterAcct=$(fogMasterDbAccount)
+                echo "   * Storage nodes read all of ${DB_name}, secrets included, until the database root user runs:"
+                echo "     CREATE DATABASE IF NOT EXISTS \`${DB_name}_node\`;"
+                echo "     GRANT ALL ON \`${DB_name}_node\`.* TO ${masterAcct};"
+                echo "     GRANT SELECT ON \`${DB_name}_node\`.* TO 'fogstorage'@'%';"
             fi
             if [[ -n $staleRevokes ]]; then
-                echo "   ${staleGrantNote}"
+                echo "   * ${staleGrantNote}"
+                echo "     ${staleGrantNote2}"
                 echo "     The database root user runs:"
                 while IFS= read -r spec; do
                     echo "     ${spec}"
                 done <<<"$staleRevokes"
+            fi
+            # The re-run builds the views (the schema deploy rebuilds them on
+            # every installer run) and then lists REVOKE SELECT on ${DB_name}.
+            if [[ -n $missingGrants ]]; then
+                echo "   * Then run this installer again. It builds the views and lists the last REVOKE."
+            fi
+            if [[ -n $viewsUnread ]]; then
+                echo "   * The views in ${DB_name}_node do not answer, so storage nodes read all of ${DB_name}."
+                echo "     The PHP error log names the cause (\"FOG node views:\"). Fix it, then run this installer again."
+            fi
+            # #3057: once root has socket sign-in, every later run (also -y)
+            # does these steps on its own. The password stays valid.
+            if dbRootSocketPossible; then
+                # The same SQL dbRootUseSocket runs: it copies the hash, so the
+                # admin types no password into a statement (or its history).
+                echo "   * To let later updates do this on their own, the database root user runs once"
+                echo "     (for a root on mysql_native_password; it keeps the same password):"
+                echo "     SET @h = (SELECT authentication_string FROM mysql.user WHERE User='root' AND Host='localhost');"
+                echo "     SET @s = CONCAT('ALTER USER ''root''@''localhost'' IDENTIFIED VIA unix_socket OR mysql_native_password USING ''', @h, '''');"
+                echo "     PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;"
+                echo "     An interactive run of this installer (without -y) offers to do it for you."
             fi
             return
         fi
@@ -2882,10 +2922,19 @@ updateDB() {
     if [[ $grantStatus -eq 0 ]]; then
         local nodeViews=""
         nodeViews=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log | tail -1)
-        if [[ -n $nodeViews && $nodeViews -gt 0 ]]; then
+        # A view that exists can still fail to read: a rebuild that failed
+        # after a step changed a column leaves the old view on a column that
+        # is gone. Read through every view (LIMIT 0 reads no row) before
+        # SELECT on ${DB_name} is taken away; a node then has nothing to read.
+        local viewReads="" viewName=""
+        while IFS= read -r viewName; do
+            [[ -n $viewName ]] && viewReads+="SELECT 1 FROM \`${DB_name}_node\`.\`${viewName}\` LIMIT 0 ;"$'\n'
+        done < <($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA='${DB_name}_node'" 2>>$error_log)
+        if [[ -n $nodeViews && $nodeViews -gt 0 && -n $viewReads ]] \
+            && $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" <<<"$viewReads" >>$error_log 2>&1; then
             nodeViewsReady=1
         else
-            echo "The views in ${DB_name}_node do not exist yet; SELECT on ${DB_name} stays" >>$error_log
+            echo "The views in ${DB_name}_node do not exist or do not answer; SELECT on ${DB_name} stays" >>$error_log
             nodeViewsNote=1
         fi
     fi
@@ -2920,26 +2969,129 @@ updateDB() {
     if [[ -n $nodeViewsNote ]]; then
         # Printed only when the view count above was 0: SELECT on ${DB_name}
         # was not revoked in this run.
-        echo "   * The views in ${DB_name}_node do not exist, so SELECT on ${DB_name} was not revoked"
-        echo "     from 'fogstorage'@'%'. Run the schema deploy (Install/Update in the web UI),"
-        echo "     then run this installer again."
+        echo "   * The views in ${DB_name}_node do not exist or do not answer, so SELECT on ${DB_name} was not revoked"
+        # The schema deploy of the next run builds them: it rebuilds the views
+        # also when the schema is current, and the grant above now holds.
+        echo "     from 'fogstorage'@'%'. Run this installer again: it builds the views,"
+        echo "     then revokes SELECT, or prints the REVOKE for the database root user."
     fi
+}
+# Prints the main server's database account as the server names it, quoted
+# for a GRANT: 'fogmaster'@'localhost'. The master reads its own name, so no
+# root is needed. Falls back to ${DB_user}@localhost when the read fails.
+fogMasterDbAccount() {
+    local acct="" user="" host=""
+    acct=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT CURRENT_USER()" 2>>$error_log | tail -1)
+    user=${acct%@*}
+    host=${acct##*@}
+    [[ -z $user || $user == "$acct" ]] && { user="${DB_user}"; host="localhost"; }
+    echo "'${user}'@'${host}'"
+}
+# #3057: can the database root account sign in through the local socket?
+# Only when the installer runs as Linux root (socket sign-in maps the Linux
+# user), the database is on this host (no TCP), and MariaDB's unix_socket
+# plugin is active, on MariaDB 10.4 or later (the switch uses
+# "IDENTIFIED VIA a OR b", which 10.3 does not parse). Any account may run the
+# query: root with the password this run has, else the master account.
+# Otherwise (MySQL, an older MariaDB, a remote database) the installer keeps
+# its password flow.
+dbRootSocketPossible() {
+    local state="" query=""
+    [[ $(id -u) -eq 0 ]] || return 1
+    [[ -z ${DB_host} || ${DB_host} == localhost ]] || return 1
+    query="SELECT CONCAT((SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME='unix_socket'), IF(VERSION() LIKE '%MariaDB%' AND CAST(SUBSTRING_INDEX(VERSION(), '.', 1) AS UNSIGNED) * 1000 + CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(VERSION(), '.', 2), '.', -1) AS UNSIGNED) >= 10004, ' OR', ''))"
+    state=$($sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B --execute="$query" 2>>$error_log | tail -1)
+    [[ -z $state ]] && state=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="$query" 2>>$error_log | tail -1)
+    [[ $state == 'ACTIVE OR' ]]
+}
+# #3057: does root sign in through the socket? It connects over the socket
+# with a password that is never right: a password login fails, so only socket
+# sign-in passes. A client config (/root/.my.cnf, protocol=tcp) cannot make it
+# pass.
+dbRootSocketWorks() {
+    $sqlclient $sqloptionsroot --protocol=socket --password="fog-socket-probe-not-a-password" -N -B --execute="SELECT 1" >>$error_log 2>&1
+}
+# #3058: root accounts for hosts other than localhost (root@127.0.0.1,
+# root@::1, root@%) that have no password let anyone who reaches the database
+# over TCP in as root; socket sign-in cannot apply to them. Prints the host of
+# each such account that is not locked yet, one per line. Never the account
+# this connection signed in as (CURRENT_USER()): with no root@localhost row,
+# or a /root/.my.cnf that sets host=127.0.0.1, that is root@% or
+# root@127.0.0.1, and locking it would end this run's root steps. It reads the
+# account's own (last) sign-in method; a hand-made chain with a blank method
+# earlier in it is not detected. MariaDB 10.4 and later (mysql.global_priv).
+# -r: a raw value, so dbRootLockHost escapes a backslash only once.
+dbRootOpenHosts() {
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" -N -B -r --execute="SELECT Host FROM mysql.global_priv WHERE User='root' AND Host<>'localhost' AND CONCAT(User, '@', Host) <> CURRENT_USER() AND IFNULL(JSON_VALUE(Priv, '\$.account_locked'), '0') NOT IN ('1', 'true') AND IFNULL(JSON_VALUE(Priv, '\$.plugin'), 'mysql_native_password') IN ('mysql_native_password', 'mysql_old_password', '') AND IFNULL(JSON_VALUE(Priv, '\$.authentication_string'), '') = ''" 2>>$error_log
+}
+# #3058: locks 'root'@'$1'. ACCOUNT UNLOCK undoes it; the account, its grants
+# and its password stay. One host per call, so a failure names its account.
+dbRootLockHost() {
+    local host=${1//\\/\\\\}
+    $sqlclient $sqloptionsroot --password="${snmysqlrootpass}" --execute="ALTER USER 'root'@'${host//\'/\'\'}' ACCOUNT LOCK;" >>$error_log 2>&1
+}
+# #3057: switches 'root'@'localhost' to socket sign-in. $1 is its password
+# this run, empty when it has none.
+# With none: only a root whose stored password really is blank is changed (a
+# password in /root/.my.cnf makes a root with one look blank to the probe).
+# Root first gets "socket OR the blank password", so a failed step leaves it as
+# it was; the blank password is dropped only after socket sign-in is proven.
+# With one, root keeps the same password hash as a second way in, copied
+# inside SQL so it never passes through a command line; only a
+# mysql_native_password root is changed that way, as the hash is copied under
+# that plugin. Returns 0 when socket sign-in works at the end.
+dbRootUseSocket() {
+    local sql="" plugin="" out=""
+    if [[ -z $1 ]]; then
+        # The stored value, not what the client sent: blank means plugin
+        # mysql_native_password (or none, before 10.4) and no hash.
+        plugin=$($sqlclient $sqloptionsroot -N -B --execute="SELECT CONCAT(plugin, ':', authentication_string = '') FROM mysql.user WHERE User='root' AND Host='localhost'" 2>>$error_log | tail -1)
+        if [[ $plugin != 'mysql_native_password:1' && $plugin != ':1' ]]; then
+            echo "Database root has a stored password or another plugin; socket sign-in not set" >>$error_log
+            return 1
+        fi
+        if ! out=$($sqlclient $sqloptionsroot <<<"ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('') ;" 2>&1); then
+            echo "Database root socket switch failed: ${out%%:*}" >>$error_log
+            return 1
+        fi
+        # Not proven: root keeps the blank password, as before this run.
+        dbRootSocketWorks || return 1
+        # Proven over the socket, so this runs over the socket too.
+        $sqlclient $sqloptionsroot --protocol=socket --password="fog-socket-probe-not-a-password" --execute="ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket ;" >>$error_log 2>&1 || return 1
+        dbRootSocketWorks
+        return
+    else
+        plugin=$($sqlclient $sqloptionsroot --password="$1" -N -B --execute="SELECT plugin FROM mysql.user WHERE User='root' AND Host='localhost'" 2>>$error_log | tail -1)
+        if [[ $plugin != mysql_native_password ]]; then
+            echo "Database root uses the ${plugin:-unknown} plugin; socket sign-in not added" >>$error_log
+            return 1
+        fi
+        sql="SET @h = (SELECT authentication_string FROM mysql.user WHERE User='root' AND Host='localhost') ;
+SET @s = CONCAT('ALTER USER ''root''@''localhost'' IDENTIFIED VIA unix_socket OR mysql_native_password USING ''', @h, '''') ;
+PREPARE st FROM @s ;
+EXECUTE st ;
+DEALLOCATE PREPARE st ;"
+    fi
+    # A failed statement quotes itself ("near '...'"), and the statement holds
+    # the root hash: log only the error code, never the client's text.
+    if ! out=$($sqlclient $sqloptionsroot --password="$1" <<<"$sql" 2>&1); then
+        echo "Database root socket switch failed: ${out%%:*}" >>$error_log
+        return 1
+    fi
+    dbRootSocketWorks
 }
 # #2998: makes ${DB_name}_node, gives the master account every right on it (it
 # owns the views, SQL SECURITY DEFINER), and gives fogstorage SELECT on it.
 # Runs as the database root account. Safe to repeat.
 # $1: the installer scratch directory. Returns the root client's status.
 fogstorageNodeDbGrant() {
-    local sqltmp="$1" masterAcct="" masterUser="" masterHost=""
+    local sqltmp="$1" masterAcct=""
     # The account name is read from the server, as the master connected to it.
-    masterAcct=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SELECT CURRENT_USER()" 2>>$error_log | tail -1)
-    masterUser=${masterAcct%@*}
-    masterHost=${masterAcct##*@}
-    [[ -z $masterUser || $masterUser == "$masterAcct" ]] && { masterUser="${DB_user}"; masterHost="localhost"; }
+    masterAcct=$(fogMasterDbAccount)
     cat >"${sqltmp}/fog-db-grant-fogstorage-access.sql" <<EOF
 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='ANSI' ;
 CREATE DATABASE IF NOT EXISTS ${DB_name}_node ;
-GRANT ALL ON ${DB_name}_node.* TO '${masterUser}'@'${masterHost}' ;
+GRANT ALL ON ${DB_name}_node.* TO ${masterAcct} ;
 GRANT SELECT ON ${DB_name}_node.* TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
@@ -3003,8 +3155,9 @@ fogstorageHasSelect() {
     return 1
 }
 # Reads SHOW GRANTS output for the fogstorage account on stdin. For each grant
-# line TO 'fogstorage'@'%' on one of the stale tables, prints the REVOKE that
-# removes it. $1 is the database name. It prints nothing for any other table,
+# line TO 'fogstorage'@'%' on one table of database $1, prints the REVOKE that
+# removes it, whether or not the table is in fogstorageStaleGrantTables or
+# still exists. It prints nothing for another database,
 # for a grant to another host of the account (the REVOKE below names '%'), for
 # a SELECT alone on the whole database, or when none of the tables is granted.
 # A right on the whole database (db.*) keeps SELECT and loses every other
@@ -3016,7 +3169,6 @@ fogstorageHasSelect() {
 # they become backticks.
 fogstorageStaleGrantRevokes() {
     local dbname="$1" line="" privs="" obj="" table="" dbraw="" dbplain="" grantee="" rest=""
-    local stale=" $(fogstorageStaleGrantTables | tr 'A-Z' 'a-z') "
     local tok="" extra="" all=0
     local -a toks=()
     while IFS= read -r line; do
@@ -3060,8 +3212,16 @@ fogstorageStaleGrantRevokes() {
                 && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.* FROM 'fogstorage'@'%' ;"
             continue
         fi
-        [[ $stale == *" ${table,,} "* ]] || continue
-        echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        # Every right on one table of the main database is stale: the account
+        # holds SELECT on ${DB_name}_node only (#2998). Not only the listed
+        # tables: an install from 1.5.8 on granted imagingLog, which ADR 0022
+        # dropped, and the grant outlives the table. A REVOKE of a held grant
+        # on a dropped table succeeds, in the column-level form too.
+        # A line that holds only the grant option prints as USAGE: REVOKE
+        # USAGE removes nothing, so revoke the option by name.
+        [[ ${privs^^} != USAGE ]] && echo "REVOKE ${privs} ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
+        [[ ${rest^^} == *'WITH GRANT OPTION'* ]] \
+            && echo "REVOKE GRANT OPTION ON \`${dbraw}\`.\`${table}\` FROM 'fogstorage'@'%' ;"
     done
 }
 validip() {
@@ -7900,6 +8060,40 @@ configureMySql() {
         # in charge. So we need to check that first.
         mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT * FROM global_priv WHERE Host='localhost' AND User='root' AND Priv LIKE '%unix_socket%'" 2>/dev/null)
         [[ -z $mysqlrootauth ]] && mysqlrootauth=$($sqlclient $sqloptionsroot --database=mysql --execute="SELECT Host,User,plugin FROM user WHERE Host='localhost' AND User='root' AND plugin='unix_socket'" 2>/dev/null)
+        # #3057: root has a blank password. Let only the Linux root user sign
+        # in, through the socket, and set no password: there is nothing to
+        # store or to tell, and every later run (also -y) signs in as root.
+        # -y does it without a question; an interactive run asks, default Yes.
+        # No, or a server that cannot, keeps the password flow below.
+        if [[ -z $mysqlrootauth ]] && dbRootSocketPossible; then
+            local dbRootSocketAnswer="Y"
+            if [[ -z $autoaccept ]]; then
+                echo
+                echo "   The database account root@localhost has no password. The installer"
+                echo "   can make the Linux root user the only one who signs in to it, with"
+                echo "   no password (MariaDB socket sign-in). Updates then run their root"
+                echo "   steps on their own, and there is no root password to keep."
+                echo -n "   Use socket sign-in for the database root account? [Y/n] "
+                read -r dbRootSocketAnswer
+                dbRootSocketAnswer=${dbRootSocketAnswer:-Y}
+            fi
+            if [[ ${dbRootSocketAnswer^^} == Y* ]]; then
+                if dbRootUseSocket ""; then
+                    mysqlrootauth="unix_socket"
+                    # Said on every run that switches, -y included: a program
+                    # that signed in as root with no password now gets
+                    # "Access denied", and its admin needs to know why.
+                    echo
+                    echo "   * The database account root@localhost now signs in through the"
+                    echo "     socket only: the Linux root user, with no password. A program"
+                    echo "     that signed in as root with no password (a backup script,"
+                    echo "     phpMyAdmin) now gets Access denied. What to do:"
+                    echo "     https://docs.fogproject.org/kb/troubleshooting/db-root-access-denied-after-update"
+                else
+                    echo "   Could not switch the database root account to socket sign-in; see $error_log"
+                fi
+            fi
+        fi
         if [[ -z $mysqlrootauth && -z $autoaccept ]]; then
             echo
             echo "   The installer detected a blank database *root* password. This"
@@ -7940,7 +8134,74 @@ configureMySql() {
         fi
         snmysqlstoragepass=$($sqlclient -s $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
     else
+        # #3057: root needs a password, which the installer does not store.
+        # An interactive run asks for it once (Enter skips). With it, root
+        # also gets socket sign-in and keeps the same password, so later runs
+        # (also -y) need none. This run uses it for its own root steps.
+        if [[ -z $autoaccept ]] && dbRootSocketPossible; then
+            echo
+            echo "   The database *root* account needs a password, and the installer"
+            echo "   does not store it. Type it once now, and the installer also lets"
+            echo "   the Linux root user sign in to the database with no password."
+            echo "   Your password keeps working. Press [Enter] to skip."
+            echo -n "   Database root password: "
+            local dbRootTyped=""
+            read -rs dbRootTyped
+            echo
+            if [[ -n $dbRootTyped ]]; then
+                if $sqlclient $sqloptionsroot --password="${dbRootTyped}" --execute="SELECT 1" >>$error_log 2>&1; then
+                    snmysqlrootpass="${dbRootTyped}"
+                    connect_as_root=0
+                    dbRootUseSocket "${dbRootTyped}" || echo "   Could not add socket sign-in for the database root account; see $error_log"
+                else
+                    echo "   That password does not sign in. Skipped; the steps that need it print what to run."
+                fi
+            fi
+            dbRootTyped=""
+            echo
+        fi
         snmysqlstoragepass=$($sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT settingValue FROM globalSettings WHERE settingKey LIKE '%FOG_STORAGENODE_MYSQLPASS%'" ${DB_name} 2>/dev/null | tail -1)
+    fi
+    # #3058: root accounts for other hosts with no password stay open over
+    # TCP whatever root@localhost does. Lock them, with the same consent as
+    # the socket switch: -y does it, an interactive run asks, default Yes.
+    # Before the "Skipped" return, so every update with root access checks.
+    if [[ $connect_as_root -eq 0 ]] && dbRootSocketPossible; then
+        local -a dbRootOpen=()
+        mapfile -t dbRootOpen < <(dbRootOpenHosts)
+        if [[ ${#dbRootOpen[@]} -gt 0 ]]; then
+            local dbRootLockAnswer="Y" dbRootNames="${dbRootOpen[*]/#/root@}"
+            if [[ -z $autoaccept ]]; then
+                echo
+                echo "   These database root accounts have no password, and anyone who"
+                echo "   reaches the database over TCP can sign in with them: ${dbRootNames}"
+                echo "   The installer can lock them (ACCOUNT UNLOCK undoes it)."
+                echo -n "   Lock them? [Y/n] "
+                read -r dbRootLockAnswer
+                dbRootLockAnswer=${dbRootLockAnswer:-Y}
+            fi
+            if [[ ${dbRootLockAnswer^^} == Y* ]]; then
+                local dbRootHost="" dbRootLocked="" dbRootFailed=""
+                for dbRootHost in "${dbRootOpen[@]}"; do
+                    if dbRootLockHost "$dbRootHost"; then
+                        dbRootLocked+=" root@${dbRootHost}"
+                    else
+                        dbRootFailed+=" root@${dbRootHost}"
+                    fi
+                done
+                if [[ -n $dbRootLocked ]]; then
+                    # Said on every run that locks, -y included, as above.
+                    echo
+                    echo "   * Locked the database accounts${dbRootLocked}: they had no"
+                    echo "     password. A program that signed in with one now gets"
+                    echo "     Access denied. What to do:"
+                    echo "     https://docs.fogproject.org/kb/troubleshooting/db-root-access-denied-after-update"
+                fi
+                if [[ -n $dbRootFailed ]]; then
+                    echo "   Could not lock the database accounts${dbRootFailed}; see $error_log"
+                fi
+            fi
+        fi
     fi
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="SELECT 1" >/dev/null 2>&1
     connect_as_fogmaster=$?
