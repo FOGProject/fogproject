@@ -68,7 +68,7 @@ const IRW_TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8
 function irwAgo($ago)
 {
     return FOGBase::niceDate()
-        ->modify(sprintf('-%d seconds', $ago))
+        ->modify(sprintf('%+d seconds', -$ago))
         ->format('Y-m-d H:i:s');
 }
 
@@ -99,6 +99,10 @@ if ('cli' !== PHP_SAPI) {
     $hostRow['hostID'] = 12;
     $hostRow['hostName'] = 'lab-12';
     $hostRow['hostCreateDate'] = irwAgo((int)$case['hostAgo']);
+    // When the host's hardware was replaced from PXE (#3049), '' for never.
+    $hostRow['hostReplacedTime'] = isset($case['replacedAgo'])
+        ? irwAgo((int)$case['replacedAgo'])
+        : '';
     // The active tasks of the host, newest first, as [age in seconds].
     $tasks = [];
     foreach ((array)$case['taskAgos'] as $i => $ago) {
@@ -127,6 +131,9 @@ if ('cli' !== PHP_SAPI) {
         }
         if (false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')) {
             return [['hmHostID' => 12]];
+        }
+        if (0 === strpos($sql, 'SELECT `hostReplacedTime` FROM `hosts`')) {
+            return [['hostReplacedTime' => $hostRow['hostReplacedTime']]];
         }
         if (0 === strpos($sql, 'SELECT `hosts`.*')) {
             return $hostRow;
@@ -352,6 +359,34 @@ $t->check(
 $run = irwRun(['hostAgo' => 5, 'taskAgos' => []], irwPost(str_repeat('0', 64)));
 $t->check(
     'a wrong token inside the window with no task writes nothing',
+    [] === irwTables($run)
+);
+
+// A host whose hardware was replaced from PXE (#3049) opens the same window
+// again, from the time of the replace.
+$run = irwRun(['hostAgo' => 600, 'taskAgos' => [], 'replacedAgo' => 5], irwPost(null));
+$t->check(
+    'an old host replaced 5 s ago: a tokenless post writes the inventory row',
+    ['auditLog', 'inventory'] === irwTables($run) && 'Done' === $run['body']
+);
+$run = irwRun(['hostAgo' => 600, 'taskAgos' => [4], 'replacedAgo' => 5], irwPost(null));
+$t->check(
+    'an old host replaced 5 s ago, then a deploy queued: a tokenless post writes the row',
+    ['auditLog', 'inventory'] === irwTables($run)
+);
+$run = irwRun(['hostAgo' => 600, 'taskAgos' => [], 'replacedAgo' => 121], irwPost(null));
+$t->check(
+    'an old host replaced 121 s ago: a tokenless post writes nothing',
+    [] === irwTables($run)
+);
+$run = irwRun(['hostAgo' => 600, 'taskAgos' => [30], 'replacedAgo' => 5], irwPost(null));
+$t->check(
+    'an old host replaced 5 s ago with a task queued before the replace: nothing is written',
+    [] === irwTables($run)
+);
+$run = irwRun(['hostAgo' => 600, 'taskAgos' => [], 'replacedAgo' => -30], irwPost(null));
+$t->check(
+    'a replace dated in the future opens no window',
     [] === irwTables($run)
 );
 

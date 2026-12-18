@@ -113,6 +113,8 @@ const WIDENED = [
     // Registration runs only in service/auto.register.php and service/man.hostexists.php:
     // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
     'web/src/Boot/Registration.php' => [15, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
+    // HostReplace runs only in service/replacehost.php, a FOS endpoint (#3049).
+    'web/src/Boot/HostReplace.php' => [4, false, 'FOS endpoint replacehost.php, main server (web=); boot.php never builds it'],
 ];
 
 $files = [];

@@ -1700,5 +1700,150 @@ return [
                 ];
             },
         ],
+        [
+            // When a host's hardware was replaced from PXE (#3049).
+            // hosts.hostReplacedTime is written by FOG\Boot\HostReplace with
+            // direct SQL, and service/inventory.php reads it through
+            // HostReplace::replacedAt(). It is not a model field, so the
+            // API, the CSV import and the edit form cannot set it.
+            // inventory.php accepts a tokenless post for
+            // HOST_TOKEN_TTL seconds after it, as it does after a host is
+            // created: the machine that was just replaced has nothing but
+            // its MAC to post with. NULL (the default) changes nothing for
+            // any host. The ALTER reads information_schema first, so a
+            // second run changes nothing.
+            'id' => 'gh3049-host-replaced-time',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('hosts', 'hostReplacedTime')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `hosts` "
+                            . "ADD COLUMN `hostReplacedTime` datetime NULL DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // The Replace Existing Host entry of the Registration submenu
+            // (#3049). gh3052-menu-submenus left order 20 free in
+            // Registration for it. The values are literals, because a step
+            // is frozen.
+            //
+            // The entry goes under the Registration submenu (order 20) when
+            // that is the one stock-shaped row: a submenu, top level, no
+            // WinPE media, described "Registration", visible to all. A menu
+            // password or a network scope on Registration does not block
+            // it: the sibling entries carry the same gate, so the
+            // administrator gated registration on purpose. Otherwise the
+            // entry is top level, at the order of the top-level Full
+            // Registration entry when there is exactly one, else with no
+            // order (it sorts after by id).
+            //
+            // An existing fog.replacehost row, an administrator's or an
+            // earlier run's, is left alone and no second row is made. The
+            // INSERT re-checks that and re-reads the parent when it runs, so
+            // a second updater cannot make two rows.
+            'id' => 'gh3049-replace-host-menu',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                // A read that fails fails the step: it must never plan
+                // nothing and be recorded as run.
+                $failWith = function () use ($db): array {
+                    $error = (string)$db->error;
+                    return [
+                        function () use ($error) {
+                            return $error;
+                        },
+                    ];
+                };
+                $res = $db->query(
+                    "SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, "
+                    . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID`, `pxeOrder` "
+                    . "FROM `pxeMenu` WHERE BINARY `pxeName` IN "
+                    . "('fog.replacehost', 'fog.menu.registration', 'fog.reginput')"
+                );
+                if (false !== $res->error) {
+                    return $failWith();
+                }
+                $byName = [];
+                foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+                    $byName[(string)$row['pxeName']][] = $row;
+                }
+                if (!empty($byName['fog.replacehost'])) {
+                    return [];
+                }
+                $isTop = function (array $row): bool {
+                    return null === $row['pxeParentID']
+                        || 0 === (int)$row['pxeParentID'];
+                };
+                $reg = $byName['fog.menu.registration'] ?? [];
+                $underRegistration = 1 === count($reg)
+                    && 1 === (int)$reg[0]['pxeSubmenu']
+                    && $isTop($reg[0])
+                    && null === $reg[0]['pxeWinpeID']
+                    && 'Registration' === (string)$reg[0]['pxeDesc']
+                    && 2 === (int)$reg[0]['pxeRegOnly'];
+                $order = 20;
+                if (!$underRegistration) {
+                    $order = null;
+                    $full = $byName['fog.reginput'] ?? [];
+                    if (1 === count($full)
+                        && $isTop($full[0])
+                        && null !== $full[0]['pxeOrder']
+                    ) {
+                        $order = (int)$full[0]['pxeOrder'];
+                    }
+                }
+                return [
+                    function () use ($db, $underRegistration, $order) {
+                        $parent = 'NULL';
+                        if ($underRegistration) {
+                            // The parent is read again, with the same test
+                            // and only while it is the one row of that name.
+                            $parent = "(SELECT MIN(`r`.`pxeID`) FROM `pxeMenu` `r` "
+                                . "WHERE BINARY `r`.`pxeName` = 'fog.menu.registration' "
+                                . "AND `r`.`pxeSubmenu` = 1 "
+                                . "AND (`r`.`pxeParentID` IS NULL OR `r`.`pxeParentID` = 0) "
+                                . "AND `r`.`pxeWinpeID` IS NULL "
+                                . "AND BINARY `r`.`pxeDesc` = 'Registration' "
+                                . "AND `r`.`pxeRegOnly` = 2 "
+                                . "AND (SELECT COUNT(*) FROM `pxeMenu` `c` "
+                                . "WHERE BINARY `c`.`pxeName` = 'fog.menu.registration') = 1)";
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) "
+                            . "SELECT 'fog.replacehost', 'Replace Existing Host', "
+                            . "'', 0, 'mode=replacehost', 0, '0', '', :ord, "
+                            . $parent . ", 0, NULL FROM DUAL WHERE NOT EXISTS "
+                            . "(SELECT 1 FROM `pxeMenu` `e` "
+                            . "WHERE BINARY `e`.`pxeName` = 'fog.replacehost')",
+                            [],
+                            [':ord' => $order]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];
