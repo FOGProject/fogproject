@@ -1249,11 +1249,19 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr "Drukarka o tej nazwie już istnieje!"
 
+#, fuzzy
+msgid "A printer assignment is outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "Drukarka przyznana tej grupie będzie dostępna na wszystkich jej komputerach, również dodanych później. Usunięcie komputera z grupy odbierze mu tę drukarkę. Nie wpłynie to na drukarki przypisane bezpośrednio do komputera."
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
 msgstr ""
+
+#, fuzzy
+msgid "A printer or assignment conflicts with this snapshot."
+msgstr "Brak drukarek przypisanych do tego komputera"
 
 msgid "A profile already uses this slug."
 msgstr "Inny profil używa już tego identyfikatora."
@@ -2198,8 +2206,16 @@ msgstr "Wszystkie porty muszą być liczbami od 1 do 65535"
 msgid "All rights reserved."
 msgstr "Wszelkie prawa zastrzeżone."
 
+#, fuzzy
+msgid "All statuses"
+msgstr "Wszystkie komputery"
+
 msgid "All task types, including types added later"
 msgstr "Wszystkie typy zadań, w tym dodane później"
+
+#, fuzzy
+msgid "All types"
+msgstr "Wszystkie typy"
 
 msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
@@ -2357,6 +2373,10 @@ msgstr "Obraz o tej nazwie już istnieje!"
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
+
+#, fuzzy
+msgid "An assigned group reaches hosts outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
@@ -2858,6 +2878,14 @@ msgstr "Przypisany obraz jest chroniony"
 msgid "Assigned: install and remove only what this host gets"
 msgstr "Przypisane: instaluj i usuwaj tylko oprogramowanie przypisane temu komputerowi"
 
+#, php-format
+msgid "Assignment #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Assignment #%d was not restored."
+msgstr "Nie zapisano wiersza audytu"
+
 msgid "Associated"
 msgstr "Powiązane"
 
@@ -2942,6 +2970,10 @@ msgstr "Pomyślnie zaktualizowano: komputer"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr "Tryb automatyczny używa adresu węzła magazynowania. Wybór IPv4 lub IPv6 wymaga, aby węzeł miał adres z danej rodziny. Zaplanowane zadanie zawsze używa trybu automatycznego."
 
+#, fuzzy
+msgid "Automatic"
+msgstr "automatycznie"
+
 #, fuzzy, php-format
 msgid "Automatic (now: %s)"
 msgstr "automatycznie"
@@ -2962,6 +2994,9 @@ msgstr "Dostępne pliki do pobrania"
 
 msgid "Awaiting reboot"
 msgstr "Oczekiwanie na ponowne uruchomienie"
+
+msgid "Awaiting retention cleanup"
+msgstr ""
 
 msgid "BCD store (bcd)"
 msgstr ""
@@ -3193,6 +3228,18 @@ msgstr "Zbiorcza edycja %s"
 
 msgid "Bulk load failed"
 msgstr "Ładowanie zbiorcze nie powiodło się"
+
+#, php-format
+msgid "Bundle #%d was not restored: it already holds this printer."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it is outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it no longer exists."
+msgstr "Wybrana lokalizacja już nie istnieje"
 
 #, fuzzy
 msgid "Bundle Create Fail"
@@ -6996,6 +7043,18 @@ msgid "Group"
 msgstr "Grupa"
 
 #, php-format
+msgid "Group #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it is outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it no longer exists."
+msgstr "Ta instancja agenta już nie istnieje."
+
+#, php-format
 msgid "Group %s holds the newest copy"
 msgstr ""
 
@@ -7332,6 +7391,18 @@ msgstr "Strona główna"
 
 msgid "Host"
 msgstr "Komputer"
+
+#, php-format
+msgid "Host #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it is outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it no longer exists."
+msgstr "Ta instancja agenta już nie istnieje."
 
 #, php-format
 msgid "Host %1$s failed imaging %2$s: %3$s"
@@ -7799,6 +7870,9 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "Jeśli serwowany certyfikat nie zawiera nazwy odpowiedniej dla adresu netboot, instalacja ZATRZYMA SIĘ i wypisze dostępne nazwy zamiast zapisywać niedziałający default.ipxe. Wystaw certyfikat dla wymaganej nazwy albo przełącz z powrotem na HTTP."
 
+msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr "Jeśli szukasz ustawień konkretnego komputera"
 
@@ -8039,6 +8113,10 @@ msgstr "Architektura obrazu"
 
 msgid "Image created. It is pulled at the next pass."
 msgstr ""
+
+#, fuzzy
+msgid "Image deleted"
+msgstr "Zaktualizowano obraz!"
 
 #, fuzzy
 msgid "Image generation"
@@ -8513,6 +8591,9 @@ msgstr "Certyfikaty pośrednie, jeśli są w osobnym pliku (PEM, opcjonalnie)"
 #, fuzzy
 msgid "Internal error"
 msgstr "Ostatni błąd"
+
+msgid "Interruption or wait recorded"
+msgstr ""
 
 msgid "Invalid"
 msgstr "Nieprawidłowe"
@@ -9083,6 +9164,10 @@ msgstr "Historia zadań komputera"
 msgid "Last operation result time (UTC)"
 msgstr "Czas ostatniego wyniku operacji (UTC)"
 
+#, fuzzy
+msgid "Last pull completed"
+msgstr "zakończono na"
+
 #, fuzzy, php-format
 msgid "Last read: %s"
 msgstr "Ostatni wynik"
@@ -9179,6 +9264,9 @@ msgstr "Instalatory klienta FOG"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
+msgstr ""
+
+msgid "Less than one day"
 msgstr ""
 
 msgid "Let's Encrypt with FOG"
@@ -9450,6 +9538,13 @@ msgstr "Ładowanie nie powiodło się"
 
 msgid "Loading data to field"
 msgstr "Ładowanie danych do pola"
+
+msgid "Loading remote image synchronization status…"
+msgstr ""
+
+#, fuzzy
+msgid "Local Generation"
+msgstr "Rejestracja komputera"
 
 #, fuzzy
 msgid "Local copy"
@@ -10085,6 +10180,9 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
+msgid "Move recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Move up"
 msgstr "Przenieś w górę"
 
@@ -10317,6 +10415,10 @@ msgstr "obraz"
 
 msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
+
+#, fuzzy
+msgid "New link"
+msgstr "Usuń powiązanie"
 
 #, fuzzy
 msgid "New node key"
@@ -10654,6 +10756,10 @@ msgstr "Wydanie FOS"
 msgid "No link established to the database"
 msgstr "Nie ustanowiono połączenia z bazą danych"
 
+#, fuzzy
+msgid "No linked images"
+msgstr "Nie istnieje taki obraz."
+
 msgid "No mac addresses to be removed"
 msgstr "Brak adresów MAC do usunięcia"
 
@@ -10754,7 +10860,14 @@ msgstr "Profil rejestracji „%s” nie istnieje lub jest wyłączony."
 msgid "No release was selected"
 msgstr "Nie wybrano żadnych adresów"
 
+#, fuzzy
+msgid "No remote FOG servers are visible."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "No remote server is set up."
+msgstr ""
+
+msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -11532,6 +11645,10 @@ msgstr "Jednostki OU"
 msgid "Object"
 msgstr "obiekt"
 
+#, fuzzy
+msgid "Object type"
+msgstr "obiekt"
+
 msgid "Observed OU"
 msgstr "Zaobserwowana jednostka OU"
 
@@ -11745,6 +11862,10 @@ msgstr "Utwórz nowe zadanie sesji"
 
 msgid "Open the page on the source"
 msgstr ""
+
+#, fuzzy
+msgid "Open the setting"
+msgstr "Utwórz nowe zadanie sesji"
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -12132,6 +12253,10 @@ msgid "Permission"
 msgstr "Uprawnienie"
 
 msgid "Permission denied"
+msgstr "Odmowa dostępu"
+
+#, fuzzy
+msgid "Permission denied."
 msgstr "Odmowa dostępu"
 
 msgid "Permissions"
@@ -12586,6 +12711,9 @@ msgstr "Główna grupa magazynu"
 msgid "Primary User"
 msgstr "Główny użytkownik"
 
+msgid "Printer"
+msgstr "Drukarka"
+
 msgid "Printer Associations"
 msgstr "Powiązania: drukarki"
 
@@ -12643,6 +12771,14 @@ msgstr "Pomyślnie zaktualizowano: drukarka"
 
 msgid "Printer added!"
 msgstr "Dodano: drukarka!"
+
+#, fuzzy
+msgid "Printer permanently deleted."
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "Printer restored."
+msgstr "Model drukarki"
 
 msgid "Printer update failed!"
 msgstr "Aktualizacja drukarki nie powiodła się!"
@@ -12815,6 +12951,9 @@ msgid "Pull into storage group"
 msgstr "pakiety do grupy magazynu"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -13014,6 +13153,10 @@ msgid "Recent requests"
 msgstr "to żądanie"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "Usuń zaznaczone"
+
+#, fuzzy
 msgid "Recommended line:"
 msgstr "zalecane"
 
@@ -13022,6 +13165,10 @@ msgstr "Nie znaleziono rekordu"
 
 msgid "Recorded By"
 msgstr "Zapisane przez"
+
+#, fuzzy
+msgid "Recorded Source Generation"
+msgstr "Rejestracja komputera"
 
 msgid "Recorded in range"
 msgstr "Zapisane w przedziale"
@@ -13192,6 +13339,9 @@ msgid "Remote FOG Servers"
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
+msgstr ""
+
+msgid "Remote Image Synchronization"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -13454,6 +13604,9 @@ msgstr "Zażądano"
 msgid "Requested By"
 msgstr "Wystąpił o PIN"
 
+msgid "Requested, awaiting a pull"
+msgstr ""
+
 #, fuzzy
 msgid "Requested."
 msgstr "Zażądano"
@@ -13587,6 +13740,10 @@ msgstr "Docelowa wersja agenta"
 msgid "Restore Requests"
 msgstr "to żądanie"
 
+#, fuzzy
+msgid "Restore Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -13607,6 +13764,10 @@ msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
+
+#, fuzzy
+msgid "Restore notes"
+msgstr "Uruchom ponownie"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
@@ -13661,6 +13822,10 @@ msgstr "Retencja jest globalnie wyłączona"
 
 msgid "Retention refused, audit row would not store"
 msgstr "Odmówiono retencji, nie udało się zapisać wpisu audytu"
+
+#, fuzzy
+msgid "Retention remaining"
+msgstr "Mechanizm retencji danych"
 
 msgid "Retention removed rows from"
 msgstr "Mechanizm retencji usunął wiersze z"
@@ -14239,6 +14404,10 @@ msgstr "Metoda wyszukiwania"
 msgid "Search Scope"
 msgstr "Zakres wyszukiwania"
 
+#, fuzzy
+msgid "Search by source, image or storage group"
+msgstr "Grupa magazynowania"
+
 msgid "Search every class at once"
 msgstr "Przeszukaj wszystkie klasy jednocześnie"
 
@@ -14450,6 +14619,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select one client to rotate."
+msgstr "Wybierz pakiet do uruchomienia"
+
+#, fuzzy
+msgid "Select one deleted printer."
 msgstr "Wybierz pakiet do uruchomienia"
 
 msgid "Select the secret and copy it by hand."
@@ -15362,6 +15535,10 @@ msgstr "Obrazowanie nie powiodło się"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "Obrazowanie nie powiodło się"
+
+#, fuzzy
+msgid "Source Server"
+msgstr "Serwer WWW"
 
 msgid "Space variable must be boolean"
 msgstr "Zmienna Space musi mieć wartość logiczną"
@@ -16317,6 +16494,10 @@ msgid "That name is too long"
 msgstr "Ta nazwa jest zbyt długa"
 
 #, fuzzy
+msgid "That printer is no longer in Recently Deleted."
+msgstr "Przesłany plik jest już niedostępny."
+
+#, fuzzy
 msgid "That script type is not valid."
 msgstr "Typ zadania jest nieprawidłowy"
 
@@ -17226,6 +17407,10 @@ msgstr "Wymagana nazwa grupy!"
 msgid "The grid key."
 msgstr "Klucz tabeli."
 
+#, fuzzy, php-format
+msgid "The groups on the source could not be counted: %s"
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 #, fuzzy
 msgid "The hardware model does not exist."
 msgstr "Obraz nie istnieje."
@@ -17866,6 +18051,14 @@ msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpier
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpierw własne pakiety, następnie przyznane grupie w podanej kolejności. Kolejność wpływa na wykonanie tylko przy włączonej opcji „Przerwij sekwencję pakietów w razie błędu”."
 
+#, fuzzy
+msgid "The original printer ID is already in use."
+msgstr "Brak pozycji menu rozruchowego."
+
+#, fuzzy
+msgid "The original printer name is already in use."
+msgstr "Brak pozycji menu rozruchowego."
+
 msgid "The os key is missing or is not a string."
 msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 
@@ -18053,6 +18246,28 @@ msgstr "Powiązany główny adres MAC to"
 #, fuzzy
 msgid "The primary storage group must be one of the listed groups."
 msgstr "Należy wybrać grupę magazynowania."
+
+#, fuzzy
+msgid "The printer is outside your object scope."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "The printer no longer exists."
+msgstr "komputer już nie istnieje"
+
+#, fuzzy
+msgid "The printer recycle bin operation failed."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+msgid "The printer snapshot contains an invalid assignment."
+msgstr ""
+
+#, fuzzy
+msgid "The printer snapshot is incomplete or invalid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+msgid "The printer snapshot is missing assignment data."
+msgstr ""
 
 msgid "The profile was saved. Its menu entry was not."
 msgstr "Profil zapisano. Jego pozycji menu nie zapisano."
@@ -18314,6 +18529,9 @@ msgid "The secret could not be saved."
 msgstr "Nie udało się usunąć instancji agenta."
 
 msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
+msgid "The selected item will be deleted permanently."
 msgstr ""
 
 #, fuzzy
@@ -18656,6 +18874,16 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, php-format
+msgid "The token sees %d group on the source for Pull group."
+msgid_plural "The token sees %d groups on the source for Pull group."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+msgid "The token sees no groups on the source, so Pull group has nothing to offer."
+msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
 msgstr ""
@@ -19857,6 +20085,10 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
+msgid "Unable to load remote image synchronization status."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
@@ -19902,7 +20134,15 @@ msgid "Unable to prune the imaging rates"
 msgstr "Nie można odsunąć na bok istniejącego obrazu"
 
 #, fuzzy
+msgid "Unable to read Recently Deleted."
+msgstr "Usuń zaznaczone"
+
+#, fuzzy
 msgid "Unable to record the imaging rate"
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to record the printer recycle bin operation."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to remove protected items"
@@ -19968,6 +20208,10 @@ msgid "Unauthorized"
 msgstr "Brak autoryzacji"
 
 msgid "Unavailable"
+msgstr "Niedostępny"
+
+#, fuzzy
+msgid "Unavailable at source"
 msgstr "Niedostępny"
 
 msgid "Uncategorized"
@@ -20153,6 +20397,10 @@ msgstr "Bez stronicowania i limitów. Przyjmuje opcjonalny filtr i opcjonalną n
 msgid "Unprotect"
 msgstr "Chronione"
 
+#, fuzzy, php-format
+msgid "Unreachable since %s"
+msgstr "niedostępny"
+
 #, fuzzy
 msgid "Unreachable since:"
 msgstr "niedostępny"
@@ -20189,6 +20437,10 @@ msgstr "Nieobsługiwany schemat URL"
 
 msgid "Unsupported URL Scheme"
 msgstr "Nieobsługiwany schemat URL"
+
+#, fuzzy
+msgid "Until permanently deleted"
+msgstr "Usuń zaznaczone"
 
 msgid "Unversioned (frozen) contract"
 msgstr ""
@@ -21785,6 +22037,10 @@ msgstr "Nie udało się utworzyć menu iPXE"
 msgid "iPXE Menu Create Success"
 msgstr "Utworzono menu iPXE"
 
+#, fuzzy
+msgid "iPXE Menu Item"
+msgstr "Menu iPXE"
+
 msgid "iPXE Menu Item Settings"
 msgstr "Ustawienia pozycji menu iPXE"
 
@@ -22907,18 +23163,11 @@ msgstr[2] "Problem"
 #~ msgid "Primary Group"
 #~ msgstr "Grupa podstawowa"
 
-#~ msgid "Printer"
-#~ msgstr "Drukarka"
-
 #~ msgid "Providers"
 #~ msgstr "Dostawcy"
 
 #~ msgid "RESOURCES"
 #~ msgstr "ZASOBY"
-
-#, fuzzy
-#~ msgid "Recently Deleted"
-#~ msgstr "Usuń zaznaczone"
 
 #, fuzzy
 #~ msgid "Recently Deleted Failed"

@@ -49,7 +49,7 @@ if (isset($argv[1]) && '--child' === $argv[1]) {
         );
         echo $ok ? "SENT\n" : "REFUSED\n";
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();

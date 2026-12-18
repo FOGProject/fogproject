@@ -104,10 +104,12 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
         ['FOG_HOSTKEY_ALLOWED_SOURCES' => ['value' => (string)($argv[4] ?? '')]]
     );
     FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+    // A handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new FosSecretManagement();
     $method = (string)$argv[3];
     $page->{$method}();
-    exit;
+    FogTestHarness::verdict(0);
 }
 
 /**

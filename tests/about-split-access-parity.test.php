@@ -179,7 +179,7 @@ if (false !== $aspMutant && '' !== $aspMutant) {
     foreach ($bad as $line) {
         echo 'PARITY-FAIL ' . $line . "\n";
     }
-    exit(count($bad) > 0 ? 1 : 0);
+    FogTestHarness::verdict(count($bad) > 0 ? 1 : 0);
 }
 
 $t = new FogChecks();

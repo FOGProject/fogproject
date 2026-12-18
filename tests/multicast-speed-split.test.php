@@ -547,7 +547,7 @@ if (count($fails)) {
         echo "FAIL: $f\n";
     }
     echo count($fails) . " of $checks checks failed\n";
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS: $checks checks\n";
-exit(0);
+FogTestHarness::verdict(0);

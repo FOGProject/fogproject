@@ -50,7 +50,6 @@ require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 
 FogTestHarness::boot('group-target-hosts');
 $db = FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /** Every statement the fake database saw, with its bound values. */
 $calls = [];
@@ -251,8 +250,10 @@ if ('clearaes' === ($argv[1] ?? '')) {
         }
         echo "\nCODE=" . http_response_code() . "\nUPDATES=" . $updates . "\n";
     });
+    // The handler ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->clearAES();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -360,8 +361,9 @@ if ('deletemulti' === ($argv[1] ?? '')) {
     $_POST = ['remitems' => [9], 'andHosts' => (string)($argv[3] ?? '0')];
     $page = new GroupManagement();
     register_shutdown_function('printDeleteCalls');
+    FogTestHarness::markVerdict();
     $page->deletemulti();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 // --- child mode: FOGPage::delete() on a group --------------------------------
@@ -400,9 +402,12 @@ if ('deletegroup' === ($argv[1] ?? '')) {
     $p->setAccessible(true);
     $p->setValue($page, new Group(9));
     register_shutdown_function('printDeleteCalls');
+    FogTestHarness::markVerdict();
     $page->delete();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
+
+$t = new FogChecks();
 
 /**
  * Runs the real FOGPage::clearAES() on a saved group in a child process.

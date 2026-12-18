@@ -335,7 +335,7 @@ $GLOBALS['reported'] = true;
 if ($fails) {
     fwrite(STDERR, "FAIL: scheduled capture cancel snapins (" . count($fails) . " of $checks)\n  - "
         . implode("\n  - ", $fails) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  scheduled capture cancel snapins ($checks checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

@@ -1210,10 +1210,16 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr ""
 
+msgid "A printer assignment is outside your sites."
+msgstr ""
+
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
+msgstr ""
+
+msgid "A printer or assignment conflicts with this snapshot."
 msgstr ""
 
 msgid "A profile already uses this slug."
@@ -2105,7 +2111,13 @@ msgstr ""
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All statuses"
+msgstr ""
+
 msgid "All task types, including types added later"
+msgstr ""
+
+msgid "All types"
 msgstr ""
 
 msgid "All verification slots are in use, so this check waits for one"
@@ -2256,6 +2268,9 @@ msgid "An alias has this name already."
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
@@ -2725,6 +2740,14 @@ msgstr ""
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
 
+#, php-format
+msgid "Assignment #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Assignment #%d was not restored."
+msgstr ""
+
 msgid "Associated"
 msgstr ""
 
@@ -2804,6 +2827,9 @@ msgstr ""
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+msgid "Automatic"
+msgstr ""
+
 #, php-format
 msgid "Automatic (now: %s)"
 msgstr ""
@@ -2822,6 +2848,9 @@ msgid "Available downloads"
 msgstr ""
 
 msgid "Awaiting reboot"
+msgstr ""
+
+msgid "Awaiting retention cleanup"
 msgstr ""
 
 msgid "BCD store (bcd)"
@@ -3039,6 +3068,18 @@ msgid "Bulk edit %s"
 msgstr ""
 
 msgid "Bulk load failed"
+msgstr ""
+
+#, php-format
+msgid "Bundle #%d was not restored: it already holds this printer."
+msgstr ""
+
+#, php-format
+msgid "Bundle #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, php-format
+msgid "Bundle #%d was not restored: it no longer exists."
 msgstr ""
 
 msgid "Bundle Create Fail"
@@ -6613,6 +6654,18 @@ msgid "Group"
 msgstr ""
 
 #, php-format
+msgid "Group #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Group #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, php-format
+msgid "Group #%d was not restored: it no longer exists."
+msgstr ""
+
+#, php-format
 msgid "Group %s holds the newest copy"
 msgstr ""
 
@@ -6924,6 +6977,18 @@ msgid "Home"
 msgstr ""
 
 msgid "Host"
+msgstr ""
+
+#, php-format
+msgid "Host #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Host #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, php-format
+msgid "Host #%d was not restored: it no longer exists."
 msgstr ""
 
 #, php-format
@@ -7373,6 +7438,9 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr ""
 
+msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr ""
 
@@ -7610,6 +7678,9 @@ msgid "Image architecture"
 msgstr ""
 
 msgid "Image created. It is pulled at the next pass."
+msgstr ""
+
+msgid "Image deleted"
 msgstr ""
 
 msgid "Image generation"
@@ -8053,6 +8124,9 @@ msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
 
 msgid "Internal error"
+msgstr ""
+
+msgid "Interruption or wait recorded"
 msgstr ""
 
 msgid "Invalid"
@@ -8604,6 +8678,9 @@ msgstr ""
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+msgid "Last pull completed"
+msgstr ""
+
 #, php-format
 msgid "Last read: %s"
 msgstr ""
@@ -8694,6 +8771,9 @@ msgstr ""
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
+msgstr ""
+
+msgid "Less than one day"
 msgstr ""
 
 msgid "Let's Encrypt with FOG"
@@ -8951,6 +9031,12 @@ msgid "Load failed"
 msgstr ""
 
 msgid "Loading data to field"
+msgstr ""
+
+msgid "Loading remote image synchronization status…"
+msgstr ""
+
+msgid "Local Generation"
 msgstr ""
 
 msgid "Local copy"
@@ -9556,6 +9642,9 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
+msgid "Move recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Move up"
 msgstr ""
 
@@ -9766,6 +9855,9 @@ msgid "New image"
 msgstr ""
 
 msgid "New key must be a string"
+msgstr ""
+
+msgid "New link"
 msgstr ""
 
 msgid "New node key"
@@ -10075,6 +10167,9 @@ msgstr ""
 msgid "No link established to the database"
 msgstr ""
 
+msgid "No linked images"
+msgstr ""
+
 msgid "No mac addresses to be removed"
 msgstr ""
 
@@ -10168,7 +10263,13 @@ msgstr ""
 msgid "No release was selected"
 msgstr ""
 
+msgid "No remote FOG servers are visible."
+msgstr ""
+
 msgid "No remote server is set up."
+msgstr ""
+
+msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -10877,6 +10978,9 @@ msgstr ""
 msgid "Object"
 msgstr ""
 
+msgid "Object type"
+msgstr ""
+
 msgid "Observed OU"
 msgstr ""
 
@@ -11079,6 +11183,9 @@ msgid "Open the page"
 msgstr ""
 
 msgid "Open the page on the source"
+msgstr ""
+
+msgid "Open the setting"
 msgstr ""
 
 msgid "OpenID Connect"
@@ -11453,6 +11560,9 @@ msgid "Permission"
 msgstr ""
 
 msgid "Permission denied"
+msgstr ""
+
+msgid "Permission denied."
 msgstr ""
 
 msgid "Permissions"
@@ -11889,6 +11999,9 @@ msgstr ""
 msgid "Primary User"
 msgstr ""
 
+msgid "Printer"
+msgstr ""
+
 msgid "Printer Associations"
 msgstr ""
 
@@ -11944,6 +12057,12 @@ msgid "Printer Update Success"
 msgstr ""
 
 msgid "Printer added!"
+msgstr ""
+
+msgid "Printer permanently deleted."
+msgstr ""
+
+msgid "Printer restored."
 msgstr ""
 
 msgid "Printer update failed!"
@@ -12103,6 +12222,9 @@ msgid "Pull into storage group"
 msgstr ""
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -12288,6 +12410,9 @@ msgstr ""
 msgid "Recent requests"
 msgstr ""
 
+msgid "Recently Deleted"
+msgstr ""
+
 msgid "Recommended line:"
 msgstr ""
 
@@ -12295,6 +12420,9 @@ msgid "Record not found"
 msgstr ""
 
 msgid "Recorded By"
+msgstr ""
+
+msgid "Recorded Source Generation"
 msgstr ""
 
 msgid "Recorded in range"
@@ -12453,6 +12581,9 @@ msgid "Remote FOG Servers"
 msgstr ""
 
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
+msgstr ""
+
+msgid "Remote Image Synchronization"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -12694,6 +12825,9 @@ msgstr ""
 msgid "Requested By"
 msgstr ""
 
+msgid "Requested, awaiting a pull"
+msgstr ""
+
 msgid "Requested."
 msgstr ""
 
@@ -12811,6 +12945,9 @@ msgstr ""
 msgid "Restore Requests"
 msgstr ""
 
+msgid "Restore Success"
+msgstr ""
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -12829,6 +12966,9 @@ msgid "Restore generation {generation} as a new image? It needs about {size} fre
 msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
+msgstr ""
+
+msgid "Restore notes"
 msgstr ""
 
 #, php-format
@@ -12880,6 +13020,9 @@ msgid "Retention is globally disabled"
 msgstr ""
 
 msgid "Retention refused, audit row would not store"
+msgstr ""
+
+msgid "Retention remaining"
 msgstr ""
 
 msgid "Retention removed rows from"
@@ -13423,6 +13566,9 @@ msgstr ""
 msgid "Search Scope"
 msgstr ""
 
+msgid "Search by source, image or storage group"
+msgstr ""
+
 msgid "Search every class at once"
 msgstr ""
 
@@ -13604,6 +13750,9 @@ msgid "Select at least one item to restore."
 msgstr ""
 
 msgid "Select one client to rotate."
+msgstr ""
+
+msgid "Select one deleted printer."
 msgstr ""
 
 msgid "Select the secret and copy it by hand."
@@ -14469,6 +14618,9 @@ msgid "Source Groups Fail"
 msgstr ""
 
 msgid "Source Images Fail"
+msgstr ""
+
+msgid "Source Server"
 msgstr ""
 
 msgid "Space variable must be boolean"
@@ -15368,6 +15520,9 @@ msgstr ""
 msgid "That name is too long"
 msgstr ""
 
+msgid "That printer is no longer in Recently Deleted."
+msgstr ""
+
 msgid "That script type is not valid."
 msgstr ""
 
@@ -16202,6 +16357,10 @@ msgstr ""
 msgid "The grid key."
 msgstr ""
 
+#, php-format
+msgid "The groups on the source could not be counted: %s"
+msgstr ""
+
 msgid "The hardware model does not exist."
 msgstr ""
 
@@ -16780,6 +16939,12 @@ msgstr ""
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
 
+msgid "The original printer ID is already in use."
+msgstr ""
+
+msgid "The original printer name is already in use."
+msgstr ""
+
 msgid "The os key is missing or is not a string."
 msgstr ""
 
@@ -16956,6 +17121,24 @@ msgid "The primary mac associated is"
 msgstr ""
 
 msgid "The primary storage group must be one of the listed groups."
+msgstr ""
+
+msgid "The printer is outside your object scope."
+msgstr ""
+
+msgid "The printer no longer exists."
+msgstr ""
+
+msgid "The printer recycle bin operation failed."
+msgstr ""
+
+msgid "The printer snapshot contains an invalid assignment."
+msgstr ""
+
+msgid "The printer snapshot is incomplete or invalid."
+msgstr ""
+
+msgid "The printer snapshot is missing assignment data."
 msgstr ""
 
 msgid "The profile was saved. Its menu entry was not."
@@ -17188,6 +17371,9 @@ msgid "The secret could not be saved."
 msgstr ""
 
 msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
+msgid "The selected item will be deleted permanently."
 msgstr ""
 
 msgid "The selected items are removed for good. This cannot be undone."
@@ -17501,6 +17687,15 @@ msgstr ""
 
 #, php-format
 msgid "The token must be 1 to %d bytes."
+msgstr ""
+
+#, php-format
+msgid "The token sees %d group on the source for Pull group."
+msgid_plural "The token sees %d groups on the source for Pull group."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "The token sees no groups on the source, so Pull group has nothing to offer."
 msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
@@ -18611,6 +18806,9 @@ msgstr ""
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
+msgid "Unable to load remote image synchronization status."
+msgstr ""
+
 msgid "Unable to load the generations of this image."
 msgstr ""
 
@@ -18647,7 +18845,13 @@ msgstr ""
 msgid "Unable to prune the imaging rates"
 msgstr ""
 
+msgid "Unable to read Recently Deleted."
+msgstr ""
+
 msgid "Unable to record the imaging rate"
+msgstr ""
+
+msgid "Unable to record the printer recycle bin operation."
 msgstr ""
 
 msgid "Unable to remove protected items"
@@ -18711,6 +18915,9 @@ msgid "Unauthorized"
 msgstr ""
 
 msgid "Unavailable"
+msgstr ""
+
+msgid "Unavailable at source"
 msgstr ""
 
 msgid "Uncategorized"
@@ -18883,6 +19090,10 @@ msgstr ""
 msgid "Unprotect"
 msgstr ""
 
+#, php-format
+msgid "Unreachable since %s"
+msgstr ""
+
 msgid "Unreachable since:"
 msgstr ""
 
@@ -18915,6 +19126,9 @@ msgid "Unsupported"
 msgstr ""
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Until permanently deleted"
 msgstr ""
 
 msgid "Unversioned (frozen) contract"
@@ -20432,6 +20646,9 @@ msgid "iPXE Menu Create Fail"
 msgstr ""
 
 msgid "iPXE Menu Create Success"
+msgstr ""
+
+msgid "iPXE Menu Item"
 msgstr ""
 
 msgid "iPXE Menu Item Settings"

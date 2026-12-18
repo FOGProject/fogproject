@@ -181,13 +181,11 @@ $t = new FogChecks();
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 if (!extension_loaded('pdo_sqlite')) {
-    echo "SKIP: no pdo_sqlite\n";
-    exit(0);
+    $t->skip("no pdo_sqlite");
 }
 
 $body = json_encode(

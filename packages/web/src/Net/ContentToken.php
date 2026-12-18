@@ -66,6 +66,16 @@ class ContentToken extends FOGBase
      */
     const PREFIX = 'fogcontent';
     /**
+     * The only SQL column names storeTaskHash() may update.
+     *
+     * @var string[]
+     */
+    private const HASH_COLUMNS = [
+        'readTokenHash' => 'taskReadTokenHash',
+        'reportTokenHash' => 'taskReportTokenHash',
+        'uploadTokenHash' => 'taskUploadTokenHash',
+    ];
+    /**
      * The variables for one task, with the token's hash saved.
      *
      * @param object      $Task        the task: get(), set()
@@ -107,14 +117,15 @@ class ContentToken extends FOGBase
                 $io
             );
         if (null === $offer || null === $body) {
-            self::_store($Task, '', $io);
+            self::storeTaskHash($Task, 'readTokenHash', '', $io);
             return $none;
         }
         // A new hostinfo call replaces the token; FOS must call hostinfo.php
         // once per boot.
         $token = bin2hex(random_bytes(32));
-        if (!self::_store($Task, hash('sha256', $token), $io)) {
-            self::_store($Task, '', $io);
+        $hash = hash('sha256', $token);
+        if (!self::storeTaskHash($Task, 'readTokenHash', $hash, $io)) {
+            self::storeTaskHash($Task, 'readTokenHash', '', $io);
             return $none;
         }
         return [
@@ -246,19 +257,33 @@ class ContentToken extends FOGBase
         if (count($verified) < 1) {
             return null;
         }
+        $connection = self::nodeConnection($StorageNode, $ip, $io);
+        if (null === $connection) {
+            return null;
+        }
+        return $connection + [
+            'imageID' => $imageID,
+            'generation' => $generation,
+        ];
+    }
+    /**
+     * The content URL and its public key pin for an eligible storage node.
+     *
+     * @param object $StorageNode the node
+     * @param string $ip          the trimmed node address
+     * @param array  $io          the isLocal and livePin seams
+     *
+     * @return array|null url and pin, or null when the pin is unusable
+     *
+     * @internal
+     */
+    public static function nodeConnection($StorageNode, string $ip, array $io): ?array
+    {
         $url = self::urlFor($ip, (string)$StorageNode->get('webroot'));
         $pin = $io['isLocal']($ip)
             ? (string)$io['livePin']($url)
             : (string)$StorageNode->get('tlsPin');
-        if (!FosTlsPin::isPin($pin)) {
-            return null;
-        }
-        return [
-            'url' => $url,
-            'pin' => $pin,
-            'imageID' => $imageID,
-            'generation' => $generation,
-        ];
+        return FosTlsPin::isPin($pin) ? ['url' => $url, 'pin' => $pin] : null;
     }
     /**
      * The content URL of a node.
@@ -311,29 +336,42 @@ class ContentToken extends FOGBase
         );
     }
     /**
-     * Save the task's read token hash, and keep the object in step.
+     * Save a read, report or upload hash and keep the task object in step.
      *
      * A narrow UPDATE, not a Task::save(): hostinfo.php runs while the task
-     * checks in, and a full save would write back every stale field.
+     * checks in, and a full save would write back every stale field. Task
+     * lists readTokenHash, reportTokenHash and uploadTokenHash in
+     * $databaseFieldsInsertOnly, so no other save() writes them.
      *
-     * @param object $Task the task
-     * @param string $hash the sha256, or ''
-     * @param array  $io   the seams
+     * @param object $Task  the task
+     * @param string $field the task field, one of the keys in HASH_COLUMNS
+     * @param string $hash  the sha256, or '' to clear
+     * @param array  $io    the exec seam
      *
-     * @return bool whether the row holds $hash
+     * @return bool whether the hash was saved or the clear was skipped
+     *
+     * @internal
      */
-    private static function _store($Task, string $hash, array $io): bool
+    public static function storeTaskHash($Task, string $field, string $hash, array $io): bool
     {
-        if ('' === $hash && '' === (string)$Task->get('readTokenHash')) {
+        $column = self::HASH_COLUMNS[$field] ?? null;
+        if (null === $column) {
+            return false;
+        }
+        // Upload must clear the database even if this task object has no hash:
+        // the saved hash determines where TaskQueue looks for the capture.
+        if ('' === $hash
+            && 'uploadTokenHash' !== $field
+            && '' === (string)$Task->get($field)
+        ) {
             return true;
         }
         $ok = $io['exec'](
-            'UPDATE `tasks` SET `taskReadTokenHash` = :hash '
-            . 'WHERE `taskID` = :id',
+            'UPDATE `tasks` SET `' . $column . '` = :hash WHERE `taskID` = :id',
             [':hash' => $hash, ':id' => (int)$Task->get('id')]
         );
         if ($ok) {
-            $Task->set('readTokenHash', $hash);
+            $Task->set($field, $hash);
         }
         return $ok;
     }

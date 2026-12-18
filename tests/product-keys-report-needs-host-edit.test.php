@@ -133,4 +133,4 @@ $failed = count(array_filter($results, static function ($r) {
     return !$r;
 }));
 printf("\n%d check(s), %d failed\n", count($results), $failed);
-exit($failed > 0 ? 1 : 0);
+FogTestHarness::verdict($failed > 0 ? 1 : 0);

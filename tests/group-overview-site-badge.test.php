@@ -29,7 +29,6 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('group-overview-site-badge');
 $db = FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /** The fixture the responder reads. */
 // A stdClass, so the analyzer reads each property as mixed: the child
@@ -128,9 +127,14 @@ if ('overview' === ($argv[1] ?? '')) {
     $p = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
     $p->setAccessible(true);
     $p->setValue($page, $group);
+    // getOverview() ends this child with its own exit; that is the child's
+    // expected end, not a test verdict.
+    FogTestHarness::markVerdict();
     $page->getOverview();
     exit(0);
 }
+
+$t = new FogChecks();
 
 /**
  * Runs the real getOverview() in a child and decodes its JSON.

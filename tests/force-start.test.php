@@ -150,13 +150,15 @@ if ('drive' === ($argv[1] ?? '')) {
                 . "\nEVENTS=" . implode(',', $events) . "\n";
         }
     );
+    // The handler ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new TaskManagement();
     if (!empty($case['get'])) {
         $page->forcestart();
     } else {
         $page->forcestartPost();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();

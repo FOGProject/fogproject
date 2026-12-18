@@ -261,7 +261,7 @@ function cancelChild($case)
 foreach ($argv as $arg) {
     if (0 === strpos($arg, '--case=')) {
         runCancelChild(substr($arg, 7));
-        exit(0);
+        FogTestHarness::verdict(0);
     }
 }
 

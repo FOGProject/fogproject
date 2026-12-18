@@ -202,8 +202,7 @@ if (false === rdCgiBinary()) {
         fwrite(STDERR, "FAIL: no php-cgi binary in CI; the endpoints cannot be driven\n");
         exit(1);
     }
-    echo "SKIP: no php-cgi binary; the endpoints cannot be driven\n";
-    exit(0);
+    $t->skip("no php-cgi binary; the endpoints cannot be driven");
 }
 
 // Purge: an id that is not in the bin did nothing, so it is a 400.

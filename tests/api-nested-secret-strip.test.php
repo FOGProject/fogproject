@@ -528,8 +528,8 @@ if ($failures) {
         STDERR,
         "FAIL: api nested secret strip\n" . implode("\n", $failures) . "\n"
     );
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 echo "PASS: api nested secret strip (33 checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

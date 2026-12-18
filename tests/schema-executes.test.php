@@ -338,7 +338,7 @@ try {
         "SKIP  %s may not CREATE DATABASE; schema execution not checked\n",
         false === $user ? 'root' : $user
     );
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -530,7 +530,7 @@ if ($problems) {
         . "  More than one collation means a varchar join across the split will\n"
         . "  raise \"Illegal mix of collations\". See GH-1152.\n"
     );
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 printf("ok  schema executes on %s\n", $server);
@@ -538,4 +538,4 @@ foreach ($report as $line) {
     echo $line . "\n";
 }
 printf("    %d closure step(s) skipped (data migrations, no DDL)\n", $closures);
-exit(0);
+FogTestHarness::verdict(0);

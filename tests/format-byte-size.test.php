@@ -77,4 +77,4 @@ foreach ($checks as list($in, $want, $why)) {
 }
 
 printf("\n%d passed, %d failed\n", count($checks) - $failed, $failed);
-exit($failed ? 1 : 0);
+FogTestHarness::verdict($failed ? 1 : 0);
