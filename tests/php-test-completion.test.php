@@ -11,6 +11,27 @@ if (isset($argv[1])) {
             echo "first cleanup ran\n";
         }
     );
+    // A test that boots the harness and never builds FogChecks ends with
+    // FogTestHarness::verdict().
+    if (0 === strpos($argv[1], 'boot-')) {
+        FogTestHarness::boot('test-completion');
+        register_shutdown_function(
+            static function (): void {
+                echo "second cleanup ran\n";
+            }
+        );
+        echo 'temp: ' . dirname(FOG_CACHE_DIR) . "\n";
+        switch ($argv[1]) {
+            case 'boot-pass':
+                FogTestHarness::verdict(0);
+            case 'boot-fail':
+                FogTestHarness::verdict(1);
+            case 'boot-exit-zero':
+                exit(0);
+            case 'boot-fall-through':
+                return;
+        }
+    }
     $checks = new FogChecks();
     register_shutdown_function(
         static function (): void {
@@ -55,6 +76,7 @@ if (isset($argv[1])) {
 
 $checks = new FogChecks();
 $premature = 'FAIL: ' . basename(__FILE__) . ' exited before FogChecks::finish()';
+$bootPremature = 'FAIL: ' . basename(__FILE__) . ' exited before FogTestHarness::verdict()';
 $cases = [
     'pass' => [0, 'ok  1 checks passed'],
     'assertion' => [1, 'failed assertion'],
@@ -67,6 +89,10 @@ $cases = [
     'fatal' => [null, $premature, 'fogCompletionFatal()'],
     'cleanup' => [1, $premature],
     'fall-through' => [1, $premature],
+    'boot-pass' => [0, 'temp: '],
+    'boot-fail' => [1, 'temp: '],
+    'boot-exit-zero' => [1, $bootPremature],
+    'boot-fall-through' => [1, $bootPremature],
 ];
 foreach ($cases as $case => $expected) {
     [$status, $message] = $expected;
@@ -98,7 +124,7 @@ foreach ($cases as $case => $expected) {
     }
     $checks->check("$case: first cleanup ran", false !== strpos($output, 'first cleanup ran'));
     $checks->check("$case: second cleanup ran", false !== strpos($output, 'second cleanup ran'));
-    if ('cleanup' === $case) {
+    if ('cleanup' === $case || 0 === strpos($case, 'boot-')) {
         $checks->check(
             "$case: harness removed its temp directory",
             1 === preg_match('/^temp: (.+)$/m', $output, $match) && !is_dir($match[1])

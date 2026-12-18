@@ -140,12 +140,12 @@ $now = implode("\n", $lines) . "\n";
 if ($update) {
     file_put_contents($fixture, $now);
     echo 'updated ' . $fixture . ' (' . count($lines) . " entries)\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 if (!is_file($fixture)) {
     fwrite(STDERR, "FAIL: no fixture at $fixture. Run with --update.\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 $was = (string)file_get_contents($fixture);
@@ -157,7 +157,7 @@ if ($was === $now) {
             },
             $lines
         ))) . " classes\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $oldLines = explode("\n", trim($was, "\n"));
@@ -178,4 +178,4 @@ fwrite(
     . count($oldLines) . ' expected, ' . count($newLines) . " found).\n"
     . "If that was intended, re-run with --update and commit the fixture.\n"
 );
-exit(1);
+FogTestHarness::verdict(1);

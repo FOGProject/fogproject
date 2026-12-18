@@ -33,7 +33,7 @@ foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
 }
 if (null !== $childCase) {
     runChild($childCase);
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -136,6 +136,8 @@ function runChild($case)
         }));
         fwrite(STDERR, 'SQL:' . json_encode($reads) . "\n");
     });
+    // The endpoint ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new \FOG\Pages\SyncPathManagement();
     if ('list' === $request) {
         FogTestHarness::setStatic('FOGBase', 'ajax', true);

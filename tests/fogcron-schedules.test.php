@@ -46,7 +46,7 @@ if (isset($argv[1]) && '--parse' === $argv[1]) {
     } catch (\Throwable $e) {
         echo 'THREW ' . get_class($e) . "\n";
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();

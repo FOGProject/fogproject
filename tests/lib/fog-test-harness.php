@@ -520,6 +520,81 @@ class FogTestHarness
     /** @var string */
     private static $_tmp = '';
 
+    /** @var bool whether this test process reached its verdict */
+    private static $_finished = false;
+
+    /** @var int|false|null PID owning the shutdown check */
+    private static $_pid = null;
+
+    /** @var string the call that ends the test, named in the failure */
+    private static $_verdictCall = 'FogTestHarness::verdict()';
+
+    /**
+     * Require an explicit verdict from this test process. FogTestHarness::boot()
+     * and FogChecks share this one check, so a test that uses both is
+     * reported once.
+     *
+     * @param string $verdictCall the call that ends the test
+     * @param bool   $override    whether this caller names the verdict call
+     *
+     * @return void
+     */
+    public static function armVerdictCheck(string $verdictCall, bool $override): void
+    {
+        if ('cli' !== PHP_SAPI) {
+            return;
+        }
+        if ($override) {
+            self::$_verdictCall = $verdictCall;
+        }
+        $pid = getmypid();
+        if (self::$_pid === $pid) {
+            return;
+        }
+        self::$_pid = $pid;
+        self::$_finished = false;
+        $name = basename($_SERVER['SCRIPT_FILENAME'] ?? 'PHP test');
+        register_shutdown_function(
+            static function () use ($pid, $name): void {
+                // A forked worker inherits callbacks, but owns its exit status.
+                if ($pid !== getmypid() || self::$_finished) {
+                    return;
+                }
+                // Exiting from a shutdown callback cancels callbacks still
+                // in the queue. Enqueue the verdict after test cleanups.
+                register_shutdown_function(
+                    static function () use ($name): void {
+                        fwrite(STDERR, "\nFAIL: $name exited before " . self::$_verdictCall . "\n");
+                        exit(1);
+                    }
+                );
+            }
+        );
+    }
+
+    /**
+     * Record that the test reached its verdict.
+     *
+     * @return void
+     */
+    public static function markVerdict(): void
+    {
+        self::$_finished = true;
+    }
+
+    /**
+     * End a test that does not use FogChecks: mark the verdict and exit.
+     *
+     * @param int $code 0 for a pass or a skip, 1 for a failure
+     *
+     * @return never It exits, so code after a call is unreachable.
+     */
+    public static function verdict(int $code = 0): void
+    {
+        self::$_finished = true;
+        exit($code);
+    }
+
     /**
      * Fail in CI when php-cgi is missing. run-all.sh reports any exit 0 as
      * ok and hides the output, so a SKIP would pass unseen. CI has php-cgi.
@@ -606,6 +681,7 @@ class FogTestHarness
             @mkdir(self::$_tmp . '/' . $dir, 0700, true);
         }
         register_shutdown_function([__CLASS__, 'cleanup']);
+        self::armVerdictCheck('FogTestHarness::verdict()', false);
 
         if (!defined('FOG_CACHE_DIR')) {
             define('FOG_CACHE_DIR', self::$_tmp . '/cache');
@@ -781,12 +857,6 @@ class FogTestHarness
  */
 class FogChecks
 {
-    /** @var bool whether this test process reached its verdict */
-    private static $finished = false;
-
-    /** @var int|false|null PID owning the shutdown check */
-    private static $pid = null;
-
     /** @var array */
     public $failures = [];
 
@@ -798,32 +868,8 @@ class FogChecks
      */
     public function __construct()
     {
-        if ('cli' !== PHP_SAPI) {
-            return;
-        }
-        $pid = getmypid();
-        if (self::$pid === $pid) {
-            return;
-        }
-        self::$pid = $pid;
-        self::$finished = false;
-        $name = basename($_SERVER['SCRIPT_FILENAME'] ?? 'PHP test');
-        register_shutdown_function(
-            static function () use ($pid, $name): void {
-                // A forked worker inherits callbacks, but owns its exit status.
-                if ($pid !== getmypid() || self::$finished) {
-                    return;
-                }
-                // Exiting from a shutdown callback cancels callbacks still
-                // in the queue. Enqueue the verdict after test cleanups.
-                register_shutdown_function(
-                    static function () use ($name): void {
-                        fwrite(STDERR, "\nFAIL: $name exited before FogChecks::finish()\n");
-                        exit(1);
-                    }
-                );
-            }
-        );
+        // One check serves boot() and this class: finish() and skip() mark it.
+        FogTestHarness::armVerdictCheck('FogChecks::finish()', true);
     }
 
     /**
@@ -839,7 +885,7 @@ class FogChecks
             $this->finish();
         }
         echo "SKIP: $reason\n";
-        self::$finished = true;
+        FogTestHarness::markVerdict();
         exit(0);
     }
 
@@ -875,11 +921,11 @@ class FogChecks
             foreach ($this->failures as $f) {
                 fwrite(STDERR, "  - $f\n");
             }
-            self::$finished = true;
+            FogTestHarness::markVerdict();
             exit(1);
         }
         echo 'ok  ' . $this->count . ' checks passed' . $suffix . "\n";
-        self::$finished = true;
+        FogTestHarness::markVerdict();
         exit(0);
     }
 }

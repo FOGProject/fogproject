@@ -45,7 +45,7 @@ foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
 }
 if (null !== $childCase) {
     apiSwitchRunChild($childCase);
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -100,6 +100,8 @@ function apiSwitchRunChild($case)
                 . str_replace("\n", ' ', $body) . "\n";
         }
     );
+    // Route ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     new Route();
 }
 

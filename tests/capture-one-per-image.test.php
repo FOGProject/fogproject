@@ -309,7 +309,7 @@ $GLOBALS['hostBusy'] = false;
 $GLOBALS['reported'] = true;
 if ($fails) {
     fwrite(STDERR, "FAIL: capture one per image\n  - " . implode("\n  - ", $fails) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  capture one per image ($checks checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

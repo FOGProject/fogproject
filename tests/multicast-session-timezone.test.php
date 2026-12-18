@@ -72,7 +72,11 @@ if (isset($argv[1])) {
             'pollNote' => $session['starttimeNote'] ?? ''
         ]);
     });
+    // The endpoint ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->getMulticastSessionClients();
+    // Never reached while the endpoint exits; stops a fall-through into the parent.
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();

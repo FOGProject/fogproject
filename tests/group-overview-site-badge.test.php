@@ -127,6 +127,9 @@ if ('overview' === ($argv[1] ?? '')) {
     $p = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
     $p->setAccessible(true);
     $p->setValue($page, $group);
+    // getOverview() ends this child with its own exit; that is the child's
+    // expected end, not a test verdict.
+    FogTestHarness::markVerdict();
     $page->getOverview();
     exit(0);
 }

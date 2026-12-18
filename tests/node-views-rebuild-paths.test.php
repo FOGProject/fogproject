@@ -105,7 +105,7 @@ if (count($fails) > 0) {
     foreach ($fails as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "ok: the views are rebuilt after every schema change, and a failed rebuild fails the deploy\n";
-exit(0);
+FogTestHarness::verdict(0);

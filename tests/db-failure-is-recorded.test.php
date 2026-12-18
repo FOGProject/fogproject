@@ -507,9 +507,9 @@ if (count($failures)) {
     foreach ($failures as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 echo "ok  rejected reads and writes are reported and recorded with no user "
     . "signed in\n";
-exit(0);
+FogTestHarness::verdict(0);

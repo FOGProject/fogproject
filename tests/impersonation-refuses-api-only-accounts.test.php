@@ -285,8 +285,8 @@ if (count($fails)) {
     foreach ($fails as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 fwrite(STDOUT, "PASS ($checks checks)\n");
-exit(0);
+FogTestHarness::verdict(0);
