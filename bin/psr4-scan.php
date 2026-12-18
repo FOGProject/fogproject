@@ -432,6 +432,14 @@ const TABLE = [
     // board's boot request can be answered, same subsystem as UbootBootMenu.
     'UbootTftpSync' => 'Boot',
     'Registration' => 'Boot',
+    // Extends FOGBase directly, like Registration. Boot: it is the PXE
+    // Replace Existing Host endpoint (#3049) and queues its deploy through
+    // Registration::queueDeploy().
+    'HostReplace' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Auth: it is the
+    // per-IP login lockout that service/checkcredentials.php and
+    // service/replacehost.php share (#3049).
+    'LoginRateLimit' => 'Auth',
     'WakeOnLan' => 'Boot',
     // Boot, not Util, for the same reason WakeOnLan is: it is the vocabulary
     // of what iPXE reports on a boot, and its only writers are the boot menu

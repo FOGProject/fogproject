@@ -167,7 +167,7 @@ class Registration extends FOGBase
         $mode = strtolower(
             trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
         );
-        $smbios = $this->_smbiosFromRequest();
+        $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
         if (in_array($mode, SmbiosIdentity::MODES, true)
             && strlen(implode('', $smbios))
@@ -228,9 +228,12 @@ class Registration extends FOGBase
      * compare. An older FOS sends only the UUID, and a value that is not
      * base64 at all is kept as sent; SmbiosIdentity drops what is empty.
      *
+     * Public and static so the replace-host endpoint (#3049) reads the same
+     * fields the same way.
+     *
      * @return array field => canonicalized value, every field present
      */
-    private function _smbiosFromRequest()
+    public static function smbiosFromRequest()
     {
         $smbios = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
@@ -714,17 +717,33 @@ class Registration extends FOGBase
                 );
             }
         }
-        if (!self::$Host->get('token')) {
-            self::$Host->getManager()->update(
-                ['id' => self::$Host->get('id')],
+        // Quick registration has no account, so the task's creator is the
+        // server itself -- the machine actor, not the `fog` admin account.
+        $username = ($username ?: Audit::MACHINE_ACTOR);
+        self::queueDeploy(self::$Host, $username);
+    }
+    /**
+     * Queue the deploy task of a host that was just registered or replaced.
+     *
+     * Not a trust check: it authorizes nothing. The caller has already
+     * proved the login and the Deploy task type permission.
+     *
+     * @param Host   $Host     the host to image
+     * @param string $username the task's creator
+     *
+     * @throws \Exception always; the message is the outcome
+     * @return void
+     */
+    public static function queueDeploy(Host $Host, $username)
+    {
+        if (!$Host->get('token')) {
+            $Host->getManager()->update(
+                ['id' => $Host->get('id')],
                 '',
                 ['token' => self::createSecToken()]
             );
         }
-        // Quick registration has no account, so the task's creator is the
-        // server itself -- the machine actor, not the `fog` admin account.
-        $username = ($username ?: Audit::MACHINE_ACTOR);
-        $Image = self::$Host->getImage();
+        $Image = $Host->getImage();
         if (!$Image->isValid()) {
             throw new \Exception(
                 _('Done, without imaging! No image assigned.')
@@ -752,7 +771,7 @@ class Registration extends FOGBase
                 )
             );
         }
-        $task = self::$Host->createImagePackage(
+        $task = $Host->createImagePackage(
             $tasktype,
             'AutoRegTask',
             false,
