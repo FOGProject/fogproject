@@ -97,7 +97,7 @@ $status = static function ($label, $wanted, array $response) use ($t) {
 };
 
 $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (10,'test-target')");
-$pdo->exec("INSERT INTO groups (groupID,groupName) VALUES (20,'test-group')");
+$pdo->exec("INSERT INTO `groups` (`groupID`,`groupName`) VALUES (20,'test-group')");
 $pdo->exec("INSERT INTO bundles (bID,bName) VALUES (30,'test-bundle')");
 $pdo->exec("INSERT INTO printers (pID,pAlias,pDesc,pPort,pDefFile,pModel,pConfig,pConfigFile,pIP,pURI)"
     . " VALUES (101,'Test printer','d','PORT','driver.inf','M','TCP/IP','private.ini','192.0.2.5','ipp://example.test/print')");
@@ -113,7 +113,7 @@ foreach ([
     ['groupPrinterAssoc', 'gpaPrinterID', 'printers', 'pID'],
     ['bundleItems', 'biBundleID', 'bundles', 'bID']
 ] as list($table, $key, $parent, $id)) {
-    $pdo->exec("ALTER TABLE $table ADD FOREIGN KEY ($key) REFERENCES $parent ($id) ON DELETE CASCADE");
+    $pdo->exec("ALTER TABLE `$table` ADD FOREIGN KEY (`$key`) REFERENCES `$parent` (`$id`) ON DELETE CASCADE");
 }
 $queries = [
     'SELECT * FROM printers WHERE pID=101',
