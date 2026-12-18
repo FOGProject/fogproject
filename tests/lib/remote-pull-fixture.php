@@ -48,6 +48,8 @@ class RpfWorld
     public $exports = [];
     /** @var string[] export classes the token may not read: the source answers 403 */
     public $exportDenied = [];
+    /** @var bool whether the source's host export times out */
+    public $hostExportTimesOut = false;
     /** @var bool the source is older than slice 3c: it ignores ?group= */
     public $ignoreGroupFilter = false;
     /** @var int the list's HTTP status */

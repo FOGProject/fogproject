@@ -1335,7 +1335,7 @@ class RemoteServerManagement extends FOGPage
             $relink = function (array $row, array $set) {
                 $links = self::parseAssociationCell((string)($row['associations'] ?? ''));
                 $cell = [];
-                foreach ($set + $links as $label => $values) {
+                foreach (array_filter($set + $links) as $label => $values) {
                     $cell[] = $label . ':' . implode('|', array_map([self::class, 'escapeAssociationValue'], $values));
                 }
                 $row['associations'] = implode(';', $cell);
@@ -1345,9 +1345,10 @@ class RemoteServerManagement extends FOGPage
             foreach ($hosts as $i => $host) {
                 $hosts[$i] = $relink($host, ['groups' => [$name]] + $siteSet);
             }
-            if ([] !== $siteSet) {
-                $groups[0] = $relink($groups[0], $siteSet);
-            }
+            // Membership comes from the hosts that import successfully.
+            // A group export's host names can otherwise attach a local host
+            // that the host import then refuses as a duplicate.
+            $groups[0] = $relink($groups[0], ['hosts' => []] + $siteSet);
             // Both imports or neither: a refused host import (a site rule)
             // must not leave the group behind.
             $messages = self::$DB->transaction(
