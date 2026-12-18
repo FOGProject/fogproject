@@ -7799,6 +7799,9 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "Jeśli serwowany certyfikat nie zawiera nazwy odpowiedniej dla adresu netboot, instalacja ZATRZYMA SIĘ i wypisze dostępne nazwy zamiast zapisywać niedziałający default.ipxe. Wystaw certyfikat dla wymaganej nazwy albo przełącz z powrotem na HTTP."
 
+msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr "Jeśli szukasz ustawień konkretnego komputera"
 
@@ -17226,6 +17229,10 @@ msgstr "Wymagana nazwa grupy!"
 msgid "The grid key."
 msgstr "Klucz tabeli."
 
+#, fuzzy, php-format
+msgid "The groups on the source could not be counted: %s"
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 #, fuzzy
 msgid "The hardware model does not exist."
 msgstr "Obraz nie istnieje."
@@ -18656,6 +18663,16 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, php-format
+msgid "The token sees %d group on the source for Pull group."
+msgid_plural "The token sees %d groups on the source for Pull group."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+msgid "The token sees no groups on the source, so Pull group has nothing to offer."
+msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
 msgstr ""
