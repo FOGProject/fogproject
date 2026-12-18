@@ -7869,6 +7869,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "imagens"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "imagens"
+
+#, fuzzy
 msgid "History"
 msgstr "História de login"
 

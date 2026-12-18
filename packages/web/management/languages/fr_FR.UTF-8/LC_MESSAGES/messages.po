@@ -7321,6 +7321,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Utilisateur inexistant."
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Utilisateur inexistant."
+
+#, fuzzy
 msgid "History"
 msgstr "Historique des exécutions"
 

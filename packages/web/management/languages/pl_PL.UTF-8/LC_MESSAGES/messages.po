@@ -7302,6 +7302,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
 msgid "History"
 msgstr "Historia uruchomień"
 
