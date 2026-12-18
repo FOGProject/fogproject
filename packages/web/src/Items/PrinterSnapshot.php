@@ -77,6 +77,47 @@ class PrinterSnapshot extends FOGBase
     }
 
     /**
+     * Throws when a link of the printer reaches a host, group or bundle the
+     * caller may not change. The check capture() makes, without its locks,
+     * so a refused delete is known before any listener runs.
+     *
+     * @param int $id the printer ID
+     *
+     * @throws \Exception code 403 for a link outside the caller's sites
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope($id)
+    {
+        foreach (self::LINKS as $table => $definition) {
+            $fields = $definition['fields'];
+            $predicate = '`' . $fields[0] . '` = :id';
+            $bind = [':id' => (int)$id];
+            if ('bundleItems' === $table) {
+                $predicate .= ' AND `biType` = :type';
+                $bind[':type'] = BundleItem::TYPE_PRINTER;
+            }
+            $rows = self::_rows(
+                'SELECT `' . $fields[1] . '` FROM `' . $table . '` WHERE ' . $predicate,
+                $bind
+            );
+            foreach ($rows as $link) {
+                self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
+            }
+        }
+    }
+
+    /**
+     * The report of a restore that skipped nothing.
+     *
+     * @return array skipped: [], defaultOff: []
+     */
+    public static function emptyReport()
+    {
+        return ['skipped' => [], 'defaultOff' => []];
+    }
+
+    /**
      * Restores the printer and every assignment that can still be restored.
      *
      * A host, group or bundle that is gone, or outside the caller's sites,
@@ -125,7 +166,7 @@ class PrinterSnapshot extends FOGBase
         }
 
         self::_insert('printers', self::_pick($row, self::FIELDS));
-        $report = ['skipped' => [], 'defaultOff' => []];
+        $report = self::emptyReport();
         foreach ($links as $table => $rows) {
             foreach ($rows as $link) {
                 self::_restoreLink($table, self::LINKS[$table], $link, $report);
@@ -216,8 +257,14 @@ class PrinterSnapshot extends FOGBase
     /**
      * Whether the caller may change the linked host, group or bundle.
      *
+     * Only a scope refusal (code 403) means "no". A database error
+     * propagates, so the restore rolls back and a failed check is never
+     * reported as an owner outside the caller's sites.
+     *
      * @param string $node the owner node
      * @param int    $id   the owner ID
+     *
+     * @throws \Exception anything but a scope refusal
      *
      * @return bool
      */
@@ -226,6 +273,9 @@ class PrinterSnapshot extends FOGBase
         try {
             self::_assertOwnerScope($node, $id);
         } catch (\Exception $e) {
+            if ($e instanceof \PDOException || 403 !== (int)$e->getCode()) {
+                throw $e;
+            }
             return false;
         }
         return true;

@@ -30,6 +30,17 @@ if ('1' === getenv('SNAP_CHILD')) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     $_SESSION['_csrf_token'] = 'test-token';
 
+    if ('' !== (string)getenv('BIN_SCOPE_ERROR')) {
+        // A scope check that fails for a reason other than a refusal: a
+        // database error on the group read, thrown as PDO would.
+        $manager = new \ReflectionProperty(FOGBase::class, 'HookManager');
+        $manager->setAccessible(true);
+        $manager->getValue()->register('OBJECT_SCOPE_CHECK', static function ($args) {
+            if ('group' === $args['node']) {
+                throw new \PDOException('synthetic scope read failure');
+            }
+        });
+    }
     $action = (string)getenv('BIN_PAGE');
     if ('perm' === $action) {
         echo Authorization::resolvePagePermission('recyclebin', (string)getenv('BIN_SUB'), true);
@@ -60,6 +71,13 @@ if ('1' === getenv('SNAP_CHILD')) {
                 );
                 if ('throw' === $hook) {
                     throw new \RuntimeException('synthetic listener failure');
+                }
+                if ('concurrent' === $hook) {
+                    // A plugin cascade addition, and a concurrent delete
+                    // that takes one of the fired printers first.
+                    $args['removeItems']['groupassociation'] = ['hostID' => [11]];
+                    global $DB;
+                    $DB->query('DELETE FROM `printers` WHERE `pID` = 602');
                 }
             });
         }
@@ -347,4 +365,91 @@ $page('delete', '', ['BIN_PRINTER' => '501']);
 $pdo->exec('DROP TRIGGER fail_delete2');
 $t->check('a failed printer delete writes a failed-to-destroy History row',
     1 <= $count("SELECT COUNT(*) FROM history WHERE hSubjectType='printer' AND hSubjectID=501 AND hText LIKE '%has failed to destroy%'"));
+$t->check('the failed row has the sentence FOGController writes, with the name',
+    1 <= $count("SELECT COUNT(*) FROM history WHERE hSubjectID=501 AND hText LIKE '%Printer ID: 501 Name: Failing printer has failed to destroy.%'"));
+
+// A group link: gone, in the default slot taken by another printer, and out
+// of the caller's sites.
+$pdo->exec("INSERT INTO `groups` (`groupID`,`groupName`) VALUES (21,'gone-group'),(22,'default-group'),(23,'other-site-group')");
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (601,'Group printer'),(603,'Group default taker')");
+$pdo->exec("INSERT INTO groupPrinterAssoc (gpaGroupID,gpaPrinterID,gpaIsDefault) VALUES (21,601,0),(22,601,1),(23,601,0)");
+$status('delete the printer linked to groups', 200, $api('DELETE', '/fog/printer/601'));
+$pdo->exec('DELETE FROM `groups` WHERE groupID=21');
+$pdo->exec("INSERT INTO groupPrinterAssoc (gpaGroupID,gpaPrinterID,gpaIsDefault) VALUES (22,603,1)");
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Granting site'),(20,'Other site')");
+$pdo->exec("INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)");
+$pdo->exec("INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (10,22),(20,23)");
+$r = $page('restore', 'remitems[]=' . $binID(601), ['BIN_GRANTS' => 'printer.create']);
+$body = json_decode($r['body'], true) ?: [];
+$groupLinks = $fetch('SELECT gpaGroupID,gpaIsDefault FROM groupPrinterAssoc WHERE gpaPrinterID=601');
+$t->check('a group restore skips the gone group and the out-of-scope group and restores the default off (' . $r['status'] . ')',
+    200 === $r['status'] && 1 === count($groupLinks) && 22 === (int)$groupLinks[0]['gpaGroupID']
+    && 0 === (int)$groupLinks[0]['gpaIsDefault']
+    && 2 === count($body['skipped'] ?? []) && 1 === count($body['defaultOff'] ?? [])
+    && false !== strpos(implode(' ', $body['skipped']), '#21') && false !== strpos(implode(' ', $body['skipped']), '#23')
+    && false !== strpos($body['defaultOff'][0], 'default-group')
+    && 'Restore notes' === ($body['title'] ?? ''));
+$pdo->exec('DELETE FROM siteGroupMembers');
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM sites');
+
+// A bundle that already holds the printer: skipped, and no second row.
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (611,'Bundle printer')");
+$pdo->exec("INSERT INTO bundleItems (biBundleID,biType,biItemID,biSequence) VALUES (30,'printer',611,9)");
+$status('delete the printer held by a bundle', 200, $api('DELETE', '/fog/printer/611'));
+$pdo->exec("INSERT INTO bundleItems (biBundleID,biType,biItemID,biSequence) VALUES (30,'printer',611,12)");
+$r = $page('restore', 'remitems[]=' . $binID(611));
+$body = json_decode($r['body'], true) ?: [];
+$t->check('a bundle that already holds the printer is skipped, with no second row (' . $r['status'] . ')',
+    200 === $r['status'] && 1 === $count("SELECT COUNT(*) FROM bundleItems WHERE biType='printer' AND biItemID=611")
+    && 1 === count($body['skipped'] ?? []) && false !== strpos($body['skipped'][0], '#30'));
+
+// remitems that name more than one row, or a scalar, resolve to a grant nobody holds.
+$t->check('several remitems resolve to the denied grant',
+    'unmapped.recyclebin' === $page('perm', 'remitems[]=' . $rowID(301) . '&remitems[]=' . $rowID(302), ['BIN_SUB' => 'recyclebinrestore'])['body']);
+$t->check('a scalar remitems resolves to the denied grant',
+    'unmapped.recyclebin' === $page('perm', 'remitems=' . $rowID(301), ['BIN_SUB' => 'recyclebinpurge'])['body']);
+
+// A delete that is refused fires no DELETEMASS_API listener.
+$probe = tempnam(sys_get_temp_dir(), 'binprobe');
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (621,'Refused printer')");
+$pdo->exec("INSERT INTO printerAssoc (paHostID,paPrinterID,paIsDefault) VALUES (14,621,0)");
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Granting site'),(20,'Other site')");
+$pdo->exec("INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)");
+$pdo->exec("INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (20,14)");
+$r = $page('delete', '', ['BIN_PRINTER' => '621', 'BIN_GRANTS' => 'printer.delete,printer.view',
+    'BIN_HOOK' => 'probe', 'BIN_PROBE' => $probe]);
+$t->check('a scope-refused delete fires no DELETEMASS_API listener (' . $r['status'] . ')',
+    403 === $r['status'] && 0 === filesize($probe) && 1 === $count('SELECT COUNT(*) FROM printers WHERE pID=621'));
+unlink($probe);
+$pdo->exec('DELETE FROM siteHostMembers');
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM sites');
+
+// A concurrent delete takes one fired printer: the listener's additions stay.
+$probe = tempnam(sys_get_temp_dir(), 'binprobe');
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (601000,'Race A'),(602,'Race B')");
+$pdo->exec("UPDATE printers SET pID=601001 WHERE pID=601000");
+$pdo->exec("INSERT INTO `groups` (`groupID`,`groupName`) VALUES (26,'member-group')");
+$pdo->exec("INSERT INTO groupMembers (gmGroupID,gmHostID) VALUES (26,11)");
+$r = $page('mass', 'remitems[]=601001&remitems[]=602', ['BIN_HOOK' => 'concurrent', 'BIN_PROBE' => $probe]);
+$t->check('locked printers inside the fired set keep the listener additions (' . $r['status'] . ')',
+    200 === $r['status'] && 0 === $count('SELECT COUNT(*) FROM printers WHERE pID IN (601001,602)')
+    && $binID(601001) > 0 && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=11'));
+unlink($probe);
+
+// A database error in the scope check is not a skipped owner: it rolls back.
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (631,'Scope error printer')");
+$pdo->exec("INSERT INTO `groups` (`groupID`,`groupName`) VALUES (27,'in-site-group')");
+$pdo->exec("INSERT INTO groupPrinterAssoc (gpaGroupID,gpaPrinterID,gpaIsDefault) VALUES (27,631,0)");
+$status('delete the printer for the scope error', 200, $api('DELETE', '/fog/printer/631'));
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Granting site')");
+$pdo->exec("INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)");
+$pdo->exec("INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (10,27)");
+$r = $page('restore', 'remitems[]=' . $binID(631), ['BIN_GRANTS' => 'printer.create', 'BIN_SCOPE_ERROR' => '1']);
+$t->check('a database error in the scope check rolls the restore back (' . $r['status'] . ')',
+    $r['status'] >= 400 && 0 === $count('SELECT COUNT(*) FROM printers WHERE pID=631') && $binID(631) > 0);
+$pdo->exec('DELETE FROM siteGroupMembers');
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM sites');
 $t->finish();

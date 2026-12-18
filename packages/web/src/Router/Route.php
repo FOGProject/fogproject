@@ -17944,6 +17944,10 @@ class Route extends FOGBase
                 // runs no work under the row locks below.
                 $firedIDs = self::getIds($classname, $whereItems);
                 $failedPrinters = $firedIDs;
+                // A refused delete fires no hook: the same scope checks the
+                // transaction repeats under its locks run first, as a group
+                // delete's do.
+                RecycleBin::assertPrintersDeletable((array)$firedIDs);
                 $fired = self::_fireDeleteMassHook(
                     'printer',
                     $firedIDs,
@@ -17969,15 +17973,20 @@ class Route extends FOGBase
                             RecycleBin::capturePrinter($row);
                         }
                         if ($ids) {
-                            // A printer that matched after the hook fired gets the
-                            // built-in cascade only.
-                            $same = array_map('intval', $firedIDs);
+                            // The listeners' map covers every locked printer that
+                            // was in the fired set, even when a concurrent delete
+                            // took some of the fired ones. Only a printer that
+                            // matched after the hook fired gets the built-in
+                            // cascade alone.
+                            $same = array_map('intval', (array)$firedIDs);
                             $locked = array_map('intval', $ids);
-                            sort($same);
-                            sort($locked);
-                            self::_removeDependents(
-                                $same === $locked ? $fired : self::_removeItemsFor('printer', $ids)
-                            );
+                            if (array_intersect($locked, $same)) {
+                                self::_removeDependents($fired);
+                            }
+                            $late = array_values(array_diff($locked, $same));
+                            if ($late) {
+                                self::_removeDependents(self::_removeItemsFor('printer', $late));
+                            }
                         }
                         // Use the locked IDs, not the original filter again.
                         $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);

@@ -341,4 +341,27 @@ class Printer extends FOGController
         // in Route::deletemass(), which ends the request on failure.
         return Route::deletemass('printer', [$key => [$value]]) ? $this : false;
     }
+
+    /**
+     * The History sentence for a failed destroy of this printer.
+     *
+     * Route::deletemass() deletes printers without calling destroy(), so it
+     * writes the row itself. This reaches FOGController::_historyText(), the
+     * builder destroy() uses, so the two sentences cannot differ.
+     *
+     * @param string $error the failure message
+     *
+     * @return string
+     */
+    public function failedDestroyText($error)
+    {
+        $text = \Closure::bind(
+            function ($outcome, $error) {
+                return $this->_historyText($outcome, $error);
+            },
+            $this,
+            FOGController::class
+        );
+        return $text('has failed to destroy', $error);
+    }
 }

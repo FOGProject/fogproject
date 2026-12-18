@@ -179,6 +179,25 @@ class RecycleBin extends FOGBase
         return (int)self::$DB->insertId();
     }
     /**
+     * Refuses a printer delete that capturePrinter() would refuse, before
+     * the route fires DELETEMASS_API. capturePrinter() checks again under
+     * its row locks, so a printer that changes in between is still refused.
+     *
+     * @param array $ids the printer IDs the delete will fire the hook for
+     *
+     * @throws \RuntimeException code 403 when a printer or a link is out of scope
+     *
+     * @return void
+     */
+    public static function assertPrintersDeletable(array $ids)
+    {
+        foreach ($ids as $id) {
+            self::_requirePrinterScope((int)$id);
+            PrinterSnapshot::assertDeleteInScope((int)$id);
+        }
+    }
+
+    /**
      * Captures a locked printer before the route touches its dependencies.
      *
      * @param array $row the live printer, locked by the delete transaction
@@ -218,22 +237,16 @@ class RecycleBin extends FOGBase
     {
         foreach ($ids as $id) {
             try {
-                $name = (string)(self::_rows(
-                    'SELECT `pAlias` FROM `printers` WHERE `pID` = :id',
-                    [':id' => (int)$id]
-                )[0]['pAlias'] ?? '');
+                // The sentence is FOGController's own, so it cannot drift
+                // from the one every other failed destroy writes.
+                $printer = new Printer((int)$id);
                 self::logHistory(
-                    sprintf(
-                        'Printer ID: %d Name: %s has failed to destroy. Error: %s',
-                        (int)$id,
-                        $name,
-                        self::stripQueryDebug($error)
-                    ),
+                    $printer->failedDestroyText($error),
                     [
                         'type' => History::TYPE_DELETE_FAILED,
                         'subjectType' => 'printer',
                         'subjectID' => (int)$id,
-                        'subjectLabel' => $name
+                        'subjectLabel' => (string)$printer->get('name')
                     ]
                 );
             } catch (\Throwable $e) {
@@ -353,7 +366,7 @@ class RecycleBin extends FOGBase
             }
             $printerID = (int)$row['doObjectID'];
             self::_requirePrinterScope($printerID);
-            $report = ['skipped' => [], 'defaultOff' => []];
+            $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
             }

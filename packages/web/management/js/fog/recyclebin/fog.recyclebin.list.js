@@ -25,19 +25,15 @@
     return endpoints[row.node] ? endpoints[row.node](action) : null;
   }
 
-  // What a restore left out, so nothing disappears without a word.
+  // What a restore left out, so nothing disappears without a word. The
+  // server sends the title and every line already translated.
   function restoreNotes(err, data) {
     var notes = [];
     if (!err && data) {
-      if (data.skipped && data.skipped.length) {
-        notes.push('Not restored: ' + data.skipped.join('; '));
-      }
-      if (data.defaultOff && data.defaultOff.length) {
-        notes.push('Restored without the default flag: ' + data.defaultOff.join('; '));
-      }
+      notes = (data.skipped || []).concat(data.defaultOff || []);
     }
     if (notes.length) {
-      $.notify('Restore notes', notes.join('. '), 'warning');
+      $.notify(data.title || '', notes.join(' '), 'warning');
     }
     reload();
   }

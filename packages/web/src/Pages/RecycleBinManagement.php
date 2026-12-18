@@ -14,6 +14,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Items\PrinterSnapshot;
 use FOG\Items\RecycleBin;
 
 /**
@@ -199,7 +200,7 @@ class RecycleBinManagement extends FOGPage
         if (!is_array($ids) || count($ids) !== 1 || (int)reset($ids) < 1) {
             $this->_jsonExit(400, ['error' => _('Select one deleted printer.')]);
         }
-        $report = ['skipped' => [], 'defaultOff' => []];
+        $report = PrinterSnapshot::emptyReport();
         try {
             $report = RecycleBin::changePrinter((int)reset($ids), $restore);
         } catch (\Throwable $e) {
@@ -210,23 +211,46 @@ class RecycleBinManagement extends FOGPage
             self::error('Printer recycle bin: ' . self::stripQueryDebug($e->getMessage()));
             $this->_jsonExit(500, ['error' => _('The printer recycle bin operation failed.')]);
         }
-        $reasons = [
-            'missing' => _('no longer exists'),
-            'scope' => _('is outside your sites'),
-            'assigned' => _('already holds this printer')
+        // One whole sentence per type and reason: a sentence built from
+        // translated fragments cannot be translated.
+        $skippedText = [
+            'host' => [
+                'missing' => _('Host #%d was not restored: it no longer exists.'),
+                'scope' => _('Host #%d was not restored: it is outside your sites.')
+            ],
+            'group' => [
+                'missing' => _('Group #%d was not restored: it no longer exists.'),
+                'scope' => _('Group #%d was not restored: it is outside your sites.')
+            ],
+            'bundle' => [
+                'missing' => _('Bundle #%d was not restored: it no longer exists.'),
+                'scope' => _('Bundle #%d was not restored: it is outside your sites.'),
+                'assigned' => _('Bundle #%d was not restored: it already holds this printer.')
+            ]
+        ];
+        $defaultOffText = [
+            'host' => _('Host #%d (%s) was restored without the default printer flag.'),
+            'group' => _('Group #%d (%s) was restored without the default printer flag.')
         ];
         $skipped = [];
         foreach ($report['skipped'] as $item) {
-            $skipped[] = sprintf('%s #%d %s', $item['type'], $item['id'], $reasons[$item['reason']] ?? '');
+            $format = $skippedText[$item['type']][$item['reason']] ?? null;
+            if (null !== $format) {
+                $skipped[] = sprintf($format, $item['id']);
+            }
         }
         $defaultOff = [];
         foreach ($report['defaultOff'] as $item) {
-            $defaultOff[] = sprintf('%s #%d %s', $item['type'], $item['id'], $item['name']);
+            $format = $defaultOffText[$item['type']] ?? null;
+            if (null !== $format) {
+                $defaultOff[] = sprintf($format, $item['id'], $item['name']);
+            }
         }
         $this->_jsonExit(
             200,
             [
                 'msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.'),
+                'title' => _('Restore notes'),
                 'skipped' => $skipped,
                 'defaultOff' => $defaultOff
             ]
