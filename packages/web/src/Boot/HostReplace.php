@@ -107,7 +107,7 @@ class HostReplace extends FOGBase
         } catch (\DomainException $e) {
             echo self::_line($e->getMessage());
         } catch (\Throwable $e) {
-            error_log('FOG replace host: ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('FOG replace host: ' . self::shortName($e) . ': ' . $e->getMessage());
             echo '#!no Could not complete the request; nothing was changed.';
         }
     }
@@ -922,7 +922,7 @@ class HostReplace extends FOGBase
             if ($e instanceof \DomainException) {
                 throw $e;
             }
-            error_log('FOG replace host: ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('FOG replace host: ' . self::shortName($e) . ': ' . $e->getMessage());
             throw self::_refuse('#!no Replace failed; nothing was changed.');
         }
     }
