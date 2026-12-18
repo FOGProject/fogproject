@@ -17343,6 +17343,7 @@ class Route extends FOGBase
                 $findWhere = ['printerID' => $itemIDs];
                 $removeItems = [
                     'printerassociation' => $findWhere,
+                    'groupprinterassociation' => $findWhere,
                     // Its items in bundles (#2707). The type filter keeps
                     // software 5 and snapin 5 apart: biItemID has no FK.
                     'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_PRINTER]
@@ -17830,6 +17831,8 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
+        // The printers a failed archive delete was about, for its History row.
+        $failedPrinters = [];
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -17840,13 +17843,16 @@ class Route extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
+            // The archive is for top-level object deletions. A dependent
+            // cleanup joins its caller's work and does not create its own entry.
+            $archivePrinters = 'printer' === $classname && self::$_deleteDepth === 0;
             $vars = self::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
             // envelope now, and decoding it whole leaves $itemIDs holding
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
-            $itemIDs = self::getIds($classname, $whereItems);
+            $itemIDs = $archivePrinters ? [] : self::getIds($classname, $whereItems);
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -17933,6 +17939,66 @@ class Route extends FOGBase
                 );
             }
             self::$_deleteDepth++;
+            if ($archivePrinters) {
+                $filters = $whereItems ?: self::getsearchbody($classname);
+                // DELETEMASS_API fires here, before the delete and outside the
+                // transaction, as it does for every other class: a listener
+                // runs no work under the row locks below.
+                $firedIDs = self::getIds($classname, $whereItems);
+                $failedPrinters = $firedIDs;
+                // A refused delete fires no hook: the same scope checks the
+                // transaction repeats under its locks run first, as a group
+                // delete's do.
+                RecycleBin::assertPrintersDeletable((array)$firedIDs);
+                $fired = self::_fireDeleteMassHook(
+                    'printer',
+                    $firedIDs,
+                    self::_removeItemsFor('printer', $firedIDs)
+                );
+                return self::$DB->transaction(
+                    static function () use ($classVars, $filters, $operator, $orderby, $firedIDs, $fired) {
+                        $selection = self::_buildSql(
+                            'SELECT * FROM `printers`',
+                            $classVars,
+                            $filters,
+                            false,
+                            $operator,
+                            'id'
+                        );
+                        $rows = self::$DB->query(
+                            $selection['sql'] . ' FOR UPDATE',
+                            [],
+                            $selection['params']
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        $ids = array_column((array)$rows, 'pID');
+                        foreach ((array)$rows as $row) {
+                            RecycleBin::capturePrinter($row);
+                        }
+                        if ($ids) {
+                            // The listeners' map covers every locked printer that
+                            // was in the fired set, even when a concurrent delete
+                            // took some of the fired ones. Only a printer that
+                            // matched after the hook fired gets the built-in
+                            // cascade alone.
+                            $same = array_map('intval', (array)$firedIDs);
+                            $locked = array_map('intval', $ids);
+                            if (array_intersect($locked, $same)) {
+                                self::_removeDependents($fired);
+                            }
+                            $late = array_values(array_diff($locked, $same));
+                            if ($late) {
+                                self::_removeDependents(self::_removeItemsFor('printer', $late));
+                            }
+                        }
+                        // Use the locked IDs, not the original filter again.
+                        $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);
+                        if (count($ids) === 1) {
+                            Audit::identify('printer', (int)$ids[0], $rows[0]['pAlias']);
+                        }
+                        return $deleted;
+                    }
+                );
+            }
 
             // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
             // and _deleteRows() is a raw DELETE that never reaches
@@ -17962,21 +18028,7 @@ class Route extends FOGBase
                 $itemIDs
             );
 
-            self::$HookManager->processEvent(
-                'DELETEMASS_API',
-                [
-                    'classname' => &$classname,
-                    'itemIDs' => &$itemIDs,
-                    'removeItems' => &$removeItems
-                ]
-            );
-            foreach ((array)$removeItems as $item => &$vals) {
-                Route::deletemass(
-                    $item,
-                    $vals
-                );
-                unset($vals);
-            }
+            self::_runDeleteCascade($classname, $itemIDs, $removeItems);
 
             $deleted = self::_deleteRows(
                 $classVars,
@@ -18014,6 +18066,9 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // The delete did not finish, so the copies are not "deleted".
             RecycleBin::discard($binned);
+            // The transaction rolled back, so the printers and this row are
+            // still there to name.
+            RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.
@@ -18025,6 +18080,61 @@ class Route extends FOGBase
         // look like it returned nothing for years.
         return null;
     }
+    /**
+     * Lets listeners extend the association cleanup, then deletes those rows.
+     *
+     * @param string $classname  the parent class
+     * @param array  $itemIDs    the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _runDeleteCascade($classname, $itemIDs, $removeItems)
+    {
+        $removeItems = self::_fireDeleteMassHook($classname, $itemIDs, $removeItems);
+        self::_removeDependents($removeItems);
+    }
+
+    /**
+     * Fires DELETEMASS_API and returns the map the listeners left.
+     *
+     * @param string $classname   the parent class
+     * @param array  $itemIDs     the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return array
+     */
+    private static function _fireDeleteMassHook($classname, $itemIDs, $removeItems)
+    {
+        self::$HookManager->processEvent(
+            'DELETEMASS_API',
+            [
+                'classname' => &$classname,
+                'itemIDs' => &$itemIDs,
+                'removeItems' => &$removeItems
+            ]
+        );
+        return (array)$removeItems;
+    }
+
+    /**
+     * Deletes the dependent rows a cascade map names.
+     *
+     * @param array $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _removeDependents($removeItems)
+    {
+        foreach ((array)$removeItems as $item => &$vals) {
+            Route::deletemass(
+                $item,
+                $vals
+            );
+            unset($vals);
+        }
+    }
+
     /**
      * Builds the sql query with the where.
      *

@@ -1174,6 +1174,42 @@ return [
             },
         ],
         [
+            // Capture repairs a damaged partition table by default (fos#283).
+            // FOG_CAPTURE_AUTO_REPAIR is 1 (on) on every server, so an
+            // upgrade changes no capture. INSERT IGNORE keeps a value an
+            // admin already set, and a second run changes nothing.
+            'id' => 'gh283-capture-auto-repair-setting',
+            'requires' => ['gh3052-menu-submenus'],
+            'run' => function (): array {
+                return [
+                    "INSERT IGNORE INTO `globalSettings` "
+                    . "(`settingKey`, `settingDesc`, `settingValue`, "
+                    . "`settingCategory`) VALUES "
+                    . "('FOG_CAPTURE_AUTO_REPAIR', 'When a capture finds a "
+                    . "damaged partition table on the source disk, FOS repairs "
+                    . "it with fixparts and records the repair in the task log. "
+                    . "Off: the capture stops instead and the disk is not "
+                    . "changed. (Default on)', '1', 'General Settings')",
+                ];
+            },
+        ],
+        [
+            'id' => 'gh3034-recyclebin-desc-recently-deleted',
+            'requires' => ['gh3040-recyclebin-desc-deleted-menu-items'],
+            'run' => function (): array {
+                return [
+                    "UPDATE `globalSettings` SET `settingDesc` = "
+                    . "'How many days deleted printers and iPXE menu items "
+                    . "stay in Recently Deleted. 0 keeps them until someone "
+                    . "deletes them permanently. (Default 30)' "
+                    . "WHERE `settingKey` = 'FOG_RECYCLEBIN_RETENTION_DAYS' "
+                    . "AND `settingDesc` = 'How many days a deleted item stays "
+                    . "in Deleted Menu Items before it is removed for good. "
+                    . "0 keeps it until someone deletes it permanently. (Default 30)'",
+                ];
+            },
+        ],
+        [
             // Move the stock Update Product Key entry (fog.keyreg) into the
             // Tools submenu (#3052). gh3052-menu-submenus left it on top, and
             // that step is frozen, so this is a new step. The entry shows to

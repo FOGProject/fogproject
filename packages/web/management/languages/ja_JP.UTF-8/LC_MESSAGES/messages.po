@@ -1212,11 +1212,19 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr "この名前のプリンターは既に存在します！"
 
+#, fuzzy
+msgid "A printer assignment is outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "ここで割り当てたプリンターは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。ホストをグループから削除すると、そのプリンターの割り当ても解除されます。ただし、ホストに直接割り当てたプリンターは、グループへの追加や削除の影響を受けません。"
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
 msgstr ""
+
+#, fuzzy
+msgid "A printer or assignment conflicts with this snapshot."
+msgstr "このホストに割り当てられたプリンターがありません"
 
 #, fuzzy
 msgid "A profile already uses this slug."
@@ -2173,8 +2181,16 @@ msgstr "すべてのポートは 1～65535 の範囲の数値で指定してく�
 msgid "All rights reserved."
 msgstr "すべての権利を留保します。"
 
+#, fuzzy
+msgid "All statuses"
+msgstr "すべてのホスト"
+
 msgid "All task types, including types added later"
 msgstr "後から追加されるタイプも含む、すべてのタスクタイプ"
+
+#, fuzzy
+msgid "All types"
+msgstr "すべてのタイプ"
 
 msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
@@ -2337,6 +2353,10 @@ msgstr "この名前のイメージは既に存在します！"
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
+
+#, fuzzy
+msgid "An assigned group reaches hosts outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
 msgstr ""
@@ -2840,6 +2860,14 @@ msgstr "割り当てられたイメージは保護されています"
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
 
+#, php-format
+msgid "Assignment #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Assignment #%d was not restored."
+msgstr "監査ログの行を保存できませんでした"
+
 msgid "Associated"
 msgstr "関連付け済み"
 
@@ -2924,6 +2952,10 @@ msgstr "ホストを更新しました"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, fuzzy
+msgid "Automatic"
+msgstr "自動的に"
+
 #, fuzzy, php-format
 msgid "Automatic (now: %s)"
 msgstr "自動的に"
@@ -2943,6 +2975,9 @@ msgid "Available downloads"
 msgstr "ダウンロード可能なファイル"
 
 msgid "Awaiting reboot"
+msgstr ""
+
+msgid "Awaiting retention cleanup"
 msgstr ""
 
 msgid "BCD store (bcd)"
@@ -3182,6 +3217,18 @@ msgstr "%s を一括編集"
 
 msgid "Bulk load failed"
 msgstr "一括読み込みに失敗しました"
+
+#, php-format
+msgid "Bundle #%d was not restored: it already holds this printer."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it is outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it no longer exists."
+msgstr "選択したサイトは既に存在しません"
 
 #, fuzzy
 msgid "Bundle Create Fail"
@@ -7008,6 +7055,18 @@ msgid "Group"
 msgstr "グループ"
 
 #, php-format
+msgid "Group #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it is outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it no longer exists."
+msgstr "選択したサイトは既に存在しません"
+
+#, php-format
 msgid "Group %s holds the newest copy"
 msgstr ""
 
@@ -7344,6 +7403,18 @@ msgstr "ホーム"
 
 msgid "Host"
 msgstr "ホスト"
+
+#, php-format
+msgid "Host #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it is outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it no longer exists."
+msgstr "選択したサイトは既に存在しません"
 
 #, php-format
 msgid "Host %1$s failed imaging %2$s: %3$s"
@@ -8062,6 +8133,10 @@ msgid "Image created. It is pulled at the next pass."
 msgstr ""
 
 #, fuzzy
+msgid "Image deleted"
+msgstr "イメージを更新しました！"
+
+#, fuzzy
 msgid "Image generation"
 msgstr "イメージ全般"
 
@@ -8535,6 +8610,9 @@ msgstr "中間証明書（別ファイルの場合、PEM 形式、任意）"
 #, fuzzy
 msgid "Internal error"
 msgstr "直近のエラー"
+
+msgid "Interruption or wait recorded"
+msgstr ""
 
 msgid "Invalid"
 msgstr "無効"
@@ -9106,6 +9184,10 @@ msgstr "ホストのタスク履歴"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy
+msgid "Last pull completed"
+msgstr "次の対象で完了しました"
+
 #, fuzzy, php-format
 msgid "Last read: %s"
 msgstr "最終イベント"
@@ -9206,6 +9288,9 @@ msgstr "FOG クライアントインストーラー"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
+msgstr ""
+
+msgid "Less than one day"
 msgstr ""
 
 msgid "Let's Encrypt with FOG"
@@ -9479,6 +9564,13 @@ msgstr "読み込みに失敗しました"
 
 msgid "Loading data to field"
 msgstr "フィールドにデータを読み込んでいます"
+
+msgid "Loading remote image synchronization status…"
+msgstr ""
+
+#, fuzzy
+msgid "Local Generation"
+msgstr "生成"
 
 #, fuzzy
 msgid "Local copy"
@@ -10118,6 +10210,9 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
+msgid "Move recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Move up"
 msgstr ""
 
@@ -10353,6 +10448,10 @@ msgstr "イメージ"
 
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
+
+#, fuzzy
+msgid "New link"
+msgstr "新しいスナップイン"
 
 #, fuzzy
 msgid "New node key"
@@ -10695,6 +10794,10 @@ msgstr "FOS リリース"
 msgid "No link established to the database"
 msgstr "データベースへのリンクが確立されていません"
 
+#, fuzzy
+msgid "No linked images"
+msgstr "該当するユーザーが存在しません。"
+
 msgid "No mac addresses to be removed"
 msgstr "削除する MAC アドレスがありません"
 
@@ -10797,7 +10900,14 @@ msgstr "その証明書はこのサーバーで利用できません。"
 msgid "No release was selected"
 msgstr "ホストが選択されていません"
 
+#, fuzzy
+msgid "No remote FOG servers are visible."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "No remote server is set up."
+msgstr ""
+
+msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -11587,6 +11697,10 @@ msgstr "OU"
 msgid "Object"
 msgstr "オブジェクト"
 
+#, fuzzy
+msgid "Object type"
+msgstr "オブジェクト"
+
 msgid "Observed OU"
 msgstr "検出された OU"
 
@@ -12200,6 +12314,10 @@ msgstr "権限"
 msgid "Permission denied"
 msgstr "アクセス権がありません"
 
+#, fuzzy
+msgid "Permission denied."
+msgstr "アクセス権がありません"
+
 msgid "Permissions"
 msgstr "権限"
 
@@ -12656,6 +12774,9 @@ msgstr "プライマリストレージグループ"
 msgid "Primary User"
 msgstr "プライマリユーザー"
 
+msgid "Printer"
+msgstr "プリンター"
+
 msgid "Printer Associations"
 msgstr "プリンターの関連付け"
 
@@ -12713,6 +12834,14 @@ msgstr "プリンターを更新しました"
 
 msgid "Printer added!"
 msgstr "プリンターを追加しました！"
+
+#, fuzzy
+msgid "Printer permanently deleted."
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Printer restored."
+msgstr "プリンターモデル"
 
 msgid "Printer update failed!"
 msgstr "プリンターの更新に失敗しました！"
@@ -12885,6 +13014,9 @@ msgid "Pull into storage group"
 msgstr "スナップインをストレージグループへ"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -13085,6 +13217,10 @@ msgid "Recent requests"
 msgstr "このリクエスト"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "選択項目を削除"
+
+#, fuzzy
 msgid "Recommended line:"
 msgstr "推奨"
 
@@ -13093,6 +13229,10 @@ msgstr "レコードが見つかりません"
 
 msgid "Recorded By"
 msgstr "記録者"
+
+#, fuzzy
+msgid "Recorded Source Generation"
+msgstr "生成"
 
 msgid "Recorded in range"
 msgstr "指定期間内に記録"
@@ -13272,6 +13412,9 @@ msgid "Remote FOG Servers"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
+msgstr ""
+
+msgid "Remote Image Synchronization"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -13539,6 +13682,9 @@ msgstr "要求済み"
 msgid "Requested By"
 msgstr "要求済み"
 
+msgid "Requested, awaiting a pull"
+msgstr ""
+
 #, fuzzy
 msgid "Requested."
 msgstr "要求済み"
@@ -13672,6 +13818,10 @@ msgstr "目標エージェントバージョン"
 msgid "Restore Requests"
 msgstr "このリクエスト"
 
+#, fuzzy
+msgid "Restore Success"
+msgstr "サイトを作成しました"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -13692,6 +13842,10 @@ msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
+
+#, fuzzy
+msgid "Restore notes"
+msgstr "再起動"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
@@ -13746,6 +13900,10 @@ msgstr "保持期間に基づく処理は全体設定で無効になっていま
 
 msgid "Retention refused, audit row would not store"
 msgstr "監査ログのレコードを保存できなかったため、保持期間の処理が拒否されました"
+
+#, fuzzy
+msgid "Retention remaining"
+msgstr "保持期間処理サービス"
 
 msgid "Retention removed rows from"
 msgstr "保持期間に基づいてレコードを削除した対象:"
@@ -14333,6 +14491,10 @@ msgstr "検索方法"
 msgid "Search Scope"
 msgstr "検索範囲"
 
+#, fuzzy
+msgid "Search by source, image or storage group"
+msgstr "ストレージグループ"
+
 msgid "Search every class at once"
 msgstr "すべてのクラスを一括検索"
 
@@ -14548,6 +14710,10 @@ msgstr ""
 #, fuzzy
 msgid "Select one client to rotate."
 msgstr "実行するスナップインを選択"
+
+#, fuzzy
+msgid "Select one deleted printer."
+msgstr "選択したプリンターを削除"
 
 msgid "Select the secret and copy it by hand."
 msgstr ""
@@ -15462,6 +15628,10 @@ msgstr "イメージ処理に失敗しました"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "イメージ処理に失敗しました"
+
+#, fuzzy
+msgid "Source Server"
+msgstr "Web サーバー"
 
 msgid "Space variable must be boolean"
 msgstr "Space 変数はブール値である必要があります"
@@ -16420,6 +16590,10 @@ msgstr "これ以上参加できません"
 
 msgid "That name is too long"
 msgstr "その名前は長すぎます"
+
+#, fuzzy
+msgid "That printer is no longer in Recently Deleted."
+msgstr "アップロードしたデータは既に利用できません。"
 
 #, fuzzy
 msgid "That script type is not valid."
@@ -17982,6 +18156,14 @@ msgstr "このグループのスナップインの実行順序です。ホスト
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
 
+#, fuzzy
+msgid "The original printer ID is already in use."
+msgstr "タスクを実行できるホストがありません"
+
+#, fuzzy
+msgid "The original printer name is already in use."
+msgstr "タスクを実行できるホストがありません"
+
 msgid "The os key is missing or is not a string."
 msgstr ""
 
@@ -18170,6 +18352,28 @@ msgstr "関連付けられたプライマリ MAC アドレス:"
 #, fuzzy
 msgid "The primary storage group must be one of the listed groups."
 msgstr "ストレージグループを選択してください。"
+
+#, fuzzy
+msgid "The printer is outside your object scope."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
+msgid "The printer no longer exists."
+msgstr "ホストは既に存在しません"
+
+#, fuzzy
+msgid "The printer recycle bin operation failed."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+msgid "The printer snapshot contains an invalid assignment."
+msgstr ""
+
+#, fuzzy
+msgid "The printer snapshot is incomplete or invalid."
+msgstr "現在のユーザーが無効です。"
+
+msgid "The printer snapshot is missing assignment data."
+msgstr ""
 
 #, fuzzy
 msgid "The profile was saved. Its menu entry was not."
@@ -18429,6 +18633,9 @@ msgid "The secret could not be saved."
 msgstr "%s を削除できませんでした。"
 
 msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
+msgid "The selected item will be deleted permanently."
 msgstr ""
 
 #, fuzzy
@@ -19982,6 +20189,10 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
+msgid "Unable to load remote image synchronization status."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "ネストされたグループの階層数を設定できません。"
 
@@ -20027,7 +20238,15 @@ msgid "Unable to prune the imaging rates"
 msgstr "既存のイメージを別の場所へ退避できません"
 
 #, fuzzy
+msgid "Unable to read Recently Deleted."
+msgstr "選択項目を削除"
+
+#, fuzzy
 msgid "Unable to record the imaging rate"
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to record the printer recycle bin operation."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to remove protected items"
@@ -20093,6 +20312,10 @@ msgid "Unauthorized"
 msgstr "認証が必要です"
 
 msgid "Unavailable"
+msgstr "利用できません"
+
+#, fuzzy
+msgid "Unavailable at source"
 msgstr "利用できません"
 
 msgid "Uncategorized"
@@ -20282,6 +20505,10 @@ msgstr "ページ分割も件数上限もありません。任意のフィルタ
 msgid "Unprotect"
 msgstr "保護済み"
 
+#, fuzzy, php-format
+msgid "Unreachable since %s"
+msgstr "到達できません"
+
 #, fuzzy
 msgid "Unreachable since:"
 msgstr "到達できません"
@@ -20319,6 +20546,10 @@ msgstr "サポートされていない URL スキーム"
 
 msgid "Unsupported URL Scheme"
 msgstr "サポートされていない URL スキーム"
+
+#, fuzzy
+msgid "Until permanently deleted"
+msgstr "選択項目を削除"
 
 msgid "Unversioned (frozen) contract"
 msgstr ""
@@ -21925,6 +22156,10 @@ msgstr "iPXE メニューの作成に失敗しました"
 
 msgid "iPXE Menu Create Success"
 msgstr "iPXE メニューを作成しました"
+
+#, fuzzy
+msgid "iPXE Menu Item"
+msgstr "iPXE メニュー"
 
 msgid "iPXE Menu Item Settings"
 msgstr "iPXE メニュー項目設定"
@@ -24120,9 +24355,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "New Site"
 #~ msgstr "新しいサイト"
 
-#~ msgid "New Snapin"
-#~ msgstr "新しいスナップイン"
-
 #~ msgid "New Storage Group"
 #~ msgstr "新しいストレージグループ"
 
@@ -24406,9 +24638,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Printed"
 #~ msgstr "印刷済み"
 
-#~ msgid "Printer"
-#~ msgstr "プリンター"
-
 #~ msgid "Printer Alias"
 #~ msgstr "プリンターエイリアス"
 
@@ -24437,10 +24666,6 @@ msgstr[0] "数値ではありません"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
 #, fuzzy
-#~ msgid "Recently Deleted"
-#~ msgstr "選択項目を削除"
-
-#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "削除に失敗しました"
 
@@ -24467,9 +24692,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Remove selected groups"
 #~ msgstr "選択したグループを削除"
-
-#~ msgid "Remove selected printers"
-#~ msgstr "選択したプリンターを削除"
 
 #~ msgid "Replay from journal"
 #~ msgstr "ジャーナルから再実行"

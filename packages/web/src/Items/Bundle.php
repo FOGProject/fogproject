@@ -282,22 +282,26 @@ class Bundle extends FOGController
         ) {
             return $this;
         }
-        foreach ($itemIDs as $itemID) {
-            $this->assertNewItemInScope($type, $itemID);
+        $save = function () use ($bundleID, $type, $itemIDs) {
+            $insert_values = [];
+            foreach ($itemIDs as $itemID) {
+                $this->assertNewItemInScope($type, $itemID);
+                $insert_values[] = [$bundleID, (string)$type, $itemID];
+            }
+            // An existing item's order and state survive insertBatch's upsert.
+            (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $insert_values);
+            return $this->_appendItemSequence();
+        };
+        if (BundleItem::TYPE_PRINTER === $type) {
+            return self::$DB->transaction(static function () use ($itemIDs, $save) {
+                sort($itemIDs, SORT_NUMERIC);
+                foreach ($itemIDs as $itemID) {
+                    Printer::lockForBundleAssignment($itemID);
+                }
+                return $save();
+            });
         }
-        $insert_values = [];
-        foreach ($itemIDs as $itemID) {
-            $insert_values[] = [$bundleID, (string)$type, $itemID];
-        }
-        // sequence and state are deliberately NOT in the field list:
-        // insertBatch upserts on the unique key and would overwrite the
-        // order and the state of an item the bundle already holds.
-        (new BundleItemManager())
-            ->insertBatch(
-                ['bundleID', 'type', 'itemID'],
-                $insert_values
-            );
-        return $this->_appendItemSequence();
+        return $save();
     }
     /**
      * Removes items of one type from the bundle.
