@@ -123,7 +123,7 @@ class UploadToken extends FOGBase
         // in the staging folder". A failed clear throws, so hostinfo.php fails
         // and FOS stops, rather than capturing over NFS with a stale hash.
         $clear = function () use ($Task, $none, $io): array {
-            if (!self::_store($Task, '', $io)) {
+            if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', '', $io)) {
                 throw new \Exception(_('Unable to end the upload token of the task'));
             }
             return $none;
@@ -137,7 +137,8 @@ class UploadToken extends FOGBase
             return $clear();
         }
         $token = bin2hex(random_bytes(32));
-        if (!self::_store($Task, hash('sha256', $token), $io)) {
+        $hash = hash('sha256', $token);
+        if (!ContentToken::storeTaskHash($Task, 'uploadTokenHash', $hash, $io)) {
             return $clear();
         }
         return [
@@ -313,39 +314,6 @@ class UploadToken extends FOGBase
         if ('' === $ip) {
             return null;
         }
-        $url = ContentToken::urlFor($ip, (string)$StorageNode->get('webroot'));
-        $pin = $io['isLocal']($ip)
-            ? (string)$io['livePin']($url)
-            : (string)$StorageNode->get('tlsPin');
-        if (!FosTlsPin::isPin($pin)) {
-            return null;
-        }
-        return ['url' => $url, 'pin' => $pin];
-    }
-    /**
-     * Save the task's upload token hash, and keep the object in step.
-     *
-     * A narrow UPDATE, not a Task::save(): hostinfo.php runs while the task
-     * checks in, and a full save would write back every stale field. Task
-     * lists uploadTokenHash in $databaseFieldsInsertOnly, so no other save()
-     * writes it.
-     *
-     * @param object $Task the task
-     * @param string $hash the sha256
-     * @param array  $io   the seams
-     *
-     * @return bool whether the row holds $hash
-     */
-    private static function _store($Task, string $hash, array $io): bool
-    {
-        $ok = $io['exec'](
-            'UPDATE `tasks` SET `taskUploadTokenHash` = :hash '
-            . 'WHERE `taskID` = :id',
-            [':hash' => $hash, ':id' => (int)$Task->get('id')]
-        );
-        if ($ok) {
-            $Task->set('uploadTokenHash', $hash);
-        }
-        return $ok;
+        return ContentToken::nodeConnection($StorageNode, $ip, $io);
     }
 }
