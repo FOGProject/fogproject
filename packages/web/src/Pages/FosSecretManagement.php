@@ -137,7 +137,9 @@ class FosSecretManagement extends FOGPage
                         . 'lists your imaging networks. Until then every '
                         . 'script sees each $FOGSECRET_ variable empty.'
                     ),
-                    '<a href="?node=about&sub=settings"><b>'
+                    // The link opens FOG Settings filtered to the setting
+                    // it names.
+                    '<a href="?node=about&sub=settings&search=FOG_HOSTKEY_ALLOWED_SOURCES"><b>'
                     . 'FOG_HOSTKEY_ALLOWED_SOURCES</b></a>'
                 )
                 . '</div>';
