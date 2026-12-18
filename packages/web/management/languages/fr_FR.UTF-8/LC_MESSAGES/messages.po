@@ -13047,6 +13047,9 @@ msgstr "Reconstruisez iPXE avec l'autorité de certification intégrée de ce se
 msgid "Receive"
 msgstr "Recevoir"
 
+msgid "Received, in megabits per second, rounded to 2 places."
+msgstr ""
+
 msgid "Recent"
 msgstr "Récent"
 
@@ -14570,6 +14573,9 @@ msgid "Sent only when a removal date is decided: an HTTP-date (RFC 8594)."
 msgstr ""
 
 msgid "Sent when the request used a deprecated item: \"@\" and the Unix time it was deprecated (RFC 9745). On a create or an update it means the body carried a key spelled as a column name, which the API ignores."
+msgstr ""
+
+msgid "Sent, in megabits per second, rounded to 2 places."
 msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
@@ -17556,6 +17562,9 @@ msgstr ""
 msgid "The installers for the legacy FOG Client"
 msgstr "Les installateurs pour le client FOG"
 
+msgid "The interface name, or \"Unknown\" in the server's language."
+msgstr ""
+
 msgid "The issuer URL is too long"
 msgstr "L'URL de l'émetteur est trop longue."
 
@@ -20039,11 +20048,11 @@ msgstr "Non attribué"
 msgid "Unauthenticated, because this is how an agent obtains the client certificate it will authenticate with afterward. The agent posts a certificate signing request and its firmware identity; the server resolves the machine the way iPXE registration does and answers issued, pending or denied. Pending is the normal first answer for a machine nobody has approved yet -- the agent polls until an admin decides on /agent/enrollment/{id}/{action}, an enrollment token pre-approves it, or the server itself imaged the host recently (FOG_AGENT_ENROLL_DEPLOY_WINDOW). A pending agent can do nothing else: without a certificate no other agent route accepts it. Protocol 1."
 msgstr "Non authentifié, car c'est ainsi qu'un agent obtient le certificat client avec lequel il s'authentifiera ultérieurement. L'agent envoie une requête de signature de certificat et l'identité de son firmware ; le serveur résout la machine de la même manière que lors d'un enregistrement iPXE et répond par « accordé », « en attente » ou « refusé ». « En attente » est la première réponse habituelle pour une machine non encore approuvée : l'agent interroge le serveur jusqu'à ce qu'un administrateur prenne une décision sur /agent/enrollment/{id}/{action}, qu'un jeton d'inscription le pré-approuve ou que le serveur lui-même ait récemment déployé l'image système sur l'hôte (FOG_AGENT_ENROLL_DEPLOY_WINDOW). Un agent en attente ne peut rien faire d'autre : sans certificat, aucune autre route d'agent ne l'accepte. Protocole 1."
 
-msgid "Unauthenticated."
-msgstr "Non authentifié."
-
 msgid "Unauthenticated. Also reachable as /system/status. The cheap way to read the paging bounds -- the same values appear as x-fog-paging on this document, which is several hundred kilobytes larger."
 msgstr "Non authentifié. Également accessible via /system/status. Méthode simple pour consulter les limites de la pagination : les mêmes valeurs apparaissent sous le nom x-fog-paging dans ce document, qui est plus volumineux de plusieurs centaines de kilo-octets."
+
+msgid "Unauthenticated. Samples the interface for 0.2 seconds. A name that is not an interface of this server answers 200 with dev set to \"Unknown\" (in the server's language) and rx and tx set to 0."
+msgstr ""
 
 msgid "Unauthorized"
 msgstr "Non autorisé"
@@ -23799,6 +23808,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "Impossible d'ouvrir le fichier pour la lecture"
+
+#~ msgid "Unauthenticated."
+#~ msgstr "Non authentifié."
 
 #, fuzzy
 #~ msgid "Update Master Node"
