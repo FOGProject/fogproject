@@ -199,6 +199,9 @@ class RemoteServerManagement extends FOGPage
                     'save-token' => _('Save token and test'),
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
+                    // The same buttons, while their list is open (#3042).
+                    'hide-images' => _('Hide source images'),
+                    'hide-groups' => _('Hide source groups'),
                     'test' => _('Test'),
                     'side-source' => _('On the source server'),
                     'side-here' => _('On this server'),
