@@ -326,6 +326,47 @@ foreach (['a menu password', 'a network scope'] as $what) {
     );
 }
 
+// 5c. A gate that lands after statement 1 (the Tools lookup) and before
+// statement 2 (the compare-and-set): only the NOT EXISTS in the UPDATE stops it.
+foreach (['a menu password', 'a network scope'] as $what) {
+    $fresh();
+    $statements = $step['run']();
+    $t->check("5c. ($what) the plan has two statements", 2 === count($statements));
+    $failed = null;
+    foreach ([0, 1] as $i) {
+        if (1 === $i) {
+            $gates[$what]();
+        }
+        $sink->reset();
+        if (!$exec($statements[$i], $stepId, $statements)) {
+            $failed = $sink->first();
+            break;
+        }
+    }
+    $got = $tree();
+    $t->check(
+        "5c. $what added between statement 1 and 2 keeps keyreg on top: " . (string)$failed,
+        null === $failed && in_array('fog.keyreg', $got['top'], true)
+        && 5 === count($got['fog.menu.tools'] ?? [])
+    );
+}
+
+// 5d. A database without the gate tables: the step still runs and moves.
+$fresh();
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+$pdo->exec('DROP TABLE IF EXISTS `pxeMenuPasswords`');
+$pdo->exec('DROP TABLE IF EXISTS `pxeMenuScopes`');
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+$err = $runSteps([$step]);
+$got = $tree();
+$order = (int)$pdo->query(
+    "SELECT `pxeOrder` FROM `pxeMenu` WHERE `pxeName` = 'fog.keyreg'"
+)->fetchColumn();
+$t->check(
+    '5d. with no gate tables the step runs without error and keyreg moves at order 60: ' . (string)$err,
+    null === $err && $toolsAll === ($got['fog.menu.tools'] ?? null) && 60 === $order
+);
+
 // 6. A row edited between the plan and the write.
 $fresh();
 $statements = $step['run']();
