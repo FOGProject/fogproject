@@ -1263,11 +1263,19 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+#, fuzzy
+msgid "A printer assignment is outside your sites."
+msgstr "没有找到主机定义图片"
+
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
 msgstr ""
+
+#, fuzzy
+msgid "A printer or assignment conflicts with this snapshot."
+msgstr "没有找到主机定义图片"
 
 #, fuzzy
 msgid "A profile already uses this slug."
@@ -2323,8 +2331,16 @@ msgstr "带宽应该是数字和大于0"
 msgid "All rights reserved."
 msgstr ""
 
+#, fuzzy
+msgid "All statuses"
+msgstr "所有主机"
+
 msgid "All task types, including types added later"
 msgstr ""
+
+#, fuzzy
+msgid "All types"
+msgstr "模块类型"
 
 msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
@@ -2487,6 +2503,9 @@ msgid "An alias has this name already."
 msgstr "使用此名称的主机名已经存在。"
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
@@ -3009,6 +3028,14 @@ msgstr "未选择或项目被保护"
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
 
+#, php-format
+msgid "Assignment #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Assignment #%d was not restored."
+msgstr "图片未启用"
+
 #, fuzzy
 msgid "Associated"
 msgstr "无关联的节点"
@@ -3102,6 +3129,10 @@ msgstr "安装/升级成功！"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, fuzzy
+msgid "Automatic"
+msgstr "汽车"
+
 #, php-format
 msgid "Automatic (now: %s)"
 msgstr ""
@@ -3121,6 +3152,9 @@ msgid "Available downloads"
 msgstr "没有文件被上传"
 
 msgid "Awaiting reboot"
+msgstr ""
+
+msgid "Awaiting retention cleanup"
 msgstr ""
 
 msgid "BCD store (bcd)"
@@ -3377,6 +3411,18 @@ msgstr ""
 #, fuzzy
 msgid "Bulk load failed"
 msgstr "加载失败： %s"
+
+#, php-format
+msgid "Bundle #%d was not restored: it already holds this printer."
+msgstr ""
+
+#, php-format
+msgid "Bundle #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it no longer exists."
+msgstr "不复存在"
 
 #, fuzzy
 msgid "Bundle Create Fail"
@@ -7516,6 +7562,18 @@ msgid "Group"
 msgstr "组"
 
 #, php-format
+msgid "Group #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Group #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it no longer exists."
+msgstr "不复存在"
+
+#, php-format
 msgid "Group %s holds the newest copy"
 msgstr ""
 
@@ -7900,6 +7958,18 @@ msgstr "家"
 
 msgid "Host"
 msgstr "主办"
+
+#, php-format
+msgid "Host #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Host #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it no longer exists."
+msgstr "不复存在"
 
 #, fuzzy, php-format
 msgid "Host %1$s failed imaging %2$s: %3$s"
@@ -8697,6 +8767,10 @@ msgid "Image created. It is pulled at the next pass."
 msgstr ""
 
 #, fuzzy
+msgid "Image deleted"
+msgstr "图片更新"
+
+#, fuzzy
 msgid "Image generation"
 msgstr "图片说明"
 
@@ -9228,6 +9302,9 @@ msgstr ""
 #, fuzzy
 msgid "Internal error"
 msgstr "错误"
+
+msgid "Interruption or wait recorded"
+msgstr ""
 
 #, fuzzy
 msgid "Invalid"
@@ -9882,6 +9959,10 @@ msgstr "历史形象"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy
+msgid "Last pull completed"
+msgstr "已被破坏"
+
 #, fuzzy, php-format
 msgid "Last read: %s"
 msgstr "主机创建"
@@ -9980,6 +10061,9 @@ msgstr "FOG客户端下载"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
+msgstr ""
+
+msgid "Less than one day"
 msgstr ""
 
 msgid "Let's Encrypt with FOG"
@@ -10270,6 +10354,13 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Loading data to field"
 msgstr "加载数据到现场%s"
+
+msgid "Loading remote image synchronization status…"
+msgstr ""
+
+#, fuzzy
+msgid "Local Generation"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Local copy"
@@ -10988,6 +11079,9 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
+msgid "Move recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Move up"
 msgstr ""
 
@@ -11238,6 +11332,10 @@ msgstr "图片"
 #, fuzzy
 msgid "New key must be a string"
 msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "New link"
+msgstr "去除"
 
 #, fuzzy
 msgid "New node key"
@@ -11598,6 +11696,10 @@ msgstr ""
 msgid "No link established to the database"
 msgstr "没有连接到数据库"
 
+#, fuzzy
+msgid "No linked images"
+msgstr "图片"
+
 msgid "No mac addresses to be removed"
 msgstr ""
 
@@ -11709,7 +11811,14 @@ msgstr "有此服务器上没有组。"
 msgid "No release was selected"
 msgstr "在任务主机"
 
+#, fuzzy
+msgid "No remote FOG servers are visible."
+msgstr "有此服务器上没有snapins。"
+
 msgid "No remote server is set up."
+msgstr ""
+
+msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -12532,6 +12641,10 @@ msgstr ""
 msgid "Object"
 msgstr "目的"
 
+#, fuzzy
+msgid "Object type"
+msgstr "目的"
+
 msgid "Observed OU"
 msgstr ""
 
@@ -13177,6 +13290,10 @@ msgid "Permission denied"
 msgstr "会话名称"
 
 #, fuzzy
+msgid "Permission denied."
+msgstr "会话名称"
+
+#, fuzzy
 msgid "Permissions"
 msgstr "版"
 
@@ -13687,6 +13804,9 @@ msgstr "存储组"
 msgid "Primary User"
 msgstr "主要用户"
 
+msgid "Printer"
+msgstr "打印机"
+
 #, fuzzy
 msgid "Printer Associations"
 msgstr "打印机说明"
@@ -13754,6 +13874,14 @@ msgstr "打印机更新！"
 #, fuzzy
 msgid "Printer added!"
 msgstr "打印机名称"
+
+#, fuzzy
+msgid "Printer permanently deleted."
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Printer restored."
+msgstr "打印机型号"
 
 msgid "Printer update failed!"
 msgstr "打印机更新失败！"
@@ -13946,6 +14074,9 @@ msgid "Pull into storage group"
 msgstr "管理单元存储组"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -14155,6 +14286,10 @@ msgid "Recent requests"
 msgstr "%s是必需的"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Recommended line:"
 msgstr "未发现记录，错误： %s"
 
@@ -14164,6 +14299,10 @@ msgstr "未发现记录，错误： %s"
 
 msgid "Recorded By"
 msgstr ""
+
+#, fuzzy
+msgid "Recorded Source Generation"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Recorded in range"
@@ -14347,6 +14486,9 @@ msgid "Remote FOG Servers"
 msgstr "有此服务器上没有snapins。"
 
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
+msgstr ""
+
+msgid "Remote Image Synchronization"
 msgstr ""
 
 msgid "Remote address attempting to login"
@@ -14630,6 +14772,9 @@ msgstr ""
 msgid "Requested By"
 msgstr "由...制作"
 
+msgid "Requested, awaiting a pull"
+msgstr ""
+
 #, fuzzy
 msgid "Requested."
 msgstr "由...制作"
@@ -14764,6 +14909,10 @@ msgstr "CPU版本"
 msgid "Restore Requests"
 msgstr "%s是必需的"
 
+#, fuzzy
+msgid "Restore Success"
+msgstr "打印机已经存在"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -14783,6 +14932,10 @@ msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
+
+#, fuzzy
+msgid "Restore notes"
+msgstr "注册主机"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
@@ -14839,6 +14992,10 @@ msgstr "管理单元与该名称已经存在"
 
 msgid "Retention refused, audit row would not store"
 msgstr ""
+
+#, fuzzy
+msgid "Retention remaining"
+msgstr "插件名称"
 
 msgid "Retention removed rows from"
 msgstr ""
@@ -15471,6 +15628,10 @@ msgstr "搜索"
 msgid "Search Scope"
 msgstr "搜索"
 
+#, fuzzy
+msgid "Search by source, image or storage group"
+msgstr "存储组"
+
 msgid "Search every class at once"
 msgstr ""
 
@@ -15689,6 +15850,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select one client to rotate."
+msgstr "历史管理单元"
+
+#, fuzzy
+msgid "Select one deleted printer."
 msgstr "历史管理单元"
 
 msgid "Select the secret and copy it by hand."
@@ -16716,6 +16881,10 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "Source Server"
+msgstr "网络服务器"
 
 msgid "Space variable must be boolean"
 msgstr ""
@@ -17790,6 +17959,10 @@ msgstr "不复存在"
 
 msgid "That name is too long"
 msgstr ""
+
+#, fuzzy
+msgid "That printer is no longer in Recently Deleted."
+msgstr "有此服务器上没有图像。"
 
 #, fuzzy
 msgid "That script type is not valid."
@@ -19360,6 +19533,14 @@ msgstr ""
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
 
+#, fuzzy
+msgid "The original printer ID is already in use."
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The original printer name is already in use."
+msgstr "有此服务器上没有组。"
+
 msgid "The os key is missing or is not a string."
 msgstr ""
 
@@ -19551,6 +19732,27 @@ msgstr ""
 #, fuzzy
 msgid "The primary storage group must be one of the listed groups."
 msgstr "存储组中删除"
+
+msgid "The printer is outside your object scope."
+msgstr ""
+
+#, fuzzy
+msgid "The printer no longer exists."
+msgstr "不复存在"
+
+#, fuzzy
+msgid "The printer recycle bin operation failed."
+msgstr "有此服务器上没有snapins。"
+
+msgid "The printer snapshot contains an invalid assignment."
+msgstr ""
+
+#, fuzzy
+msgid "The printer snapshot is incomplete or invalid."
+msgstr "任务类型无效"
+
+msgid "The printer snapshot is missing assignment data."
+msgstr ""
 
 msgid "The profile was saved. Its menu entry was not."
 msgstr ""
@@ -19814,6 +20016,9 @@ msgid "The secret could not be saved."
 msgstr "已成功更新"
 
 msgid "The secret was rotated. The old one works for 24 hours."
+msgstr ""
+
+msgid "The selected item will be deleted permanently."
 msgstr ""
 
 #, fuzzy
@@ -21394,6 +21599,10 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
+msgid "Unable to load remote image synchronization status."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "无法打开文件进行读取"
 
@@ -21441,7 +21650,15 @@ msgid "Unable to prune the imaging rates"
 msgstr "无法删除图像文件"
 
 #, fuzzy
+msgid "Unable to read Recently Deleted."
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Unable to record the imaging rate"
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
+msgid "Unable to record the printer recycle bin operation."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -21520,6 +21737,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Unavailable"
+msgstr "不可用"
+
+#, fuzzy
+msgid "Unavailable at source"
 msgstr "不可用"
 
 msgid "Uncategorized"
@@ -21718,6 +21939,10 @@ msgstr ""
 msgid "Unprotect"
 msgstr "受保护"
 
+#, fuzzy, php-format
+msgid "Unreachable since %s"
+msgstr "不可用"
+
 #, fuzzy
 msgid "Unreachable since:"
 msgstr "不可用"
@@ -21758,6 +21983,10 @@ msgstr "报告"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
+
+#, fuzzy
+msgid "Until permanently deleted"
+msgstr "删除所选"
 
 msgid "Unversioned (frozen) contract"
 msgstr ""
@@ -23490,6 +23719,10 @@ msgid "iPXE Menu Create Success"
 msgstr "打印机已经存在"
 
 #, fuzzy
+msgid "iPXE Menu Item"
+msgstr "iPXE新的菜单项"
+
+#, fuzzy
 msgid "iPXE Menu Item Settings"
 msgstr "设置"
 
@@ -25136,19 +25369,12 @@ msgstr[1] "不是一个数字"
 #~ msgid "Primary Group"
 #~ msgstr "主要组"
 
-#~ msgid "Printer"
-#~ msgstr "打印机"
-
 #~ msgid "Printer Alias"
 #~ msgstr "打印机别名"
 
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "主机产品密钥"
-
-#, fuzzy
-#~ msgid "Recently Deleted"
-#~ msgstr "删除所选"
 
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
