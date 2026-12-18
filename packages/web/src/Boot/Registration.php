@@ -113,6 +113,9 @@ class Registration extends FOGBase
             return;
         }
         $completion = filter_input(INPUT_POST, 'regcomplete');
+        if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
+            header('Cache-Control: no-store');
+        }
         try {
             $this->MACs = self::getHostItem(
                 false,
@@ -189,7 +192,7 @@ class Registration extends FOGBase
         }
         $reply = '#!register-ok-v1 ' . (int) self::$Host->get('id');
         $setup = self::_registrationEnrollmentEnabled() ? ' setup-unavailable' : '';
-        if ('' !== $setup && '1' === $readyForSetup) {
+        if ('' !== $setup && '1' === $readyForSetup && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
             $hashes = [];
             $cert = SecureBootState::certPath();
             foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
@@ -203,14 +206,18 @@ class Registration extends FOGBase
             if (!$hashes) {
                 echo "\n" . _('Secure Boot enrollment skipped: the server is missing an enrollment file.') . "\n";
             } else {
+                $nonce = bin2hex(random_bytes(32));
                 $ready = self::$DB->query(
-                    'UPDATE hosts SET hostSbRegistrationPending = TIMESTAMPADD(MINUTE, '
-                    . self::SB_REGISTRATION_MINUTES . ', CURRENT_TIMESTAMP) WHERE hostID = :id',
+                    "UPDATE hosts SET hostSbRegistrationPending = CONCAT(UNIX_TIMESTAMP() + "
+                    . (60 * self::SB_REGISTRATION_MINUTES) . ", ':', :hash) WHERE hostID = :id",
                     [],
-                    [':id' => (int) self::$Host->get('id')]
+                    [
+                        ':id' => (int) self::$Host->get('id'),
+                        ':hash' => hash('sha256', $nonce),
+                    ]
                 );
                 if (false === $ready->error && $ready->affectedRows() === 1) {
-                    $setup = ' setup ' . implode(' ', $hashes);
+                    $setup = ' setup ' . implode(' ', $hashes) . ' ' . $nonce;
                 }
             }
         }
@@ -230,8 +237,19 @@ class Registration extends FOGBase
     {
         $expectedID = filter_input(INPUT_POST, 'registeredid', FILTER_VALIDATE_INT);
         $outcome = filter_input(INPUT_POST, 'result');
-        if (!$expectedID || !$this->PriMAC || !in_array($outcome, ['db', 'none'], true)) {
+        $nonce = filter_input(INPUT_POST, 'nonce');
+        if (!$expectedID || !$this->PriMAC || !in_array($outcome, ['db', 'none'], true)
+            || !is_string($nonce) || !preg_match('/\A[0-9a-f]{64}\z/', $nonce)
+            || !self::_registrationEnrollmentEnabled()
+        ) {
             return '##refused';
+        }
+        $cert = '';
+        if ($outcome === 'db') {
+            $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
+            if ('' === $cert || $cert !== SecureBootState::serverFingerprint()) {
+                return '##refused';
+            }
         }
 
         // Resolve through registration's MAC and SMBIOS rules without calling
@@ -250,49 +268,67 @@ class Registration extends FOGBase
             return '##refused';
         }
 
-        // A terminal outcome without Route C closes the window even if
-        // enrollment was disabled in the meantime. Repeated closes are no-ops.
-        if ($outcome === 'none') {
-            $result = self::$DB->query(
-                'UPDATE hosts SET hostSbRegistrationPending = NULL '
-                . 'WHERE hostID = :id AND hostPending = 0 AND hostSbRegistrationPending IS NOT NULL',
-                [],
-                [':id' => $hostID]
-            );
-            return false === $result->error ? '##ok' : '##refused';
+        $pending = self::_secureBootRegistrationState($hostID);
+        if (!preg_match('/\A([0-9]{1,19}):([0-9a-f]{64})\z/', $pending, $parts)) {
+            return '##refused';
         }
-
-        $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
-        if ('' === $cert || $cert !== SecureBootState::serverFingerprint()
-            || !self::_registrationEnrollmentEnabled()
-        ) {
+        [, $deadline, $digest] = $parts;
+        // The receipt commits to the exact accepted result. It cannot
+        // authenticate a new update, even with the original nonce.
+        $receipt = hash_hmac('sha256', "registration-completion\0$outcome\0$cert", $nonce);
+        if (hash_equals($digest, $receipt)) {
+            return '##ok';
+        }
+        if (!hash_equals($digest, hash('sha256', $nonce))) {
             return '##refused';
         }
 
-        // An atomic conditional update makes duplicates harmless and also
-        // preserves a newer enrollment record from a task or administrator.
+        $write = 'hostSbRegistrationPending = :receipt';
+        $guard = '';
+        $params = [
+            ':receipt' => "$deadline:$receipt",
+            ':id' => $hostID,
+            ':pending' => $pending,
+            ':deadline' => (int) $deadline,
+        ];
+        if ($outcome === 'db') {
+            $write .= ", hostSbEnrolled = :stamp, hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert";
+            $guard = " AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
+                . "AND COALESCE(hostSbEnrollCert, '') = ''";
+            $params[':cert'] = $cert;
+            $params[':stamp'] = self::niceDate()->format('Y-m-d H:i:s');
+        }
+        // Compare and set the receipt together with the enrollment fields.
+        // The raw nonce never reaches SQL or the audit trail.
         $result = self::$DB->query(
-            "UPDATE hosts SET hostSbEnrolled = :stamp, "
-            . "hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert, "
-            . "hostSbRegistrationPending = NULL "
-            . "WHERE hostID = :id AND hostPending = 0 "
-            . "AND hostSbRegistrationPending > CURRENT_TIMESTAMP "
-            . "AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
-            . "AND COALESCE(hostSbEnrollCert, '') = ''",
+            'UPDATE hosts SET ' . $write . ' WHERE hostID = :id AND hostPending = 0 '
+            . 'AND BINARY hostSbRegistrationPending = :pending AND UNIX_TIMESTAMP() < :deadline '
+            . "AND EXISTS (SELECT 1 FROM globalSettings WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP' "
+            . "AND settingValue = '1')" . $guard,
             [],
-            [
-                ':id' => $hostID,
-                ':cert' => $cert,
-                ':stamp' => self::niceDate()->format('Y-m-d H:i:s'),
-            ]
+            $params
         );
         if (false !== $result->error) {
             return '##refused';
         }
-        $host = new Host($hostID);
-        return $host->get('sbenrollvia') === 'registration'
-            && $host->get('sbenrollcert') === $cert
+        // A concurrent identical request may already have won the update.
+        return $result->affectedRows() === 1
+            || hash_equals("$deadline:$receipt", self::_secureBootRegistrationState($hostID))
             ? '##ok' : '##refused';
+    }
+
+    /**
+     * Read the unexpired nonce hash or receipt using the database clock.
+     */
+    private static function _secureBootRegistrationState(int $hostID): string
+    {
+        $result = self::$DB->query(
+            "SELECT hostSbRegistrationPending AS pending FROM hosts WHERE hostID = :id AND hostPending = 0 "
+            . "AND CAST(SUBSTRING_INDEX(hostSbRegistrationPending, ':', 1) AS UNSIGNED) > UNIX_TIMESTAMP()",
+            [],
+            [':id' => $hostID]
+        );
+        return false === $result->error ? (string) $result->fetch()->get('pending') : '';
     }
 
     /**

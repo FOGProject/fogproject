@@ -1184,7 +1184,7 @@ return [
                             return true;
                         }
                         $res = $db->query(
-                            'ALTER TABLE hosts ADD hostSbRegistrationPending timestamp NULL DEFAULT NULL'
+                            'ALTER TABLE hosts ADD hostSbRegistrationPending varchar(85) NULL DEFAULT NULL'
                         );
                         return false === $res->error ? true : (string) $db->error;
                     },
