@@ -7904,8 +7904,35 @@ class OpenAPI extends FOGBase
                     '',
                     'bandwidth',
                     _('Interface throughput'),
-                    _('Unauthenticated.'),
-                    $json(['type' => 'object'], _('Throughput sample.'))
+                    _('Unauthenticated. Samples the interface for 0.2 '
+                        . 'seconds. A name that is not an interface of this '
+                        . 'server answers 200 with dev set to "Unknown" (in the '
+                        . 'server\'s language) and '
+                        . 'rx and tx set to 0.'),
+                    $json(
+                        [
+                            'type' => 'object',
+                            'required' => ['dev', 'rx', 'tx'],
+                            'properties' => [
+                                'dev' => [
+                                    'type' => 'string',
+                                    'description' => _('The interface name, or '
+                                        . '"Unknown" in the server\'s language.')
+                                ],
+                                'rx' => [
+                                    'type' => 'number',
+                                    'description' => _('Received, in megabits '
+                                        . 'per second, rounded to 2 places.')
+                                ],
+                                'tx' => [
+                                    'type' => 'number',
+                                    'description' => _('Sent, in megabits '
+                                        . 'per second, rounded to 2 places.')
+                                ]
+                            ]
+                        ],
+                        _('Throughput sample.')
+                    )
                 )
             ],
             '/logfiles/{id}' => [
