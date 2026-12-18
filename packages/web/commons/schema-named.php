@@ -1173,5 +1173,192 @@ return [
                 return $statements;
             },
         ],
+        [
+            // Move the stock Update Product Key entry (fog.keyreg) into the
+            // Tools submenu (#3052). gh3052-menu-submenus left it on top, and
+            // that step is frozen, so this is a new step. The entry shows to
+            // registered hosts only (regMenu 1), as Firmware Inventory and
+            // Firmware Update do in Tools: the boot menu hides an entry per
+            // host, so the submenu stays hidden from a host with nothing
+            // visible in it.
+            //
+            // The stock values are literals, because a step is frozen and
+            // must not read a class that can change. The row moves only when
+            // it is the stock row, by the criteria gh3052 uses: description,
+            // parameters (every CR removed), no arguments, regMenu 1, no
+            // default, hotkey, key sequence or WinPE media, top level, not a
+            // submenu. An administrator's edit keeps it on top.
+            //
+            // run() reads and plans. Each statement re-checks when it runs:
+            // the Tools submenu is found by name and inserted only when none
+            // exists (the same row gh3052 writes), and the row moves by a
+            // compare-and-set UPDATE. So a second run, a second updater, or
+            // an edit between the read and the write changes nothing. The
+            // submenu goes in before the item, so a stop leaves a valid tree.
+            // Item order 60 follows Firmware Update (50).
+            'id' => 'gh3052-keyreg-into-tools',
+            'requires' => ['gh3052-menu-submenus'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                $failWith = function () use ($db): array {
+                    $error = (string)$db->error;
+                    return [
+                        function () use ($error) {
+                            return $error;
+                        },
+                    ];
+                };
+                // The login chain and the NIC lines, as the positional steps
+                // wrote them, and as gh3052 builds them.
+                $nicTail = 'isset ${netX/mac} && param macboot ${netX/mac} ||';
+                for ($nic = 1; $nic <= 7; $nic++) {
+                    $nicTail .= "\n" . sprintf(
+                        'isset ${net%1$d/mac} && param mac%1$d ${net%1$d/mac}'
+                        . ' || goto bootme',
+                        $nic
+                    );
+                }
+                $stockParams = 'login' . "\n"
+                    . 'params' . "\n"
+                    . 'param mac0 ${net0/mac}' . "\n"
+                    . 'param arch ${arch}' . "\n"
+                    . 'param username ${username}' . "\n"
+                    . 'param password ${password}' . "\n"
+                    . 'param keyreg 1' . "\n"
+                    . $nicTail;
+                $stockDesc = 'Update Product Key';
+                $toolsName = 'fog.menu.tools';
+                $toolsDesc = 'Tools';
+                $res = $db->query(
+                    "SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeParams`, "
+                    . "`pxeRegOnly`, `pxeArgs`, `pxeDefault`, "
+                    . "CAST(`pxeHotKeyEnable` AS CHAR) AS `hotkey`, "
+                    . "`pxeKeySequence`, `pxeParentID`, `pxeSubmenu`, "
+                    . "`pxeWinpeID` FROM `pxeMenu` WHERE BINARY `pxeName` "
+                    . "IN ('fog.keyreg', 'fog.menu.tools')"
+                );
+                if (false !== $res->error) {
+                    return $failWith();
+                }
+                $keyreg = [];
+                $tools = [];
+                foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+                    if ('fog.keyreg' === (string)$row['pxeName']) {
+                        $keyreg[] = $row;
+                    } else {
+                        $tools[] = $row;
+                    }
+                }
+                // A Tools row that is there already may be reused only when
+                // it is a visible-to-all, top-level submenu with that
+                // description. More than one, or one that is not, is an
+                // administrator's: no second row is made and nothing moves.
+                $blocked = function (array $there) use ($toolsDesc): bool {
+                    return count($there) > 1
+                        || (1 === count($there)
+                            && !(1 === (int)$there[0]['pxeSubmenu']
+                                && (null === $there[0]['pxeParentID']
+                                    || 0 === (int)$there[0]['pxeParentID'])
+                                && null === $there[0]['pxeWinpeID']
+                                && (string)$there[0]['pxeDesc'] === $toolsDesc
+                                && 2 === (int)$there[0]['pxeRegOnly']));
+                };
+                // The stock row, byte for byte, as gh3052's $unchanged.
+                if (1 !== count($keyreg)
+                    || (string)$keyreg[0]['pxeDesc'] !== $stockDesc
+                    || str_replace("\r", '', (string)$keyreg[0]['pxeParams']) !== $stockParams
+                    || null !== $keyreg[0]['pxeArgs']
+                    || 1 !== (int)$keyreg[0]['pxeRegOnly']
+                    || 0 !== (int)$keyreg[0]['pxeDefault']
+                    || '0' !== (string)$keyreg[0]['hotkey']
+                    || '' !== (string)$keyreg[0]['pxeKeySequence']
+                    || (null !== $keyreg[0]['pxeParentID']
+                        && 0 !== (int)$keyreg[0]['pxeParentID'])
+                    || 0 !== (int)$keyreg[0]['pxeSubmenu']
+                    || null !== $keyreg[0]['pxeWinpeID']
+                    || $blocked($tools)
+                ) {
+                    return [];
+                }
+                $keyregID = (int)$keyreg[0]['pxeID'];
+                $subID = 0;
+                return [
+                    function () use ($db, $toolsName, $toolsDesc, $blocked, &$subID) {
+                        $res = $db->query(
+                            "SELECT `pxeID`, `pxeDesc`, `pxeRegOnly`, "
+                            . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID` "
+                            . "FROM `pxeMenu` WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $toolsName]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $there = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        if ($blocked($there)) {
+                            return true;
+                        }
+                        if (1 === count($there)) {
+                            $subID = (int)$there[0]['pxeID'];
+                            return true;
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) VALUES "
+                            . "(:name, :desc, '', 2, NULL, 0, '0', '', 1, "
+                            . "NULL, 1, NULL)",
+                            [],
+                            [':name' => $toolsName, ':desc' => $toolsDesc]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $subID = $db->insertId();
+                        return true;
+                    },
+                    function () use ($db, $keyregID, $stockDesc, $stockParams, &$subID) {
+                        if (empty($subID)) {
+                            return true;
+                        }
+                        // Compare-and-set: the row moves only while it still
+                        // is the stock row at the top level.
+                        $res = $db->query(
+                            "UPDATE `pxeMenu` SET `pxeParentID` = :sub, "
+                            . "`pxeOrder` = 60 WHERE `pxeID` = :id "
+                            . "AND (`pxeParentID` IS NULL "
+                            . "OR `pxeParentID` = 0) "
+                            . "AND BINARY REPLACE(`pxeParams`, "
+                            . "CHAR(13), '') = :params "
+                            . "AND BINARY `pxeDesc` = :desc "
+                            . "AND `pxeRegOnly` = 1 AND `pxeArgs` IS NULL "
+                            . "AND `pxeDefault` = 0 "
+                            . "AND CAST(`pxeHotKeyEnable` AS CHAR) = '0' "
+                            . "AND BINARY `pxeKeySequence` = '' "
+                            . "AND `pxeWinpeID` IS NULL "
+                            . "AND `pxeSubmenu` = 0",
+                            [],
+                            [
+                                ':sub' => $subID,
+                                ':id' => $keyregID,
+                                ':params' => $stockParams,
+                                ':desc' => $stockDesc,
+                            ]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                ];
+            },
+        ],
     ],
 ];
