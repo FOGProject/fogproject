@@ -66,7 +66,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst',
+        'diskselect', 'fwfirst', 'captureautorepair',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -779,6 +779,7 @@ abstract class BootMenuBase extends FOGBase
             $imgPartitionType = '';
             $serviceNames = [
                 'FOG_CAPTUREIGNOREPAGEHIBER',
+                'FOG_CAPTURE_AUTO_REPAIR',
                 'FOG_CAPTURERESIZEPCT',
                 'FOG_CHANGE_HOSTNAME_EARLY',
                 'FOG_DISABLE_CHKDSK',
@@ -792,6 +793,7 @@ abstract class BootMenuBase extends FOGBase
             ];
             list(
                 $cappage,
+                $capautorepair,
                 $capresz,
                 $hosterl,
                 $chkdsk,
@@ -1037,6 +1039,13 @@ abstract class BootMenuBase extends FOGBase
                     )
                 ),
                 'active' => $imagingTaskActive && $TaskType->isCapture(),
+            ],
+            [
+                // On repairs a damaged partition table, and FOS does that
+                // when the argument is absent, so only off is sent.
+                'value' => 'captureautorepair=0',
+                'active' => $imagingTaskActive && $TaskType->isCapture()
+                    && isset($capautorepair) && '0' === (string)$capautorepair,
             ],
             [
                 'value' => sprintf(
