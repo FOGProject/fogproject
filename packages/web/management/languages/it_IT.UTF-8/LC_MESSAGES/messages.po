@@ -8328,6 +8328,9 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr ""
 
+msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr "Se si desidera configurare le impostazioni di un host specifico"
 
@@ -18462,6 +18465,10 @@ msgstr "È richiesto un nome di gruppo!"
 msgid "The grid key."
 msgstr "Impossibile creare un'attività"
 
+#, fuzzy, php-format
+msgid "The groups on the source could not be counted: %s"
+msgstr "Impossibile leggere il file temporaneo"
+
 #, fuzzy
 msgid "The hardware model does not exist."
 msgstr "Metodo non esiste"
@@ -19902,6 +19909,15 @@ msgstr "Tipo di attività non è valido"
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "fallito il salvataggio"
+
+#, php-format
+msgid "The token sees %d group on the source for Pull group."
+msgid_plural "The token sees %d groups on the source for Pull group."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "The token sees no groups on the source, so Pull group has nothing to offer."
+msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
 msgstr ""

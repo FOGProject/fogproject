@@ -7814,6 +7814,9 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "配信する証明書にネットワークブート URL で使用できる名前が含まれていない場合、起動できない default.ipxe を書き込む代わりに、インストールを停止して証明書に含まれる名前を表示します。必要な名前で証明書を再発行するか、この設定を http に戻してください。"
 
+msgid "If the source uses sites, put the token's user in a site that holds the groups to pull. A user in no site sees none."
+msgstr ""
+
 msgid "If you are looking to configure settings for a specific host"
 msgstr "特定のホストの設定を行う場合"
 
@@ -17331,6 +17334,10 @@ msgstr "グループ名は必須です！"
 msgid "The grid key."
 msgstr "グリッドキー。"
 
+#, fuzzy, php-format
+msgid "The groups on the source could not be counted: %s"
+msgstr "ID プロバイダーに接続できませんでした"
+
 #, fuzzy
 msgid "The hardware model does not exist."
 msgstr "ファイルが存在しません"
@@ -18764,6 +18771,14 @@ msgstr "現在のユーザーが無効です。"
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, php-format
+msgid "The token sees %d group on the source for Pull group."
+msgid_plural "The token sees %d groups on the source for Pull group."
+msgstr[0] ""
+
+msgid "The token sees no groups on the source, so Pull group has nothing to offer."
+msgstr ""
 
 msgid "The token stops working at the end of this day. Leave it empty for a token that does not expire."
 msgstr ""
