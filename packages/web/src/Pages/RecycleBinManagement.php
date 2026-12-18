@@ -250,7 +250,10 @@ class RecycleBinManagement extends FOGPage
             200,
             [
                 'msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.'),
-                'title' => _('Restore notes'),
+                // title heads the success toast; notesTitle heads the
+                // warning toast that lists what the restore left out.
+                'title' => $restore ? _('Restore Success') : _('Delete Success'),
+                'notesTitle' => _('Restore notes'),
                 'skipped' => $skipped,
                 'defaultOff' => $defaultOff
             ]

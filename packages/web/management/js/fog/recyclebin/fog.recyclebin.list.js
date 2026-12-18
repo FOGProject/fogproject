@@ -33,7 +33,8 @@
       notes = (data.skipped || []).concat(data.defaultOff || []);
     }
     if (notes.length) {
-      $.notify(data.title || '', notes.join(' '), 'warning');
+      // One note per line: the toast body keeps line breaks (pre-line).
+      $.notify(data.notesTitle || '', notes.join('\n'), 'warning');
     }
     reload();
   }

@@ -405,7 +405,7 @@ $t->check('a group restore skips the gone group and the out-of-scope group and r
     && 2 === count($body['skipped'] ?? []) && 1 === count($body['defaultOff'] ?? [])
     && false !== strpos(implode(' ', $body['skipped']), '#21') && false !== strpos(implode(' ', $body['skipped']), '#23')
     && false !== strpos($body['defaultOff'][0], 'default-group')
-    && 'Restore notes' === ($body['title'] ?? ''));
+    && 'Restore notes' === ($body['notesTitle'] ?? '') && 'Restore Success' === ($body['title'] ?? ''));
 $pdo->exec('DELETE FROM siteGroupMembers');
 $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('DELETE FROM sites');
