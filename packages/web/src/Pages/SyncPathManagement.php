@@ -18,11 +18,11 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
-use FOG\Managers\RemoteSyncOverview;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
+use FOG\Util\RemoteSyncOverview;
 use FOG\Util\SyncPathRules;
 
 /**

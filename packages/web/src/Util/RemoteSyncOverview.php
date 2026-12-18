@@ -5,7 +5,7 @@
  * PHP version 7.4+
  */
 
-namespace FOG\Managers;
+namespace FOG\Util;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
@@ -64,33 +64,19 @@ class RemoteSyncOverview extends FOGBase
             . 'FROM `remoteServers` LEFT JOIN `remoteImages` ON `riRemoteServerID` = `rsID` '
             . 'LEFT JOIN `images` ON `imageID` = `riLocalImageID` '
             . 'LEFT JOIN `nfsGroups` ON `ngID` = `rsStorageGroupID` '
-            . 'WHERE (`riID` IS NULL OR `imageID` IS NOT NULL)'
-            . ($where ? ' AND ' . implode(' AND ', $where) : '')
+            . ($where ? 'WHERE ' . implode(' AND ', $where) : '')
             . ' ORDER BY `rsName`, `imageName`, `rsID`, `riID`';
         $rows = self::$DB->query($sql)->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (self::$DB->error) {
             return null;
         }
-        $out = [];
-        $scopeCache = [];
-        foreach ((array)$rows as $row) {
-            foreach ($objects as $node => [, $column]) {
-                $id = (int)$row[$column];
-                $scopeCache[$node][$id] = $scopeCache[$node][$id]
-                    ?? Authorization::objectInScope($node, $id);
-                if (!$scopeCache[$node][$id]) {
-                    continue 2;
-                }
-            }
-            $out[] = self::_displayRow($row);
-        }
-        return $out;
+        return array_map([self::class, '_displayRow'], (array)$rows);
     }
 
     /**
-     * Translate recorded phases and project safe diagnostics. Stored messages
-     * can contain curl errors or exception details, so only fixed text leaves
-     * this projection.
+     * Translate recorded phases. The stored message and source error leave
+     * as recorded: the Remote FOG Servers page shows them to the same
+     * remoteserver.view holders, and the client renders them as text.
      *
      * @param array $row The joined local database row.
      *
@@ -102,40 +88,27 @@ class RemoteSyncOverview extends FOGBase
         $requested = $hasImage && 1 === (int)$row['riPullRequested'];
         $state = (string)$row['riState'];
         $message = (string)$row['riMessage'];
-        $waiting = 'Waiting: a task uses this image';
         $status = isset(self::states()[$state]) ? $state : 'unknown';
         if (!$hasImage) {
             $status = 'unlinked';
-        } elseif (RemoteImage::STATE_PULLING === $state
-            && in_array($message, [$waiting, _('Waiting: a task uses this image')], true)
-        ) {
-            $status = 'waiting';
-        } elseif (RemoteImage::STATE_PULLING === $state && 0 === strpos($message, 'Paused:')) {
+        } elseif (RemoteImage::STATE_PULLING === $state && '' !== $message) {
+            // Same rule as fog.remoteserver.list.js:162: a pulling link with
+            // a message is paused, a cut or a wait. The daemon stores the
+            // message translated, so its text cannot be matched.
             $status = 'paused';
         } elseif ($requested && in_array($state, [RemoteImage::STATE_NEW, RemoteImage::STATE_IDLE], true)) {
             $status = 'queued';
         }
 
-        $details = [
-            'waiting' => _('An active task uses this image.'),
-            'paused' => _('The pull service recorded an interruption.'),
-            RemoteImage::STATE_CONFLICT => _('The local copy changed since the last successful pull.'),
-            RemoteImage::STATE_FAILED => _('The last pull failed. See the Sync Replicator log for details.'),
-            RemoteImage::STATE_GONE => _('The source no longer offers the image or refused a transfer grant.')
-        ];
-        $sourceErrors = [
-            'pin_mismatch' => _('The source server key changed.'),
-            'remote_key_unusable' => _('The stored source credential could not be opened.'),
-            'url_not_allowed' => _('The source address was refused.'),
-            'http_401' => _('The source refused authentication (HTTP 401).'),
-            'http_403' => _('The source denied access (HTTP 403).')
-        ];
-        $error = (string)$row['rsLastError'];
+        // A link whose local image was deleted still shows, marked as such.
+        $image = $hasImage && null === $row['imageID']
+            ? _('Image deleted')
+            : (string)$row['imageName'];
 
         return [
             'source' => (string)$row['rsName'],
             'group' => (string)$row['ngName'],
-            'image' => (string)$row['imageName'],
+            'image' => $image,
             'sourceGeneration' => $row['riPullGeneration'] ?? $row['riRemoteGeneration'],
             'targetGeneration' => $row['imageGeneration'],
             'status' => $status,
@@ -145,8 +118,8 @@ class RemoteSyncOverview extends FOGBase
             'lastSuccess' => (string)$row['riLastSuccess'],
             'enabled' => 1 === (int)$row['rsEnabled'],
             'unreachableSince' => (string)$row['rsUnreachableSince'],
-            'sourceError' => '' === $error ? '' : ($sourceErrors[$error] ?? _('The last source check failed.')),
-            'detail' => $details[$status] ?? ('' === $message ? '' : _('The pull service recorded a problem. See the Sync Replicator log for details.'))
+            'sourceError' => (string)$row['rsLastError'],
+            'message' => $message
         ];
     }
 
@@ -159,8 +132,7 @@ class RemoteSyncOverview extends FOGBase
     {
         return [
             'queued' => _('Requested, awaiting a pull'),
-            'waiting' => _('Waiting for an image task'),
-            'paused' => _('Interruption recorded'),
+            'paused' => _('Interruption or wait recorded'),
             RemoteImage::STATE_NEW => _('New link'),
             RemoteImage::STATE_PULLING => _('Pull recorded, activity unconfirmed'),
             RemoteImage::STATE_MOVING => _('Move recorded, activity unconfirmed'),

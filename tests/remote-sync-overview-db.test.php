@@ -4,8 +4,8 @@
  */
 
 use FOG\Auth\Authorization;
-use FOG\Managers\RemoteSyncOverview;
 use FOG\Pages\SyncPathManagement;
+use FOG\Util\RemoteSyncOverview;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP remote sync overview DB: FOG_TEST_DSN not set\n";
@@ -23,17 +23,19 @@ $db->exec(
     "INSERT INTO remoteServers (rsID, rsName, rsURL, rsTokenCipher, rsStorageGroupID,"
     . " rsEnabled, rsUnreachableSince, rsLastError) VALUES"
     . " (1, 'Source A', 'https://a.example.test', 'secret-cipher', 1, 1, NULL, ''),"
-    . " (2, 'Source B', 'https://b.example.test', 'secret-cipher', 2, 0, '2026-12-17 01:00:00', 'secret-curl-error'),"
+    . " (2, 'Source B', 'https://b.example.test', 'secret-cipher', 2, 0, '2026-12-17 01:00:00', 'raw-curl-error'),"
     . " (3, 'Source C', 'https://c.example.test', NULL, NULL, 1, NULL, '')"
 );
 $fixtures = [
     ['Queued workstation', 1, 'new', 1, '', 'queued'],
-    ['Waiting workstation', 1, 'pulling', 1, 'Waiting: a task uses this image', 'waiting'],
+    ['Waiting workstation', 1, 'pulling', 1, 'Waiting: a task uses this image', 'paused'],
     ['Unconfirmed workstation', 1, 'pulling', 1, '', 'pulling'],
-    ['Interrupted workstation', 1, 'pulling', 1, 'Paused: secret-exception', 'paused'],
+    ['Interrupted workstation', 1, 'pulling', 1, 'Paused: raw-exception', 'paused'],
+    // A translated daemon message: the status cannot depend on its English prefix.
+    ['Translated pause workstation', 1, 'pulling', 1, 'En pausa: sin red', 'paused'],
     ['Staged move', 1, 'moving', 1, '', 'moving'],
     ['Completed workstation', 2, 'idle', 0, '', 'idle'],
-    ['Failed workstation', 2, 'failed', 0, 'secret-exception', 'failed'],
+    ['Failed workstation', 2, 'failed', 0, 'raw-exception', 'failed'],
     ['Conflicting workstation', 2, 'conflict', 1, '<img src=x onerror=alert(1)>', 'conflict'],
     ['Missing workstation', 2, 'gone', 0, '', 'gone']
 ];
@@ -57,6 +59,12 @@ foreach ($fixtures as $i => [$name, $server, $state, $requested, $message]) {
     ]);
 }
 
+// An orphaned link: its local image was deleted, so the link must still list.
+$orphanID = count($fixtures) + 1;
+$db->exec('SET FOREIGN_KEY_CHECKS = 0');
+$linkInsert->execute([1, $orphanID, $orphanID, 'idle', '', 0, 0, 3, 3, null, null]);
+$db->exec('SET FOREIGN_KEY_CHECKS = 1');
+
 $rows = RemoteSyncOverview::rows();
 $images = array_column($rows, null, 'image');
 foreach ($fixtures as [$name, $server, , $requested, , $expected]) {
@@ -66,7 +74,7 @@ foreach ($fixtures as [$name, $server, , $requested, , $expected]) {
 }
 $done = $images['Completed workstation'];
 $t->check('A successful pull reports generations, timestamps and automatic mode', $done['automatic']
-    && 12 === (int)$done['sourceGeneration'] && 5 === (int)$done['targetGeneration']
+    && 12 === (int)$done['sourceGeneration'] && 6 === (int)$done['targetGeneration']
     && $done['lastAttempt'] === '2026-12-17 01:00:00' && $done['lastSuccess'] === '2026-12-17 01:01:00');
 $t->check('An unattempted pull has no source generation or clocks', null === $images['Queued workstation']['sourceGeneration']
     && '' === $images['Queued workstation']['lastAttempt'] && '' === $images['Queued workstation']['lastSuccess']);
@@ -74,10 +82,15 @@ $t->check('Disabled and recorded unreachable are independent of the last image s
     && '2026-12-17 01:00:00' === $done['unreachableSince'] && 'Archive' === $done['group']);
 $t->check('A source without links is included without an invented image', 'unlinked' === $images['']['status']
     && 'Source C' === $images['']['source'] && null === $images['']['requested']);
+$t->check('The stored message and source error are returned raw', 'raw-exception' === $images['Failed workstation']['message']
+    && 'Paused: raw-exception' === $images['Interrupted workstation']['message']
+    && '<img src=x onerror=alert(1)>' === $images['Conflicting workstation']['message']
+    && 'raw-curl-error' === $done['sourceError'] && '' === $images['Queued workstation']['sourceError']);
 $json = json_encode($rows);
-$t->check('Diagnostics contain fixed text only', '' !== $images['Failed workstation']['detail']
-    && '' !== $images['Conflicting workstation']['detail'] && '' !== $done['sourceError']
-    && false === strpos($json, 'secret-') && false === strpos($json, 'onerror') && false === strpos($json, '.example.test'));
+$t->check('Credentials and addresses never leave the projection', false === strpos($json, 'secret-cipher')
+    && false === strpos($json, '.example.test'));
+$t->check('A link whose image was deleted is listed as such', isset($images[_('Image deleted')])
+    && 'idle' === $images[_('Image deleted')]['status'] && 'Source A' === $images[_('Image deleted')]['source']);
 
 $permissions = ['syncpath.view', 'remoteserver.view', 'image.view', 'storagegroup.view'];
 $page = new class extends SyncPathManagement {
@@ -111,20 +124,20 @@ FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
 $hooks = new class {
     public function processEvent($event, $args = [])
     {
-        if ('API_SCOPE_WHERE' === $event && 'storagegroup' === $args['classname']) {
-            $args['where'] = $args['idExpr'] . ' <> 2';
+        // The rows are bounded by the query, so scope arrives as SQL only.
+        if ('API_SCOPE_WHERE' !== $event) {
+            return;
         }
-        if ('OBJECT_SCOPE_CHECK' === $event
-            && (('image' === $args['node'] && 2 === $args['id'])
-                || ('remoteserver' === $args['node'] && 3 === $args['id']))
-        ) {
-            $args['allowed'] = false;
+        $excluded = ['storagegroup' => 2, 'image' => 2, 'remoteserver' => 3];
+        if (isset($excluded[$args['classname']])) {
+            $args['where'] = $args['idExpr'] . ' <> ' . $excluded[$args['classname']];
         }
     }
 };
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
 [$code, $data] = $get();
 $t->check('The endpoint excludes out-of-scope groups, sources and images', 200 === $code && [
-    'Interrupted workstation', 'Queued workstation', 'Staged move', 'Unconfirmed workstation'
+    'Image deleted', 'Interrupted workstation', 'Queued workstation', 'Staged move',
+    'Translated pause workstation', 'Unconfirmed workstation'
 ] === array_column($data['rows'], 'image'));
 $t->finish();

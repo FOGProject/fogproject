@@ -180,7 +180,8 @@
             }
             var tr = document.createElement('tr'),
                 source = [row.source],
-                details = [row.sourceError, row.detail].filter(Boolean).join(' ');
+                // Raw stored text, set through textContent below, never as HTML.
+                details = [row.sourceError, row.message].filter(Boolean).join(' ');
             if (!row.enabled) {
                 source.push(remoteI18n.disabled);
             }
