@@ -83,7 +83,7 @@ $server = proc_open(
     wsafeEnv($db, ['FOG_REGSB_FIXTURE' => $root]) + getenv()
 );
 if (!is_resource($server)) {
-    throw new RuntimeException('Could not start HTTP test server');
+    throw new \RuntimeException('Could not start HTTP test server');
 }
 register_shutdown_function(static function () use ($server, $root) {
     proc_terminate($server);
@@ -109,14 +109,14 @@ $post = static function (array $body, string $path = '/') use ($address, $root):
         ],
     ]));
     if (false === $reply) {
-        throw new RuntimeException((string)file_get_contents($root . '/http.log'));
+        throw new \RuntimeException((string)file_get_contents($root . '/http.log'));
     }
     return trim($reply);
 };
 $host = static function (int $id) use ($pdo): array {
     $query = $pdo->prepare('SELECT * FROM hosts WHERE hostID = ?');
     $query->execute([$id]);
-    return $query->fetch(PDO::FETCH_ASSOC);
+    return $query->fetch(\PDO::FETCH_ASSOC);
 };
 $mac = ['mac' => base64_encode('02:00:00:00:12:01')];
 $old = $post($mac);
@@ -218,7 +218,7 @@ $open = static function (string $address) use ($post): array {
     $mac = ['mac' => base64_encode($address)];
     $ack = $post($mac + ['regsb' => '1']);
     if (!preg_match('/#!register-ok-v1 ([0-9]+) setup /', $ack, $matches)) {
-        throw new RuntimeException('Expected an open window: ' . $ack);
+        throw new \RuntimeException('Expected an open window: ' . $ack);
     }
     return $mac + ['registeredid' => (int)$matches[1], 'regcomplete' => 'sb-v1'];
 };
