@@ -125,8 +125,7 @@ $imageDef = [
 ];
 // The requests the source saw. An object, so a reset and the fetcher's writes are one value.
 $seen = new RspSeen();
-$hostExportTimesOut = false;
-ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef, $seen, &$hostExportTimesOut) {
+ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef, $seen) {
     $bearer = '';
     foreach ((array)($options[CURLOPT_HTTPHEADER] ?? []) as $h) {
         if (0 === strpos($h, 'Authorization: Bearer ')) {
@@ -150,7 +149,7 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
             $onBody('x', 403);
             return ['status' => 403, 'error' => '', 'errno' => 0, 'headers' => []];
         }
-        if ('host' === $m[1] && $hostExportTimesOut) {
+        if ('host' === $m[1] && $world->hostExportTimesOut) {
             return ['status' => 0, 'error' => 'Operation timed out', 'errno' => 28, 'headers' => []];
         }
         // A source on this slice answers 404 for a group it does not have.
@@ -921,10 +920,10 @@ $t->check(
 // also leaves the destination untouched.
 $world->exports = $exported;
 $before = $receiver();
-$hostExportTimesOut = true;
+$world->hostExportTimesOut = true;
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check('host export timeout commits nothing after the group response', 502 === $status && $before === $receiver());
-$hostExportTimesOut = false;
+$world->hostExportTimesOut = false;
 $world->exportDenied = ['host'];
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check('host export denied at source commits nothing after the group response', 409 === $status && $before === $receiver());
