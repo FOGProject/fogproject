@@ -12582,6 +12582,10 @@ msgstr "Crea nuovo snapin"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "Crea nuovo snapin"
+
 msgid "OpenID Connect"
 msgstr ""
 

@@ -11081,6 +11081,9 @@ msgstr ""
 msgid "Open the page on the source"
 msgstr ""
 
+msgid "Open the setting"
+msgstr ""
+
 msgid "OpenID Connect"
 msgstr ""
 

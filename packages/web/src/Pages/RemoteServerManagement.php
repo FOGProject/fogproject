@@ -1205,7 +1205,10 @@ class RemoteServerManagement extends FOGPage
                     'here',
                     sprintf(_('Image replication is off: %s. Nothing is pulled.'), implode(', ', $off)),
                     _('Turn these settings on in FOG Settings.'),
-                    '?node=about&sub=settings'
+                    // Filtered to the first setting that is off. With both
+                    // off, that is the master switch, SYNCREPLICATORGLOBALENABLED;
+                    // Test names the other one again once it is on.
+                    '?node=about&sub=settings&search=' . $off[0]
                 );
             }
             static::jsonSend(

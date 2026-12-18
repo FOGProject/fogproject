@@ -12762,6 +12762,10 @@ msgstr "Create New %s"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "Create New %s"
+
 msgid "OpenID Connect"
 msgstr ""
 

@@ -12821,6 +12821,10 @@ msgstr "Crear nuevo grupo"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "Crear nuevo grupo"
+
 msgid "OpenID Connect"
 msgstr ""
 

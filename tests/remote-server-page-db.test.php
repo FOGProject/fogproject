@@ -1018,7 +1018,7 @@ $t->check(
 $replCheck = array_slice((array)($body['data'] ?? []), -1)[0] ?? [];
 $t->check(
     'test: the replication step is here and links to FOG Settings',
-    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings' === ($replCheck['link'] ?? '')
+    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings&search=SYNCREPLICATORIMAGESENABLED' === ($replCheck['link'] ?? '')
 );
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
 \FOG\Base\FOGBase::clearSettingsCache();

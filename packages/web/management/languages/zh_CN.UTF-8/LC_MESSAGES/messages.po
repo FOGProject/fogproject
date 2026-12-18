@@ -12750,6 +12750,10 @@ msgstr "新建%s"
 msgid "Open the page on the source"
 msgstr ""
 
+#, fuzzy
+msgid "Open the setting"
+msgstr "新建%s"
+
 msgid "OpenID Connect"
 msgstr ""
 
