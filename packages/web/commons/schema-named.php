@@ -1175,6 +1175,7 @@ return [
         ],
         [
             'id' => 'gh3034-recyclebin-desc-recently-deleted',
+            'requires' => ['gh3040-recyclebin-desc-deleted-menu-items'],
             'run' => function (): array {
                 return [
                     "UPDATE `globalSettings` SET `settingDesc` = "

@@ -199,8 +199,9 @@ class RecycleBinManagement extends FOGPage
         if (!is_array($ids) || count($ids) !== 1 || (int)reset($ids) < 1) {
             $this->_jsonExit(400, ['error' => _('Select one deleted printer.')]);
         }
+        $report = ['skipped' => [], 'defaultOff' => []];
         try {
-            RecycleBin::changePrinter((int)reset($ids), $restore);
+            $report = RecycleBin::changePrinter((int)reset($ids), $restore);
         } catch (\Throwable $e) {
             $status = (int)$e->getCode();
             if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
@@ -209,9 +210,26 @@ class RecycleBinManagement extends FOGPage
             self::error('Printer recycle bin: ' . self::stripQueryDebug($e->getMessage()));
             $this->_jsonExit(500, ['error' => _('The printer recycle bin operation failed.')]);
         }
+        $reasons = [
+            'missing' => _('no longer exists'),
+            'scope' => _('is outside your sites'),
+            'assigned' => _('already holds this printer')
+        ];
+        $skipped = [];
+        foreach ($report['skipped'] as $item) {
+            $skipped[] = sprintf('%s #%d %s', $item['type'], $item['id'], $reasons[$item['reason']] ?? '');
+        }
+        $defaultOff = [];
+        foreach ($report['defaultOff'] as $item) {
+            $defaultOff[] = sprintf('%s #%d %s', $item['type'], $item['id'], $item['name']);
+        }
         $this->_jsonExit(
             200,
-            ['msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.')]
+            [
+                'msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.'),
+                'skipped' => $skipped,
+                'defaultOff' => $defaultOff
+            ]
         );
     }
 }

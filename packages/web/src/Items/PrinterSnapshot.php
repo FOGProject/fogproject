@@ -77,13 +77,18 @@ class PrinterSnapshot extends FOGBase
     }
 
     /**
-     * Restores the printer and each assignment or throws before commit.
+     * Restores the printer and every assignment that can still be restored.
+     *
+     * A host, group or bundle that is gone, or outside the caller's sites,
+     * is skipped. A default flag that would give a host a second default
+     * printer is restored off. The printer itself throws before commit when
+     * its ID or name is taken.
      *
      * @param int    $id      the archived printer ID
      * @param string $name    the archived printer name
      * @param string $encoded the stored snapshot
      *
-     * @return void
+     * @return array skipped: [type, id, reason]; defaultOff: [type, id, name]
      */
     public static function restore($id, $name, $encoded)
     {
@@ -115,53 +120,54 @@ class PrinterSnapshot extends FOGBase
                 ) {
                     throw new \RuntimeException(_('The printer snapshot contains an invalid assignment.'), 409);
                 }
-                self::_assertRestorableLink($table, $definition, $link);
                 $links[$table][] = $link;
             }
         }
 
         self::_insert('printers', self::_pick($row, self::FIELDS));
+        $report = ['skipped' => [], 'defaultOff' => []];
         foreach ($links as $table => $rows) {
             foreach ($rows as $link) {
-                self::_insert($table, $link);
+                self::_restoreLink($table, self::LINKS[$table], $link, $report);
             }
         }
+        return $report;
     }
 
     /**
-     * Locks and validates an assignment endpoint and checks for conflicts.
+     * Restores one assignment, or records why it was skipped.
      *
      * @param string $table      the assignment table
      * @param array  $definition the table definition
      * @param array  $row        the archived assignment
+     * @param array  $report     the skipped and default-off lists
      *
      * @return void
      */
-    private static function _assertRestorableLink($table, array $definition, array $row)
+    private static function _restoreLink($table, array $definition, array $row, array &$report)
     {
         list($printer, $owner) = $definition['fields'];
         list($ownerTable, $ownerKey, $node) = $definition['owner'];
         $ownerID = (int)$row[$owner];
-        if (!self::_rows(
-            'SELECT `' . $ownerKey . '` FROM `' . $ownerTable
+        $found = self::_rows(
+            'SELECT * FROM `' . $ownerTable
             . '` WHERE `' . $ownerKey . '` = :id FOR UPDATE',
             [':id' => $ownerID]
-        )) {
-            $messages = [
-                'host' => _('A host assigned to this printer no longer exists.'),
-                'group' => _('A group assigned to this printer no longer exists.'),
-                'bundle' => _('A bundle containing this printer no longer exists.')
-            ];
-            throw new \RuntimeException($messages[$node], 409);
+        );
+        if (!$found) {
+            $report['skipped'][] = ['type' => $node, 'id' => $ownerID, 'reason' => 'missing'];
+            return;
         }
-        self::_assertOwnerScope($node, $ownerID);
+        if (!self::_ownerInScope($node, $ownerID)) {
+            $report['skipped'][] = ['type' => $node, 'id' => $ownerID, 'reason' => 'scope'];
+            return;
+        }
         $where = '`' . $owner . '` = :owner';
         $bind = [':owner' => $ownerID];
         $default = $definition['default'] ?? null;
         if ('bundle' === $node) {
-            $where .= ' AND `biType` = :type AND `biItemID` = :printer';
+            $where .= ' AND `biType` = :type';
             $bind[':type'] = BundleItem::TYPE_PRINTER;
-            $bind[':printer'] = (int)$row[$printer];
         }
         $columns = $default ? '`' . $printer . '`,`' . $default . '`' : '`' . $printer . '`';
         $existing = self::_rows(
@@ -169,15 +175,60 @@ class PrinterSnapshot extends FOGBase
             $bind
         );
         foreach ($existing as $assignment) {
-            if ((int)$assignment[$printer] === (int)$row[$printer]
-                || ($default && (int)$row[$default] > 0 && (int)$assignment[$default] > 0)
-            ) {
-                throw new \RuntimeException(
-                    _('An assignment or default printer conflicts with this snapshot.'),
-                    409
-                );
+            if ('bundle' !== $node || (int)$assignment[$printer] !== (int)$row[$printer]) {
+                continue;
             }
+            $report['skipped'][] = ['type' => $node, 'id' => $ownerID, 'reason' => 'assigned'];
+            return;
         }
+        if ('bundle' !== $node) {
+            // The owner has no row for this printer: its ID was free.
+            if ($default && (int)$row[$default] > 0) {
+                foreach ($existing as $assignment) {
+                    if ((int)$assignment[$default] > 0) {
+                        $row[$default] = 0;
+                        $label = ['hosts' => 'hostName', 'groups' => 'groupName'][$ownerTable];
+                        $report['defaultOff'][] = [
+                            'type' => $node,
+                            'id' => $ownerID,
+                            'name' => (string)($found[0][$label] ?? '')
+                        ];
+                        break;
+                    }
+                }
+            }
+            // The applied state and the last error belong to the old run.
+            if ('printerAssoc' === $table) {
+                $row['paAppliedAt'] = null;
+                $row['paError'] = '';
+            }
+        } else {
+            $max = self::_rows(
+                'SELECT COALESCE(MAX(`biSequence`), 0) AS `m` FROM `bundleItems`'
+                . ' WHERE `biBundleID` = :owner',
+                [':owner' => $ownerID]
+            );
+            $row['biSequence'] = (int)($max[0]['m'] ?? 0) + 1;
+        }
+        self::_insert($table, $row);
+    }
+
+    /**
+     * Whether the caller may change the linked host, group or bundle.
+     *
+     * @param string $node the owner node
+     * @param int    $id   the owner ID
+     *
+     * @return bool
+     */
+    private static function _ownerInScope($node, $id)
+    {
+        try {
+            self::_assertOwnerScope($node, $id);
+        } catch (\Exception $e) {
+            return false;
+        }
+        return true;
     }
 
     /**

@@ -337,6 +337,8 @@ class Printer extends FOGController
         if (null === $value || '' === $value) {
             return false;
         }
+        // A failed delete writes its own "has failed to destroy" History row
+        // in Route::deletemass(), which ends the request on failure.
         return Route::deletemass('printer', [$key => [$value]]) ? $this : false;
     }
 }

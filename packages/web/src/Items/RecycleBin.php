@@ -205,6 +205,44 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * Writes the "has failed to destroy" History row for each printer a
+     * failed delete was about. It never throws: the caller is already
+     * reporting the real failure.
+     *
+     * @param array  $ids   the printer IDs
+     * @param string $error the failure message
+     *
+     * @return void
+     */
+    public static function logPrinterDeleteFailed(array $ids, $error)
+    {
+        foreach ($ids as $id) {
+            try {
+                $name = (string)(self::_rows(
+                    'SELECT `pAlias` FROM `printers` WHERE `pID` = :id',
+                    [':id' => (int)$id]
+                )[0]['pAlias'] ?? '');
+                self::logHistory(
+                    sprintf(
+                        'Printer ID: %d Name: %s has failed to destroy. Error: %s',
+                        (int)$id,
+                        $name,
+                        self::stripQueryDebug($error)
+                    ),
+                    [
+                        'type' => History::TYPE_DELETE_FAILED,
+                        'subjectType' => 'printer',
+                        'subjectID' => (int)$id,
+                        'subjectLabel' => $name
+                    ]
+                );
+            } catch (\Throwable $e) {
+                // The delete's own error is the one worth reporting.
+            }
+        }
+    }
+
+    /**
      * Writes an encoded snapshot with the common deletion metadata.
      *
      * @param string $type the object type
@@ -295,7 +333,7 @@ class RecycleBin extends FOGBase
      * @param int  $id      the snapshot ID
      * @param bool $restore whether to restore the object
      *
-     * @return void
+     * @return array what a restore skipped or restored with the default off
      */
     public static function changePrinter($id, $restore)
     {
@@ -303,7 +341,7 @@ class RecycleBin extends FOGBase
         if (Authorization::refuses('printer.' . $action)) {
             throw new \RuntimeException(_('Permission denied.'), 403);
         }
-        self::$DB->transaction(static function () use ($id, $restore, $action) {
+        return self::$DB->transaction(static function () use ($id, $restore, $action) {
             $bind = [':id' => (int)$id, ':type' => self::TYPE_PRINTER];
             $row = self::_rows(
                 'SELECT `doObjectID`,`doName`' . ($restore ? ',`doSnapshot`' : '')
@@ -315,8 +353,9 @@ class RecycleBin extends FOGBase
             }
             $printerID = (int)$row['doObjectID'];
             self::_requirePrinterScope($printerID);
+            $report = ['skipped' => [], 'defaultOff' => []];
             if ($restore) {
-                PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
+                $report = PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
             }
             self::$DB->query(
                 'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
@@ -329,6 +368,7 @@ class RecycleBin extends FOGBase
                 $row['doName'],
                 $action
             );
+            return $report;
         });
     }
 
