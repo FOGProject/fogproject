@@ -454,6 +454,8 @@ const TABLE = [
     // deletedObjects with no ORM row of its own. Items: it keeps and restores
     // copies of deleted items, and the item page and the Route delete use it.
     'RecycleBin' => 'Items',
+    // Printer-specific persistence for the shared recycle bin.
+    'PrinterSnapshot' => 'Items',
     // Extends FOGBase directly, like RecycleBin: a static store over
     // hostImagingRates with no ORM row of its own. Items: the checkout
     // writes it, and the host page and the multicast session page read it.

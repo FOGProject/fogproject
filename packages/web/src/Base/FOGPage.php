@@ -1112,8 +1112,8 @@ abstract class FOGPage extends FOGBase
             [
                 'label' => _('Administration'),
                 'nodes' => [
-                    'about', 'recyclebin', 'apidocs', 'apitokens', 'webhooks', 'user',
-                    'usergroup', 'role', 'site', 'plugin',
+                    'about', 'apidocs', 'apitokens', 'webhooks', 'user',
+                    'usergroup', 'role', 'site', 'plugin', 'recyclebin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
