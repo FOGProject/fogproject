@@ -199,7 +199,20 @@
         html += imageRow({id: id}, img);
       });
       box.html(html + '</tbody></table>');
+      // The list is open, so its button now closes it (#3042).
+      card.find('.remoteserver-show-images').text(t('hide-images'));
     });
+  }
+
+  // A Show button opens its list; on an open list it reads Hide and closes it.
+  // Returns true when it closed the list, so the caller loads nothing.
+  function closeIfOpen(btn, box, kind) {
+    if (!box.children().length) {
+      return false;
+    }
+    box.empty();
+    btn.text(t('show-' + kind));
+    return true;
   }
 
   addBtn.on('click', function() {
@@ -240,7 +253,11 @@
   });
 
   root.on('click', '.remoteserver-show-images', function() {
-    showImages($(this).closest('.remoteserver-card'));
+    var btn = $(this), card = btn.closest('.remoteserver-card');
+    if (closeIfOpen(btn, card.find('.remoteserver-images'), 'images')) {
+      return;
+    }
+    showImages(card);
   });
 
   // Test: the setup checklist, grouped by where each step is done. A missing
@@ -286,7 +303,10 @@
 
   // Slice 3c: the source's host groups, each with a one-shot Pull group.
   root.on('click', '.remoteserver-show-groups', function() {
-    var card = $(this).closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    if (closeIfOpen(btn, box, 'groups')) {
+      return;
+    }
     get('getRemoteGroups&id=' + encodeURIComponent(card.data('id')), function(err, res) {
       var html = '';
       if (err) {
@@ -311,6 +331,7 @@
           + e(t('pull-group')) + '</button></td></tr>';
       });
       box.html(html + '</tbody></table>');
+      btn.text(t('hide-groups'));
     });
   });
 

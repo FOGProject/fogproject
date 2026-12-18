@@ -7931,6 +7931,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Image wird nicht synchronisiert"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Image wird nicht synchronisiert"
+
+#, fuzzy
 msgid "History"
 msgstr "Login-Verlauf"
 

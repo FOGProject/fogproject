@@ -6952,6 +6952,12 @@ msgstr ""
 msgid "Hidden"
 msgstr ""
 
+msgid "Hide source groups"
+msgstr ""
+
+msgid "Hide source images"
+msgstr ""
+
 msgid "History"
 msgstr ""
 
