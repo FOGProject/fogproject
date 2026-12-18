@@ -1480,5 +1480,93 @@ return [
                 ];
             },
         ],
+        [
+            // #3043: a NEW storage node serves images over HTTPS. Only the
+            // column default moves, so every existing row keeps its value
+            // (an upgrade changes no node). ALTER COLUMN ... SET DEFAULT
+            // rewrites no row and leaves the type and NULL rule alone. It
+            // reads information_schema first, so a second run changes nothing.
+            'id' => 'gh3043-serve-https-default',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        $rows = $db->query(
+                            "SELECT `COLUMN_DEFAULT` AS `d` FROM information_schema.COLUMNS "
+                            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'nfsGroupMembers' "
+                            . "AND `COLUMN_NAME` = 'ngmServeHttps'"
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        if (!is_array($rows) || [] === $rows) {
+                            return true; // no column: nothing to change
+                        }
+                        if ('1' === trim((string)$rows[0]['d'], "'")) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `nfsGroupMembers` ALTER COLUMN `ngmServeHttps` SET DEFAULT 1"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // #3043: the stock role Remote Image Replication. It holds what
+            // Remote FOG Servers Test checks a source token for, and nothing
+            // more: imagetransfer.pull, group.view and host.view. The
+            // Create replication token card grants it to the API-only users
+            // it makes. No user gets it from this step.
+            //
+            // A role of this name that exists is left alone, whatever it
+            // holds: an administrator's role is never widened or narrowed.
+            // The role and its three rows are one transaction, so a stop
+            // cannot leave an empty role that a re-run would skip.
+            'id' => 'gh3043-remote-replication-role',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        $rows = $db->query(
+                            "SELECT `rID` FROM `roles` WHERE `rName` = 'Remote Image Replication'"
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        if (!is_array($rows)) {
+                            return (string)$db->error;
+                        }
+                        if ([] !== $rows) {
+                            return true;
+                        }
+                        try {
+                            $db->transaction(
+                                function () use ($db) {
+                                    $db->query(
+                                        "INSERT INTO `roles` (`rName`,`rDesc`,`rCreatedBy`,`rCreatedTime`) "
+                                        . "VALUES ('Remote Image Replication',"
+                                        . "'Lets another FOG server pull images, and read groups and hosts, "
+                                        . "from this server (Remote FOG Servers). The users the Create "
+                                        . "replication token card makes hold it.','fog',NOW())"
+                                    );
+                                    $roleID = (int)$db->insertId();
+                                    if ($roleID < 1) {
+                                        throw new \RuntimeException((string)$db->error);
+                                    }
+                                    foreach (['imagetransfer.pull', 'group.view', 'host.view'] as $name) {
+                                        $db->query(
+                                            "INSERT INTO `rolePermissions` (`rpRoleID`,`rpName`) VALUES (:r,:n)",
+                                            [],
+                                            [':r' => $roleID, ':n' => $name]
+                                        );
+                                    }
+                                }
+                            );
+                        } catch (\Throwable $e) {
+                            return $e->getMessage();
+                        }
+                        return true;
+                    },
+                ];
+            },
+        ],
     ],
 ];
