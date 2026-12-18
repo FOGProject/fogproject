@@ -29,10 +29,8 @@ $check = function ($name, $ok) use (&$fails) {
     }
 };
 
-if (!method_exists('FOG\Base\FOGPage', 'serverIdentity')) {
-    fwrite(STDERR, "FAIL: FOGPage::serverIdentity() does not exist\n");
-    exit(1);
-}
+// Without serverIdentity() the first call below is a fatal error, so the
+// test still fails on code that lacks the helper.
 $id = function ($label, $color) {
     return \FOG\Base\FOGPage::serverIdentity($label, $color);
 };
