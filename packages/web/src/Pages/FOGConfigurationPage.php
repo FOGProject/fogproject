@@ -2405,6 +2405,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_DISABLE_CHKDSK' => true,
             'FOG_HOST_LOOKUP' => true,
             'FOG_CAPTUREIGNOREPAGEHIBER' => true,
+            'FOG_CAPTURE_AUTO_REPAIR' => true,
             'FOG_USE_ANIMATION_EFFECTS' => true,
             'FOG_USE_LEGACY_TASKLIST' => true,
             'FOG_USE_SLOPPY_NAME_LOOKUPS' => true,
