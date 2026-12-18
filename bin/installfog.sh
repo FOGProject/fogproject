@@ -2154,6 +2154,7 @@ while [[ -z $blGo ]]; do
                     _importFosScripts
                     recordGitUpdateSettings
                     applyNewInstallDefaults
+                    applyNewInstallNodeDefaults
                     # Beside recordGitUpdateSettings because it is the same kind
                     # of write -- a record, not a control -- and this is the
                     # earliest point where both halves it needs are in place: the

@@ -1859,6 +1859,22 @@ applyNewInstallDefaults() {
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='365' WHERE settingKey='FOG_USERTRACKING_RETENTION_DAYS' AND settingValue='0'" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
+# #3043: the master node a fresh install creates serves images over HTTPS.
+# Same two-condition guard as applyNewInstallDefaults: no prior
+# .fogsettings, and a database with one node and no image, so a
+# re-install over a working database changes nothing.
+applyNewInstallNodeDefaults() {
+    [[ $priorInstall -eq 1 ]] && return 0
+    local nodes images
+    nodes=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --batch \
+        --execute="SELECT COUNT(*) FROM nfsGroupMembers" ${DB_name} 2>>$error_log)
+    images=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --batch \
+        --execute="SELECT COUNT(*) FROM images" ${DB_name} 2>>$error_log)
+    [[ $nodes == 1 && $images == 0 ]] || return 0
+    dots "Turning on Serve images over HTTPS for the new master node"
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE nfsGroupMembers SET ngmServeHttps=1 WHERE ngmIsMasterNode=1 AND ngmServeHttps=0" ${DB_name} >>$error_log 2>&1
+    errorStat $?
+}
 recordGitUpdateSettings() {
     dots "Recording fog_git_path/update channel/extra server names"
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
