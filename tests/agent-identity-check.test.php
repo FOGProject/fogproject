@@ -329,7 +329,26 @@ $fake->pdo->rowFactory = $storedInventory($memFingerprint);
 $fake->pdo->log = [];
 $alone = I::resolve($mem($memSerials));
 $t->check('resolve(): the fingerprint alone names no host and is no conflict',
-    0 === $alone['host_id'] && 'conflict' !== $alone['status']);
+    ['status' => 'unresolved', 'host_id' => 0] === $alone);
+// The fingerprint adds nothing without a UUID or serial: a host that holds the
+// reported fingerprint and asset tag answers exactly as a host that holds only
+// the tag does (#1902).
+$tagRow = function ($fingerprint) {
+    return function ($columns, $n) use ($fingerprint) {
+        if (in_array('iHostID', $columns, true)) {
+            return ['hostID' => 9, 'iID' => 4, 'iHostID' => 9, 'iMemSerials' => $fingerprint, 'iCaseasset' => 'TAG-9']
+                + FogFakePdo::defaultRow($columns, $n);
+        }
+        return null;
+    };
+};
+$fake->pdo->rowFactory = $tagRow($memFingerprint);
+$memAndTag = I::resolve(['macs' => [], 'memory_serials' => $memSerials, 'chassis_asset' => 'TAG-9']);
+$fake->pdo->rowFactory = $tagRow('');
+$tagOnly = I::resolve(['macs' => [], 'chassis_asset' => 'TAG-9']);
+$t->check('resolve(): fingerprint plus tag answers as the tag alone, and names no host',
+    0 === $memAndTag['host_id'] && $memAndTag === $tagOnly);
+$fake->pdo->rowFactory = $storedInventory($memFingerprint);
 $t->check('the inventory lookup carries the fingerprint, not the list',
     false !== strpos(implode("\n", (array)$fake->pdo->log), "`iMemSerials` = '$memFingerprint'"));
 // Beside a matching system serial, the fingerprint scores and the host resolves.
