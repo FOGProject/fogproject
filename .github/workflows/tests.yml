@@ -243,8 +243,8 @@ jobs:
   # since regen runs php-cs-fixer over this pull request's own files.
   #
   # A REQUIRED CONTEXT since 2026-08-28, after four consecutive green pull
-  # requests (#1437, #1438, #1439, #1440). The ruleset "working-1.6 pull
-  # request gate" now requires nine checks: the eight `fogproject / ...` ones
+  # requests (#1437, #1438, #1439, #1440). The ruleset "long-lived branches:
+  # pull request gate" now requires nine checks: the eight `fogproject / ...` ones
   # the `suite:` comment lists, and this one.
   #
   # THE CONTEXT IS `phpstan` -- exactly that, with no prefix. Verified against

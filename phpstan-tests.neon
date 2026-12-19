@@ -24,8 +24,9 @@ parameters:
     # fails the build.
     reportUnmatchedIgnoredErrors: false
 
-    # Same range as the application; the max is the newest PHP release. A test that only runs correctly on one end
-    # of the supported range is a test that lies on the other end.
+    # Same range as the application; the max is the newest PHP release. A test
+    # that only runs correctly on one end of the supported range is a test
+    # that lies on the other end.
     phpVersion:
         min: 70400
         max: 80500
