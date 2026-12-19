@@ -11,7 +11,8 @@
  *   - with no credential, over plain HTTP, the request reaches the
  *     fostaskprogress handler, which answers 401 for a body with no host;
  *   - it still does with FOG_API_ENABLED off, as service/progress.php does;
- *   - under api/v1 it is not found and reaches no handler;
+ *   - under api/v1 it reaches the handler too, so both OpenAPI documents
+ *     list it;
  *   - a GET reaches no handler;
  *   - a sibling path under /fos/v1/ with no credential is refused, so the
  *     public entry is the one path, not the prefix.
@@ -218,10 +219,10 @@ namespace {
         "with the API switched off it still reaches the handler (got $code '$name')",
         'fostaskprogress' === $name && 401 === $code
     );
-    list($code, $name) = fosRouteRun('POST', '/fog/api/v1/fos/v1/task/progress', true);
+    list($code, $name) = fosRouteRun('POST', '/fog/api/v1/fos/v1/task/progress');
     $t->check(
-        "under api/v1 it is not found and reaches no handler (got $code '$name')",
-        404 === $code && '-' === $name
+        "under api/v1, with no credential, it reaches the handler (got $code '$name')",
+        'fostaskprogress' === $name && 401 === $code
     );
     list($code, $name) = fosRouteRun('GET', $path);
     $t->check(

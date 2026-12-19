@@ -167,8 +167,8 @@ class Route extends FOGBase
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
     /**
-     * The path segment of FOS's own channel, after the webroot. Like the
-     * agent's, it has its own version and does not nest under api/v1.
+     * The path segment of FOS's own channel, after the webroot. It has its
+     * own version. It answers under api/v1 too, so both documents list it.
      *
      * @var string
      */
@@ -1685,9 +1685,7 @@ class Route extends FOGBase
             // The agent channel has its own version (/agent/v1/) and does
             // not nest under the REST one. Answered before any agent or
             // auth logic runs, so the prefix is never a way to reach it.
-            if (0 === strpos($requripath, $webrootbase . 'agent/')
-                || 0 === strpos($requripath, $webrootbase . 'fos/')
-            ) {
+            if (0 === strpos($requripath, $webrootbase . 'agent/')) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('')
@@ -6407,9 +6405,10 @@ class Route extends FOGBase
      * endpoints do. Only a registered host has that token: a hostless task
      * keeps posting to service/progress.php.
      *
-     * Answers 200 {"status":"ok"}, or {"status":<code>,"reason":<text>}
-     * with 401 (unknown host, no task, or a bad token), 409 (the task is not
-     * an imaging task, or its image is not valid) or 422 (a bad field).
+     * Answers 200 {"status":"ok"}, or a Problem: 401 auth.unauthenticated
+     * (unknown host, no task, or a bad token), 409 request.conflict (the
+     * task is not an imaging task, or its image is not valid) or 422
+     * validation.failed (a bad field, named in the detail).
      *
      * @return void
      */
@@ -6421,42 +6420,38 @@ class Route extends FOGBase
             define('FOG_MACHINE_REQUEST', true);
         }
         $body = self::_jsonBody();
-        $answer = function (int $code, string $status, string $reason = '') {
-            $msg = ['status' => $status];
-            if ('' !== $reason) {
-                $msg['reason'] = $reason;
-            }
-            HTTPResponseCodes::breakHead($code, json_encode($msg));
+        $refuse = function (int $status, string $code, string $reason) {
+            self::sendResponse($status, json_encode(['error' => $reason, 'code' => $code]));
         };
         $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
         $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
         try {
             self::getHostItem(false, false, false, false, false, $mac);
         } catch (\Exception $e) {
-            $answer(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'unauthorized', 'Unknown host');
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
             return;
         }
         $reason = ReportToken::refusal(self::$Host, $token);
         if ('' !== $reason) {
-            $answer(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'unauthorized', $reason);
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
             return;
         }
         $Task = self::$Host->get('task');
         if (!($Task->isDeploy() || $Task->isCapture())) {
-            $answer(HTTPResponseCodes::HTTP_CONFLICT, 'conflict', 'The task is not an imaging task');
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
             return;
         }
         if (!$Task->getImage()->isValid()) {
-            $answer(HTTPResponseCodes::HTTP_CONFLICT, 'conflict', 'Invalid image');
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
             return;
         }
         $report = FosProgress::parse($body);
         if (is_string($report)) {
-            $answer(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'invalid', $report);
+            $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
             return;
         }
         FosProgress::apply($Task, $report);
-        $answer(HTTPResponseCodes::HTTP_SUCCESS, 'ok');
+        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_SUCCESS, json_encode(['status' => 'ok']));
     }
     /**
      * fog-agent's poll: "I am here, this version; anything for me?"

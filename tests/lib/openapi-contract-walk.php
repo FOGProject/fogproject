@@ -1257,6 +1257,17 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&scope=snapin.view', $form + $basic($cfwSecret));
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&client_id=fogc_cfw0000000000000000000000000000&client_secret=wrong', $form);
     }
+    // FOS's progress route. It takes no API credential: a MAC no host has
+    // is refused before anything is read or written, as a Problem.
+    if (isset($doc['paths']['/fos/v1/task/progress'])) {
+        yield from $walk(
+            'POST',
+            '/fos/v1/task/progress',
+            '/fos/v1/task/progress',
+            json_encode(['mac' => '00:00:5e:00:53:01', 'fogreporttoken' => str_repeat('0', 64)]),
+            ['CONTENT_TYPE' => 'application/json']
+        );
+    }
     // Every other method on the path, and the path on the unversioned prefix:
     // the document has no operation for these, so they are not walked; the
     // answer is checked after the walk (405 on /api/v1, 404 unversioned).

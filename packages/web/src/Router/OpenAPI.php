@@ -6709,7 +6709,7 @@ class OpenAPI extends FOGBase
                             'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
                             'properties' => [
                                 'mac' => ['type' => 'string'],
-                                'fogreporttoken' => ['type' => 'string', 'minLength' => 64, 'maxLength' => 64, 'description' => _('64 lowercase hex characters.')],
+                                'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
                                 'bytes_done' => ['type' => 'integer', 'minimum' => 0],
                                 'bytes_total' => ['type' => 'integer', 'minimum' => 0],
                                 'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
