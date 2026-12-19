@@ -147,7 +147,12 @@ class FosProgress extends FOGBase
         }
         $Image = $Task->getImage();
         $size = (string)$report['partition_bytes'];
-        $parts = array_filter(explode(':', trim((string)$Image->get('size'))), 'strlen');
+        $parts = array_filter(
+            explode(':', trim((string)$Image->get('size'))),
+            function (string $part): bool {
+                return '' !== $part;
+            }
+        );
         if (in_array($size, $parts, true)) {
             return;
         }
