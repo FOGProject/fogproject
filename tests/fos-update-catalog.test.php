@@ -60,6 +60,12 @@ $fetcher->routes = [
 ];
 FogTestHarness::setStatic(Route::class, 'FOGURLRequests', $fetcher);
 
+$clearCache = static function () {
+    array_map('unlink', glob(FOG_CACHE_DIR . '/update-information.*') ?: []);
+};
+if (!is_dir(FOG_CACHE_DIR)) {
+    mkdir(FOG_CACHE_DIR, 0700, true);
+}
 Route::availablekernels('release');
 $data = json_decode(Route::getData(), true);
 $t->check('client settings reads cannot clear the catalog response', is_array($data) && isset($data['companions']));
@@ -94,6 +100,11 @@ $data = json_decode(Route::getData(), true);
 $t->check('existing list callers still get the historical data-only envelope', array_keys($data) === ['data']);
 
 $past = count($fetcher->requests);
+Route::availablekernels('release');
+Route::availablekernels('release');
+$t->check('a good release body is kept, so the repeat makes no upstream request', count($fetcher->requests) === $past);
+$clearCache();
+$past = count($fetcher->requests);
 Route::availablekernels(['latest']);
 $t->check('an unsupported selection makes no upstream request',
     json_decode(Route::getData(), true)['status'] === 'unavailable' && count($fetcher->requests) === $past
@@ -106,8 +117,12 @@ foreach ([
     [200, ['tag_name' => $releaseTag, 'assets' => []] + $release($releaseTag), 'empty'],
 ] as [$status, $body, $expected]) {
     $fetcher->routes["$base/tags/$releaseTag"] = [$status, $body];
+    $clearCache();
     Route::availablekernels('release');
     $data = json_decode(Route::getData(), true);
+    if ($status !== 200) {
+        $t->check("Release status $status is not kept", glob(FOG_CACHE_DIR . '/update-information.*') === []);
+    }
     $t->check("Release status $status: $expected without a fallback download",
         $data['status'] === $expected && $data['data'] === [] && $data['companions'] === []
     );
@@ -115,6 +130,7 @@ foreach ([
 $broken = $release($latestTag);
 $broken['assets'][1]['browser_download_url'] = 'https://github.com/FOGProject/fos/releases/latest/download/init.xz';
 $fetcher->routes["$base/latest"] = [200, $broken];
+$clearCache();
 Route::availablekernels('latest');
 $data = json_decode(Route::getData(), true);
 $t->check('an unpinned companion cannot be offered for the same-tag pair', array_column($data['companions'], 'tag_name') === [$latestTag]

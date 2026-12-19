@@ -3,6 +3,12 @@
  * Read-only FOG release information.
  *
  * PHP version 7.4+
+ *
+ * @category UpdateInformation
+ * @package  FOGProject
+ * @author   placix <placix@users.noreply.github.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
  */
 
 namespace FOG\Util;
@@ -10,8 +16,18 @@ namespace FOG\Util;
 use FOG\Base\FOGPage;
 use FOG\Net\FOGURLRequests;
 
+/**
+ * Read-only FOG release information.
+ *
+ * @category UpdateInformation
+ * @package  FOGProject
+ * @author   placix <placix@users.noreply.github.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
 class UpdateInformation
 {
+    private const CACHE_TTL = 900;
     private const API = 'https://api.github.com/repos/FOGProject/fogproject/';
     private const RELEASE_FORMAT = '/\A[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:\.[0-9]{1,8})?\z/';
 
@@ -39,9 +55,9 @@ class UpdateInformation
             $base = $parts[1];
             // fog-version.sh counts from the release base if it is an
             // ancestor. Older or divergent histories count from master.
-            $comparison = self::compareRefs($fetch, $base, 'dev-branch');
+            $comparison = self::_compareRefs($fetch, $base, 'dev-branch');
             if ($comparison !== null && $comparison['behind_by'] !== 0) {
-                $comparison = self::compareRefs($fetch, 'master', 'dev-branch');
+                $comparison = self::_compareRefs($fetch, 'master', 'dev-branch');
             }
             if ($comparison !== null) {
                 $patches = $base . '.' . $comparison['ahead_by'];
@@ -51,8 +67,64 @@ class UpdateInformation
         return [
             'Stable' => $stable,
             'Patches' => $patches,
-            'Beta' => self::betaVersion($fetch),
+            'Beta' => self::_betaVersion($fetch),
         ];
+    }
+
+    /**
+     * Return a cached value, or load it and cache it when it is usable.
+     *
+     * The cache is a JSON file in FOG_CACHE_DIR, which is world-writable, so
+     * it is never an included PHP file. It is read through OwnedFile::read(),
+     * which refuses a symlink and a file of another user. A payload dated in
+     * the future or older than the TTL is a miss. A value the check refuses,
+     * such as a failed lookup, is returned but never stored, and a stored value
+     * the check refuses is a miss.
+     *
+     * @param string   $key       Names the value
+     * @param callable $load      Returns a JSON-encodable value
+     * @param callable $cacheable Receives a value, returns whether to keep it
+     *
+     * @return mixed
+     */
+    public static function cached(string $key, callable $load, callable $cacheable)
+    {
+        if (!defined('FOG_CACHE_DIR') || !is_dir(FOG_CACHE_DIR)) {
+            return $load();
+        }
+        $file = FOG_CACHE_DIR . DIRECTORY_SEPARATOR . 'update-information.' . hash('sha256', $key) . '.json';
+        $now = time();
+        clearstatcache(true, $file);
+        $raw = OwnedFile::read($file);
+        $payload = $raw === null ? null : json_decode($raw, true);
+        if (is_array($payload)
+            && isset($payload['ts'])
+            && array_key_exists('data', $payload)
+            && is_int($payload['ts'])
+            && $payload['ts'] <= $now
+            && ($now - $payload['ts']) < self::CACHE_TTL
+            && $cacheable($payload['data'])
+        ) {
+            return $payload['data'];
+        }
+        $value = $load();
+        if (!$cacheable($value)) {
+            return $value;
+        }
+        $json = json_encode(['ts' => $now, 'data' => $value]);
+        if ($json === false) {
+            return $value;
+        }
+        $tmp = $file . '.' . getmypid() . '.' . mt_rand() . '.tmp';
+        if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+            @unlink($tmp);
+            return $value;
+        }
+        @chmod($tmp, 0600);
+        if (!@rename($tmp, $file)) {
+            @unlink($tmp);
+        }
+        return $value;
     }
 
     /**
@@ -62,7 +134,7 @@ class UpdateInformation
      *
      * @return string|null Empty for unavailable, null when no beta is published
      */
-    private static function betaVersion(callable $fetch): ?string
+    private static function _betaVersion(callable $fetch): ?string
     {
         $body = $fetch(self::API . 'git/matching-refs/heads/working-');
         if (!is_string($body)) {
@@ -78,7 +150,9 @@ class UpdateInformation
         $branches = [];
         foreach ($refs as $ref) {
             $name = $ref->ref ?? null;
-            if (is_string($name) && preg_match('/\Arefs\/heads\/(working-[0-9A-Za-z._-]+)\z/', $name, $parts)) {
+            // Only a plain working-X.Y branch is a beta line. A name such as
+            // working-1.9-hotfix must not outrank it in the sort below.
+            if (is_string($name) && preg_match('/\Arefs\/heads\/(working-[0-9]+\.[0-9]+)\z/', $name, $parts)) {
                 $branches[] = $parts[1];
             }
         }
@@ -87,7 +161,7 @@ class UpdateInformation
         if (!preg_match('/\Aworking-([0-9]+\.[0-9]+)\z/', $branch, $series)) {
             return '';
         }
-        $comparison = self::compareRefs($fetch, 'master', $branch);
+        $comparison = self::_compareRefs($fetch, 'master', $branch);
         return $comparison === null ? '' : $series[1] . '.0-beta.' . $comparison['ahead_by'];
     }
 
@@ -100,7 +174,7 @@ class UpdateInformation
      *
      * @return array{ahead_by: int, behind_by: int}|null
      */
-    private static function compareRefs(callable $fetch, string $base, string $head): ?array
+    private static function _compareRefs(callable $fetch, string $base, string $head): ?array
     {
         $body = $fetch(self::API . 'compare/' . rawurlencode($base)
             . '...' . rawurlencode($head) . '?per_page=1');
@@ -292,21 +366,21 @@ class UpdateInformation
     public static function peerVersions(string $body): ?array
     {
         $data = json_decode($body, true);
-        $version = self::peerText($data['version'] ?? null, 64);
-        $channel = self::peerText($data['channel'] ?? null, 40);
+        $version = self::_peerText($data['version'] ?? null, 64);
+        $channel = self::_peerText($data['channel'] ?? null, 40);
         if (!preg_match('/\A[0-9A-Za-z][0-9A-Za-z.+_-]*\z/', $version)) {
             return null;
         }
         $files = [];
         $source = $data['files'] ?? null;
         foreach (is_array($source) ? array_slice($source, 0, 100) : [] as $file) {
-            $name = self::peerText($file['name'] ?? null, 255);
+            $name = self::_peerText($file['name'] ?? null, 255);
             $role = $file['role'] ?? null;
             if ($name !== '' && in_array($role, [FOGPage::BOOT_ROLE_KERNEL, FOGPage::BOOT_ROLE_INIT], true)) {
                 $files[] = [
                     'name' => $name,
-                    'version' => self::peerText($file['version'] ?? null, 256),
-                    'release' => self::peerText($file['release'] ?? null, 128),
+                    'version' => self::_peerText($file['version'] ?? null, 256),
+                    'release' => self::_peerText($file['release'] ?? null, 128),
                 ];
             }
         }
@@ -326,7 +400,7 @@ class UpdateInformation
      *
      * @return string
      */
-    private static function peerText($value, int $limit): string
+    private static function _peerText($value, int $limit): string
     {
         return is_string($value) && strlen($value) <= $limit && !preg_match('/[\x00-\x1f\x7f]/', $value)
             ? $value

@@ -29,15 +29,33 @@ $rows = [];
 // Without the generated file System.php has only the release base, even on
 // a development checkout. There is no reliable installed build to compare.
 $installedBuild = UpdateInformation::hasLocalBuild();
-$versions = UpdateInformation::channelVersions([UpdateInformation::class, 'fetchUpstream']);
+// api.github.com allows 60 unauthenticated requests an hour per address, and
+// the Kernel and initrd catalog shares that budget. A failed lookup is not kept.
+$versions = UpdateInformation::cached(
+    'channel-versions',
+    static function () {
+        return UpdateInformation::channelVersions([UpdateInformation::class, 'fetchUpstream']);
+    },
+    static function ($value) {
+        return is_array($value) && !in_array('', $value, true);
+    }
+);
 foreach ($versions as $channel => $version) {
     $status = '';
     if ($version !== null && $version !== '') {
         $comparison = $installedBuild
             ? UpdateInformation::compareChannel(FOG_VERSION, FOG_CHANNEL, $version, $channel)
             : null;
+        // A null comparison has two causes. A build or version that does not
+        // parse is unavailable. Two parsed versions of different families
+        // (release against beta) are not comparable, and show no status.
         if ($comparison === null) {
-            $status = _('Version comparison unavailable');
+            if (!$installedBuild
+                || UpdateInformation::comparisonKey(FOG_VERSION, FOG_CHANNEL) === null
+                || UpdateInformation::comparisonKey($version, $channel) === null
+            ) {
+                $status = _('Version comparison unavailable');
+            }
         } elseif ($comparison < 0) {
             $status = _('Update available');
         }

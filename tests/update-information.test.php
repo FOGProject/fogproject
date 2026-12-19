@@ -96,6 +96,18 @@ $t->check(
     ]))['Beta'] === ''
 );
 $t->check(
+    'a longer working branch name never replaces the newest working-X.Y beta',
+    UpdateInformation::channelVersions($channelFixture([
+        '/git/matching-refs/heads/working-' => '[{"ref":"refs/heads/working-1.10"},{"ref":"refs/heads/working-1.10-hotfix"},{"ref":"refs/heads/working-1.9"}]',
+    ]))['Beta'] === '1.10.0-beta.122'
+);
+$t->check(
+    'only odd working branches publish no beta rather than a wrong one',
+    UpdateInformation::channelVersions($channelFixture([
+        '/git/matching-refs/heads/working-' => '[{"ref":"refs/heads/working-1.9-hotfix"}]',
+    ]))['Beta'] === ''
+);
+$t->check(
     'all channel metadata can be unavailable independently of the installed inventory',
     UpdateInformation::channelVersions(static function () { return null; }) === [
         'Stable' => '',
@@ -129,4 +141,60 @@ $t->check(
     UpdateInformation::peerVersions('{"version":42}') === null
     && UpdateInformation::peerVersions('<html>Old remote</html>') === null
 );
+// The cache keeps a good value for 900 seconds and never keeps a failed one.
+$calls = 0;
+$load = static function () use (&$calls) {
+    $calls++;
+    return ['Stable' => '1.8.1.30', 'Beta' => null];
+};
+$good = static function ($value) {
+    return is_array($value) && !in_array('', $value, true);
+};
+$cacheFile = static function (): string {
+    $files = glob(FOG_CACHE_DIR . '/update-information.*.json');
+    return $files[0] ?? '';
+};
+$clearCache = static function () {
+    array_map('unlink', glob(FOG_CACHE_DIR . '/update-information.*') ?: []);
+};
+if (!is_dir(FOG_CACHE_DIR)) {
+    mkdir(FOG_CACHE_DIR, 0700, true);
+}
+$clearCache();
+$first = UpdateInformation::cached('versions', $load, $good);
+$second = UpdateInformation::cached('versions', $load, $good);
+$t->check(
+    'a fresh cached value skips the lookup',
+    $calls === 1 && $first === $second && $second['Beta'] === null
+    && (fileperms($cacheFile()) & 0777) === 0600
+);
+$t->check(
+    'another key is a separate entry',
+    UpdateInformation::cached('other', $load, $good) !== null && $calls === 2
+);
+foreach (['expired' => time() - 901, 'dated in the future' => time() + 60] as $label => $ts) {
+    foreach (glob(FOG_CACHE_DIR . '/update-information.*.json') as $file) {
+        file_put_contents($file, json_encode(['ts' => $ts, 'data' => ['Stable' => 'old']]));
+    }
+    $before = $calls;
+    $result = UpdateInformation::cached('versions', $load, $good);
+    $t->check("an entry $label is fetched again", $calls === $before + 1 && $result['Stable'] === '1.8.1.30');
+}
+$clearCache();
+$calls = 0;
+$failed = static function () use (&$calls) {
+    $calls++;
+    return ['Stable' => '', 'Beta' => null];
+};
+UpdateInformation::cached('failed', $failed, $good);
+UpdateInformation::cached('failed', $failed, $good);
+$t->check('a failed lookup is not stored', $calls === 2 && glob(FOG_CACHE_DIR . '/update-information.*') === []);
+file_put_contents(
+    FOG_CACHE_DIR . '/update-information.' . hash('sha256', 'poisoned') . '.json',
+    json_encode(['ts' => time(), 'data' => ['Stable' => '']])
+);
+$calls = 0;
+UpdateInformation::cached('poisoned', $load, $good);
+$t->check('a stored value the check refuses is fetched again', $calls === 1);
+$clearCache();
 $t->finish();

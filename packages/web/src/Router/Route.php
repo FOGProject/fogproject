@@ -83,6 +83,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UpdateInformation;
 use FOG\Webhook\Endpoints;
 
 class Route extends FOGBase
@@ -7450,7 +7451,7 @@ class Route extends FOGBase
         header('Cache-Control: no-store');
         self::sendResponse(
             HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(\FOG\Util\UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
+            json_encode(UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
         );
     }
     /**
@@ -19605,7 +19606,7 @@ class Route extends FOGBase
         }
         $tag = '';
         if ($channel === 'release') {
-            $tag = \FOG\Util\UpdateInformation::fosReleaseTag(FOG_VERSION);
+            $tag = UpdateInformation::fosReleaseTag(FOG_VERSION);
             if ($tag === '') {
                 return $catalog;
             }
@@ -19613,19 +19614,35 @@ class Route extends FOGBase
         } elseif ($channel === 'latest') {
             $url .= '/latest';
         }
-        $status = 0;
-        $response = self::$FOGURLRequests->process(
-            $url,
-            'GET',
-            null,
-            false,
-            false,
-            function ($output, $info) use (&$status) {
-                $status = (int)$info;
+        // The unauthenticated GitHub API allows 60 requests an hour per
+        // address. Keep a good body for a short time, never a failed one.
+        $fetched = UpdateInformation::cached(
+            'fos-releases|' . $url,
+            static function () use ($url) {
+                $status = 0;
+                $response = self::$FOGURLRequests->process(
+                    $url,
+                    'GET',
+                    null,
+                    false,
+                    false,
+                    function ($output, $info) use (&$status) {
+                        $status = (int)$info;
+                    },
+                    false,
+                    10
+                );
+                return ['status' => $status, 'body' => (string)($response[0] ?? '')];
             },
-            false,
-            10
+            static function ($result) {
+                return is_array($result)
+                    && ($result['status'] ?? null) === 200
+                    && is_string($result['body'] ?? null)
+                    && json_decode($result['body']) !== null;
+            }
         );
+        $status = (int)($fetched['status'] ?? 0);
+        $response = [$fetched['body'] ?? ''];
         if ($status === 404 && $channel !== 'all') {
             $catalog['status'] = 'missing';
             return $catalog;
