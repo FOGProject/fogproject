@@ -1873,7 +1873,7 @@ return [
                 }
                 return [
                     "ALTER TABLE `images` ADD COLUMN `imageEngine` "
-                    . "varchar(9) NOT NULL DEFAULT 'partclone'",
+                    . "varchar(16) NOT NULL DEFAULT 'partclone'",
                 ];
             },
         ],
