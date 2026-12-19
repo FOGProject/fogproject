@@ -244,6 +244,37 @@ abstract class FOGBase
      */
     const TIMEZONE_PREF = 'display.timezone';
     /**
+     * The user preference holding a viewer's chosen date and time format.
+     *
+     * An empty or unknown value means "use FOG_TIME_FORMAT".
+     */
+    const TIME_FORMAT_PREF = 'display.timeformat';
+    /**
+     * The date and time format presets: key => [date, time, short time].
+     *
+     * Numeric dates only. DateTime::format() month names are always English,
+     * so M or F would show English beside a translated page. 'auto' is not
+     * in this table: it is resolved to one of these by language, see
+     * resolveTimeFormat().
+     */
+    const TIME_FORMATS = [
+        'iso' => ['Y-m-d', 'H:i:s', 'H:i'],
+        'iso12' => ['Y-m-d', 'g:i:s A', 'g:i A'],
+        'dmy' => ['d/m/Y', 'H:i:s', 'H:i'],
+        'dmy-dot' => ['d.m.Y', 'H:i:s', 'H:i'],
+        'mdy12' => ['m/d/Y', 'g:i:s A', 'g:i A'],
+    ];
+    /**
+     * The key that means "pick by the language the viewer sees".
+     */
+    const TIME_FORMAT_AUTO = 'auto';
+    /**
+     * Resolved once per request, same as $_displayTimeZone.
+     *
+     * @var string|null
+     */
+    private static $_displayTimeFormat = null;
+    /**
      * Resolved once per request, same as $_displayTimeZone.
      *
      * '' means "follow the operating system", which is not the same as
@@ -2340,7 +2371,140 @@ abstract class FOGBase
     public static function forgetDisplayPreferences()
     {
         self::$_displayTimeZone = null;
+        self::$_displayTimeFormat = null;
         self::$_displayTheme = null;
+    }
+    /**
+     * The format key an install uses when the reader has no preference.
+     *
+     * FOG_TIME_FORMAT if it names a known preset or 'auto', else 'auto'.
+     *
+     * @return string
+     */
+    public static function defaultTimeFormat()
+    {
+        $key = trim((string)self::getSetting('FOG_TIME_FORMAT'));
+        if (self::TIME_FORMAT_AUTO === $key
+            || isset(self::TIME_FORMATS[$key])
+        ) {
+            return $key;
+        }
+        return self::TIME_FORMAT_AUTO;
+    }
+    /**
+     * Turn a format key into a key of TIME_FORMATS.
+     *
+     * 'auto' follows the language the viewer sees, the same one gettext is
+     * bound to: the session's FOG_LANG (set from the user's display.language
+     * preference at sign-in), else FOG_DEFAULT_LOCALE. English gets the
+     * 12-hour pieces, every other language the 24-hour ones. The date order
+     * stays Y-m-d in both, so only the hour cycle follows the language.
+     *
+     * @param string $key a TIME_FORMATS key or 'auto'
+     *
+     * @return string a TIME_FORMATS key
+     */
+    public static function resolveTimeFormat($key)
+    {
+        if (isset(self::TIME_FORMATS[$key])) {
+            return $key;
+        }
+        $lang = '';
+        if (session_status() === PHP_SESSION_ACTIVE
+            && isset($_SESSION['FOG_LANG'])
+        ) {
+            $lang = (string)$_SESSION['FOG_LANG'];
+        }
+        if ('' === $lang) {
+            $lang = (string)self::getSetting('FOG_DEFAULT_LOCALE');
+        }
+        return 0 === stripos($lang, 'en') ? 'iso12' : 'iso';
+    }
+    /**
+     * The format key the viewer sees, before 'auto' is resolved.
+     *
+     * The signed-in user's own preference if set and known, otherwise
+     * defaultTimeFormat(). Memoized only once a valid user exists, for the
+     * reason displayTimeZone() gives: before then the answer may be computed
+     * before settings and the session are in place.
+     *
+     * @return string a TIME_FORMATS key or 'auto'
+     */
+    public static function displayTimeFormatKey()
+    {
+        if (null !== self::$_displayTimeFormat) {
+            return self::$_displayTimeFormat;
+        }
+        $default = self::defaultTimeFormat();
+        $user = self::$FOGUser;
+        if (!$user || !$user->isValid()) {
+            return $default;
+        }
+        self::$_displayTimeFormat = $default;
+        try {
+            $pref = trim((string)(new UserPrefManager())
+                ->fetch((int)$user->get('id'), self::TIME_FORMAT_PREF));
+        } catch (\Exception $e) {
+            // A preference store that cannot be read is not a reason to stop
+            // rendering dates; the install-wide default still applies.
+            return self::$_displayTimeFormat;
+        }
+        if (self::TIME_FORMAT_AUTO === $pref || isset(self::TIME_FORMATS[$pref])) {
+            self::$_displayTimeFormat = $pref;
+        }
+        return self::$_displayTimeFormat;
+    }
+    /**
+     * The TIME_FORMATS key in effect for the viewer, 'auto' resolved.
+     *
+     * Not memoized after resolution: the language can change within a
+     * request (sign-in applies the account's language).
+     *
+     * @return string
+     */
+    public static function displayTimeFormat()
+    {
+        return self::resolveTimeFormat(self::displayTimeFormatKey());
+    }
+    /**
+     * What "now" looks like in one format key, in the viewer's zone.
+     *
+     * For the pickers: the label of each option is a live example, so the
+     * person sees the result and not a pattern. 'auto' shows what it
+     * resolves to for this viewer.
+     *
+     * @param string $key a TIME_FORMATS key or 'auto'
+     *
+     * @return string
+     */
+    public static function timeFormatExample($key)
+    {
+        list($date, $time) = self::TIME_FORMATS[self::resolveTimeFormat($key)];
+        return self::toDisplay('now')->format($date . ' ' . $time . ' T');
+    }
+    /**
+     * A date, time or datetime pattern in the viewer's format.
+     *
+     * @param string $part 'datetime' (with zone), 'datetime-short' (no
+     *                     seconds, with zone), 'date', 'time' or 'time-short'
+     *
+     * @return string a DateTime::format() pattern
+     */
+    public static function displayFormat($part = 'datetime')
+    {
+        list($date, $time, $short) = self::TIME_FORMATS[self::displayTimeFormat()];
+        switch ($part) {
+            case 'date':
+                return $date;
+            case 'time':
+                return $time;
+            case 'time-short':
+                return $short;
+            case 'datetime-short':
+                return $date . ' ' . $short . ' T';
+            default:
+                return $date . ' ' . $time . ' T';
+        }
     }
     /**
      * A datetime the VIEWER typed, as a DateTime the database can be
@@ -2651,9 +2815,9 @@ abstract class FOGBase
         $dayAhead = clone $now;
         $dayAhead->modify('+1 day');
         if ($dayAgo->format('Y/m/d') == $date) {
-            return 'Ran Yesterday at '.$time->format('H:i');
+            return 'Ran Yesterday at '.$time->format(self::displayFormat('time-short'));
         } elseif ($dayAhead->format('Y/m/d') == $date) {
-            return 'Runs today at '.$time->format('H:i');
+            return 'Runs today at '.$time->format(self::displayFormat('time-short'));
         } elseif ($absolute / 86400 <= 7) {
             return self::humanify($diff / 86400, 'day');
         } elseif ($absolute / 604800 <= 5) {

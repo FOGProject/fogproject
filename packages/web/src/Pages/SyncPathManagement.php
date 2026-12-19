@@ -1776,7 +1776,7 @@ class SyncPathManagement extends FOGPage
             return '';
         }
 
-        return (string)self::formatTime($date, 'Y-m-d H:i:s');
+        return (string)self::formatTime($date, self::displayFormat('datetime'));
     }
 
     /**

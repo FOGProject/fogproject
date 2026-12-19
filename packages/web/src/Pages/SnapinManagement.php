@@ -2588,7 +2588,7 @@ class SnapinManagement extends FOGPage
                 // NULL when the run's job is gone: no host, not host 0.
                 'hostID' => null === $row['hostID'] ? null : (int)$row['hostID'],
                 'host' => (string)$row['hostName'],
-                'completed' => self::formatTime($row['completed'], 'Y-m-d H:i'),
+                'completed' => self::formatTime($row['completed'], self::displayFormat('datetime-short')),
                 'code' => (int)$row['code'],
                 'ok' => 0 === (int)$row['code']
             ];
@@ -2597,7 +2597,7 @@ class SnapinManagement extends FOGPage
             'kinds' => $kinds,
             'last' => null === $last
                 ? ''
-                : self::formatTime($last, 'Y-m-d H:i'),
+                : self::formatTime($last, self::displayFormat('datetime-short')),
             'failureRate' => $runs > 0
                 ? round(($totals['failed'] ?? 0) / $runs * 100, 1)
                 : null,

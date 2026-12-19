@@ -2005,7 +2005,7 @@ class GroupManagement extends FOGPage
                     // Empty for a host never deployed (NULL or a zero date).
                     'deployed' => (
                         '' === $deployed || 0 === strpos($deployed, '0000')
-                    ) ? '' : self::formatTime($deployed, 'Y-m-d H:i')
+                    ) ? '' : self::formatTime($deployed, self::displayFormat('datetime-short'))
                 ];
                 $imageIDs[(int)$host['imageID']] = true;
             }
@@ -2115,7 +2115,7 @@ class GroupManagement extends FOGPage
             $logShaped = [];
             foreach ($logRows as $row) {
                 $logShaped[] = [
-                    'time' => self::formatTime($row['createTime'], 'Y-m-d H:i'),
+                    'time' => self::formatTime($row['createTime'], self::displayFormat('datetime-short')),
                     'host' => $row['logHostName'],
                     'type' => $row['logTaskTypeName'],
                     'image' => $row['logImageName'],

@@ -2839,7 +2839,8 @@ class TaskManagement extends FOGPage
                 ),
                 'imageid' => $imageID,
                 'imagename' => $imageName,
-                'starttime' => (string)($session->starttime ?? '')
+                // The viewer's date and time format (#3154), from displayDates().
+                'starttime' => (string)($session->starttime__display ?? $session->starttime ?? '')
                     . ($unadjustedStart ? StorageEpoch::MARKER : ''),
                 'starttimeNote' => $unadjustedStart ? $unadjustedNote : '',
                 // Seconds, as stored.

@@ -709,7 +709,7 @@ class SoftwareManagement extends FOGPage
         // A NULL scCheckedAt means no check has run yet: show no time.
         $checked = (
             self::validDate((string)$r['scCheckedAt'])
-            ? self::formatTime($r['scCheckedAt'], 'Y-m-d H:i:s')
+            ? self::formatTime($r['scCheckedAt'], self::displayFormat('datetime'))
             : ''
         );
         $text = sprintf(
@@ -1770,7 +1770,7 @@ class SoftwareManagement extends FOGPage
         foreach ($rows as &$row) {
             $row['checked'] = '' === $row['checked']
                 ? ''
-                : self::formatTime($row['checked'], 'Y-m-d H:i');
+                : self::formatTime($row['checked'], self::displayFormat('datetime-short'));
         }
         unset($row);
         $this->jsonSend(

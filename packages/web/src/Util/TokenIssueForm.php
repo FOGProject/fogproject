@@ -664,7 +664,7 @@ final class TokenIssueForm
                 : implode(', ', (array)$row['scopes']),
             'expires' => '' === $expires
                 ? _('Never')
-                : FOGBase::formatTime($expires, 'Y-m-d H:i')
+                : FOGBase::formatTime($expires, FOGBase::displayFormat('datetime-short'))
         ];
     }
 }

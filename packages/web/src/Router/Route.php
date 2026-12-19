@@ -6139,6 +6139,20 @@ class Route extends FOGBase
 
             return;
         }
+        // Same stance for the date and time format: an unknown key would be
+        // stored and then quietly ignored.
+        if (self::TIME_FORMAT_PREF === $key
+            && '' !== $value
+            && self::TIME_FORMAT_AUTO !== $value
+            && !isset(self::TIME_FORMATS[$value])
+        ) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Unknown date and time format')])
+            );
+
+            return;
+        }
         if (!(new UserPrefManager())->store($userID, $key, $value)) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
