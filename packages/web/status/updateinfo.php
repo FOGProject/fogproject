@@ -24,15 +24,28 @@ if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
-$stable = UpdateInformation::branchVersion([UpdateInformation::class, 'fetchUpstream'], 'stable');
-$comparison = UpdateInformation::compareRelease(FOG_VERSION, $stable);
-echo json_encode([
-    'rows' => [[
-        'channel' => _('Stable'),
-        'version' => $stable !== '' ? $stable : _('Unavailable'),
-        'status' => $stable === '' ? '' : (
-            $comparison === null ? _('Version comparison unavailable') :
-            ($comparison < 0 ? _('Update available') : '')
-        ),
-    ]],
-]);
+$labels = ['Stable' => _('Stable'), 'Patches' => _('Patches'), 'Beta' => _('Beta')];
+$rows = [];
+// Without the generated file System.php has only the release base, even on
+// a development checkout. There is no reliable installed build to compare.
+$installedBuild = is_readable(__DIR__ . '/../commons/version.php');
+$versions = UpdateInformation::channelVersions([UpdateInformation::class, 'fetchUpstream']);
+foreach ($versions as $channel => $version) {
+    $status = '';
+    if ($version !== null && $version !== '') {
+        $comparison = $installedBuild
+            ? UpdateInformation::compareChannel(FOG_VERSION, FOG_CHANNEL, $version, $channel)
+            : null;
+        if ($comparison === null) {
+            $status = _('Version comparison unavailable');
+        } elseif ($comparison < 0) {
+            $status = _('Update available');
+        }
+    }
+    $rows[] = [
+        'channel' => $labels[$channel],
+        'version' => $version === '' ? _('Unavailable') : ($version ?? _('Not published')),
+        'status' => $status,
+    ];
+}
+echo json_encode(['rows' => $rows]);

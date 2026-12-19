@@ -8105,15 +8105,16 @@ abstract class FOGPage extends FOGBase
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
      *
-     * @param string $path full path to the file
+     * @param string $path     full path to the file
+     * @param bool   $readOnly inspect the file and existing cache only
      *
      * @return array
      */
-    public static function bootFileInfo($path)
+    public static function bootFileInfo($path, $readOnly = false)
     {
         $name = basename($path);
         $stat = @stat($path);
-        if ($stat === false) {
+        if ($stat === false || ($readOnly && !is_readable($path))) {
             return [
                 'name' => $name,
                 'exists' => false,
@@ -8146,7 +8147,9 @@ abstract class FOGPage extends FOGBase
         if ($fresh) {
             $tagValue = trim((string)$row->get('releaseTag'));
             $tagReason = '';
-            if ('' === $tagValue) {
+            if ('' === $tagValue && $readOnly) {
+                $tagReason = _('not recorded in the boot file inventory');
+            } elseif ('' === $tagValue) {
                 /**
                  * No stored tag, so ask again rather than reporting a
                  * remembered failure. Two reasons, and both matter:
@@ -8189,6 +8192,22 @@ abstract class FOGPage extends FOGBase
 
         $role = self::bootFileRole($path);
         $version = self::bootFileKernelVersion($path);
+        if ($readOnly) {
+            // Stale records cannot identify the current init or release, and
+            // the version overview must never run attr or update the cache.
+            return [
+                'name' => $name,
+                'exists' => true,
+                'role' => $role,
+                'size' => $size,
+                'mtime' => $mtime,
+                'checksum' => '',
+                'kernelVersion' => $version,
+                'releaseTag' => '',
+                'tagReason' => _('not recorded in the boot file inventory'),
+                'pinned' => (bool)($row ? (int)$row->get('pinned') : 0)
+            ];
+        }
         $tag = self::bootFileXattr($path, 'tag_name');
         /**
          * An init records its Buildroot version under `version` where a

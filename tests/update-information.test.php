@@ -41,4 +41,76 @@ foreach ([
         UpdateInformation::compareRelease($installed, $available) === $expected
     );
 }
+
+$channelFixture = static function (array $overrides = []): callable {
+    $responses = $overrides + [
+        '/releases/latest' => '{"tag_name":"1.8.1.30","target_commitish":"stable"}',
+        '/dev-branch/packages/web/src/Base/System.php' => "define('FOG_VERSION', '1.8.1');",
+        '/compare/1.8.1...dev-branch?per_page=1' => '{"ahead_by":85,"behind_by":0}',
+        '/compare/master...dev-branch?per_page=1' => '{"ahead_by":91,"behind_by":0}',
+        '/git/matching-refs/heads/working-' => '[{"ref":"refs/heads/working-1.10"},{"ref":"refs/heads/working-1.9"}]',
+        '/compare/master...working-1.10?per_page=1' => '{"ahead_by":122,"behind_by":3}',
+    ];
+    return static function (string $url) use ($responses): ?string {
+        foreach ($responses as $suffix => $response) {
+            if (substr($url, -strlen($suffix)) === $suffix) {
+                return $response;
+            }
+        }
+        return null;
+    };
+};
+$t->check(
+    'publishes the stable tag and the native counts for Patches and Beta',
+    UpdateInformation::channelVersions($channelFixture()) === [
+        'Stable' => '1.8.1.30',
+        'Patches' => '1.8.1.85',
+        'Beta' => '1.10.0-beta.122',
+    ]
+);
+$t->check(
+    'does not use a release from another branch as Stable',
+    UpdateInformation::channelVersions($channelFixture([
+        '/releases/latest' => '{"tag_name":"1.8.1.85","target_commitish":"dev-branch"}',
+    ]))['Stable'] === ''
+);
+$t->check(
+    'counts patches from master only when the release base is not an ancestor',
+    UpdateInformation::channelVersions($channelFixture([
+        '/compare/1.8.1...dev-branch?per_page=1' => '{"ahead_by":85,"behind_by":1}',
+    ]))['Patches'] === '1.8.1.91'
+);
+$t->check(
+    'a failed release comparison never substitutes a different count',
+    UpdateInformation::channelVersions($channelFixture([
+        '/compare/1.8.1...dev-branch?per_page=1' => null,
+    ]))['Patches'] === ''
+);
+$t->check(
+    'distinguishes no published beta from unavailable metadata',
+    UpdateInformation::channelVersions($channelFixture([
+        '/git/matching-refs/heads/working-' => '[]',
+    ]))['Beta'] === null
+    && UpdateInformation::channelVersions($channelFixture([
+        '/git/matching-refs/heads/working-' => '{"message":"API rate limit exceeded"}',
+    ]))['Beta'] === ''
+);
+$t->check(
+    'all channel metadata can be unavailable independently of the installed inventory',
+    UpdateInformation::channelVersions(static function () { return null; }) === [
+        'Stable' => '',
+        'Patches' => '',
+        'Beta' => '',
+    ]
+);
+$t->check(
+    'orders native beta build numbers numerically',
+    UpdateInformation::compareChannel('1.10.0-beta.9', 'Beta', '1.10.0-beta.10', 'Beta') === -1
+);
+$t->check(
+    'does not compare beta, feature and release formats across families',
+    UpdateInformation::compareChannel('1.9.0-beta.2', 'Beta', '1.8.1.30', 'Stable') === null
+    && UpdateInformation::compareChannel('1.8.1.2', 'Stable', '1.9.0-beta.2', 'Beta') === null
+    && UpdateInformation::compareChannel('1.8.1.2', 'Development', '1.8.1.30', 'Stable') === null
+);
 $t->finish();

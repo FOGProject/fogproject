@@ -35,6 +35,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UpdateInformation;
 
 /**
  * The FOG Configuration Page display.
@@ -187,6 +188,8 @@ class FOGConfigurationPage extends FOGPage
             . '</tr></thead><tbody></tbody></table></div>'
         );
 
+        echo $this->_box(_('Installed FOS boot files'), $this->_installedFosTable());
+
         // Per-node kernel versions. The grouping div id is the accordion parent
         // (#nodekernvers) referenced by each node panel in $renderNodes.
         echo $this->_box(
@@ -198,6 +201,35 @@ class FOGConfigurationPage extends FOGPage
         // End Main Grouping
         echo '</div>';
     }
+    /**
+     * Render the installed local FOS inventory alongside the channel panel.
+     *
+     * @return string
+     */
+    private function _installedFosTable()
+    {
+        $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
+        $rows = UpdateInformation::installedFos($directory);
+        if (!$rows) {
+            return '<p class="text-body-secondary mb-0">'
+                . _('No readable FOS boot files found in the configured boot directory.') . '</p>';
+        }
+        $html = '<div class="table-responsive"><table class="table table-striped">'
+            . '<thead><tr><th scope="col">' . _('File') . '</th>'
+            . '<th scope="col">' . _('Role') . '</th>'
+            . '<th scope="col">' . _('Version') . '</th>'
+            . '<th scope="col">' . _('FOS Release') . '</th></tr></thead><tbody>';
+        $unavailable = '<span class="text-body-secondary">' . _('Unavailable') . '</span>';
+        foreach ($rows as $row) {
+            $role = $row['role'] === self::BOOT_ROLE_KERNEL ? _('FOS Kernel') : _('FOS Init');
+            $html .= '<tr><th scope="row">' . \Initiator::e($row['name']) . '</th>'
+                . '<td>' . $role . '</td>'
+                . '<td>' . ($row['kernelVersion'] !== '' ? \Initiator::e($row['kernelVersion']) : $unavailable) . '</td>'
+                . '<td>' . ($row['releaseTag'] !== '' ? \Initiator::e($row['releaseTag']) : $unavailable) . '</td></tr>';
+        }
+        return $html . '</tbody></table></div>';
+    }
+
     /**
      * Ask the PKI helper a question, as root, through sudo.
      *
