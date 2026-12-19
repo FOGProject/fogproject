@@ -163,13 +163,13 @@ jobs:
     # fog-plugins-tests.yml alongside fogproject-tests.yml, so which project's
     # suite is running is the useful thing for this segment to say.
     #
-    # THESE NAMES ARE NOW LOAD-BEARING. The ruleset "working-1.6 pull request
-    # gate" (active since 2026-08-26) requires all nine of `fogproject / tests
-    # (PHP 7.4)`, `fogproject / tests (PHP 8.3)`, `fogproject / vendor matches
-    # composer.lock`, `fogproject / schema on mariadb:10.5`, `fogproject /
-    # schema on mariadb:11.8`, `fogproject / schema on mysql:8.0`, `fogproject /
-    # release pins resolve`, `fogproject / upgrade rehearsal` and `fogproject /
-    # upgrade from stable` -- plus `phpstan`, which is an inline job below and
+    # THESE NAMES ARE NOW LOAD-BEARING. The ruleset "long-lived branches: pull
+    # request gate" requires all eight of `fogproject / tests (PHP 7.4)`,
+    # `fogproject / vendor matches composer.lock`, `fogproject / schema on
+    # mariadb:10.5`, `fogproject / schema on mariadb:11.8`, `fogproject /
+    # schema on mysql:8.0.13`, `fogproject / release pins resolve`,
+    # `fogproject / upgrade rehearsal` and `fogproject / upgrade from stable`
+    # -- plus `phpstan`, which is an inline job below and
     # so carries no prefix. `fogproject / upgrade from dev-branch` reports too
     # and is advisory on purpose (see that job in fog-workflows).
     # Renaming this job, or a job inside fogproject-tests.yml, silently orphans
@@ -220,6 +220,12 @@ jobs:
     if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' }}
 
     uses: FOGProject/fog-workflows/.github/workflows/fogproject-tests.yml@main
+    with:
+      # Pull requests and the merge queue run the floor and ceiling legs only:
+      # PHP 7.4; schema on mariadb:10.5, mariadb:11.8 and mysql:8.0.13. The
+      # full matrix runs nightly in fog-workflows (fogproject-nightly.yml),
+      # with README badges, and in the stable release gate.
+      full_matrix: false
 
   # Static analysis. Fails only on errors this pull request ADDS -- everything
   # the tree reported when it was introduced is captured in
