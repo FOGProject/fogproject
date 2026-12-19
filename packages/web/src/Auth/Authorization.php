@@ -294,6 +294,16 @@ class Authorization extends FOGBase
             'accept' => 'remoteserver.edit',
             'unlink' => 'remoteserver.edit',
             'pick' => 'remoteserver.edit',
+            // The Test Fix buttons (#3043). Each handler also refuses
+            // without the permission of its own write: settings.edit or
+            // storagenode.edit.
+            'fixreplication' => 'remoteserver.edit',
+            'fixservehttps' => 'remoteserver.edit',
+            'fixchunkindex' => 'remoteserver.edit',
+            // The replication token card (#3043). The page needs
+            // remoteserver.view. The handler also refuses without
+            // user.create, imagetransfer.pull, group.view and host.view.
+            'replicationtoken' => 'remoteserver.view',
             'deleteserver' => 'remoteserver.delete'
         ],
         // The Hardware Models page (#2651, ADR 0056 D9). Every sub the page
@@ -694,6 +704,9 @@ class Authorization extends FOGBase
         'agentrenew' => null,                // fog-agent: same gate
         'agentresult' => null,               // fog-agent: same gate
         'agentpayload' => null,              // fog-agent: same gate
+        // FOS imaging progress: public in the router, gated by the report
+        // token of the host's task in the handler (#2549).
+        'fostaskprogress' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',

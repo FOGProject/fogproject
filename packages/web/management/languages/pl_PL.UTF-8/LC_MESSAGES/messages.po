@@ -7361,6 +7361,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Nie istnieje taki obraz."
+
+#, fuzzy
 msgid "History"
 msgstr "Historia uruchomień"
 
@@ -16401,7 +16409,8 @@ msgstr "Wysłano testową wiadomość e-mail"
 msgid "Test send"
 msgstr "Ostatnio widziany"
 
-msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
+#, fuzzy
+msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value and category."
 msgstr "Tekst dopasowywany do ID i nazwy. Niektóre klasy sprawdzają więcej: host także MAC, storagenode — nazwę hosta węzła, setting — wartość."
 
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."

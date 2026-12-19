@@ -16,6 +16,8 @@
     base = '../management/index.php?node=' + Common.node + '&sub=',
     pulling = null,
     editing = null,
+    // The Fix buttons of Test: action of a check => sub that makes the write.
+    fixSubs = {replication: 'fixreplication', servehttps: 'fixservehttps', chunkindex: 'fixchunkindex'},
     states = {};
 
   if (!root.length) {
@@ -199,7 +201,20 @@
         html += imageRow({id: id}, img);
       });
       box.html(html + '</tbody></table>');
+      // The list is open, so its button now closes it (#3042).
+      card.find('.remoteserver-show-images').text(t('hide-images'));
     });
+  }
+
+  // A Show button opens its list; on an open list it reads Hide and closes it.
+  // Returns true when it closed the list, so the caller loads nothing.
+  function closeIfOpen(btn, box, kind) {
+    if (!box.children().length) {
+      return false;
+    }
+    box.empty();
+    btn.text(t('show-' + kind));
+    return true;
   }
 
   addBtn.on('click', function() {
@@ -240,7 +255,11 @@
   });
 
   root.on('click', '.remoteserver-show-images', function() {
-    showImages($(this).closest('.remoteserver-card'));
+    var btn = $(this), card = btn.closest('.remoteserver-card');
+    if (closeIfOpen(btn, card.find('.remoteserver-images'), 'images')) {
+      return;
+    }
+    showImages(card);
   });
 
   // Test: the setup checklist, grouped by where each step is done. A missing
@@ -269,6 +288,12 @@
         $.each(items, function(j, c) {
           var link = String(c.link || ''), remote = 0 === link.indexOf('https://');
           html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message);
+          // Fix: the server sends an action only when this user may make
+          // that write. The sub is looked up here, never taken from the answer.
+          if (fixSubs.hasOwnProperty(c.action)) {
+            html += '<button class="btn btn-sm btn-primary ms-2 remoteserver-fix" data-action="'
+              + e(c.action) + '">' + e(t('fix')) + '</button>';
+          }
           if (c.fix) {
             html += '<div class="ms-4 text-muted">' + e(c.fix);
             if (remote || 0 === link.indexOf('?node=')) {
@@ -284,9 +309,27 @@
     });
   });
 
+  // A Fix button of Test: one write, then Test runs again to show the result.
+  root.on('click', '.remoteserver-fix', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), sub = fixSubs[btn.attr('data-action')];
+    if (!sub) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post(sub, {id: card.data('id')}, function(err) {
+      btn.prop('disabled', false);
+      if (!err) {
+        card.find('.remoteserver-test-run').trigger('click');
+      }
+    });
+  });
+
   // Slice 3c: the source's host groups, each with a one-shot Pull group.
   root.on('click', '.remoteserver-show-groups', function() {
-    var card = $(this).closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    if (closeIfOpen(btn, box, 'groups')) {
+      return;
+    }
     get('getRemoteGroups&id=' + encodeURIComponent(card.data('id')), function(err, res) {
       var html = '';
       if (err) {
@@ -311,6 +354,7 @@
           + e(t('pull-group')) + '</button></td></tr>';
       });
       box.html(html + '</tbody></table>');
+      btn.text(t('hide-groups'));
     });
   });
 
@@ -436,6 +480,67 @@
       $(this).attr('data-state') === states.linkMoving ? t('confirm-unlink-moving') : t('confirm-unlink')
     );
   });
+
+  // The Create replication token card (#3043). The token is in the answer
+  // once. It is shown in a read-only box with a Copy button, never put in
+  // storage or a URL, and the box is emptied before the next request and
+  // when the page goes away.
+  var tokenCard = $('#remoteserver-token-card'),
+    tokenBody = tokenCard.find('.card-body'),
+    tokenValue = $('#remoteserver-token-value'),
+    tokenResult = $('#remoteserver-token-result');
+
+  function tokenText(key) {
+    return tokenBody.attr('data-' + key) || '';
+  }
+
+  function clearToken() {
+    tokenValue.val('');
+    tokenResult.addClass('d-none');
+    $('#remoteserver-token-note').empty();
+  }
+
+  $('#remoteserver-token-create').on('click', function() {
+    var btn = $(this);
+    clearToken();
+    btn.prop('disabled', true);
+    post('replicationtoken', {
+      name: $('#remoteserver-token-name').val(),
+      expires: $('#remoteserver-token-expires').val(),
+      sites: $('#remoteserver-token-sites').val() || []
+    }, function(err, res) {
+      btn.prop('disabled', false);
+      if (err || !res || !res.token) {
+        return;
+      }
+      tokenValue.val(res.token);
+      $('#remoteserver-token-note').html(
+        e(tokenText('shown-once')) + ' ' + e(tokenText('revoke')) + ' <a href="../management/index.php?node=user&sub=edit&id='
+        + encodeURIComponent(res.userID) + '">' + e(res.user) + '</a>'
+      );
+      tokenResult.removeClass('d-none');
+      $('#remoteserver-token-name').val('');
+    });
+  });
+
+  $('#remoteserver-token-copy').on('click', function() {
+    var btn = $(this), text = tokenValue.val();
+    function done() {
+      btn.text(tokenText('copied'));
+      setTimeout(function() {
+        btn.text(tokenText('copy'));
+      }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done);
+      return;
+    }
+    // No clipboard API (a page that is not secure): select the box for Ctrl+C.
+    tokenValue.trigger('focus').trigger('select');
+    done();
+  });
+
+  $(window).on('pagehide', clearToken);
 
   reloadCards();
 })(jQuery);

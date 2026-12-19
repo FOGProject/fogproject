@@ -7846,6 +7846,14 @@ msgid "Hidden"
 msgstr ""
 
 #, fuzzy
+msgid "Hide source groups"
+msgstr "Non sincronizzare l'immagine"
+
+#, fuzzy
+msgid "Hide source images"
+msgstr "Non sincronizzare l'immagine"
+
+#, fuzzy
 msgid "History"
 msgstr "Accesso Storia"
 
@@ -17605,7 +17613,7 @@ msgstr ""
 msgid "Test send"
 msgstr "Ultima cattura"
 
-msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
+msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value and category."
 msgstr ""
 
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."

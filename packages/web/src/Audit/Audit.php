@@ -121,6 +121,14 @@ class Audit extends FOGBase
     const OAUTH_TOKEN_ISSUED = 'oauth.token.issued';
     const OAUTH_TOKEN_REFUSED = 'oauth.token.refused';
     /*
+     * The Create replication token card on Remote FOG Servers (#3043). It
+     * makes an API-only user, grants it the role Remote Image Replication and
+     * issues one token (APIToken::generate writes TOKEN_ISSUED). The token
+     * is never recorded.
+     */
+    const REMOTE_PULL_USER_CREATED = 'remoteserver.pulluser.created';
+    const REMOTE_PULL_ROLE_GRANTED = 'remoteserver.pulluser.role';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
@@ -384,6 +392,24 @@ class Audit extends FOGBase
     public static function current()
     {
         return self::$_current;
+    }
+    /**
+     * Makes a header the request's current row again.
+     *
+     * record() makes each row it writes current, so a write that records its
+     * own row (APIToken::generate()) leaves the request's header behind. A
+     * caller that must mark the header afterward, success or failure, holds
+     * current() before the write and hands it back here. Anything that is not
+     * a row restores "no current row", so a later markOutcome() can never
+     * land on the row the write left current (a rolled-back one included).
+     *
+     * @param object|null $row The row current() returned earlier.
+     *
+     * @return void
+     */
+    public static function restoreCurrent($row)
+    {
+        self::$_current = $row instanceof AuditLog ? $row : null;
     }
     /**
      * Names the subject on a header written before the subject existed.

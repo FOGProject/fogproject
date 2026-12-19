@@ -1512,6 +1512,371 @@ return [
             },
         ],
         [
+            // Server identity on every signed-in page (#3044). A label and a
+            // color tell several FOG servers apart. Both default to '' (off),
+            // so an upgrade changes no page. INSERT IGNORE keeps a value an
+            // admin already set, and a second run changes nothing.
+            'id' => 'gh3044-server-identity',
+            'run' => function (): array {
+                return [
+                    "INSERT IGNORE INTO `globalSettings` "
+                    . "(`settingKey`, `settingDesc`, `settingValue`, "
+                    . "`settingCategory`) VALUES "
+                    . "('FOG_SERVER_LABEL', 'A short name shown on every "
+                    . "page of this server, e.g. Production, Test, Backup, "
+                    . "Remote Site.', '', 'Rebranding'),"
+                    . "('FOG_SERVER_COLOR', 'Hex color (6 digits) for the "
+                    . "label and a stripe at the top of every page of this "
+                    . "server.', '', 'Rebranding')",
+                ];
+            },
+        ],
+        [
+            // Every WinPE media gets a boot menu entry by itself (#3104),
+            // inside a stock WinPE submenu (fog.menu.winpe) that sits in the
+            // stock Imaging submenu (fog.menu.imaging). The boot menu hides
+            // an empty submenu and an entry whose media cannot boot, so the
+            // menu needs no render change.
+            //
+            // The WinPE submenu is made only when no row of that name
+            // exists. A row of that name that is not a submenu, or more than
+            // one, is an administrator's: no submenu and no entries are
+            // made. Its parent is the Imaging submenu when exactly one
+            // submenu of that name exists, else the top level.
+            //
+            // A media that a menu entry boots already (an administrator put
+            // it on the menu by hand) gets no second entry, and neither does
+            // a media whose entry name is taken. Each statement re-checks
+            // when it runs, so a second run changes nothing.
+            // The entries carry no display order, so they sort by id.
+            'id' => 'gh3104-winpe-submenu',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                $subName = 'fog.menu.winpe';
+                return [
+                    function () use ($db, $subName) {
+                        $res = $db->query(
+                            "SELECT COUNT(*) AS `c` FROM `pxeMenu` "
+                            . "WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $subName]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        if (0 < (int)$res->fetch()->get('c')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "SELECT `pxeID` FROM `pxeMenu` WHERE BINARY "
+                            . "`pxeName` = 'fog.menu.imaging' "
+                            . "AND `pxeSubmenu` = 1"
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $imaging = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        $parent = 1 === count($imaging)
+                            ? (string)(int)$imaging[0]['pxeID']
+                            : 'NULL';
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) VALUES "
+                            . "(:name, 'WinPE', '', 2, NULL, 0, '0', '', 50, "
+                            . $parent . ", 1, NULL)",
+                            [],
+                            [':name' => $subName]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                    function () use ($db, $subName) {
+                        $res = $db->query(
+                            "SELECT `pxeID`, `pxeSubmenu` FROM `pxeMenu` "
+                            . "WHERE BINARY `pxeName` = :name",
+                            [],
+                            [':name' => $subName]
+                        );
+                        if (false !== $res->error) {
+                            return (string)$db->error;
+                        }
+                        $there = (array)$res->fetch(
+                            \PDO::FETCH_ASSOC,
+                            'fetch_all'
+                        )->get();
+                        if (1 !== count($there) || 1 !== (int)$there[0]['pxeSubmenu']) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) "
+                            . "SELECT CONCAT('fog.winpe.', `m`.`wpmID`), "
+                            . "`m`.`wpmName`, '', 2, NULL, 0, '0', '', NULL, "
+                            . ":sub, 0, `m`.`wpmID` FROM `winpeMedia` `m` "
+                            . "WHERE NOT EXISTS (SELECT 1 FROM `pxeMenu` `p` "
+                            . "WHERE `p`.`pxeWinpeID` = `m`.`wpmID`) "
+                            . "AND NOT EXISTS (SELECT 1 FROM `pxeMenu` `q` "
+                            . "WHERE BINARY `q`.`pxeName` = "
+                            . "CONCAT('fog.winpe.', `m`.`wpmID`)) "
+                            . "ORDER BY `m`.`wpmID`",
+                            [],
+                            [':sub' => (int)$there[0]['pxeID']]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // #3043: a NEW storage node serves images over HTTPS. Only the
+            // column default moves, so every existing row keeps its value
+            // (an upgrade changes no node). ALTER COLUMN ... SET DEFAULT
+            // rewrites no row and leaves the type and NULL rule alone. It
+            // reads information_schema first, so a second run changes nothing.
+            'id' => 'gh3043-serve-https-default',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        $rows = $db->query(
+                            "SELECT `COLUMN_DEFAULT` AS `d` FROM information_schema.COLUMNS "
+                            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'nfsGroupMembers' "
+                            . "AND `COLUMN_NAME` = 'ngmServeHttps'"
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        if (!is_array($rows) || [] === $rows) {
+                            return true; // no column: nothing to change
+                        }
+                        if ('1' === trim((string)$rows[0]['d'], "'")) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `nfsGroupMembers` ALTER COLUMN `ngmServeHttps` SET DEFAULT 1"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // #3043: the stock role Remote Image Replication. It holds what
+            // Remote FOG Servers Test checks a source token for, and nothing
+            // more: imagetransfer.pull, group.view and host.view. The
+            // Create replication token card grants it to the API-only users
+            // it makes. No user gets it from this step.
+            //
+            // A role of this name that exists is left alone, whatever it
+            // holds: an administrator's role is never widened or narrowed.
+            // The role and its three rows are one transaction, so a stop
+            // cannot leave an empty role that a re-run would skip.
+            'id' => 'gh3043-remote-replication-role',
+            'run' => function (): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        $rows = $db->query(
+                            "SELECT `rID` FROM `roles` WHERE `rName` = 'Remote Image Replication'"
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        if (!is_array($rows)) {
+                            return (string)$db->error;
+                        }
+                        if ([] !== $rows) {
+                            return true;
+                        }
+                        try {
+                            $db->transaction(
+                                function () use ($db) {
+                                    $db->query(
+                                        "INSERT INTO `roles` (`rName`,`rDesc`,`rCreatedBy`,`rCreatedTime`) "
+                                        . "VALUES ('Remote Image Replication',"
+                                        . "'Lets another FOG server pull images, and read groups and hosts, "
+                                        . "from this server (Remote FOG Servers). The users the Create "
+                                        . "replication token card makes hold it.','fog',NOW())"
+                                    );
+                                    $roleID = (int)$db->insertId();
+                                    if ($roleID < 1) {
+                                        throw new \RuntimeException((string)$db->error);
+                                    }
+                                    foreach (['imagetransfer.pull', 'group.view', 'host.view'] as $name) {
+                                        $db->query(
+                                            "INSERT INTO `rolePermissions` (`rpRoleID`,`rpName`) VALUES (:r,:n)",
+                                            [],
+                                            [':r' => $roleID, ':n' => $name]
+                                        );
+                                    }
+                                }
+                            );
+                        } catch (\Throwable $e) {
+                            return $e->getMessage();
+                        }
+                        return true;
+                    },
+                ];
+            },
+        ],
+        [
+            // When a host's hardware was replaced from PXE (#3049).
+            // hosts.hostReplacedTime is written by FOG\Boot\HostReplace with
+            // direct SQL, and service/inventory.php reads it through
+            // HostReplace::replacedAt(). It is not a model field, so the
+            // API, the CSV import and the edit form cannot set it.
+            // inventory.php accepts a tokenless post for
+            // HOST_TOKEN_TTL seconds after it, as it does after a host is
+            // created: the machine that was just replaced has nothing but
+            // its MAC to post with. NULL (the default) changes nothing for
+            // any host. The ALTER reads information_schema first, so a
+            // second run changes nothing.
+            'id' => 'gh3049-host-replaced-time',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    function () use ($db) {
+                        if (DatabaseManager::getColumns('hosts', 'hostReplacedTime')) {
+                            return true;
+                        }
+                        $res = $db->query(
+                            "ALTER TABLE `hosts` "
+                            . "ADD COLUMN `hostReplacedTime` datetime NULL DEFAULT NULL"
+                        );
+                        return false === $res->error ? true : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            // The Replace Existing Host entry of the Registration submenu
+            // (#3049). gh3052-menu-submenus left order 20 free in
+            // Registration for it. The values are literals, because a step
+            // is frozen.
+            //
+            // The entry goes under the Registration submenu (order 20) when
+            // that is the one stock-shaped row: a submenu, top level, no
+            // WinPE media, described "Registration", visible to all. A menu
+            // password or a network scope on Registration does not block
+            // it: the sibling entries carry the same gate, so the
+            // administrator gated registration on purpose. Otherwise the
+            // entry is top level, at the order of the top-level Full
+            // Registration entry when there is exactly one, else with no
+            // order (it sorts after by id).
+            //
+            // An existing fog.replacehost row, an administrator's or an
+            // earlier run's, is left alone and no second row is made. The
+            // INSERT re-checks that and re-reads the parent when it runs, so
+            // a second updater cannot make two rows.
+            'id' => 'gh3049-replace-host-menu',
+            'requires' => ['gh3052-keyreg-into-tools'],
+            'run' => function (): array {
+                // This file loads inside Schema, so self::$DB is the
+                // application's handle, as in schema.php.
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                // A read that fails fails the step: it must never plan
+                // nothing and be recorded as run.
+                $failWith = function () use ($db): array {
+                    $error = (string)$db->error;
+                    return [
+                        function () use ($error) {
+                            return $error;
+                        },
+                    ];
+                };
+                $res = $db->query(
+                    "SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, "
+                    . "`pxeParentID`, `pxeSubmenu`, `pxeWinpeID`, `pxeOrder` "
+                    . "FROM `pxeMenu` WHERE BINARY `pxeName` IN "
+                    . "('fog.replacehost', 'fog.menu.registration', 'fog.reginput')"
+                );
+                if (false !== $res->error) {
+                    return $failWith();
+                }
+                $byName = [];
+                foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+                    $byName[(string)$row['pxeName']][] = $row;
+                }
+                if (!empty($byName['fog.replacehost'])) {
+                    return [];
+                }
+                $isTop = function (array $row): bool {
+                    return null === $row['pxeParentID']
+                        || 0 === (int)$row['pxeParentID'];
+                };
+                $reg = $byName['fog.menu.registration'] ?? [];
+                $underRegistration = 1 === count($reg)
+                    && 1 === (int)$reg[0]['pxeSubmenu']
+                    && $isTop($reg[0])
+                    && null === $reg[0]['pxeWinpeID']
+                    && 'Registration' === (string)$reg[0]['pxeDesc']
+                    && 2 === (int)$reg[0]['pxeRegOnly'];
+                $order = 20;
+                if (!$underRegistration) {
+                    $order = null;
+                    $full = $byName['fog.reginput'] ?? [];
+                    if (1 === count($full)
+                        && $isTop($full[0])
+                        && null !== $full[0]['pxeOrder']
+                    ) {
+                        $order = (int)$full[0]['pxeOrder'];
+                    }
+                }
+                return [
+                    function () use ($db, $underRegistration, $order) {
+                        $parent = 'NULL';
+                        if ($underRegistration) {
+                            // The parent is read again, with the same test
+                            // and only while it is the one row of that name.
+                            $parent = "(SELECT MIN(`r`.`pxeID`) FROM `pxeMenu` `r` "
+                                . "WHERE BINARY `r`.`pxeName` = 'fog.menu.registration' "
+                                . "AND `r`.`pxeSubmenu` = 1 "
+                                . "AND (`r`.`pxeParentID` IS NULL OR `r`.`pxeParentID` = 0) "
+                                . "AND `r`.`pxeWinpeID` IS NULL "
+                                . "AND BINARY `r`.`pxeDesc` = 'Registration' "
+                                . "AND `r`.`pxeRegOnly` = 2 "
+                                . "AND (SELECT COUNT(*) FROM `pxeMenu` `c` "
+                                . "WHERE BINARY `c`.`pxeName` = 'fog.menu.registration') = 1)";
+                        }
+                        $res = $db->query(
+                            "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, "
+                            . "`pxeParams`, `pxeRegOnly`, `pxeArgs`, "
+                            . "`pxeDefault`, `pxeHotKeyEnable`, "
+                            . "`pxeKeySequence`, `pxeOrder`, `pxeParentID`, "
+                            . "`pxeSubmenu`, `pxeWinpeID`) "
+                            . "SELECT 'fog.replacehost', 'Replace Existing Host', "
+                            . "'', 0, 'mode=replacehost', 0, '0', '', :ord, "
+                            . $parent . ", 0, NULL FROM DUAL WHERE NOT EXISTS "
+                            . "(SELECT 1 FROM `pxeMenu` `e` "
+                            . "WHERE BINARY `e`.`pxeName` = 'fog.replacehost')",
+                            [],
+                            [':ord' => $order]
+                        );
+                        return false === $res->error
+                            ? true
+                            : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
             'id' => 'gh3053-registration-secure-boot',
             'run' => function () use ($ensureRegistrationPendingColumn): array {
                 // @phpstan-ignore outOfClass.self
