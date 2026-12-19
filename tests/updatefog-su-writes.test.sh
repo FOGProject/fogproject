@@ -58,6 +58,8 @@ update_case() {
     local dir="$1" mode="$2" tree="$3" co="$1/checkout"
     mkrepo "$dir"
     [[ $tree == dirty ]] && printf 'local edit\n' > "$co/file.txt"
+    # A second remote that cannot be fetched, like an admin's private fork.
+    [[ $tree == extra-remote ]] && git -C "$co" remote add stale "$dir/no-such-repo"
     : > "$log"
     (
         unset SUDO_UID
@@ -108,6 +110,12 @@ d="$tmp/sudo-dirty"; mkdir "$d"
 update_case "$d" sudo dirty
 is "$(cat "$d/rc")" "0" "dirty tree: returns 0"
 no_runuser "$log" "dirty tree: fetch, checkout and reset run as plain git"
+
+echo "gitUpdateToBranch fetches origin only: an unreachable second remote does not fail it"
+d="$tmp/extra-remote"; mkdir "$d"
+update_case "$d" sudo extra-remote
+is "$(cat "$d/rc")" "0" "returns 0"
+is "$(cat "$d/checkout/file.txt")" "two" "the checkout reached the upstream commit"
 
 # --- revertupdate.sh ----------------------------------------------------------
 if ! unshare -r true >/dev/null 2>&1; then
