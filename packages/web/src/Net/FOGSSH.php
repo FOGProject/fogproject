@@ -14,6 +14,7 @@
 namespace FOG\Net;
 
 use FOG\Base\FOGCore;
+use FOG\Util\SyncPathRules;
 
 /**
  * Handles FTP connections and operations for FOG
@@ -454,8 +455,8 @@ class FOGSSH
         $display = rtrim($root, '/') . '/' . $relative;
         $unverified = sprintf(_('Unable to verify the capture destination: %s'), $display);
         if ('' === $relative || 0 !== strpos($root, '/')
-            || \FOG\Util\SyncPathRules::hasDotFolder($relative)
-            || \FOG\Util\SyncPathRules::hasControlChar($relative)
+            || SyncPathRules::hasDotFolder($relative)
+            || SyncPathRules::hasControlChar($relative)
         ) {
             throw new \Exception($unverified);
         }
@@ -499,18 +500,49 @@ class FOGSSH
      * Refuse mounts below the storage root that overlap the destination.
      * The proc file is opened by the same SFTP process that renames the image.
      *
+     * The check is best effort. A node whose SFTP cannot read a Linux mount
+     * table (a FreeBSD NAS, or a chrooted SFTP user) skips it with a log
+     * line, and the capture goes on as it did before the check existed: a
+     * rename of a mount point then fails, and the checkout restores the old
+     * image. Refusing there would stop every capture to such a node.
+     *
      * @param string $base Canonical storage root with its trailing slash removed.
      * @param string $dest Canonical destination.
      *
-     * @throws \Exception If the mount table is unavailable or the path overlaps a mount.
+     * @throws \Exception If the path overlaps a mount.
      * @return void
      */
     private function _checkCaptureMounts(string $base, string $dest): void
     {
-        $unverified = sprintf(_('Unable to verify mounts for the capture destination: %s'), $dest);
+        $mounts = $this->_readMountTable();
+        if (null === $mounts) {
+            error_log(sprintf(
+                'FOG capture: mount table unavailable on the storage node, mount check skipped for %s',
+                $dest
+            ));
+            return;
+        }
+        foreach ($mounts as $mount) {
+            if (0 === strpos($mount, $base . '/')
+                && ($mount === $dest || 0 === strpos($dest, $mount . '/')
+                    || 0 === strpos($mount, $dest . '/'))
+            ) {
+                throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
+            }
+        }
+    }
+
+    /**
+     * Read the mount points from /proc/self/mountinfo over this SFTP session.
+     *
+     * @return string[]|null The mount points, or null when the table cannot
+     *                       be read or parsed in full.
+     */
+    private function _readMountTable(): ?array
+    {
         $stream = @fopen($this->sftpUrl('/proc/self/mountinfo'), 'rb');
         if (false === $stream) {
-            throw new \Exception($unverified);
+            return null;
         }
         try {
             $table = '';
@@ -520,21 +552,22 @@ class FOGSSH
                 // to the bytes actually received so SFTP read-ahead cannot
                 // skip the next records and report an apparently clean EOF.
                 if ($offset >= 1024 * 1024 || 0 !== @fseek($stream, $offset)) {
-                    throw new \Exception($unverified);
+                    return null;
                 }
                 $chunk = @fread($stream, 8192);
                 if (false === $chunk || ('' === $chunk && !feof($stream))) {
-                    throw new \Exception($unverified);
+                    return null;
                 }
                 $table .= $chunk;
             } while ('' !== $chunk);
             if ("\n" !== substr($table, -1)) {
-                throw new \Exception($unverified);
+                return null;
             }
         } finally {
             fclose($stream);
         }
         $hasRoot = false;
+        $mounts = [];
         foreach (explode("\n", rtrim($table, "\n")) as $record) {
             // The fifth field is the mount point. Decode the kernel's escapes
             // without treating the filesystem device number as a mount ID.
@@ -542,20 +575,13 @@ class FOGSSH
             if (count($fields) < 10 || !ctype_digit($fields[0])
                 || 0 !== strpos($fields[4], '/') || !in_array('-', $fields, true)
             ) {
-                throw new \Exception($unverified);
+                return null;
             }
             $mount = strtr($fields[4], ['\040' => ' ', '\011' => "\t", '\012' => "\n", '\134' => '\\']);
             $hasRoot = $hasRoot || '/' === $mount;
-            if (0 === strpos($mount, $base . '/')
-                && ($mount === $dest || 0 === strpos($dest, $mount . '/')
-                    || 0 === strpos($mount, $dest . '/'))
-            ) {
-                throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
-            }
+            $mounts[] = $mount;
         }
-        if (!$hasRoot) {
-            throw new \Exception($unverified);
-        }
+        return $hasRoot ? $mounts : null;
     }
     /**
      * The stream URL of a remote path over the open sftp session, the same

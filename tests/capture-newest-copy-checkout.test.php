@@ -748,8 +748,6 @@ foreach ([
         'mount point', [], $mountedRoot . "27 26 8:2 /another $dest/child rw - ext4 /dev/storage rw\n", false,
     ],
     'permission denied' => ['Unable to verify the capture destination', [], $mountedRoot, true],
-    'mount table unavailable' => ['Unable to verify mounts', [], '', false],
-    'mount table truncated' => ['Unable to verify mounts', [], rtrim($mountedRoot, "\n"), false],
 ] as $case => [$reason, $links, $mountInfo, $denied]) {
     foreach ([$dev, $httpsDev] as $staging) {
         newestWorld(TaskType::CAPTURE);
@@ -778,6 +776,34 @@ foreach ([
                     && [] === newestWrites($seen, 'images')
             );
         }
+    }
+}
+
+// A node whose SFTP cannot read a full Linux mount table (a FreeBSD NAS, a
+// chrooted SFTP user) skips the mount check: the capture lands as it did
+// before the check existed. The symbolic-link refusal still applies there.
+foreach (['mount table unavailable' => '', 'mount table truncated' => rtrim($mountedRoot, "\n")] as $case => $mountInfo) {
+    foreach ([$dev, $httpsDev] as $staging) {
+        newestWorld(TaskType::CAPTURE);
+        if ($staging === $httpsDev) {
+            $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+        }
+        $fs->reset([$dest, $staging, $staging . '/image.img']);
+        $fs->tree[$dest] = 'old image';
+        $fs->tree[$staging] = 'new capture';
+        $fs->mountInfo = $mountInfo;
+        $fs->symlinks = [];
+        $out = newestCheckout();
+        $t->check(
+            "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': the mount check is skipped and the capture lands',
+            '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null) && !$fs->has($staging)
+        );
+        $fs->symlinks = [$dest => true];
+        $fs->tree[$staging] = 'new capture';
+        $t->check(
+            "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': a symbolic link is still refused',
+            false !== strpos(newestCheckout(), 'symbolic link')
+        );
     }
 }
 
