@@ -219,6 +219,20 @@ if [[ -z $FOG_UPDATE_RELAUNCHED ]]; then
     FOG_UPDATE_RELAUNCHED=1 FOG_UPDATE_ORIGIN="$workingdir" \
         FOG_UPDATE_COPY="$updateSelfCopy" exec bash "$updateSelfCopy" "${origArgs[@]}"
 fi
+[[ -n $FOG_UPDATE_COPY ]] && trap 'rm -f "$FOG_UPDATE_COPY"' EXIT
+# After the re-exec $bindir is the temp directory, so everything that has to
+# resolve against the CHECKOUT uses the original location instead.
+workingdir="${FOG_UPDATE_ORIGIN:-$workingdir}"
+cd "$workingdir"
+
+# The update log. Set AFTER the re-exec, so it lands in the checkout rather
+# than beside the temporary copy -- and before anything that writes to it:
+# gitUpdateToBranch redirects into $error_log, and with it unset that is a
+# redirect into a file named "".
+[[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
+error_log="${workingdir}/error_logs/fog_update_error.log"
+: > "$error_log"
+
 # ---------------------------------------------------------------------------
 # Unattended runs (fog-update.service). Root writes the status file and the web
 # only reads it; nothing here reads anything the web can write.
@@ -346,18 +360,6 @@ if [[ -n $unattended ]]; then
     updateStartedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 fi
 trap finishUpdate EXIT
-# After the re-exec $bindir is the temp directory, so everything that has to
-# resolve against the CHECKOUT uses the original location instead.
-workingdir="${FOG_UPDATE_ORIGIN:-$workingdir}"
-cd "$workingdir"
-
-# The update log. Set AFTER the re-exec, so it lands in the checkout rather
-# than beside the temporary copy -- and before anything that writes to it:
-# gitUpdateToBranch redirects into $error_log, and with it unset that is a
-# redirect into a file named "".
-[[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
-error_log="${workingdir}/error_logs/fog_update_error.log"
-: > "$error_log"
 
 
 # Un-exported on purpose: it inverts errorStat so a failed git step returns
