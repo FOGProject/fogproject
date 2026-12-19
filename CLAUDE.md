@@ -289,8 +289,9 @@ bit is not tracked.
 When every leg passes, the tree was clean (tracked and untracked) at the start
 and the end, and HEAD did not move, it writes `<tree hash> <images>` to
 `schema-local.pass` in the git directory. A dirty tree runs the tests but
-writes no stamp. A failed run removes the old stamp. A maintainer-side tool may read the
-stamp. No repo hook does.
+writes no stamp. A failed run removes the old stamp. `tests/prepush.sh` reads the
+stamp: on a branch that changes the schema, it fails until the stamp matches the
+committed tree. No git hook reads it.
 
 ### Tests run in parallel — every test must stand alone
 
