@@ -4238,6 +4238,9 @@ msgstr "Conversion de %1$d références `0` en NULL sur %2$d colonnes"
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr "Copier"
 
@@ -4304,6 +4307,9 @@ msgstr "Impossible de créer le site par défaut"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -11319,6 +11325,9 @@ msgstr "Non autorisé ici"
 #, fuzzy
 msgid "Not available"
 msgstr "Indisponible"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -21076,6 +21085,10 @@ msgstr "Serveur Web"
 #, fuzzy
 msgid "Web address"
 msgstr "Adresse"
+
+#, fuzzy
+msgid "Web certificate SPKI (SHA-256)"
+msgstr "Empreinte SHA-256 du certificat"
 
 msgid "Web server certificate"
 msgstr "certificat de serveur Web"

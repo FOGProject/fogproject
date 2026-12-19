@@ -4497,6 +4497,9 @@ msgstr ""
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr ""
 
@@ -4562,6 +4565,9 @@ msgstr "No se pudo crear Complemento de empleo"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 #, fuzzy
@@ -12323,6 +12329,9 @@ msgstr ""
 #, fuzzy
 msgid "Not available"
 msgstr "No disponible"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -22682,6 +22691,9 @@ msgstr "Servidor web"
 #, fuzzy
 msgid "Web address"
 msgstr "Dirección IP ha cambiado"
+
+msgid "Web certificate SPKI (SHA-256)"
+msgstr ""
 
 msgid "Web server certificate"
 msgstr ""
