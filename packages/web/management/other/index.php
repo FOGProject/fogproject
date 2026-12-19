@@ -241,33 +241,38 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <i class="fas fa-bars"></i>
                         </a>
                     </li>
-                    <li class="nav-item d-none d-md-block">
-                        <a href="../management/index.php" class="nav-link"><b>FOG</b> <?= _('Project'); ?></a>
-                    </li>
-                    <?php // #3044: label badge (when set), then host and IP.?>
-                    <li class="nav-item d-flex align-items-center ms-2 fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
-                        <?php if ($serverIdentity['label'] !== ''): ?>
-                        <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
-                        <?php endif; ?>
-                        <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                    <?php
+                    // #3044: label badge (when set), then host and IP.
+                    // It sits next to the toggle in place of a second
+                    // "FOG Project" link, which duplicated the sidebar
+                    // brand. It links to the dashboard, so the header still
+                    // has a home link while the sidebar is collapsed.
+        ?>
+                    <li class="nav-item d-flex align-items-center">
+                        <a href="../management/index.php" class="nav-link d-flex align-items-center fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
+                            <?php if ($serverIdentity['label'] !== ''): ?>
+                            <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
+                            <?php endif; ?>
+                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                        </a>
                     </li>
                 </ul>
                 <ul class="navbar-nav ms-auto">
                     <?php
-                    // The stored theme preference, carried for theme.js.
-                    //
-                    // Hidden, and an element of its own rather than an
-                    // attribute on a control, because the three choices now
-                    // live in the preferences dialog and no navbar control
-                    // displays the theme any more. What theme.js still needs
-                    // is the STORED value, which is not the value on <html>:
-                    // '' means the browser resolved it, and the tick in the
-                    // dialog has to tell "system, which happens to be dark"
-                    // from "dark".
-                    //
-                    // Its ABSENCE is also how theme.js recognizes the login
-                    // page -- no session, so no preference to read or write.
-                    // Anything that moves this must keep that true.
+        // The stored theme preference, carried for theme.js.
+        //
+        // Hidden, and an element of its own rather than an
+        // attribute on a control, because the three choices now
+        // live in the preferences dialog and no navbar control
+        // displays the theme any more. What theme.js still needs
+        // is the STORED value, which is not the value on <html>:
+        // '' means the browser resolved it, and the tick in the
+        // dialog has to tell "system, which happens to be dark"
+        // from "dark".
+        //
+        // Its ABSENCE is also how theme.js recognizes the login
+        // page -- no session, so no preference to read or write.
+        // Anything that moves this must keep that true.
         ?>
                     <span id="themePref" class="d-none"
                           data-theme-pref="<?= Initiator::e($themePref); ?>"></span>
