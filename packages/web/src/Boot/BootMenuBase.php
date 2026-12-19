@@ -28,6 +28,7 @@ use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\ImagingEngine;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -160,6 +161,7 @@ abstract class BootMenuBase extends FOGBase
             );
             $TaskType = $Task->getTaskType();
             $imagingTasks = $TaskType->isImagingTask();
+            $MulticastSession = null;
             if ($TaskType->isMulticast()) {
                 $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
                 $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
@@ -168,11 +170,26 @@ abstract class BootMenuBase extends FOGBase
                 // reaches the boot through reconcileMulticastImage() (#2213).
             }
             if ($TaskType->isInitNeededTasking()) {
+                $Image = $Task->getImage();
+                if ($TaskType->isMulticast()) {
+                    $reason = ImagingEngine::refusal($Image, true);
+                    if ('' !== $reason) {
+                        $this->_printDeployRefused($reason);
+                        return;
+                    }
+                }
                 $Image = self::reconcileMulticastImage(
                     $Task,
-                    isset($MulticastSession) ? $MulticastSession : null,
-                    $Task->getImage()
+                    $MulticastSession ?? null,
+                    $Image
                 );
+                if ($imagingTasks || $TaskType->isMulticast()) {
+                    $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
+                    if ('' !== $reason) {
+                        $this->_printDeployRefused($reason);
+                        return;
+                    }
+                }
                 $StorageGroup = null;
                 $StorageNode = null;
                 self::$HookManager->processEvent(
@@ -208,22 +225,18 @@ abstract class BootMenuBase extends FOGBase
                         );
                     }
                 }
-                if ($TaskType->isMulticast()
-                    && (!$StorageNode || !$StorageNode->isValid())
-                ) {
+                if ($MulticastSession && (!$StorageNode || !$StorageNode->isValid())) {
                     $childHit = $renderOnly ? null : self::multicastSiteChild(
                         $Task,
                         $TaskType,
                         $Image,
-                        isset($MulticastSession) ? $MulticastSession : null,
+                        $MulticastSession,
                         (string)self::$remoteaddr,
                         self::$Host
                     );
                     if ($childHit) {
                         list($StorageGroup, $StorageNode, $MulticastSession) = $childHit;
-                    } elseif (isset($MulticastSession)
-                        && $MulticastSession->siteNode()
-                    ) {
+                    } elseif ($MulticastSession->siteNode()) {
                         // The task is already in a child (a host that boots
                         // again): it keeps the site node and its group.
                         $StorageNode = $MulticastSession->siteNode();
@@ -769,6 +782,9 @@ abstract class BootMenuBase extends FOGBase
         $extraArgs
     ) {
         $imagingTasks = $TaskType->isImagingTask();
+        if ($imagingTasks || $TaskType->isMulticast()) {
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast());
+        }
         if ($TaskType->isInitNeededTasking()) {
             $osid = (int)$Image->get('osID');
             $osfamily = $Image->getOSFamily();

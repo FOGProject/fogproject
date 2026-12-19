@@ -342,6 +342,16 @@ foreach (['task-deploy', 'task-capture', 'host-kernel-override'] as $name) {
     }
 }
 
+$wim = $scenarios['task-deploy'];
+$wim['host']['task']['image']['imageEngine'] = 'wim';
+$wimOutput = renderScenario($renderer, $wim, $classFile);
+if (false === strpos($wimOutput, 'WIM imaging through WinPE is not available yet.')
+    || false === strpos($wimOutput, 'localboot 0')
+    || false !== strpos($wimOutput, 'type=down')
+) {
+    $fails[] = 'WIM task: expected a refusal and local boot with no imaging arguments';
+}
+
 if ($fails) {
     foreach ($fails as $f) {
         fwrite(STDERR, "\nFAIL: $f\n");

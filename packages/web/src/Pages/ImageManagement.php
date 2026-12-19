@@ -39,6 +39,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -353,6 +354,10 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            self::makeLabel($labelClass, 'imageEngine', _('Imaging Engine')) =>
+                '<select id="imageEngine" name="imageEngine" class="form-control">'
+                . '<option value="partclone">Partclone</option>'
+                . '<option value="wim">' . _('WIM (WinPE imaging unavailable)') . '</option></select>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -531,6 +536,11 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'imageEngine',
+                        filter_has_var(INPUT_POST, 'imageEngine')
+                            ? filter_input(INPUT_POST, 'imageEngine') : ImagingEngine::PARTCLONE
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -828,6 +838,9 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            self::makeLabel($labelClass, 'imageEngine', _('Imaging Engine')) =>
+                ImagingEngine::WIM === $this->obj->get('imageEngine')
+                    ? _('WIM (WinPE imaging unavailable)') : 'Partclone',
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -3176,6 +3189,7 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        ImagingEngine::assertAllowed($Image, true);
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }

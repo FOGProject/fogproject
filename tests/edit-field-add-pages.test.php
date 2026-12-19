@@ -106,10 +106,9 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
 const PINNED = [
     'printer add' => '5b2f582a5ba6be3944d3b1b629bab32aa6443be7:6294:0',
     'printer addModal' => 'dea669cf8d75bad64fc4216e9016f5631131722f:5959:0',
-    // The two image pages are re-pinned for the Allow remote pull box (ADR
-    // 0055, D2), the only change: a checkbox, unticked, with its help text.
-    'image add' => '16cc72dceb15ffedb40c2f274127383951a94ece:6215:0',
-    'image addModal' => '8d7ad5e182fb8baf24792e9a550df40fce9c8eb2:5886:0',
+    // Both create views now include the imaging engine selector (#3029).
+    'image add' => '59a409b199be25c771096a80080fb401df1c3161:6528:0',
+    'image addModal' => '2a22936d69ede8cb253bf62a0079b38ba8030191:6199:0',
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

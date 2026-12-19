@@ -1865,5 +1865,17 @@ return [
                 return $step;
             },
         ],
+        [
+            'id' => 'gh3029-image-engine',
+            'run' => function (): array {
+                if (DatabaseManager::getColumns('images', 'imageEngine')) {
+                    return [];
+                }
+                return [
+                    "ALTER TABLE `images` ADD COLUMN `imageEngine` "
+                    . "varchar(9) NOT NULL DEFAULT 'partclone'",
+                ];
+            },
+        ],
     ],
 ];
