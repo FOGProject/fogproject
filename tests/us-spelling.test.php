@@ -36,7 +36,7 @@
 $root = dirname(__DIR__);
 
 /*
- * FOG's own source. `docs` and `CLAUDE.md` are in because they are read by
+ * FOG's own source. `docs`, `CLAUDE.md` and `AGENTS.md` are in because they are read by
  * people and by agents working here; `packages/web/management` is out apart
  * from js/fog, because everything else under it is vendored.
  */
@@ -52,6 +52,7 @@ $scope = [
     'tests',
     'docs',
     'CLAUDE.md',
+    'AGENTS.md',
 ];
 
 /*
