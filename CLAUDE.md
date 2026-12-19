@@ -276,18 +276,20 @@ database step, or a `*-db.test.php` or `FOG_TEST_DSN` test, run this before you
 open the pull request:
 
 ```
-~/.claude/bin/capped sh tests/schema-local.sh
+sh tests/schema-local.sh
 ```
 
 It runs the same steps as the CI schema leg on mariadb:10.5.29, mariadb:11.8
 and mysql:8.0.13, each in a throwaway podman container. Name other images as
-arguments. Quote its summary lines in the pull request body. Run it with `sh`:
-the executable bit is not tracked.
+arguments. Run it under a memory cap such as `capped` if you have one. Quote
+its summary lines in the pull request body. Run it with `sh`: the executable
+bit is not tracked.
 
-When every leg passes on a clean, committed tree, it writes the tree hash and
-the image list to `schema-local.pass` in the git directory. A pre-push check
-reads that stamp. A dirty tree runs the tests but writes no stamp. A failed run
-removes the old stamp.
+When every leg passes, the tree was clean (tracked and untracked) at the start
+and the end, and HEAD did not move, it writes `<tree hash> <images>` to
+`schema-local.pass` in the git directory. A dirty tree runs the tests but
+writes no stamp. A failed run removes the old stamp. A maintainer-side tool may read the
+stamp. No repo hook does.
 
 ### Tests run in parallel — every test must stand alone
 

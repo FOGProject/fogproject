@@ -18,10 +18,10 @@
 # It touches no standing database container and no fixed port: each server
 # publishes a random port on 127.0.0.1.
 #
-# STAMP. When every image passes and the tracked tree is clean, it writes
-# `<tree hash> <images>` to `<git dir>/schema-local.pass`. A pre-push check
-# reads that file. A dirty tree runs the tests but writes no stamp. A failed
-# run removes any old stamp.
+# STAMP. When every image passes, the tree was clean (tracked and untracked)
+# at the start and at the end, and HEAD did not move, it writes
+# `<tree hash> <images>` to `<git dir>/schema-local.pass`. A dirty tree runs
+# the tests but writes no stamp. A failed run removes any old stamp.
 #
 # Exit: 0 all legs passed, 1 a leg failed, 2 podman is missing.
 
@@ -34,18 +34,28 @@ cd "$root" || exit 1
 logdir=$(mktemp -d "${TMPDIR:-/tmp}/fog-schema-local.XXXXXX") || exit 1
 cname=
 cleanup() {
-    [ -n "$cname" ] && podman rm -f "$cname" >/dev/null 2>&1
+    if [ -n "$cname" ]; then
+        podman rm -f "$cname" >/dev/null 2>&1
+    fi
     rm -rf "$logdir"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# Record the tree under test before the first leg. The stamp names this tree.
+start_tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null)
+if [ -n "$start_tree" ] && [ -z "$(git status --porcelain --untracked-files=normal)" ]; then
+    start_clean=1
+else
+    start_clean=
+fi
+
 # The DB-backed contract tests need opis/json-schema from require-dev.
 if [ ! -f vendor/autoload.php ] && grep -q '"require-dev"' composer.json 2>/dev/null; then
     if command -v composer >/dev/null 2>&1; then
         composer install --no-interaction --no-progress --prefer-dist >&2 || exit 1
-    else
-        echo "composer is missing: the contract walks need vendor/" >&2
+        # vendor/ is untracked and ignored when it is clean, so the start
+        # state above stays valid.
     fi
 fi
 
@@ -75,15 +85,22 @@ run_leg() {
     done
     [ -n "$up" ] || { echo "server never accepted a connection" >>"$log"; return 1; }
 
+    if [ ! -f vendor/autoload.php ] && grep -q '"require-dev"' composer.json 2>/dev/null; then
+        echo "vendor/ is missing and composer is not installed: the contract walks need it" >>"$log"
+        return 1
+    fi
+
     fail=0
     if [ -f tests/schema-executes.test.php ]; then
         echo "== schema-executes" >>"$log"
         FOG_TEST_DSN=$dsn php tests/schema-executes.test.php >>"$log" 2>&1 || fail=1
     fi
     php -r '$p = new PDO($argv[1], "root", "");
-            $p->exec("CREATE DATABASE IF NOT EXISTS `fogcitests`");' "$dsn" || fail=1
+            $p->exec("CREATE DATABASE IF NOT EXISTS `fogcitests`");' "$dsn" \
+        || { echo "could not create fogcitests" >>"$log"; return 1; }
     export FOG_TEST_DSN="$dsn;dbname=fogcitests"
-    # Walks first: they are the slowest, so they start at once.
+    # Walks first: they are the slowest, so they start at once. An empty
+    # result is caught by the -z check below.
     walks=$(ls tests/openapi-contract-*.test.php 2>/dev/null | xargs -r grep -l FOG_TEST_DSN || true)
     rest=$(grep -l FOG_TEST_DSN tests/*.test.php | grep -v schema-executes | grep -vxF "$walks" || true)
     if [ -z "$walks$rest" ]; then
@@ -117,17 +134,21 @@ for image in "$@"; do
 done
 
 # The stamp. Tests ran against the working tree, so it counts only when the
-# tracked tree equals HEAD.
+# tree was clean at the start, is still clean, and HEAD did not move.
 gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null)
 if [ -n "$gitdir" ]; then
     stamp="$gitdir/schema-local.pass"
     if [ "$status" -ne 0 ]; then
         rm -f "$stamp"
-    elif git diff --quiet HEAD && git diff --cached --quiet; then
-        echo "$(git rev-parse 'HEAD^{tree}') $*" >"$stamp"
-        echo "stamped $stamp"
+    elif [ -z "$start_clean" ]; then
+        echo "not stamped: uncommitted or untracked changes at the start"
+    elif [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+        echo "not stamped: the tree changed during the run"
+    elif [ "$(git rev-parse 'HEAD^{tree}')" != "$start_tree" ]; then
+        echo "not stamped: HEAD moved during the run"
     else
-        echo "not stamped: uncommitted changes"
+        echo "$start_tree $*" >"$stamp"
+        echo "stamped $stamp"
     fi
 fi
 exit $status
