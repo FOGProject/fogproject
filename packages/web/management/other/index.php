@@ -241,15 +241,14 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <i class="fas fa-bars"></i>
                         </a>
                     </li>
-                    <li class="nav-item d-none d-md-block">
-                        <a href="../management/index.php" class="nav-link"><b>FOG</b> <?= _('Project'); ?></a>
-                    </li>
-                    <?php // #3044: label badge (when set), then host and IP.?>
-                    <li class="nav-item d-flex align-items-center ms-2 fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
-                        <?php if ($serverIdentity['label'] !== ''): ?>
-                        <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
-                        <?php endif; ?>
-                        <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                    <?php // #3044: label badge (when set), then host and IP. It replaces a "FOG Project" link that duplicated the sidebar brand, and links to the dashboard so the header keeps a home link while the sidebar is collapsed.?>
+                    <li class="nav-item d-flex align-items-center">
+                        <a href="../management/index.php" class="nav-link d-flex align-items-center fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
+                            <?php if ($serverIdentity['label'] !== ''): ?>
+                            <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
+                            <?php endif; ?>
+                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                        </a>
                     </li>
                 </ul>
                 <ul class="navbar-nav ms-auto">
