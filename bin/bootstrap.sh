@@ -543,7 +543,9 @@ if [[ -d ${gitpath}/.git ]]; then
     #   A stale local `stable` checks out perfectly well and bootstrap installs
     #   a months-old tree while reporting success, which is worse.
     echo -n " * Fetching ${gitpath}... "
-    if git -C "$gitpath" fetch --all --prune >/dev/null 2>&1; then
+    # origin only: the checkout below needs only origin's refs. --all also hit
+    # any other remote an admin had added, and one needing credentials prompted.
+    if git -C "$gitpath" fetch --prune origin >/dev/null 2>&1; then
         echo "Done"
     else
         echo "Failed"

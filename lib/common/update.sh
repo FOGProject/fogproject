@@ -48,7 +48,11 @@ gitUpdateToBranch() {
     # root git refuses the clone on every git from 2.35.2 up.
     updatePrevCommit=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>>$error_log)
     dots "Fetching FOG (${branch})"
-    repoGit "${FOG_git_path}" fetch --all >>$error_log 2>&1
+    # origin only: everything below resolves origin/${branch}. --all also
+    # fetched any other remote an admin had added, and one that needs
+    # credentials stopped the update at a username prompt, or failed it
+    # outright under fog-update.service, where there is no terminal.
+    repoGit "${FOG_git_path}" fetch origin >>$error_log 2>&1
     st=$?
     errorStat $st
     [[ $st -ne 0 ]] && return 1
