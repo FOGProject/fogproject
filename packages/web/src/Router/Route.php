@@ -76,6 +76,8 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
+use FOG\Net\ReportToken;
+use FOG\TaskHandling\FosProgress;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
@@ -164,6 +166,13 @@ class Route extends FOGBase
      * @var string
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
+    /**
+     * The path segment of FOS's own channel, after the webroot. It has its
+     * own version. It answers under api/v1 too, so both documents list it.
+     *
+     * @var string
+     */
+    const FOS_ROUTE_SEGMENT = 'fos/v1/';
     /**
      * The path segment of the versioned REST API (ADR 0050), after the
      * webroot. <webroot>api/v1/host/list is <webroot>host/list.
@@ -1699,10 +1708,18 @@ class Route extends FOGBase
             $requripath,
             $webrootbase . self::AGENT_ROUTE_SEGMENT
         );
+        // FOS's channel (/fos/v1/), like the agent's: FOG_API_ENABLED and
+        // the HTTPS rule are for people and API tokens. FOS reaches the
+        // server over whatever web= names, HTTP on an HTTP netboot, as it
+        // reaches service/*.php. Each route checks its own credential.
+        $isFosRoute = 0 === strpos(
+            $requripath,
+            $webrootbase . self::FOS_ROUTE_SEGMENT
+        );
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
+        if (!self::$ajax && !self::$_enabled && !$isAgentRoute && !$isFosRoute) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -1736,6 +1753,7 @@ class Route extends FOGBase
          *   here so it is on every response including an error.
          */
         if (!$isAgentRoute
+            && !$isFosRoute
             && !HttpsOnly::requestIsHttps($_SERVER, (string)$trustedProxies)
         ) {
             if ($apiVersion) {
@@ -1800,7 +1818,10 @@ class Route extends FOGBase
             // is what it is asking for -- so it cannot authenticate. The
             // handler issues nothing on its own authority: see
             // FOG\Agent\Enrollment for the three approvals.
-            $webrootbase . 'agent/v1/enroll'
+            $webrootbase . 'agent/v1/enroll',
+            // FOS imaging progress. FOS has no API credential; the handler
+            // takes the report token of the host's task (#2549) instead.
+            $webrootbase . self::FOS_ROUTE_SEGMENT . 'task/progress'
         ];
         /**
          * A plugin may declare one of its /ext/ routes reachable without API
@@ -4273,6 +4294,9 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/agent/v1/renew', [__CLASS__, 'agentRenew'], 'agentrenew');
         self::_registerRoute($r, 'POST', '/agent/v1/result', [__CLASS__, 'agentResult'], 'agentresult');
         self::_registerRoute($r, 'GET', '/agent/v1/payload/[a:capability]/[i:id]', [__CLASS__, 'agentPayload'], 'agentpayload');
+        // FOS imaging progress as numbers. Public in the router, gated by
+        // the report token in the handler (FosProgress).
+        self::_registerRoute($r, 'POST', '/fos/v1/task/progress', [__CLASS__, 'fosTaskProgress'], 'fostaskprogress');
         self::_registerRoute($r, 'GET', '/agent/enrollments', [__CLASS__, 'agentEnrollments'], 'agentenrollments');
         self::_registerRoute($r, 'POST', '/agent/enrollment/[i:id]/[*:action]', [__CLASS__, 'agentEnrollmentDecide'], 'agentenrollmentdecide');
         // Revokes one of a host's agent seats. The OS is in the JSON body,
@@ -6371,6 +6395,63 @@ class Route extends FOGBase
         // in-memory host.
         \FOG\Agent\Seat::load($Host, $rows[0]);
         return $Host;
+    }
+    /**
+     * POST /fos/v1/task/progress: imaging progress from FOS, as numbers.
+     *
+     * The body is JSON: mac, fogreporttoken and the fields
+     * FosProgress::parse() reads. The host is found by the MAC, and the
+     * post must carry the report token of its task (#2549), as the report
+     * endpoints do. Only a registered host has that token: a hostless task
+     * keeps posting to service/progress.php.
+     *
+     * Answers 200 {"status":"ok"}, or a Problem: 401 auth.unauthenticated
+     * (unknown host, no task, or a bad token), 409 request.conflict (the
+     * task is not an imaging task, or its image is not valid) or 422
+     * validation.failed (a bad field, named in the detail).
+     *
+     * @return void
+     */
+    public static function fosTaskProgress()
+    {
+        // A machine entry point, declared as service/progress.php declares
+        // it: the caller is FOS, which has no user.
+        if (!defined('FOG_MACHINE_REQUEST')) {
+            define('FOG_MACHINE_REQUEST', true);
+        }
+        $body = self::_jsonBody();
+        $refuse = function (int $status, string $code, string $reason) {
+            self::sendResponse($status, json_encode(['error' => $reason, 'code' => $code]));
+        };
+        $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
+        $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
+        try {
+            self::getHostItem(false, false, false, false, false, $mac);
+        } catch (\Exception $e) {
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
+            return;
+        }
+        $reason = ReportToken::refusal(self::$Host, $token);
+        if ('' !== $reason) {
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
+            return;
+        }
+        $Task = self::$Host->get('task');
+        if (!($Task->isDeploy() || $Task->isCapture())) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
+            return;
+        }
+        if (!$Task->getImage()->isValid()) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
+            return;
+        }
+        $report = FosProgress::parse($body);
+        if (is_string($report)) {
+            $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
+            return;
+        }
+        FosProgress::apply($Task, $report);
+        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_SUCCESS, json_encode(['status' => 'ok']));
     }
     /**
      * fog-agent's poll: "I am here, this version; anything for me?"

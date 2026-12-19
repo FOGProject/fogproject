@@ -704,6 +704,9 @@ class Authorization extends FOGBase
         'agentrenew' => null,                // fog-agent: same gate
         'agentresult' => null,               // fog-agent: same gate
         'agentpayload' => null,              // fog-agent: same gate
+        // FOS imaging progress: public in the router, gated by the report
+        // token of the host's task in the handler (#2549).
+        'fostaskprogress' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
