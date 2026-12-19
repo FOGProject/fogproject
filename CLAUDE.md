@@ -270,10 +270,11 @@ tracked value.
 
 A pull request gates on the `mariadb:10.5` floor only. The far side of the
 collation boundary (mariadb:11.8) and the MySQL floor (mysql:8.0.13) now fail
-only at night, after the merge. So when a change touches `commons/schema*.php`,
-`commons/schema-expected.php`, a model's `$databaseFields`, an installer
-database step, or a `*-db.test.php` or `FOG_TEST_DSN` test, run this before you
-open the pull request:
+only at night, after the merge. So when a change alters the schema (a step in
+`commons/schema-named.php`, or `commons/schema.php` / `commons/schema-expected.php`),
+run this before you open the pull request. A change that does not alter the
+schema does not need it: the PR's own 10.5 leg runs every database test.
+
 
 ```
 sh tests/schema-local.sh
