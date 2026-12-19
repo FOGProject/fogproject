@@ -66,6 +66,7 @@ $bad = [
     'a string' => [['bytes_done' => '100'] + $good, 'bytes_done'],
     'a negative number' => [['elapsed_s' => -1] + $good, 'elapsed_s'],
     'a fraction' => [['remaining_s' => 1.5] + $good, 'remaining_s'],
+    'a whole float too big for an integer' => [['elapsed_s' => 18446744073709551616.0] + $good, 'elapsed_s'],
     'a byte count over 1 PiB' => [['bytes_total' => FosProgress::MAX_BYTES + 1] + $good, 'bytes_total'],
     'more bytes done than in total' => [['bytes_done' => 47458910209] + $good, 'bytes_done'],
     'a percent over 100' => [$good + ['percent' => 100.5], 'percent'],

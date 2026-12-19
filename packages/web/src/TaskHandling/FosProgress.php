@@ -186,7 +186,10 @@ class FosProgress extends FOGBase
      */
     private static function _int($value, int $min, int $max): ?int
     {
-        if (is_float($value) && floor($value) === $value) {
+        // Range first: a float past PHP_INT_MAX casts to 0, not an error.
+        if (is_float($value) && floor($value) === $value
+            && $value >= $min && $value <= $max
+        ) {
             $value = (int)$value;
         }
         if (!is_int($value) || $value < $min || $value > $max) {
