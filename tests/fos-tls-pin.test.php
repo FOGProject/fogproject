@@ -165,6 +165,17 @@ namespace {
         "got '" . \FOG\Boot\FosTlsPin::localPin("https://127.0.0.1:$p1/fog/") . "'"
     );
 
+    $check(
+        '1c. Agent format is the same SHA-256 digest in lowercase hex',
+        bin2hex(base64_decode($pinA))
+            === \FOG\Boot\FosTlsPin::pinHex(substr($got, strlen(' fogpin=')))
+    );
+    $check(
+        '1d. No digest is displayed for a missing or malformed pin',
+        '' === \FOG\Boot\FosTlsPin::pinHex('')
+            && '' === \FOG\Boot\FosTlsPin::pinHex('invalid')
+    );
+
     // 2. The consumer agrees: curl accepts the pin the way FOS passes it.
     exec(
         sprintf(

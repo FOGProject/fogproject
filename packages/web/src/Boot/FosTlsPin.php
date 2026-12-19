@@ -251,6 +251,18 @@ class FosTlsPin
     }
 
     /**
+     * Express a SHA-256 pin in the lowercase hex format used by fog-agent.
+     *
+     * @param string $pin the base64 SHA-256 pin
+     *
+     * @return string the same digest in hex, or ''
+     */
+    public static function pinHex(string $pin): string
+    {
+        return self::isPin($pin) ? bin2hex(base64_decode($pin)) : '';
+    }
+
+    /**
      * The bare pin of the key a REMOTE server presents, or ''.
      *
      * The first look at another FOG server's key, which an admin compares with
