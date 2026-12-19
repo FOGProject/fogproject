@@ -14,6 +14,7 @@
 use FOG\Base\FOGCore;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
 
 /**
@@ -109,6 +110,12 @@ try {
             $str[6] = '';
         }
         if (empty($str[6]) || !$Task->isCapture()) {
+            return;
+        }
+        // The partition size goes into the image record, so it needs the
+        // report token of the host's task (#2549). The progress fields above
+        // do not: a FOS that does not send the token still shows progress.
+        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
             return;
         }
         if (strpos($Image->get('size'), $str[6]) !== false) {
