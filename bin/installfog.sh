@@ -1953,6 +1953,8 @@ while [[ -z $blGo ]]; do
                     echo "   Management Username: ${SVC_user}"
                     echo "   Management Password: ${SVC_password}"
                     echo
+                    _reportWebCertificateSpki "${NET_hostname:-$NET_fog_server_ip}"
+                    echo
                     ;;
                 [Nn])
                     configureMySql
@@ -2175,6 +2177,8 @@ while [[ -z $blGo ]]; do
                     echo "   is only if this is the first install."
                     echo
                     _managementUrls
+                    echo
+                    _reportWebCertificateSpki "$(_currentWebHostRow)"
                     echo
                     echo "   Default User Information"
                     echo "   Username: fog"

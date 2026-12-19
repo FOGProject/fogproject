@@ -14,7 +14,7 @@
  * nothing on 127.0.0.1:443 -- which an earlier loopback read never pinned.
  * Cases 5 and 7 cover addresses and names that are not this machine.
  *
- * Needs openssl and curl on the PATH. Binds 127.0.0.1 and 127.0.0.2 only.
+ * Needs openssl, curl, php and bash on the PATH. Binds only loopback sockets.
  *
  * Usage: php tests/fos-tls-pin.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -37,7 +37,7 @@ namespace {
         . ' public static function urlAllowed(string $url): ?array { return self::$answer; } }'
     );
 
-    foreach (['openssl', 'curl'] as $tool) {
+    foreach (['openssl', 'curl', 'php', 'bash'] as $tool) {
         if ('' === trim((string)shell_exec('command -v ' . $tool))) {
             fwrite(STDERR, "FAIL: $tool is required\n");
             exit(1);
@@ -60,16 +60,19 @@ namespace {
     );
 
     /**
-     * Make a self-signed key pair named $name and return its pin, computed
-     * by the openssl CLI rather than by the code under test.
+     * Issue a fixture certificate and return its independently computed pin.
+     * Pass $reuseKey to issue a fresh certificate with an existing key.
      */
-    $makeCert = function ($name) use ($dir) {
+    $makeCert = function ($name, $reuseKey = null) use ($dir) {
+        $key = null === $reuseKey
+            ? '-newkey rsa:2048 -nodes -keyout ' . escapeshellarg("$dir/$name.key")
+            : '-key ' . escapeshellarg("$dir/$reuseKey.key");
         exec(
             sprintf(
-                'openssl req -x509 -newkey rsa:2048 -nodes -days 1 '
-                . '-subj /CN=%1$s -keyout %2$s/%1$s.key -out %2$s/%1$s.pem 2>/dev/null',
-                $name,
-                $dir
+                'openssl req -new -x509 -days 1 %s -subj %s -out %s 2>/dev/null',
+                $key,
+                escapeshellarg("/CN=$name"),
+                escapeshellarg("$dir/$name.pem")
             ),
             $out,
             $rc
@@ -106,12 +109,13 @@ namespace {
      * Start openssl s_server with certificate $name on $addr:$port and wait
      * until it accepts.
      */
-    $serve = function ($name, $addr, $port) use ($dir, &$servers) {
+    $serve = function ($name, $addr, $port, $key = null) use ($dir, &$servers) {
+        $key = $key ?? $name;
         $proc = proc_open(
             [
                 'openssl', 's_server', '-quiet', '-www',
                 '-accept', "$addr:$port",
-                '-cert', "$dir/$name.pem", '-key', "$dir/$name.key",
+                '-cert', "$dir/$name.pem", '-key', "$dir/$key.key",
             ],
             [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
             $pipes
@@ -165,6 +169,46 @@ namespace {
         "got '" . \FOG\Boot\FosTlsPin::localPin("https://127.0.0.1:$p1/fog/") . "'"
     );
 
+    $check(
+        '1c. Agent format is the same SHA-256 digest in lowercase hex',
+        bin2hex(base64_decode($pinA))
+            === \FOG\Boot\FosTlsPin::pinHex(substr($got, strlen(' fogpin=')))
+    );
+    $check(
+        '1d. No digest is displayed for a missing or malformed pin',
+        '' === \FOG\Boot\FosTlsPin::pinHex('')
+            && '' === \FOG\Boot\FosTlsPin::pinHex('invalid')
+    );
+
+    // Exercise the same installer report used after a fresh install and an
+    // update. Loading its function definitions leaves the installer idle.
+    $report = function ($port, $address = '127.0.0.1') use ($root, $dir) {
+        $script = 'source "$1/lib/common/functions.sh"; workingdir="$1/bin"; '
+            . 'error_log="$2"; _reportWebCertificateSpki "$3"';
+        return trim((string)shell_exec(
+            'bash -c ' . escapeshellarg($script) . ' bash '
+                . escapeshellarg($root) . ' ' . escapeshellarg("$dir/report.log") . ' '
+                . escapeshellarg("$address:$port")
+        ));
+    };
+    $prefix = 'Web certificate SPKI (SHA-256): ';
+    $hexA = bin2hex(base64_decode($pinA));
+    $check(
+        '1e. Installer reports the served leaf while a different key is on disk',
+        $prefix . $hexA === $report($p1)
+    );
+    $makeCert('renewed', 'a');
+    $renewedPort = $freePort();
+    $serve('renewed', '127.0.0.1', $renewedPort, 'a');
+    $check(
+        '1f. A reissued certificate with the same key keeps the installer SPKI',
+        $prefix . $hexA === $report($renewedPort)
+    );
+    $check(
+        '1g. Installer reports unavailability when HTTPS cannot be reached',
+        0 === strpos($report($freePort()), $prefix . 'unavailable')
+    );
+
     // 2. The consumer agrees: curl accepts the pin the way FOS passes it.
     exec(
         sprintf(
@@ -190,6 +234,10 @@ namespace {
         '4. a listener bound to one local address is pinned',
         " fogpin=$pinB" === $got,
         "got '$got', want ' fogpin=$pinB'"
+    );
+    $check(
+        '4b. The installer reports the replacement key in lowercase hex',
+        $pinA !== $pinB && $prefix . bin2hex(base64_decode($pinB)) === $report($p4, '127.0.0.2')
     );
 
     // 5. An address that is not this machine is refused before any

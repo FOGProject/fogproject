@@ -9503,6 +9503,27 @@ _servedCertName() {
     [[ -n ${NET_hostname} ]] && { echo "${NET_hostname}"; return 0; }
     echo "${NET_fog_server_ip}"
 }
+# Report the key presented by the local TLS listener for this web host.
+# An empty host (no web host row yet, or the read failed) falls back to the
+# name the certificate was issued for, as _resolveNetbootHost does.
+_reportWebCertificateSpki() {
+    local host="${1:-$(_servedCertName)}" spki
+    if spki=$(php -r '
+        require $argv[1];
+        $host = $argv[2];
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = "[$host]";
+        }
+        $pin = \FOG\Boot\FosTlsPin::localPin("https://$host/");
+        echo \FOG\Boot\FosTlsPin::pinHex($pin);
+    ' -- "${workingdir}/../packages/web/src/Boot/FosTlsPin.php" "$host" 2>>"$error_log") \
+        && [[ $spki =~ ^[0-9a-f]{64}$ ]]; then
+        echo "   Web certificate SPKI (SHA-256): $spki"
+    else
+        echo "   Web certificate SPKI (SHA-256): unavailable (could not read the certificate from the configured HTTPS address)"
+    fi
+}
+
 # The management-portal URLs to print when the install finishes.
 #
 # This used to be one line naming ${NET_fog_server_ip}, which on an HTTPS
