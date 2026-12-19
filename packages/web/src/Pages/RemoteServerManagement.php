@@ -308,7 +308,15 @@ class RemoteServerManagement extends FOGPage
             . '<div class="form-check"><input type="checkbox" class="form-check-input" '
             . 'id="remoteserver-edit-enabled">'
             . '<label class="form-check-label" for="remoteserver-edit-enabled">'
-            . _('Enabled') . '</label></div>',
+            . _('Enabled') . '</label></div>'
+            . (Authorization::can('*')
+                ? '<div class="form-check"><input type="checkbox" class="form-check-input" '
+                    . 'id="remoteserver-edit-peer-pull"><label class="form-check-label" for="remoteserver-edit-peer-pull">'
+                    . _('Use this server for agent enrollment approval') . '</label></div>'
+                    . '<div class="form-group"><label for="remoteserver-edit-peer-token">'
+                    . _('Local API token ID issued to this server for agent approval checks')
+                    . '</label><input type="number" min="0" class="form-control" id="remoteserver-edit-peer-token"></div>'
+                : ''),
             self::makeButton(
                 'remoteserver-edit-cancel',
                 _('Cancel'),
@@ -374,6 +382,8 @@ class RemoteServerManagement extends FOGPage
                 'groupID' => (int)$row['rsStorageGroupID'],
                 'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
                 'enabled' => (int)$row['rsEnabled'],
+                'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
+                'peerApprovalTokenID' => Authorization::can('*') ? (int)($row['rsPeerApprovalTokenID'] ?? 0) : 0,
                 'pin' => (string)$row['rsPin'],
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
@@ -523,12 +533,14 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            self::_save(
-                (new RemoteServer((int)$row['rsID']))
-                    ->set('pin', $pending)
-                    ->set('pendingPin', '')
-                    ->set('lastError', '')
-            );
+            $server = (new RemoteServer((int)$row['rsID']))
+                ->set('pin', $pending)
+                ->set('pendingPin', '')
+                ->set('lastError', '');
+            if ($row['rsPin'] !== $pending) {
+                self::_clearPeerApproval($server, $row);
+            }
+            self::_save($server);
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
             self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
@@ -672,6 +684,9 @@ class RemoteServerManagement extends FOGPage
                     ->set('pin', '')
                     ->set('pendingPin', self::_readablePin($url))
                     ->set('tokenCipher', null);
+                self::_clearPeerApproval($Server, $row);
+            } else {
+                self::_editPeerApproval($Server, $row);
             }
             self::_save($Server);
             Audit::identify('remoteserver', (int)$row['rsID'], $name);
@@ -686,6 +701,42 @@ class RemoteServerManagement extends FOGPage
      *
      * @return void
      */
+    private static function _clearPeerApproval(RemoteServer $server, array $row): void
+    {
+        if (array_key_exists('rsPeerApprovalPull', $row)) {
+            $server->set('peerApprovalPull', 0)->set('peerApprovalTokenID', null);
+        }
+    }
+
+    private static function _editPeerApproval(RemoteServer $server, array $row): void
+    {
+        $pull = self::requestParam('peerapprovalpull', null);
+        $token = self::requestParam('peerapprovaltoken', null);
+        if ($pull === null && $token === null) {
+            return;
+        }
+        if (!Authorization::can('*')) {
+            throw new \RuntimeException(_('An administrator must configure agent approval pairing.'), 403);
+        }
+        $pull = $pull === null ? (int)$row['rsPeerApprovalPull'] : (int)(1 === (int)$pull);
+        $token = $token === null ? (int)$row['rsPeerApprovalTokenID'] : (int)$token;
+        if (($pull || $token) && ('' === $row['rsPin'] || ($row['rsPendingPin'] !== '' && $row['rsPendingPin'] !== $row['rsPin']))) {
+            throw new \RuntimeException(_('Confirm the paired server key before enabling agent approval.'), 409);
+        }
+        if ($pull && !self::_hasToken($row)) {
+            throw new \RuntimeException(_('Save the pairing token before using this source for agent approval.'), 409);
+        }
+        if ($token) {
+            $local = new \FOG\Items\APIToken($token);
+            if (!$local->isValid()
+                || !in_array(\FOG\Agent\PeerApproval::PERMISSION, $local->scopes() ?? [], true)
+            ) {
+                throw new \RuntimeException(_('Select a local token with the explicit agent peer approval scope.'), 400);
+            }
+        }
+        $server->set('peerApprovalPull', $pull)->set('peerApprovalTokenID', $token ?: null);
+    }
+
     public function pullnow()
     {
         self::methodNotAllowed();

@@ -55,6 +55,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Agent\\InventoryFacts' => __DIR__ . '/../..' . '/src/Agent/InventoryFacts.php',
         'FOG\\Agent\\MachineIdentity' => __DIR__ . '/../..' . '/src/Agent/MachineIdentity.php',
         'FOG\\Agent\\NetworkFacts' => __DIR__ . '/../..' . '/src/Agent/NetworkFacts.php',
+        'FOG\\Agent\\PeerApproval' => __DIR__ . '/../..' . '/src/Agent/PeerApproval.php',
         'FOG\\Agent\\Principal' => __DIR__ . '/../..' . '/src/Agent/Principal.php',
         'FOG\\Agent\\PrinterFacts' => __DIR__ . '/../..' . '/src/Agent/PrinterFacts.php',
         'FOG\\Agent\\PrinterSet' => __DIR__ . '/../..' . '/src/Agent/PrinterSet.php',

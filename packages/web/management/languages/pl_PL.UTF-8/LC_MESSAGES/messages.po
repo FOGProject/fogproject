@@ -365,6 +365,13 @@ msgstr[1] "godzina"
 msgstr[2] "godzina"
 
 #, php-format
+msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
 
@@ -574,6 +581,10 @@ msgstr "Nie udało się załadować %s. Sprawdź, czy %s deklaruje klasę o dok�
 
 #, php-format
 msgid "%s could not be removed."
+msgstr "Nie można usunąć %s."
+
+#, fuzzy, php-format
+msgid "%s could not be saved."
 msgstr "Nie można usunąć %s."
 
 #, php-format
@@ -992,6 +1003,9 @@ msgstr "Pole DMI musi być ustawione!"
 
 msgid "A domain already exists with this name!"
 msgstr "Domena o tej nazwie już istnieje!"
+
+msgid "A field is missing or out of range. The reason names it."
+msgstr ""
 
 #, fuzzy
 msgid "A field value is not valid"
@@ -1522,6 +1536,10 @@ msgstr "Grupa użytkowników o tej nazwie już istnieje!"
 
 msgid "A user group with this name already exists!"
 msgstr "Grupa użytkowników o tej nazwie już istnieje!"
+
+#, php-format
+msgid "A user named %s exists. Pick another name, or issue a token for that user on its API tab."
+msgstr ""
 
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Użytkownik logujący się przez ten serwer otrzyma wszystkie role i grupy użytkowników przyznane grupie katalogowej, do której należy. Wybierz grupę, aby zmienić jej uprawnienia."
@@ -2094,6 +2112,9 @@ msgstr "Wersja agenta"
 msgid "Agent Versions"
 msgstr "Wersje agenta"
 
+msgid "Agent enrollment checks for an explicitly paired FOG server"
+msgstr ""
+
 msgid "Agent enrollment tokens"
 msgstr "Tokeny rejestracji agenta"
 
@@ -2358,6 +2379,9 @@ msgid "An address is required"
 msgstr "Wymagany jest adres"
 
 msgid "An address of this interface is inside the DHCP range."
+msgstr ""
+
+msgid "An administrator must configure agent approval pairing."
 msgstr ""
 
 #, fuzzy
@@ -3308,6 +3332,9 @@ msgstr "Pomiń wykrywanie BitLocker"
 msgid "Bytes"
 msgstr "Bajty"
 
+msgid "Bytes a second."
+msgstr ""
+
 msgid "CA Certificate Path"
 msgstr "Ścieżka certyfikatu CA"
 
@@ -3708,6 +3735,9 @@ msgstr "Przed instalacją dokładnie sprawdź %s."
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "Sprawdź FOG_TFTP_PXE_KERNEL_DIR."
 
+msgid "Check a current agent approval for a paired server"
+msgstr ""
+
 msgid "Check before you apply:"
 msgstr ""
 
@@ -3830,6 +3860,14 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk Index Fix Fail"
+msgstr "Wartość minut jest nieprawidłowa"
+
+#, fuzzy
+msgid "Chunk Index Fix Success"
+msgstr "Połączono temat ntfy"
+
+#, fuzzy
 msgid "Chunk index cannot create the folder"
 msgstr "Nie udało się utworzyć pliku tymczasowego."
 
@@ -3869,11 +3907,26 @@ msgid "Chunk index found no file"
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index is on already."
+msgstr "Wartość minut jest nieprawidłowa"
+
+msgid "Chunk index is on, so a new generation reuses the chunks this server holds."
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index is on."
+msgstr "Wartość minut jest nieprawidłowa"
+
+#, fuzzy
 msgid "Chunk index line is not valid"
 msgstr "Wartość minut jest nieprawidłowa"
 
 msgid "Chunk index needs 64-bit PHP"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index needs 64-bit PHP."
+msgstr "Wartość minut jest nieprawidłowa"
 
 msgid "Chunk index path refused"
 msgstr ""
@@ -4174,6 +4227,9 @@ msgstr "Potwierdź usunięcie listy producentów MAC"
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr "Potwierdź aktualizację listy producentów MAC"
 
+msgid "Confirm the paired server key before enabling agent approval."
+msgstr ""
+
 msgid "Confirm the pin and save a token first."
 msgstr ""
 
@@ -4226,6 +4282,9 @@ msgstr "Zamieniono %1$d odwołań `0` na NULL w %2$d kolumnach"
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr "Kopiuj"
 
@@ -4262,6 +4321,10 @@ msgid "Copy this token now"
 msgstr "Skopiuj ten token teraz"
 
 #, fuzzy
+msgid "Copy this token now. It is shown only once and is not kept."
+msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponownie wyświetlana."
+
+#, fuzzy
 msgid "Copying"
 msgstr "Prawa autorskie"
 
@@ -4292,6 +4355,9 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -4651,6 +4717,9 @@ msgstr "Utwórz nowy pakiet"
 msgid "Create an OAuth client"
 msgstr "Utwórz nowe zadanie"
 
+msgid "Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. Paste it on the Remote FOG Servers page of the other server."
+msgstr ""
+
 #, fuzzy
 msgid "Create host"
 msgstr "Dodaj nowy komputer"
@@ -4660,6 +4729,10 @@ msgstr "Utwórz nowe zadanie sesji"
 
 msgid "Create new tasking"
 msgstr "Utwórz nowe zadanie"
+
+#, fuzzy
+msgid "Create replication token"
+msgstr "replikacja obrazów"
 
 #, fuzzy
 msgid "Create rule"
@@ -6277,6 +6350,10 @@ msgstr "Jądro FOS"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+#, fuzzy
+msgid "FOS imaging progress"
+msgstr "W toku"
+
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -6709,6 +6786,9 @@ msgstr "Pierwszy wiersz jest nagłówkiem"
 #, fuzzy
 msgid "First seen"
 msgstr "Pierwszy raz widziano"
+
+msgid "Fix"
+msgstr ""
 
 msgid "Flash any offered release"
 msgstr ""
@@ -7772,6 +7852,9 @@ msgstr "ICMP jest włączony, ale nie udało się otworzyć gniazda echo; używa
 msgid "ID"
 msgstr "ID"
 
+msgid "IMAGECHUNKINDEX is missing. Run the database schema update."
+msgstr ""
+
 msgid "IP"
 msgstr "IP"
 
@@ -8171,7 +8254,14 @@ msgstr ""
 msgid "Image replication is off: %s. Nothing is pulled."
 msgstr "replikacja pakietów"
 
+#, fuzzy
+msgid "Image replication is on already."
+msgstr "replikacja pakietów"
+
 msgid "Image replication is on, so FOGSyncReplicator pulls."
+msgstr ""
+
+msgid "Image replication is on. FOGSyncReplicator pulls on its next pass."
 msgstr ""
 
 #, fuzzy
@@ -9277,6 +9367,10 @@ msgstr ""
 msgid "Less than one day"
 msgstr ""
 
+#, fuzzy
+msgid "Let another FOG server pull from this one"
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "Let's Encrypt with FOG"
 msgstr "Let's Encrypt z FOG"
 
@@ -9548,6 +9642,9 @@ msgid "Loading data to field"
 msgstr "Ładowanie danych do pola"
 
 msgid "Loading remote image synchronization status…"
+msgstr ""
+
+msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
 
 #, fuzzy
@@ -10269,6 +10366,10 @@ msgstr "Użyj domyślnego jądra"
 msgid "Name of the new script"
 msgstr ""
 
+#, fuzzy
+msgid "Name of the other server"
+msgstr "Nie jestem serwerem WWW FOG"
+
 msgid "Name. Must be unique."
 msgstr "Nazwa. Musi być unikatowa."
 
@@ -10546,6 +10647,9 @@ msgid "No agent has reported a version yet."
 msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No aliases"
+msgstr ""
+
+msgid "No applicable peer approval."
 msgstr ""
 
 msgid "No archive was uploaded."
@@ -11272,6 +11376,9 @@ msgstr "Operacja niedozwolona w tym miejscu"
 #, fuzzy
 msgid "Not available"
 msgstr "Niedostępne"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -12282,6 +12389,12 @@ msgstr ""
 msgid "Pick at least one permission."
 msgstr ""
 
+msgid "Pick at least one site for the user."
+msgstr ""
+
+msgid "Pick sites from the list. The all-sites site cannot be picked."
+msgstr ""
+
 #, fuzzy
 msgid "Pin Confirm Fail"
 msgstr "Plik konfiguracyjny drukarki"
@@ -12594,6 +12707,9 @@ msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
+msgstr ""
+
+msgid "Posted by FOS while it images a disk. No token or session applies: the body carries the MAC of a registered host and the report token that hostinfo.php issued for its task. The values are numbers; the server formats the text the task list shows. On a capture, partition_bytes is added to the image size. A hostless task has no report token and posts to service/progress.php instead."
 msgstr ""
 
 msgid "Postfix requires an action of login"
@@ -13355,6 +13471,10 @@ msgstr ""
 msgid "Remote address attempting to login"
 msgstr "Adres zdalny próbujący się zalogować"
 
+#, fuzzy, php-format
+msgid "Remote pull: %s"
+msgstr "Usunięto"
+
 #, fuzzy
 msgid "Removal requested"
 msgstr "Zażądano"
@@ -13551,10 +13671,29 @@ msgstr "Replikuje"
 msgid "Replication Bandwidth"
 msgstr "Przepustowość replikacji"
 
+#, fuzzy
+msgid "Replication Fix Fail"
+msgstr "Przepustowość replikacji"
+
+#, fuzzy
+msgid "Replication Fix Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
+msgid "Replication Token Created"
+msgstr "Utworzono token API"
+
+#, fuzzy
+msgid "Replication Token Fail"
+msgstr "Przepustowość replikacji"
+
 msgid "Replication already running with PID"
 msgstr "Replikacja już działa z PID"
 
 msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
+msgid "Replication token created. Copy it now: it is shown only once."
 msgstr ""
 
 #, fuzzy
@@ -13653,6 +13792,9 @@ msgstr "Zażądano"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr "Wymagane i unikatowe dla tego konta &mdash; tylko ta nazwa pozwala rozróżnić tokeny podczas ich unieważniania."
+
+msgid "Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies."
+msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified and bound to its host principal. A valid ready plan is durably claimed before its existing directory credential and rejoin plan are returned. A repeated start does not return the credential again."
 msgstr "Wymagany jest istniejący certyfikat klienta fog-agent, zweryfikowany i powiązany z tożsamością komputera. Prawidłowy plan gotowy do wykonania zostaje trwale zarezerwowany, zanim serwer zwróci istniejące dane uwierzytelniające katalogu i plan ponownego dołączenia. Powtórne uruchomienie nie zwraca ponownie danych uwierzytelniających."
@@ -13906,6 +14048,9 @@ msgstr "Unieważnij kod PIN rozruchu"
 
 msgid "Revoke an agent enrollment token"
 msgstr "Unieważnij token rejestracyjny agenta"
+
+msgid "Revoke it on the API Tokens tab of this user:"
+msgstr ""
 
 msgid "Revoke selected"
 msgstr "Unieważnij wybrane"
@@ -14205,6 +14350,9 @@ msgstr "Najpierw zapisz lub cofnij poniższe zmiany oprogramowania."
 
 msgid "Save order"
 msgstr "Zapisz kolejność"
+
+msgid "Save the pairing token before using this source for agent approval."
+msgstr ""
 
 msgid "Save the site before setting catch-all"
 msgstr "Zapisz lokalizację przed ustawieniem domyślnej"
@@ -14589,6 +14737,9 @@ msgstr "Wybierz typ harmonogramu cron"
 msgid "Select a group to see its summary."
 msgstr ""
 
+msgid "Select a local token with the explicit agent peer approval scope."
+msgstr ""
+
 #, fuzzy
 msgid "Select a snapin to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
@@ -14691,6 +14842,14 @@ msgstr "Numer seryjny obudowy"
 
 msgid "Serial Number"
 msgstr "Numer seryjny"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Fail"
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Success"
+msgstr "Pomyślnie zaktualizowano: serwer LDAP"
 
 msgid "Serve boot files from site nodes"
 msgstr ""
@@ -15202,6 +15361,10 @@ msgstr "Lokalizacje dostępne dla członków tej grupy użytkowników"
 
 msgid "Sites This Role Grants"
 msgstr "Lokalizacje przyznawane przez tę rolę"
+
+#, fuzzy
+msgid "Sites of the user"
+msgstr "dla użytkownika"
 
 msgid "Size"
 msgstr "Rozmiar"
@@ -17114,6 +17277,10 @@ msgstr "Na tym serwerze nie ma żadnych %s"
 msgid "The created object."
 msgstr "Utworzony obiekt."
 
+#, fuzzy
+msgid "The current local approval, bound to this query."
+msgstr "Element nie jest aktywnym wpisem tego komputera."
+
 msgid "The current user is invalid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
@@ -17253,6 +17420,9 @@ msgid "The examples need the address of this server, which the installer did not
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD."
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
@@ -17830,6 +18000,9 @@ msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 msgid "The manufacturer does not exist."
 msgstr "Obraz nie istnieje."
 
+msgid "The master node does not serve images over HTTPS, so pulled images deploy to hosts here over NFS."
+msgstr ""
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -17845,6 +18018,14 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #, fuzzy
 msgid "The master node of this storage group is not on this machine."
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS already."
+msgstr "Wymuś rozruch sieciowy przez HTTPS"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS."
+msgstr "Wymuś rozruch sieciowy przez HTTPS"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -17891,12 +18072,19 @@ msgstr "który jest pusty"
 msgid "The name is longer than 250 characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
+msgid "The name is not allowed for a user name."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
 msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+#, fuzzy
+msgid "The name must be 1 to 38 characters: lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
+msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
 
 #, fuzzy
 msgid "The name must be text of 255 characters or fewer."
@@ -18281,6 +18469,10 @@ msgstr ""
 msgid "The profile was saved. Its menu entry was not."
 msgstr "Profil zapisano. Jego pozycji menu nie zapisano."
 
+#, fuzzy
+msgid "The progress was stored."
+msgstr "Zapisano preferencję."
+
 #, php-format
 msgid "The provider published no https %s"
 msgstr "Dostawca nie opublikował HTTPS %s"
@@ -18319,6 +18511,9 @@ msgstr "Odnowiony certyfikat: końcowy, potem łańcuch."
 #, fuzzy
 msgid "The report key is approved."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+msgid "The report token of the host's task: 64 lowercase hex characters."
+msgstr ""
 
 msgid "The reported software list is larger than the server accepts."
 msgstr "Zgłoszona lista oprogramowania jest większa, niż serwer akceptuje."
@@ -18399,6 +18594,13 @@ msgstr ""
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
+
+msgid "The role Remote Image Replication is missing or does not hold exactly imagetransfer.pull, group.view and host.view, so no token can be made here."
+msgstr ""
+
+#, fuzzy
+msgid "The role could not be granted."
+msgstr "Nie udało się zapisać zatwierdzenia."
 
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "Zaimportowano główny certyfikat CA; serwer już mu ufa."
@@ -18636,6 +18838,10 @@ msgstr "Nie udało się wygenerować żądania podpisania"
 msgid "The site of the same name as on the source"
 msgstr "Stan „present” oznacza, że pakiet zostanie uruchomiony przed oprogramowaniem przypisanym komputerowi."
 
+#, fuzzy
+msgid "The size of the partition a capture reads."
+msgstr "Architektura maszyny, z której przechwycono ten obraz."
+
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
 
@@ -18834,6 +19040,10 @@ msgstr ""
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 
+#, fuzzy
+msgid "The task is not an imaging task, or its image is not valid."
+msgstr "Obraz nie jest włączony."
+
 msgid "The task type ids that need an init image."
 msgstr "Identyfikatory typów zadań wymagających obrazu init."
 
@@ -18883,6 +19093,9 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+msgid "The token owner lacks permission to check peer approvals."
+msgstr ""
 
 #, php-format
 msgid "The token sees %d group on the source for Pull group."
@@ -19878,6 +20091,10 @@ msgstr "Rozwiń/zwiń menu"
 msgid "Toggle navigation"
 msgstr "Pokaż/ukryj nawigację"
 
+#, fuzzy
+msgid "Token"
+msgstr "Wiersze tokenów."
+
 msgid "Token Create Fail"
 msgstr "Nie udało się utworzyć tokenu"
 
@@ -20002,6 +20219,16 @@ msgstr "Sprawdzanie rozmiaru obrazu dla"
 #, fuzzy
 msgid "Trying image verification for"
 msgstr "Sprawdzanie rozmiaru obrazu dla"
+
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file."
+msgstr ""
+
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+#, fuzzy
+msgid "Turn on Serve images over HTTPS on the master node."
+msgstr "Wymuś rozruch sieciowy przez HTTPS"
 
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
@@ -20319,6 +20546,9 @@ msgstr "Nieznane pola filtra dla %s: %s"
 msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
 msgstr ""
 
+msgid "Unknown host, no active task, or a missing or wrong report token."
+msgstr ""
+
 msgid "Unknown identity provider"
 msgstr "Nieznany dostawca tożsamości"
 
@@ -20615,6 +20845,9 @@ msgstr "Użyj domyślnej wartości serwera (obecnie: %s)"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr "Używaj tego wyłącznie do przenoszenia użytkowników na inny serwer FOG. Skróty nie są hasłami, ale posiadacz pliku może próbować je łamać offline. Tokeny API nigdy nie są eksportowane — wystaw nowe na serwerze docelowym."
+
+msgid "Use this server for agent enrollment approval"
+msgstr ""
 
 msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
 msgstr ""
@@ -20985,6 +21218,10 @@ msgstr "Serwer WWW"
 msgid "Web address"
 msgstr "Nowy adres"
 
+#, fuzzy
+msgid "Web certificate SPKI (SHA-256)"
+msgstr "SHA-256 certyfikatu"
+
 msgid "Web server certificate"
 msgstr "Certyfikat serwera WWW"
 
@@ -21311,6 +21548,9 @@ msgstr "W ciągu 30 dni"
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "Bez tokenu komputer będzie czekał na zatwierdzenie przez administratora na stronie Komputery → Oczekujący agenci."
+
+msgid "Worked out from the bytes when absent."
+msgstr ""
 
 #, fuzzy
 msgid "Worst result"

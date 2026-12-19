@@ -12,6 +12,7 @@
  */
 
 use FOG\Db\DatabaseManager;
+use FOG\Db\SchemaReconciler;
 
 /*
  * Every schema step after the positional cutoff (FOG_SCHEMA, 570) lives here.
@@ -1874,6 +1875,25 @@ return [
                             : (string)$db->error;
                     },
                 ];
+            },
+        ],
+        [
+            'id' => 'gh3089-peer-enrollment-approval',
+            'run' => function (): array {
+                $step = [];
+                if (!DatabaseManager::getColumns('remoteServers', 'rsPeerApprovalPull')) {
+                    $step[] = 'ALTER TABLE `remoteServers` ADD `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0';
+                }
+                if (!DatabaseManager::getColumns('remoteServers', 'rsPeerApprovalTokenID')) {
+                    $step[] = 'ALTER TABLE `remoteServers` ADD `rsPeerApprovalTokenID` int(11) DEFAULT NULL';
+                }
+                if (!DatabaseManager::hasIndex('remoteServers', 'rsPeerApprovalTokenID')) {
+                    $step[] = 'ALTER TABLE `remoteServers` ADD UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`)';
+                }
+                $step[] = static function () {
+                    return SchemaReconciler::applyConstraints(24);
+                };
+                return $step;
             },
         ],
         [

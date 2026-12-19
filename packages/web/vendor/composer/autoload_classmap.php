@@ -18,6 +18,7 @@ return array(
     'FOG\\Agent\\InventoryFacts' => $baseDir . '/src/Agent/InventoryFacts.php',
     'FOG\\Agent\\MachineIdentity' => $baseDir . '/src/Agent/MachineIdentity.php',
     'FOG\\Agent\\NetworkFacts' => $baseDir . '/src/Agent/NetworkFacts.php',
+    'FOG\\Agent\\PeerApproval' => $baseDir . '/src/Agent/PeerApproval.php',
     'FOG\\Agent\\Principal' => $baseDir . '/src/Agent/Principal.php',
     'FOG\\Agent\\PrinterFacts' => $baseDir . '/src/Agent/PrinterFacts.php',
     'FOG\\Agent\\PrinterSet' => $baseDir . '/src/Agent/PrinterSet.php',

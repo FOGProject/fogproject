@@ -349,6 +349,11 @@ msgid_plural "%d hours"
 msgstr[0] "時間"
 
 #, php-format
+msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgstr[0] ""
+
+#, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
 
@@ -536,6 +541,10 @@ msgstr "%s を読み込めませんでした。%s に同じ名前のクラスが
 
 #, php-format
 msgid "%s could not be removed."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy, php-format
+msgid "%s could not be saved."
 msgstr "%s を削除できませんでした。"
 
 #, php-format
@@ -952,6 +961,9 @@ msgstr "DMI フィールドを設定する必要があります！"
 
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
+
+msgid "A field is missing or out of range. The reason names it."
+msgstr ""
 
 #, fuzzy
 msgid "A field value is not valid"
@@ -1488,6 +1500,10 @@ msgstr "この名前のユーザーグループは既に存在します！"
 
 msgid "A user group with this name already exists!"
 msgstr "この名前のユーザーグループは既に存在します！"
+
+#, php-format
+msgid "A user named %s exists. Pick another name, or issue a token for that user on its API tab."
+msgstr ""
 
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "このサーバー経由でサインインするユーザーには、所属するディレクトリグループに付与されたすべてのロールとユーザーグループが適用されます。グループを選択すると、そのグループが付与する権限を変更できます。"
@@ -2068,6 +2084,9 @@ msgstr "エージェントバージョン"
 msgid "Agent Versions"
 msgstr "エージェントバージョン"
 
+msgid "Agent enrollment checks for an explicitly paired FOG server"
+msgstr ""
+
 msgid "Agent enrollment tokens"
 msgstr "エージェント登録トークン"
 
@@ -2338,6 +2357,9 @@ msgid "An address is required"
 msgstr "MAC アドレスは必須です！"
 
 msgid "An address of this interface is inside the DHCP range."
+msgstr ""
+
+msgid "An administrator must configure agent approval pairing."
 msgstr ""
 
 #, fuzzy
@@ -3297,6 +3319,9 @@ msgstr "BitLocker の検出をスキップ"
 msgid "Bytes"
 msgstr "バイト"
 
+msgid "Bytes a second."
+msgstr ""
+
 msgid "CA Certificate Path"
 msgstr "CA 証明書のパス"
 
@@ -3700,6 +3725,9 @@ msgstr "インストールする前に %s の内容を確認してください�
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "FOG_TFTP_PXE_KERNEL_DIR を確認してください。"
 
+msgid "Check a current agent approval for a paired server"
+msgstr ""
+
 msgid "Check before you apply:"
 msgstr ""
 
@@ -3823,6 +3851,14 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk Index Fix Fail"
+msgstr "分の値が無効です"
+
+#, fuzzy
+msgid "Chunk Index Fix Success"
+msgstr "ntfy トピックをリンクしました"
+
+#, fuzzy
 msgid "Chunk index cannot create the folder"
 msgstr "一時ファイルを作成できませんでした。"
 
@@ -3862,11 +3898,26 @@ msgid "Chunk index found no file"
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index is on already."
+msgstr "分の値が無効です"
+
+msgid "Chunk index is on, so a new generation reuses the chunks this server holds."
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index is on."
+msgstr "分の値が無効です"
+
+#, fuzzy
 msgid "Chunk index line is not valid"
 msgstr "分の値が無効です"
 
 msgid "Chunk index needs 64-bit PHP"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index needs 64-bit PHP."
+msgstr "分の値が無効です"
 
 msgid "Chunk index path refused"
 msgstr ""
@@ -4171,6 +4222,9 @@ msgstr "MAC ベンダー一覧を削除してもよろしいですか？"
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr "MAC ベンダー一覧を更新してもよろしいですか？"
 
+msgid "Confirm the paired server key before enabling agent approval."
+msgstr ""
+
 msgid "Confirm the pin and save a token first."
 msgstr ""
 
@@ -4223,6 +4277,9 @@ msgstr "%2$d 列に含まれる %1$d 件の参照値 `0` を NULL に変換し�
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr "コピー"
 
@@ -4259,6 +4316,10 @@ msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
 
 #, fuzzy
+msgid "Copy this token now. It is shown only once and is not kept."
+msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
+
+#, fuzzy
 msgid "Copying"
 msgstr "著作権"
 
@@ -4289,6 +4350,9 @@ msgstr "キャッチオールサイトを作成できませんでした"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -4650,6 +4714,9 @@ msgstr "新しいスナップインを作成"
 msgid "Create an OAuth client"
 msgstr "作成して関連付け"
 
+msgid "Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. Paste it on the Remote FOG Servers page of the other server."
+msgstr ""
+
 #, fuzzy
 msgid "Create host"
 msgstr "新しいホストを作成"
@@ -4659,6 +4726,10 @@ msgstr "新しいセッションタスクを作成"
 
 msgid "Create new tasking"
 msgstr "新しいタスクを作成"
+
+#, fuzzy
+msgid "Create replication token"
+msgstr "イメージレプリケーション"
 
 #, fuzzy
 msgid "Create rule"
@@ -6281,6 +6352,10 @@ msgstr "FOS カーネル"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+#, fuzzy
+msgid "FOS imaging progress"
+msgstr "FOG イメージログ"
+
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -6718,6 +6793,9 @@ msgstr "先頭行をヘッダーとして扱う"
 #, fuzzy
 msgid "First seen"
 msgstr "初回検出日時"
+
+msgid "Fix"
+msgstr ""
 
 msgid "Flash any offered release"
 msgstr ""
@@ -7787,6 +7865,9 @@ msgstr "ICMP は有効ですが、エコー用ソケットを開けませんで�
 msgid "ID"
 msgstr "ID"
 
+msgid "IMAGECHUNKINDEX is missing. Run the database schema update."
+msgstr ""
+
 msgid "IP"
 msgstr "IP"
 
@@ -8189,7 +8270,14 @@ msgstr ""
 msgid "Image replication is off: %s. Nothing is pulled."
 msgstr "スナップインレプリケーション"
 
+#, fuzzy
+msgid "Image replication is on already."
+msgstr "スナップインレプリケーション"
+
 msgid "Image replication is on, so FOGSyncReplicator pulls."
+msgstr ""
+
+msgid "Image replication is on. FOGSyncReplicator pulls on its next pass."
 msgstr ""
 
 #, fuzzy
@@ -9301,6 +9389,10 @@ msgstr ""
 msgid "Less than one day"
 msgstr ""
 
+#, fuzzy
+msgid "Let another FOG server pull from this one"
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "Let's Encrypt with FOG"
 msgstr "FOG で Let's Encrypt を使用"
 
@@ -9574,6 +9666,9 @@ msgid "Loading data to field"
 msgstr "フィールドにデータを読み込んでいます"
 
 msgid "Loading remote image synchronization status…"
+msgstr ""
+
+msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
 
 #, fuzzy
@@ -10301,6 +10396,10 @@ msgstr "既定のカーネルを使用"
 msgid "Name of the new script"
 msgstr ""
 
+#, fuzzy
+msgid "Name of the other server"
+msgstr "このサーバーは FOG Web サーバーではありません"
+
 msgid "Name. Must be unique."
 msgstr "名前。他と重複しない値を指定してください。"
 
@@ -10583,6 +10682,9 @@ msgid "No agent has reported a version yet."
 msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No aliases"
+msgstr ""
+
+msgid "No applicable peer approval."
 msgstr ""
 
 msgid "No archive was uploaded."
@@ -11322,6 +11424,9 @@ msgstr "ここでは許可されていません"
 #, fuzzy
 msgid "Not available"
 msgstr "利用不可"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -12341,6 +12446,12 @@ msgstr ""
 msgid "Pick at least one permission."
 msgstr ""
 
+msgid "Pick at least one site for the user."
+msgstr ""
+
+msgid "Pick sites from the list. The all-sites site cannot be picked."
+msgstr ""
+
 #, fuzzy
 msgid "Pin Confirm Fail"
 msgstr "プリンター設定ファイル"
@@ -12657,6 +12768,9 @@ msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
+msgstr ""
+
+msgid "Posted by FOS while it images a disk. No token or session applies: the body carries the MAC of a registered host and the report token that hostinfo.php issued for its task. The values are numbers; the server formats the text the task list shows. On a capture, partition_bytes is added to the image size. A hostless task has no report token and posts to service/progress.php instead."
 msgstr ""
 
 msgid "Postfix requires an action of login"
@@ -13428,6 +13542,10 @@ msgstr ""
 msgid "Remote address attempting to login"
 msgstr "ログインを試行したリモートアドレス"
 
+#, fuzzy, php-format
+msgid "Remote pull: %s"
+msgstr "削除済み"
+
 #, fuzzy
 msgid "Removal requested"
 msgstr "要求済み"
@@ -13628,10 +13746,29 @@ msgstr "レプリケーションする"
 msgid "Replication Bandwidth"
 msgstr "レプリケーション帯域幅"
 
+#, fuzzy
+msgid "Replication Fix Fail"
+msgstr "レプリケーション帯域幅"
+
+#, fuzzy
+msgid "Replication Fix Success"
+msgstr "ロケーションを作成しました"
+
+#, fuzzy
+msgid "Replication Token Created"
+msgstr "API トークンを作成しました"
+
+#, fuzzy
+msgid "Replication Token Fail"
+msgstr "レプリケーション帯域幅"
+
 msgid "Replication already running with PID"
 msgstr "次の PID でレプリケーションが既に実行されています"
 
 msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
+msgid "Replication token created. Copy it now: it is shown only once."
 msgstr ""
 
 #, fuzzy
@@ -13731,6 +13868,9 @@ msgstr "要求済み"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
 msgstr "必須項目です。また、このアカウント内で一意である必要があります &mdash; トークンを失効させる際に、ほかのトークンと区別できる唯一の情報です。"
+
+msgid "Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies."
+msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified and bound to its host principal. A valid ready plan is durably claimed before its existing directory credential and rejoin plan are returned. A repeated start does not return the credential again."
 msgstr ""
@@ -13984,6 +14124,9 @@ msgstr ""
 
 msgid "Revoke an agent enrollment token"
 msgstr "エージェント登録トークンを失効させる"
+
+msgid "Revoke it on the API Tokens tab of this user:"
+msgstr ""
 
 msgid "Revoke selected"
 msgstr "選択した項目を失効させる"
@@ -14287,6 +14430,9 @@ msgstr ""
 
 msgid "Save order"
 msgstr "順序を保存"
+
+msgid "Save the pairing token before using this source for agent approval."
+msgstr ""
 
 msgid "Save the site before setting catch-all"
 msgstr "キャッチオールを設定する前にサイトを保存してください"
@@ -14678,6 +14824,9 @@ msgstr "cron の種類を選択してください"
 msgid "Select a group to see its summary."
 msgstr ""
 
+msgid "Select a local token with the explicit agent peer approval scope."
+msgstr ""
+
 #, fuzzy
 msgid "Select a snapin to see its summary."
 msgstr "有効なイメージを選択してください"
@@ -14780,6 +14929,14 @@ msgstr "シリアル番号"
 
 msgid "Serial Number"
 msgstr "シリアル番号"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Success"
+msgstr "LDAP サーバーを更新しました"
 
 msgid "Serve boot files from site nodes"
 msgstr ""
@@ -15285,6 +15442,10 @@ msgstr "このユーザーグループのメンバーにアクセスが許可さ
 
 msgid "Sites This Role Grants"
 msgstr "このロールによってアクセスが許可されるサイト"
+
+#, fuzzy
+msgid "Sites of the user"
+msgstr "ユーザーに対して"
 
 msgid "Size"
 msgstr "サイズ"
@@ -17213,6 +17374,10 @@ msgstr "このサーバーには %s がありません"
 msgid "The created object."
 msgstr "作成されたオブジェクト。"
 
+#, fuzzy
+msgid "The current local approval, bound to this query."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
 msgid "The current user is invalid."
 msgstr "現在のユーザーが無効です。"
 
@@ -17354,6 +17519,9 @@ msgid "The examples need the address of this server, which the installer did not
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD."
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
@@ -17934,6 +18102,9 @@ msgstr "以下の手動登録手順には影響しません。"
 msgid "The manufacturer does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "The master node does not serve images over HTTPS, so pulled images deploy to hosts here over NFS."
+msgstr ""
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -17949,6 +18120,14 @@ msgstr "このストレージグループに割り当てられたストレージ
 #, fuzzy
 msgid "The master node of this storage group is not on this machine."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS already."
+msgstr "HTTPS 経由のネットワークブートを強制"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS."
+msgstr "HTTPS 経由のネットワークブートを強制"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -17996,12 +18175,18 @@ msgstr "空です"
 msgid "The name is longer than 250 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
+msgid "The name is not allowed for a user name."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+msgid "The name must be 1 to 38 characters: lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
+msgstr ""
 
 #, fuzzy
 msgid "The name must be text of 255 characters or fewer."
@@ -18388,6 +18573,10 @@ msgstr ""
 msgid "The profile was saved. Its menu entry was not."
 msgstr "フィルターを保存しました。保存済みフィルターの全一覧を返します。"
 
+#, fuzzy
+msgid "The progress was stored."
+msgstr "個人設定を保存しました。"
+
 #, php-format
 msgid "The provider published no https %s"
 msgstr "プロバイダーが HTTPS の %s を公開していません"
@@ -18426,6 +18615,9 @@ msgstr "更新後の証明書です。リーフ証明書、続いて証明書チ
 #, fuzzy
 msgid "The report key is approved."
 msgstr "現在のユーザーが無効です。"
+
+msgid "The report token of the host's task: 64 lowercase hex characters."
+msgstr ""
 
 msgid "The reported software list is larger than the server accepts."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
@@ -18505,6 +18697,13 @@ msgstr ""
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
+
+msgid "The role Remote Image Replication is missing or does not hold exactly imagetransfer.pull, group.view and host.view, so no token can be made here."
+msgstr ""
+
+#, fuzzy
+msgid "The role could not be granted."
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "ルート CA 証明書をインポートしました。このサーバーは現在、その CA を信頼しています。"
@@ -18740,6 +18939,10 @@ msgstr "証明書署名要求を生成できませんでした"
 msgid "The site of the same name as on the source"
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
 
+#, fuzzy
+msgid "The size of the partition a capture reads."
+msgstr "このイメージをキャプチャした元のマシンのアーキテクチャです。"
+
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
 
@@ -18938,6 +19141,10 @@ msgstr ""
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
 
+#, fuzzy
+msgid "The task is not an imaging task, or its image is not valid."
+msgstr "イメージが有効ではありません"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 
@@ -18987,6 +19194,9 @@ msgstr "現在のユーザーが無効です。"
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+msgid "The token owner lacks permission to check peer approvals."
+msgstr ""
 
 #, php-format
 msgid "The token sees %d group on the source for Pull group."
@@ -19982,6 +20192,10 @@ msgstr "ドロップダウンを開閉"
 msgid "Toggle navigation"
 msgstr "ナビゲーションを開閉"
 
+#, fuzzy
+msgid "Token"
+msgstr "トークンのレコード。"
+
 msgid "Token Create Fail"
 msgstr "トークンの作成に失敗しました"
 
@@ -20106,6 +20320,16 @@ msgstr "次のイメージのサイズを取得しています:"
 #, fuzzy
 msgid "Trying image verification for"
 msgstr "次のイメージのサイズを取得しています:"
+
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file."
+msgstr ""
+
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+#, fuzzy
+msgid "Turn on Serve images over HTTPS on the master node."
+msgstr "HTTPS 経由のネットワークブートを強制"
 
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
@@ -20426,6 +20650,9 @@ msgstr "%s の不明なフィルターフィールド: %s"
 msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
 msgstr ""
 
+msgid "Unknown host, no active task, or a missing or wrong report token."
+msgstr ""
+
 msgid "Unknown identity provider"
 msgstr "不明な ID プロバイダー"
 
@@ -20723,6 +20950,9 @@ msgid "Use the server default (now: %s)"
 msgstr "サーバーの既定値（%s）"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
+msgstr ""
+
+msgid "Use this server for agent enrollment approval"
 msgstr ""
 
 msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
@@ -21095,6 +21325,10 @@ msgstr "Web サーバー"
 msgid "Web address"
 msgstr "アドレス"
 
+#, fuzzy
+msgid "Web certificate SPKI (SHA-256)"
+msgstr "証明書 SHA-256"
+
 msgid "Web server certificate"
 msgstr "Web サーバー証明書"
 
@@ -21423,6 +21657,9 @@ msgstr "30 日以内"
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "トークンがない場合、ホストは「ホスト > 保留中のエージェント」で管理者の承認を待ちます。"
+
+msgid "Worked out from the bytes when absent."
+msgstr ""
 
 #, fuzzy
 msgid "Worst result"
@@ -23569,9 +23806,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "FOG Imaging - Search"
 #~ msgstr "FOG イメージ処理 - 検索"
-
-#~ msgid "FOG Imaging Log"
-#~ msgstr "FOG イメージログ"
 
 #~ msgid "FOG License Information"
 #~ msgstr "FOG ライセンス情報"

@@ -364,9 +364,8 @@ class FOGConfigurationPage extends FOGPage
         }
         echo $alarms;
 
-        // Each builder returns '' when it has nothing to show, so a tab is
-        // never rendered empty -- on a storage node that leaves the one tab
-        // that needs no helper.
+        // Skip empty tabs. The certificate chain and served SPKI can be
+        // displayed without the management helper.
         $tabs = [
             ['pki-chain', _('Certificates'), $this->_certificateChain($status)],
             [
@@ -753,18 +752,10 @@ class FOGConfigurationPage extends FOGPage
      * @param array|null $status  the helper's report.
      * @param bool       $mayEdit does the caller hold system.pki.
      *
-     * @return string '' when there is no helper to drive.
+     * @return string served web certificate pin and available management controls.
      */
     private function _certificateWebLeaf($status, $mayEdit)
     {
-        if (null === $status) {
-            return '';
-        }
-        $custom = (array) ($status['custom_pki'] ?? []);
-        $pending = (array) ($status['pending_csr'] ?? []);
-        $dir = (string) ($custom['dir'] ?? '');
-        $managed = !empty($status['externally_managed_leaf']);
-
         // The pin an independent FOG server's admin compares before it trusts
         // this server (ADR 0055, D5). It is the key served at the configured
         // https web URL, the certificate that server will meet. MasterPin is
@@ -778,7 +769,20 @@ class FOGConfigurationPage extends FOGPage
                 self::webrootPath()
             )
         );
-        $body = '<p><strong>' . _('TLS pin for remote FOG servers') . '</strong> '
+        $spki = FosTlsPin::pinHex($pin);
+        $body = $this->_webCertificateSpki($spki);
+        // No PKI status: show the tab only when the key was read. A storage
+        // node's FOG_WEB_HOST names the master, which localPin() refuses, and
+        // a tab that says only "Not available" there helps nobody.
+        if (null === $status) {
+            return '' === $spki ? '' : $body;
+        }
+        $custom = (array) ($status['custom_pki'] ?? []);
+        $pending = (array) ($status['pending_csr'] ?? []);
+        $dir = (string) ($custom['dir'] ?? '');
+        $managed = !empty($status['externally_managed_leaf']);
+
+        $body .= '<p><strong>' . _('TLS pin for remote FOG servers') . '</strong> '
             . ('' !== $pin
                 ? '<span class="font-monospace user-select-all">'
                     . \Initiator::e($pin) . '</span>'
@@ -1148,6 +1152,36 @@ class FOGConfigurationPage extends FOGPage
             . $this->_box('', $bodyLeaf, ['footer' => $buttons])
             . '</form>';
     }
+    /**
+     * Show the web certificate digest operators can compare with profiles probe.
+     *
+     * @param string $spki SHA-256 SPKI in lowercase hex, or ''
+     *
+     * @return string markup for the digest or its unavailable state
+     */
+    private function _webCertificateSpki(string $spki): string
+    {
+        $label = \Initiator::e(_('Web certificate SPKI (SHA-256)'));
+        if ('' === $spki) {
+            return '<p><strong>' . $label . '</strong> '
+                . '<span class="text-muted">'
+                . \Initiator::e(_('Not available: could not read the certificate from the configured HTTPS address.'))
+                . '</span></p>';
+        }
+
+        return '<div class="mb-3">'
+            . '<label class="form-label fw-bold" for="pki-web-spki">' . $label . '</label>'
+            . '<div class="input-group">'
+            . '<input type="text" class="form-control font-monospace" id="pki-web-spki"'
+            . ' readonly value="' . \Initiator::e($spki) . '">'
+            . '<button type="button" class="btn btn-outline-secondary" id="pki-copy-web-spki"'
+            . ' data-copied="' . \Initiator::e(_('Copied.')) . '"'
+            . ' data-copy-failed="' . \Initiator::e(_('Could not copy. Select and copy the value manually.')) . '">'
+            . \Initiator::e(_('Copy')) . '</button></div>'
+            . '<span class="form-text" id="pki-web-spki-copy-status" role="status"></span>'
+            . '</div>';
+    }
+
     /**
      * The three install preferences that decide what FOG does to the web
      * certificate on its next run.
@@ -4400,6 +4434,27 @@ class FOGConfigurationPage extends FOGPage
     {
         echo $this->_renderSettings();
         exit;
+    }
+    /**
+     * AJAX: the server identity the page shell renders (#3135).
+     *
+     * The settings JS reads it after FOG_SERVER_LABEL or FOG_SERVER_COLOR
+     * is saved, so the header follows without a page reload. The contrast
+     * color comes from the same helper the shell uses.
+     *
+     * @return void
+     */
+    public function serverIdentityJson()
+    {
+        $id = FOGPage::serverIdentity();
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode([
+                'label' => $id['label'],
+                'color' => $id['color'],
+                'textColor' => $id['textColor'],
+            ])
+        );
     }
     /**
      * Log Viewer, which now lives at its own node.

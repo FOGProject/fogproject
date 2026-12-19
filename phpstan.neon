@@ -33,8 +33,9 @@ parameters:
 
     # A RANGE, not a single target, because FOG has to run on all of it: the
     # floor is 7.4 (packages/web/composer.json pins platform.php, commons/init.php
-    # documents it) and servers run 8.1-8.3. PHPStan reports anything that is a
-    # problem on ANY version in the range.
+    # documents it) and servers run 8.1-8.5. The max is the newest PHP release,
+    # so 8.4 and 8.5 problems show on every pull request. PHPStan reports
+    # anything that is a problem on ANY version in the range.
     #
     # Neither endpoint alone is right, and the difference is not cosmetic:
     #   - only an 8.x target sees the ftp_*() resource-to-object change (PHP 8.1),
@@ -43,7 +44,7 @@ parameters:
     #     on a curl resource, both of which PHP 8 made correct
     phpVersion:
         min: 70400
-        max: 80300
+        max: 80500
 
     paths:
         - packages/web/src

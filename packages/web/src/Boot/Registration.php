@@ -16,6 +16,7 @@ namespace FOG\Boot;
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
@@ -823,13 +824,13 @@ class Registration extends FOGBase
          * "Invalid Login" here. This is the same decoder that endpoint uses,
          * so the two cannot answer differently again. Forums topic 18228.
          */
-        $readCred = function ($name) {
-            return filter_input(INPUT_POST, $name)
-                ?? filter_input(INPUT_GET, $name)
-                ?? '';
-        };
-        $username = self::decodeCredential($readCred('username'));
-        $password = self::decodeCredential($readCred('password'));
+        // Full registration rewrites $_POST before it checks the login.
+        $username = self::decodeCredential(
+            filter_input(INPUT_POST, 'username', FILTER_UNSAFE_RAW)
+        );
+        $password = self::decodeCredential(
+            filter_input(INPUT_POST, 'password', FILTER_UNSAFE_RAW)
+        );
         return [
             (false === $username) ? '' : $username,
             (false === $password) ? '' : $password,
@@ -855,14 +856,29 @@ class Registration extends FOGBase
     /**
      * The once-per-request answer to "is the posted FOG login valid".
      *
+     * Throttled with the same LoginRateLimit as checkcredentials.php and
+     * replacehost.php, so full registration is not a third endpoint that
+     * answers unlimited password guesses. No username is no guess: quick
+     * registration sends none and must not count toward the lockout.
+     *
      * @return bool
      */
     private static function _registrantLoginValid()
     {
         if (null === self::$_loginValid) {
             list($username, $password) = self::_postedCredentials();
-            self::$_loginValid = (bool)(new User())
-                ->passwordValidate($username, $password);
+            $remoteIP = LoginRateLimit::remoteIP();
+            if ('' === $username || LoginRateLimit::locked($remoteIP)) {
+                self::$_loginValid = false;
+            } else {
+                self::$_loginValid = (bool)(new User())
+                    ->passwordValidate($username, $password);
+                if (self::$_loginValid) {
+                    LoginRateLimit::clear($remoteIP);
+                } else {
+                    LoginRateLimit::recordBad($remoteIP);
+                }
+            }
         }
         return self::$_loginValid;
     }
@@ -920,8 +936,7 @@ class Registration extends FOGBase
         Host $Host,
         $username,
         $taskName = 'AutoRegTask'
-    )
-    {
+    ) {
         if (!$Host->get('token')) {
             $Host->getManager()->update(
                 ['id' => $Host->get('id')],

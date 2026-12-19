@@ -140,7 +140,8 @@
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
-        + '" data-enabled="' + e(s.enabled) + '">'
+        + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
+        + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
         + stateSection(s) + '</div>'
@@ -394,6 +395,8 @@
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
+    $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
+    $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
     editModal.modal('show');
   });
 
@@ -403,13 +406,19 @@
       return;
     }
     btn.prop('disabled', true);
-    post('editserver', {
+    var data = {
       id: editing,
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
-    }, function(err) {
+    };
+    var peerPull = $('#remoteserver-edit-peer-pull');
+    if (peerPull.length) {
+      data.peerapprovalpull = peerPull.is(':checked') ? 1 : 0;
+      data.peerapprovaltoken = $('#remoteserver-edit-peer-token').val();
+    }
+    post('editserver', data, function(err) {
       btn.prop('disabled', false);
       if (!err) {
         editModal.modal('hide');
