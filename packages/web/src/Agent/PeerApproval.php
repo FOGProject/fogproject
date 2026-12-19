@@ -2,7 +2,9 @@
 
 namespace FOG\Agent;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Items\User;
 use FOG\Auth\TokenScope;
 use FOG\Service\ImagePull;
 use FOG\Service\RemotePull;
@@ -29,17 +31,31 @@ class PeerApproval
      */
     public static function approved(int $tokenID, array $request): bool
     {
+        return self::lookup($tokenID, $request) !== null;
+    }
+
+    /**
+     * The same check as approved(), returning what it matched.
+     *
+     * @param int   $tokenID The token authenticated by the API router.
+     * @param array $request The peer query.
+     *
+     * @return array|null The pairing (rsID, rsName), enrollment (aeID) and
+     *                    host (hostID, hostName) of the one match, or null.
+     */
+    public static function lookup(int $tokenID, array $request): ?array
+    {
         if ($tokenID < 1
             || !self::validRequest($request)
             || !in_array(self::PERMISSION, TokenScope::boundScopes() ?? [], true)
             || !Authorization::can(self::PERMISSION)
         ) {
-            return false;
+            return null;
         }
         $owner = TokenScope::boundOwner();
         $scope = Authorization::scopedObjectWhere('host', '`h`.`hostID`', $owner);
         $rows = RemotePull::rows(
-            'SELECT 1 FROM remoteServers p'
+            'SELECT p.rsID, p.rsName, e.aeID, h.hostID, h.hostName FROM remoteServers p'
             . ' JOIN apiTokens t ON t.atID = p.rsPeerApprovalTokenID AND t.atEnabled = 1 AND t.atUserID = :owner'
             . ' AND (t.atExpires IS NULL OR t.atExpires > UTC_TIMESTAMP())'
             . ' JOIN agentEnrollment e ON e.aeFingerprint = :key AND e.aeOS = :os'
@@ -53,7 +69,43 @@ class PeerApproval
             . ($scope ? ' AND (' . $scope . ')' : ''),
             ['key' => $request['key'], 'os' => $request['os'], 'token' => $tokenID, 'owner' => $owner]
         );
-        return count($rows) === 1;
+        return count($rows) === 1 ? $rows[0] : null;
+    }
+
+    /**
+     * Writes one audit row for a positive answer on the source server.
+     *
+     * A failed write never changes the answer.
+     *
+     * @param array $match The result of lookup().
+     *
+     * @return void
+     */
+    public static function auditAnswer(array $match): void
+    {
+        try {
+            $owner = TokenScope::boundOwner();
+            Audit::record(
+                [
+                    'type' => 'agent.enroll',
+                    'subjectType' => 'host',
+                    'subjectID' => (int)$match['hostID'],
+                    'subjectLabel' => (string)$match['hostName'],
+                    'renderable' => 1,
+                    'text' => sprintf(
+                        'approval answered for peer %s (remote server %d, token user %s, enrollment %d, host %s)',
+                        $match['rsName'],
+                        $match['rsID'],
+                        (string)(new User((int)$owner))->get('name'),
+                        $match['aeID'],
+                        $match['hostName']
+                    )
+                ]
+            );
+        } catch (\Throwable $e) {
+            // The answer to the peer does not depend on the audit write.
+            unset($e);
+        }
     }
 
     /**

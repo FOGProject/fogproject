@@ -7440,10 +7440,12 @@ class Route extends FOGBase
             return;
         }
         $request = self::_jsonBody();
-        if (!\FOG\Agent\PeerApproval::approved(self::$_bearerTokenID, $request)) {
+        $match = \FOG\Agent\PeerApproval::lookup(self::$_bearerTokenID, $request);
+        if ($match === null) {
             self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
             return;
         }
+        \FOG\Agent\PeerApproval::auditAnswer($match);
         header('Cache-Control: no-store');
         self::sendResponse(
             HTTPResponseCodes::HTTP_SUCCESS,

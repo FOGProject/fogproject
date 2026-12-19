@@ -85,6 +85,17 @@ TokenScope::bind(2, [PeerApproval::PERMISSION]);
 $t->check('a source host outside the token owner site is refused', !PeerApproval::approved(11, $query));
 $pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (1,10)');
 $t->check('a source host inside the token owner site can be approved', PeerApproval::approved(11, $query));
+$match = PeerApproval::lookup(11, $query);
+$t->check('the source lookup names the pairing, enrollment and host', $match !== null
+    && (int)$match['rsID'] === 3 && (int)$match['hostID'] === 10 && $match['hostName'] === 'source-host' && (int)$match['aeID'] > 0);
+PeerApproval::auditAnswer($match);
+$sourceAudit = $pdo->query("SELECT alText FROM auditLog WHERE alText LIKE 'approval answered for peer%'")->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('a positive source answer writes one audit row naming the pairing, user, enrollment and host', count($sourceAudit) === 1
+    && strpos($sourceAudit[0], 'Server A (remote server 3, token user pair-reader, enrollment ' . $match['aeID'] . ', host source-host)') !== false);
+$pdo->exec('RENAME TABLE auditLog TO auditLogHidden');
+PeerApproval::auditAnswer($match);
+$pdo->exec('RENAME TABLE auditLogHidden TO auditLog');
+$t->check('a failed audit write does not change the source answer', PeerApproval::approved(11, $query));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
 TokenScope::bind(1, [PeerApproval::PERMISSION]);
 $pdo->exec('UPDATE apiTokens SET atUserID=1 WHERE atID=11');
@@ -240,4 +251,27 @@ $t->check('a different key cannot bypass the local host denial', Enrollment::han
     ['csr_pem' => $secondCSR] + $request,
     '192.0.2.20'
 )[0] === 202 && (int)$pdo->query('SELECT COUNT(*) FROM hostAgents WHERE haHostID=20')->fetchColumn() === 0);
+// RemoteServerManagement::_editPeerApproval is private: the edit route reaches it.
+$pdo->prepare(
+    'INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin,rsTokenCipher) VALUES (5,?,?,?,?)'
+)->execute(['Server D', 'https://server-d.example.test/fog', '', RemoteSecret::encrypt('test-peer-token')]);
+$edit = new \ReflectionMethod(\FOG\Pages\RemoteServerManagement::class, '_editPeerApproval');
+$edit->setAccessible(true);
+$tryEdit = static function (int $rsID, array $post) use ($pdo, $edit) {
+    $_POST = $post;
+    $row = $pdo->query('SELECT * FROM remoteServers WHERE rsID=' . $rsID)->fetch(\PDO::FETCH_ASSOC);
+    try {
+        $edit->invoke(null, new \FOG\Items\RemoteServer($rsID), $row);
+        return 0;
+    } catch (\RuntimeException $e) {
+        return $e->getCode();
+    } finally {
+        $_POST = [];
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(2));
+$t->check('a user without the catch-all permission cannot change peer approval', $tryEdit(5, ['peerapprovalpull' => '1']) === 403);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+$t->check('enabling the pull on a server with an unconfirmed pin is refused with 409', $tryEdit(5, ['peerapprovalpull' => '1']) === 409);
+$t->check('enabling the pull on a server with a confirmed pin and token is accepted', $tryEdit(3, ['peerapprovalpull' => '1']) === 0);
 $t->finish();
