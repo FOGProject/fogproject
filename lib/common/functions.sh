@@ -409,15 +409,11 @@ configureAutoUpdate() {
 # is `result: failure` in update-status.json. So probe both the way the timer
 # will: non-interactive, bounded, and with SUDO_UID unset for the owner probe.
 warnAutoUpdateOrigin() {
-    local origin owner probeCmd=() asOwner=() okRoot=1 okOwner=1
+    local origin probeCmd=() okRoot=1 okOwner=1
     origin=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
     # No checkout or no origin: nothing the timer would fetch from.
     [[ -n $origin ]] || return 0
     command -v timeout >/dev/null 2>&1 && probeCmd=(timeout 30)
-    # The owner repoGit would pick under systemd, where SUDO_UID is unset.
-    # runuser is called directly, not through repoGit, so timeout bounds it.
-    owner=$(unset SUDO_UID; repoOwner "${FOG_git_path}")
-    [[ -n $owner ]] && asOwner=(runuser -u "$owner" --)
     # Both probes run with the timer's environment: no agent, no caller's
     # GIT_SSH_COMMAND, no terminal to prompt on (BatchMode stands in for that).
     # `env -u`, not `unset`: unset removes only the innermost layer of a
@@ -428,11 +424,17 @@ warnAutoUpdateOrigin() {
     # outside the checkout, so the checkout's core.sshCommand does not apply.
     "${probeEnv[@]}" "GIT_SSH_COMMAND=ssh $sshOpts" "${probeCmd[@]}" \
         git ls-remote --heads "$origin" >/dev/null 2>>$error_log || okRoot=0
-    # Probe 2: as the checkout's owner, the way the fetch runs. The fetch runs
-    # inside the checkout, so its core.sshCommand (a deploy key, say) applies.
+    # Probe 2: through repoGit, the way the fetch runs; with SUDO_UID gone it
+    # picks the checkout's owner, as under systemd. The fetch runs inside the
+    # checkout, so its core.sshCommand (a deploy key, say) applies. timeout
+    # cannot run a shell function, so the functions are exported to a child
+    # bash, inside a subshell so the export does not outlive the probe.
     sshCfg=$(repoGit "${FOG_git_path}" config --get core.sshCommand 2>/dev/null)
-    "${probeEnv[@]}" "GIT_SSH_COMMAND=${sshCfg:-ssh} $sshOpts" "${probeCmd[@]}" "${asOwner[@]}" \
-        git -C "${FOG_git_path}" ls-remote --heads origin >/dev/null 2>>$error_log || okOwner=0
+    (
+        export -f repoGit asRepoOwner repoOwner
+        "${probeEnv[@]}" "GIT_SSH_COMMAND=${sshCfg:-ssh} $sshOpts" "${probeCmd[@]}" \
+            bash -c 'repoGit "$1" ls-remote --heads origin' _ "${FOG_git_path}" >/dev/null 2>>$error_log
+    ) || okOwner=0
     [[ $okRoot -eq 1 && $okOwner -eq 1 ]] && return 0
     echo " * The update timer is enabled, but the update cannot reach origin"
     echo " | without a terminal or an SSH agent, so every unattended run will fail."
