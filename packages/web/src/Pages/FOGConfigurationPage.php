@@ -173,15 +173,18 @@ class FOGConfigurationPage extends FOGPage
         // Main Grouping
         echo '<div id="fogversion">';
 
-        // FOG Version Information. Body is filled in by fog.about.home.js via
-        // the .placehere hook (it reads the vers attribute).
         echo $this->_box(
             $this->title,
-            '',
-            [
-                'bodyClass' => 'placehere',
-                'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
-            ]
+            '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . \Initiator::e(FOG_VERSION) . '</p>'
+            . '<div id="fog-update-information" aria-live="polite">'
+            . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
+            . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
+            . '<table class="table table-striped d-none"><thead><tr>'
+            . '<th scope="col">' . _('Channel') . '</th>'
+            . '<th scope="col">' . _('Available FOG version') . '</th>'
+            . '<th scope="col">' . _('Status') . '</th>'
+            . '</tr></thead><tbody></tbody></table></div>'
         );
 
         // Per-node kernel versions. The grouping div id is the accordion parent
