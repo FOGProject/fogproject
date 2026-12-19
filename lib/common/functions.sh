@@ -266,6 +266,137 @@ branchToChannel() {
         *) return 1 ;;
     esac
 }
+# ---------------------------------------------------------------------------
+# Opt-in unattended updates (--auto-update / --no-auto-update).
+#
+# A root-side systemd timer runs `updatefog.sh --unattended`. Data flows from
+# root to the web only: the installer writes /etc/fog/update.conf and the unit
+# files, the run writes /var/lib/fog/update-status.json, and nothing the web can
+# write is ever read by the timer. update.conf is never read from the database.
+# ---------------------------------------------------------------------------
+autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
+autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"
+# The channels a timer may follow. A narrower set than normalizeChannel(): rc is
+# a pre-release line and is not something to apply unattended.
+validAutoUpdateChannel() {
+    case "$1" in
+        stable | patches | beta) return 0 ;;
+    esac
+    return 1
+}
+validAutoUpdateFosChannel() {
+    case "$1" in
+        release | latest) return 0 ;;
+    esac
+    return 1
+}
+# systemd is running as init, not merely installed.
+autoUpdateSystemdAvailable() {
+    [[ -d ${autoUpdateSystemdRunDir:-/run/systemd/system} ]] && command -v systemctl >/dev/null 2>&1
+}
+# update.conf holds exactly three keys. Empty fos_channel means release.
+renderUpdateConf() {
+    local channel="$1" fosChannel="${2:-release}" enabled="${3:-1}"
+    validAutoUpdateChannel "$channel" || return 1
+    validAutoUpdateFosChannel "$fosChannel" || return 1
+    [[ $enabled == 0 || $enabled == 1 ]] || return 1
+    echo "## Written by the FOG installer -- DO NOT EDIT."
+    echo "## Read by fog-update.service through updatefog.sh --unattended."
+    echo "## Change it by re-running installfog.sh with --auto-update."
+    echo "channel=${channel}"
+    echo "fos_channel=${fosChannel}"
+    echo "enabled=${enabled}"
+}
+# The unit takes its working directory from the checkout and nothing else:
+# every value that matters comes from update.conf.
+renderUpdateService() {
+    local updater="$1"
+    # No whitespace, quotes, backslashes or % (a systemd specifier).
+    [[ $updater == /* && $updater != *[[:space:]\"\'\\%$]* ]] || return 1
+    echo "[Unit]"
+    echo "Description=FOG unattended update"
+    echo "After=network-online.target"
+    echo "Wants=network-online.target"
+    echo
+    echo "[Service]"
+    echo "Type=oneshot"
+    echo "ExecStart=/bin/bash ${updater} --unattended"
+}
+renderUpdateTimer() {
+    echo "[Unit]"
+    echo "Description=FOG unattended update schedule"
+    echo
+    echo "[Timer]"
+    echo "OnCalendar=*-*-* 03:00"
+    echo "RandomizedDelaySec=1h"
+    echo "Persistent=true"
+    echo
+    echo "[Install]"
+    echo "WantedBy=timers.target"
+}
+# Resolves the --auto-update / --no-auto-update inputs against the persisted
+# FOG_auto_update. Run after .fogsettings is sourced and --channel is applied.
+# Returns 3 for an invalid channel; the caller prints and exits.
+resolveAutoUpdate() {
+    local want="${sAutoUpdate}" channel
+    [[ -n $sNoAutoUpdate ]] && { want=""; }
+    if [[ -n $sNoAutoUpdate || -n $want ]]; then
+        if ! autoUpdateSystemdAvailable; then
+            echo " * Unattended updates need systemd, which is not running here."
+            echo " | --auto-update and --no-auto-update are unsupported; nothing was changed."
+            sAutoUpdate=""
+            sNoAutoUpdate=""
+            return 0
+        fi
+    fi
+    if [[ -n $sNoAutoUpdate ]]; then
+        FOG_auto_update=""
+        return 0
+    fi
+    [[ -n $want ]] || return 0
+    channel="$want"
+    # Bare --auto-update follows the channel this server already tracks.
+    if [[ $channel == on ]]; then
+        channel="$(normalizeChannel "${FOG_update_channel}" 2>/dev/null)"
+    fi
+    if ! validAutoUpdateChannel "$channel"; then
+        echo "--auto-update requires one of: stable, patches, beta"
+        return 3
+    fi
+    FOG_auto_update="$channel"
+    return 0
+}
+# Applies the resolved state. Enable (every run, so the units follow a moved
+# checkout) when FOG_auto_update is set; disable only on an explicit
+# --no-auto-update, so a plain upgrade never turns a timer off.
+configureAutoUpdate() {
+    local fosChannel unitdir="${autoUpdateUnitDir%/}" updater
+    if [[ -n $sNoAutoUpdate ]]; then
+        dots "Disabling unattended updates"
+        systemctl disable --now fog-update.timer >>$error_log 2>&1
+        if [[ -f $autoUpdateConfFile ]]; then
+            sed -i 's/^enabled=.*/enabled=0/' "$autoUpdateConfFile" >>$error_log 2>&1
+        fi
+        errorStat $?
+        return 0
+    fi
+    [[ -n ${FOG_auto_update} ]] || return 0
+    autoUpdateSystemdAvailable || return 0
+    # A value the file lists is checked again here: it may have come from a
+    # hand-edited .fogsettings.
+    fosChannel="${BOOT_fos_channel:-release}"
+    updater="${FOG_git_path%/}/bin/updatefog.sh"
+    dots "Configuring unattended updates"
+    mkdir -p "$(dirname "$autoUpdateConfFile")" "$unitdir" >>$error_log 2>&1
+    renderUpdateConf "${FOG_auto_update}" "$fosChannel" 1 > "$autoUpdateConfFile" 2>>$error_log \
+        && renderUpdateService "$updater" > "$unitdir/fog-update.service" 2>>$error_log \
+        && renderUpdateTimer > "$unitdir/fog-update.timer" 2>>$error_log \
+        && chown root:root "$autoUpdateConfFile" "$unitdir/fog-update.service" "$unitdir/fog-update.timer" >>$error_log 2>&1 \
+        && chmod 0644 "$autoUpdateConfFile" "$unitdir/fog-update.service" "$unitdir/fog-update.timer" >>$error_log 2>&1 \
+        && systemctl daemon-reload >>$error_log 2>&1 \
+        && systemctl enable --now fog-update.timer >>$error_log 2>&1
+    errorStat $?
+}
 # Records the commit this install is being built from, so a LATER failed run
 # can name something to go back to. Called immediately before writeUpdateFile,
 # which is what persists it -- see FOG_last_good_commit in managedKeys for why
@@ -12212,6 +12343,12 @@ writeUpdateFile() {
         # forward on every upgrade, not just on the run it was made. Its VALUES
         # are untouched pending GH-1279, which reconciles them with FOG_CHANNEL.
         FOG_git_path FOG_update_channel
+        # Opt-in unattended updates: empty (off) or the channel the systemd timer
+        # updates from (stable, patches or beta). A genuine persisted
+        # preference, set by --auto-update and cleared by --no-auto-update. The
+        # timer itself never reads this file: it reads /etc/fog/update.conf,
+        # which the installer writes from this value.
+        FOG_auto_update
         # The commit that the last install to reach writeUpdateFile was built
         # from. A RECORD, and deliberately not a control: nothing reads it to
         # decide what to check out. Its only consumer is offerRevert(), which
