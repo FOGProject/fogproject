@@ -26,6 +26,7 @@ use FOG\Base\FOGCore;
  *
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
+ * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
  * @method bool sftp_mkdir(string $dirname, int $mode = 0777, bool $recursive = false) ssh2_sftp_mkdir(), via __call
  * @method bool sftp_rename(string $from, string $to) ssh2_sftp_rename(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
@@ -437,6 +438,124 @@ class FOGSSH
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Verify the capture destination on the node before a move or cleanup.
+     *
+     * @param string $root      Configured storage root on this node.
+     * @param string $imagePath Image path below the root.
+     *
+     * @throws \Exception If the destination cannot be safely used.
+     * @return bool Whether a verified destination directory exists.
+     */
+    public function captureDestinationExists(string $root, string $imagePath): bool
+    {
+        $relative = trim($imagePath, '/');
+        $display = rtrim($root, '/') . '/' . $relative;
+        $unverified = sprintf(_('Unable to verify the capture destination: %s'), $display);
+        if ('' === $relative || !str_starts_with($root, '/')
+            || \FOG\Util\SyncPathRules::hasDotFolder($relative)
+            || \FOG\Util\SyncPathRules::hasControlChar($relative)
+        ) {
+            throw new \Exception($unverified);
+        }
+
+        $resolvedRoot = @$this->sftp_realpath($root);
+        if (false === $resolvedRoot || !str_starts_with($resolvedRoot, '/')) {
+            throw new \Exception($unverified);
+        }
+        $base = rtrim($resolvedRoot, '/');
+        $dest = $base . '/' . preg_replace('~/+~', '/', $relative);
+        $parent = dirname($dest);
+        if (@$this->sftp_realpath($parent) !== $parent) {
+            throw new \Exception($unverified);
+        }
+
+        $stat = @$this->sftp_lstat($dest);
+        if (false === $stat) {
+            // lstat reports both a missing name and a failed lookup as false.
+            // Verify that the parent can be listed and searched before
+            // treating an absent name as a new image.
+            $names = $this->listDir($parent);
+            if (null === $names || in_array(basename($dest), $names, true)
+                || false === @$this->sftp_lstat(rtrim($parent, '/') . '/.')
+            ) {
+                throw new \Exception($unverified);
+            }
+        } else {
+            $type = ($stat['mode'] ?? 0) & 0170000;
+            if (0120000 === $type) {
+                throw new \Exception(sprintf(_('The capture destination is a symbolic link: %s'), $display));
+            }
+            if (0040000 !== $type) {
+                throw new \Exception($unverified);
+            }
+        }
+        $this->_checkCaptureMounts($base, $dest);
+        return false !== $stat;
+    }
+
+    /**
+     * Refuse mounts below the storage root that overlap the destination.
+     * The proc file is opened by the same SFTP process that renames the image.
+     *
+     * @param string $base Canonical storage root with its trailing slash removed.
+     * @param string $dest Canonical destination.
+     *
+     * @throws \Exception If the mount table is unavailable or the path overlaps a mount.
+     * @return void
+     */
+    private function _checkCaptureMounts(string $base, string $dest): void
+    {
+        $unverified = sprintf(_('Unable to verify mounts for the capture destination: %s'), $dest);
+        $stream = @fopen($this->sftpUrl('/proc/self/mountinfo'), 'rb');
+        if (false === $stream) {
+            throw new \Exception($unverified);
+        }
+        try {
+            $table = '';
+            do {
+                $offset = strlen($table);
+                // Procfs can return a short read at a record boundary. Seek
+                // to the bytes actually received so SFTP read-ahead cannot
+                // skip the next records and report an apparently clean EOF.
+                if ($offset >= 1024 * 1024 || 0 !== @fseek($stream, $offset)) {
+                    throw new \Exception($unverified);
+                }
+                $chunk = @fread($stream, 8192);
+                if (false === $chunk || ('' === $chunk && !feof($stream))) {
+                    throw new \Exception($unverified);
+                }
+                $table .= $chunk;
+            } while ('' !== $chunk);
+            if ("\n" !== substr($table, -1)) {
+                throw new \Exception($unverified);
+            }
+        } finally {
+            fclose($stream);
+        }
+        $hasRoot = false;
+        foreach (explode("\n", rtrim($table, "\n")) as $record) {
+            // The fifth field is the mount point. Decode the kernel's escapes
+            // without treating the filesystem device number as a mount ID.
+            $fields = explode(' ', $record);
+            if (count($fields) < 10 || !ctype_digit($fields[0])
+                || !str_starts_with($fields[4], '/') || !in_array('-', $fields, true)
+            ) {
+                throw new \Exception($unverified);
+            }
+            $mount = strtr($fields[4], ['\040' => ' ', '\011' => "\t", '\012' => "\n", '\134' => '\\']);
+            $hasRoot = $hasRoot || '/' === $mount;
+            if (str_starts_with($mount, $base . '/')
+                && ($mount === $dest || str_starts_with($dest, $mount . '/')
+                    || str_starts_with($mount, $dest . '/'))
+            ) {
+                throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
+            }
+        }
+        if (!$hasRoot) {
+            throw new \Exception($unverified);
+        }
     }
     /**
      * The stream URL of a remote path over the open sftp session, the same

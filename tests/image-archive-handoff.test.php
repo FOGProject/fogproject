@@ -118,6 +118,7 @@ eval(
     . '  public static $failMkdir = false; public static $failDelete = false;'
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
+    . '  public function captureDestinationExists($root, $imagePath) { return $this->exists($root . "/" . $imagePath); }'
     // $flip: a path that does not exist on its first look and does after, as
     // an owner file another machine publishes between two reads (#2857).
     . '  public static $flip = ""; public static $flipSeen = false;'

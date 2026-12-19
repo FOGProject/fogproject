@@ -148,6 +148,9 @@ class NewestNode extends StorageNode
 /** The storage node's filesystem, as FOGSSH shows it. */
 class NewestFs extends \FOG\Net\FOGSSH
 {
+    public const ROOT_MOUNT = "25 20 8:1 / / rw - ext4 /dev/root rw\n";
+    public const STORAGE_MOUNT = "26 25 8:2 / /images rw - ext4 /dev/storage rw\n";
+
     public $host = '';
     public $username = '';
     public $password = '';
@@ -155,6 +158,9 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $renameFails = false;
     public $moves = 0;
     public $tries = 0;
+    public $mountInfo = self::ROOT_MOUNT;
+    public $symlinks = [];
+    public $lookupDenied = false;
 
     public function reset(array $paths, $fails = false)
     {
@@ -162,6 +168,9 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->renameFails = $fails;
         $this->moves = 0;
         $this->tries = 0;
+        $this->mountInfo = self::ROOT_MOUNT;
+        $this->symlinks = [];
+        $this->lookupDenied = false;
     }
 
     public function has($path)
@@ -181,7 +190,47 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function exists($path)
     {
+        if (array_key_exists($path, $this->symlinks)) {
+            return $this->symlinks[$path];
+        }
         return isset($this->tree[$path]);
+    }
+
+    public function sftp_realpath($path)
+    {
+        return $path;
+    }
+
+    public function sftp_lstat($path)
+    {
+        if ($this->lookupDenied) {
+            return false;
+        }
+        if (array_key_exists($path, $this->symlinks)) {
+            return ['mode' => 0120777];
+        }
+        return '/images/.' === $path || isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+    }
+
+    public function listDir($remote_dir)
+    {
+        if ($this->lookupDenied && '/images' === $remote_dir) {
+            return null;
+        }
+        $names = [];
+        foreach (array_keys($this->tree) as $path) {
+            if (dirname($path) === $remote_dir) {
+                $names[] = basename($path);
+            }
+        }
+        return $names;
+    }
+
+    public function sftpUrl($path)
+    {
+        return '/proc/self/mountinfo' === $path
+            ? 'data://text/plain;base64,' . base64_encode($this->mountInfo)
+            : '';
     }
 
     public function delete($path)
@@ -192,7 +241,7 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function sftp_rename($from, $to)
     {
-        if (0 === strpos($from, '/images/dev/')) {
+        if (0 === strpos($from, '/images/dev/') || 0 === strpos($from, '/images/dev-https/')) {
             ++$this->tries;
             if ($this->renameFails || !isset($this->tree[$from])) {
                 return false;
@@ -205,8 +254,8 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (!isset($this->tree[$from])) {
             return false;
         }
+        $this->tree[$to] = $this->tree[$from];
         unset($this->tree[$from]);
-        $this->tree[$to] = true;
         return true;
     }
 
@@ -388,10 +437,9 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
                     $row['newest'] = 1;
                 }
             } elseif (false !== strpos($sql, 'IF(')) {
-                // promote() into a group that is not the primary group, and
-                // revert(), which puts the previous group back as 2: both
-                // send the same IF(... 2, 0) statement.
-                $row['newest'] = (int)$params[':group'] === $gid ? 2 : 0;
+                // promote() uses 2. revert() restores the previous flag.
+                $flag = false !== strpos($sql, 'IF(`igaStorageGroupID` = :group, 1, 0)') ? 1 : 2;
+                $row['newest'] = (int)$params[':group'] === $gid ? $flag : 0;
             } else {
                 $row['newest'] = 0;
             }
@@ -685,5 +733,73 @@ $t->check(
     [1 => 0, 2 => 1] === newestFlags()
         && -1 === newestAt($db->log, 'UPDATE `imageGroupAssoc`')
 );
+
+$httpsDev = '/images/dev-https/aabbccddeeff';
+$recovery = $dest . '.movetmp';
+$mountedRoot = NewestFs::ROOT_MOUNT . NewestFs::STORAGE_MOUNT;
+foreach ([
+    'symbolic link' => ['symbolic link', [$dest => true], $mountedRoot, false],
+    'dangling symbolic link' => ['symbolic link', [$dest => false], $mountedRoot, false],
+    'mount point' => ['mount point', [], $mountedRoot . "27 26 8:3 / $dest rw - ext4 /dev/other rw\n", false],
+    'same-device bind mount' => [
+        'mount point', [], $mountedRoot . "27 26 8:2 /another $dest rw - ext4 /dev/storage rw\n", false,
+    ],
+    'mount below the destination' => [
+        'mount point', [], $mountedRoot . "27 26 8:2 /another $dest/child rw - ext4 /dev/storage rw\n", false,
+    ],
+    'permission denied' => ['Unable to verify the capture destination', [], $mountedRoot, true],
+    'mount table unavailable' => ['Unable to verify mounts', [], '', false],
+    'mount table truncated' => ['Unable to verify mounts', [], rtrim($mountedRoot, "\n"), false],
+] as $case => [$reason, $links, $mountInfo, $denied]) {
+    foreach ([$dev, $httpsDev] as $staging) {
+        newestWorld(TaskType::CAPTURE);
+        $assoc[3] = ['primary' => 0, 'newest' => 1];
+        if ($staging === $httpsDev) {
+            $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+        }
+        $fs->reset([$dest, $recovery, $staging, $staging . '/image.img']);
+        $fs->tree[$dest] = 'old image';
+        $fs->tree[$staging] = 'new capture';
+        $fs->tree[$recovery] = 'previous recovery';
+        $fs->mountInfo = $mountInfo;
+        $fs->lookupDenied = $denied;
+        $fs->symlinks = $links;
+        $before = $fs->tree;
+        $label = $case . ' over ' . ($staging === $dev ? 'NFS' : 'HTTPS');
+        $attempts = 'symbolic link' === $case ? 2 : 1;
+        for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
+            $out = newestCheckout();
+            $t->check("$label ($attempt): checkout reports $reason (got: $out)", false !== strpos($out, $reason));
+            $t->check(
+                "$label ($attempt): image, staging, recovery, task and replication source are preserved",
+                $before === $fs->tree && 0 === $fs->tries
+                    && $progress === (int)$tasks[7]['taskStateID']
+                    && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
+                    && [] === newestWrites($seen, 'images')
+            );
+        }
+    }
+}
+
+foreach ([$dev, $httpsDev] as $staging) {
+    newestWorld(TaskType::CAPTURE);
+    if ($staging === $httpsDev) {
+        $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    }
+    $fs->reset([$dest, $staging, $staging . '/image.img']);
+    $fs->tree[$staging] = 'new capture';
+    $fs->mountInfo = $mountedRoot;
+    $fs->symlinks = [$dest => true];
+    $refused = newestCheckout();
+    $fs->symlinks = [];
+    $out = newestCheckout();
+    $t->check(
+        'retry after path correction: a regular directory on the mounted storage root is replaced from ' . $staging,
+        false !== strpos($refused, 'symbolic link') && '##' === $out && 1 === $fs->moves
+            && 'new capture' === ($fs->tree[$dest] ?? null)
+            && !$fs->has($staging) && !$fs->has($recovery)
+            && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
+    );
+}
 
 $t->finish();
