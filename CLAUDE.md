@@ -220,12 +220,15 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   base + the entry and tests that. So the queue is not a version-bump
   mechanism — the version left git in GH-1510/GH-1513 — it is the thing that
   now catches a pull request whose base moved under it;
-- **nine checks must pass**: the eight `fogproject / …` contexts (tests
-  (PHP 7.4), vendor, schema on mariadb:10.5, schema on mariadb:11.8, schema on
-  mysql:8.0.13, release pins resolve, upgrade rehearsal, upgrade from stable)
-  plus `phpstan`. PHP 8.3, 8.4, 8.5, mysql:8.0 and mysql:9 run nightly in
+- **seven checks must pass**: the six `fogproject / …` contexts (tests
+  (PHP 7.4), vendor, schema on mariadb:10.5, release pins resolve, upgrade
+  rehearsal, upgrade from stable) plus `phpstan`. The one database leg is the
+  `mariadb:10.5` floor, and it also runs every `FOG_TEST_DSN` test. PHP 8.3,
+  8.4 and 8.5, mariadb:11.8, mysql:8.0.13, mysql:8.0 and mysql:9 run nightly in
   fog-workflows' `fogproject-nightly.yml`, with README badges, and in the
-  stable release gate. `regenerate / …` is deliberately *not* required: it is skipped on
+  stable release gate. Run the other database legs yourself before a schema
+  pull request (see **Run the schema legs locally before a schema PR**).
+  `regenerate / …` is deliberately *not* required: it is skipped on
   fork PRs, and requiring it would leave those unmergeable.
   `fogproject / upgrade from stable` was added on 2026-10-28. It builds a real
   1.5 database with 1.5's own updater and upgrades it with the pull request's
@@ -262,6 +265,32 @@ written on a branch** above.
 Full reasoning: `docs/development/version-sync-automation.md` in `FOGProject/fog-docs`
 — note it predates GH-1510/GH-1513 and still describes the version as a synced,
 tracked value.
+
+### Run the schema legs locally before a schema PR
+
+A pull request gates on the `mariadb:10.5` floor only. The far side of the
+collation boundary (mariadb:11.8) and the MySQL floor (mysql:8.0.13) now fail
+only at night, after the merge. So when a change alters the schema (a step in
+`commons/schema-named.php`, or `commons/schema.php` / `commons/schema-expected.php`),
+run this before you open the pull request. A change that does not alter the
+schema does not need it: the PR's own 10.5 leg runs every database test.
+
+
+```
+sh tests/schema-local.sh
+```
+
+It runs the same steps as the CI schema leg on mariadb:10.5.29, mariadb:11.8
+and mysql:8.0.13, each in a throwaway podman container. Name other images as
+arguments. Run it under a memory cap such as `capped` if you have one. Quote
+its summary lines in the pull request body. Run it with `sh`: the executable
+bit is not tracked.
+
+When every leg passes, the tree was clean (tracked and untracked) at the start
+and the end, and HEAD did not move, it writes `<tree hash> <images>` to
+`schema-local.pass` in the git directory. A dirty tree runs the tests but
+writes no stamp. A failed run removes the old stamp. A maintainer-side tool may read the
+stamp. No repo hook does.
 
 ### Tests run in parallel — every test must stand alone
 
