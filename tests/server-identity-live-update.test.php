@@ -21,6 +21,10 @@ $check('page serves identity', (bool)preg_match('/function serverIdentityJson\(\
 $check('shell carries data-label', strpos($shell, 'fog-server-identity" data-label=') !== false);
 $check('js fetches identity', strpos($js, "'&sub=serverIdentityJson'") !== false);
 $check('js handles label and color', strpos($js, 'FOG_SERVER_LABEL') !== false && strpos($js, 'FOG_SERVER_COLOR') !== false);
+// A setting input carries its key in id and its row id in name ("4416"),
+// so the match must read the id. Reading name never fired.
+$refresh = preg_match('/function refreshServerIdentity\(el\) \{(.*?)\n  \}/s', $js, $m) ? $m[1] : '';
+$check('js matches the setting key by id', strpos($refresh, 'el.id') !== false && strpos($refresh, "attr('name')") === false);
 $check('js updates stripe', strpos($js, "border-top") !== false);
 $check('js updates title', strpos($js, 'document.title =') !== false);
 $check('js removes badge', strpos($js, '$badge.remove()') !== false);

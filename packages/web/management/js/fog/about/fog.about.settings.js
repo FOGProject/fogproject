@@ -153,8 +153,10 @@
   }
 
   function refreshServerIdentity(el) {
-    var name = $(el).attr('name');
-    if (name !== 'FOG_SERVER_LABEL' && name !== 'FOG_SERVER_COLOR') {
+    // The setting key is the input's id. Its name is the setting's row id
+    // ("4416"), so matching on name never fired.
+    var key = el.id;
+    if (key !== 'FOG_SERVER_LABEL' && key !== 'FOG_SERVER_COLOR') {
       return;
     }
     $.get(base + '&sub=serverIdentityJson', applyServerIdentity, 'json');
