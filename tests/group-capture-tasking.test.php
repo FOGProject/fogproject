@@ -19,7 +19,15 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Boot\BootMenuBase;
+use FOG\Boot\IpxeBootMenu;
 use FOG\Items\Group;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\MulticastSession;
+use FOG\Items\ScheduledTask;
+use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -82,6 +90,7 @@ $fixture = [
     'images' => [row('Image', ['imageID' => 7, 'imageName' => 'win',
         'imagePath' => 'win', 'imageEnabled' => 1, 'imageTypeID' => 1,
         'imagePartitionTypeID' => 1, 'imageOSID' => 9, 'imageFormat' => 0,
+        'imageEngine' => 'partclone',
         'imageProtect' => 0,
         // Columns the image's ImageType / ImagePartitionType relations read
         // out of the same row (a real load joins them in).
@@ -100,6 +109,8 @@ $fixture = [
             'ttType' => 'down', 'ttIsAccess' => 'both']),
         row('TaskType', ['ttID' => 2, 'ttName' => 'Capture', 'ttIcon' => 'c.png',
             'ttType' => 'up', 'ttIsAccess' => 'host']),
+        row('TaskType', ['ttID' => 8, 'ttName' => 'Multicast', 'ttIcon' => 'm.png',
+            'ttType' => 'down', 'ttIsAccess' => 'both', 'ttKernelArgs' => 'type=8']),
     ],
 ];
 // Route::listem() -- which getMasterStorageNode() and the deploy arm's
@@ -142,7 +153,7 @@ $db->pdo = new class($fixture) extends FogFakePdo {
 };
 
 $inserts = [];
-$db->responder = function ($sql, $params) use ($fixture, &$inserts) {
+$db->responder = function ($sql, $params) use (&$fixture, &$inserts) {
     if (preg_match('/^\s*INSERT INTO `(\w+)`/i', $sql, $m)) {
         $inserts[] = ['table' => $m[1], 'sql' => $sql, 'params' => $params];
         return [];
@@ -220,6 +231,17 @@ function taskRows(array $inserts)
 }
 
 /**
+ * Tables written through the fake database's INSERT callback.
+ *
+ * @return array
+ */
+function insertedTables(): array
+{
+    global $inserts;
+    return array_column($inserts, 'table');
+}
+
+/**
  * Task a selection of hosts through Group::createImagePackage(), the way
  * the host list and POST /group/{id}/task do. Returns [task rows written,
  * exception message or ''].
@@ -283,6 +305,71 @@ check('a deploy while a capture runs is not refused (got: ' . $error . ')', '' =
 $GLOBALS['otherCapture'] = [];
 list($rows, $error) = taskSelection([1], $capture);
 check('control: the same capture with no other capture is created', '' === $error && 1 === count($rows), $fails, $checks);
+
+$fixture['images'][0]['imageEngine'] = 'wim';
+$multicast = taskTypeObject(8);
+foreach ([$capture, $deploy, $multicast] as $type) {
+    $reason = $type->isMulticast ? 'do not support multicast' : 'not available yet';
+    list($rows, $error) = taskSelection([1], $type);
+    check('group WIM refusal for ' . $type->name, [] === $rows && false !== strpos($error, $reason), $fails, $checks);
+    $inserts = [];
+    try {
+        $host = (new Host(1))->set('imagename', new Image(7));
+        $host->createImagePackage($type, 'WIM', false, false, false, false, 'tester');
+        $error = '';
+    } catch (\Exception $e) {
+        $error = $e->getMessage();
+    }
+    check('host WIM refusal for ' . $type->name . ' (' . $error . ')', false !== strpos($error, $reason), $fails, $checks);
+    check('host refusal did not insert rows', [] === insertedTables(), $fails, $checks);
+}
+
+$image = new Image(7);
+$session = (new MulticastSession())->set('image', 7)->set('name', 'wim');
+$testCases = [
+    'named session creation' => [static function () use ($session) { $session->save(); }, 'do not support multicast'],
+    'scheduled multicast' => [static function () {
+        (new ScheduledTask())->set('type', 'S')->set('taskTypeID', 8)->set('hostID', 1)->save();
+    }, 'do not support multicast'],
+    'direct API task model' => [static function () {
+        (new Task())->set('typeID', 1)->set('hostID', 1)->set('imageID', 7)->save();
+    }, 'not available yet'],
+    'FOS arguments for an already stored task' => [static function () use ($image) {
+        BootMenuBase::taskKernelArgs(new Task(), new TaskType(1), $image, null, null, '');
+    }, 'not available yet'],
+    'changing the engine on an existing image' => [static function () use ($image) {
+        $image->set('imageEngine', 'partclone')->save();
+    }, 'cannot change'],
+];
+foreach ($testCases as $label => [$run, $reason]) {
+    $inserts = [];
+    try {
+        $run();
+        $error = '';
+    } catch (\InvalidArgumentException $e) {
+        $error = $e->getMessage();
+    }
+    check($label . ' was refused (' . $error . ')', false !== strpos($error, $reason) && [] === insertedTables(), $fails, $checks);
+}
+
+$boot = new class extends IpxeBootMenu {
+    public $reason = '';
+
+    public function __construct()
+    {
+        $this->_kernel = '';
+        $this->_storage = '';
+    }
+
+    protected function _printDeployRefused($reason)
+    {
+        $this->reason = $reason;
+    }
+};
+$boot->falseTasking(false, new Image(7));
+check('iPXE hostless deploy refuses before storage and token selection', false !== strpos($boot->reason, 'not available yet'), $fails, $checks);
+$boot->falseTasking($session);
+check('iPXE hostless join refuses a WIM session', false !== strpos($boot->reason, 'do not support multicast'), $fails, $checks);
 
 if (count($fails)) {
     foreach ($fails as $f) {

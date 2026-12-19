@@ -34,6 +34,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Main class for group objects.
@@ -1872,6 +1873,7 @@ class Group extends FOGController
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
             }
+            ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }
