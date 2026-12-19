@@ -1055,7 +1055,7 @@ class HostReplace extends FOGBase
             . ' `hostAuthFailCount` = 0, `hostAuthFailIP` = \'\','
             . ' `hostSbState` = NULL, `hostSbStateTime` = NULL,'
             . ' `hostSbEnrolled` = NULL, `hostSbEnrollCert` = NULL,'
-            . ' `hostSbEnrollVia` = NULL, `hostArchID` = NULL,'
+            . ' `hostSbEnrollVia` = NULL, `hostSbRegistrationPending` = NULL, `hostArchID` = NULL,'
             . ' `hostHardwareModelID` = NULL, `hostHardwareModelManual` = 0,'
             . ' `hostReplacedTime` = :now WHERE `hostID` = :id',
             [':now' => self::storageNow(), ':id' => $hostID]
