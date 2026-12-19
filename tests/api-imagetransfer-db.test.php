@@ -285,6 +285,24 @@ $r = $as('fog_it_hostview', 'POST', '/fog/api/v1/imagetransfer/1');
 $t->check('host.view token: grant is 403, got ' . $r['status'], 403 === $r['status']);
 $r = $as('fog_it_hostview', 'GET', '/fog/api/v1/imagetransfer');
 $t->check('host.view token: list is 403, got ' . $r['status'], 403 === $r['status']);
+
+$versionPath = '/fog/api/v1/imagetransfer/versions';
+$r = $as('fog_it_pull', 'GET', $versionPath);
+$versions = json_decode((string)($r['body'] ?? ''), true);
+$t->check(
+    'the existing scoped pairing token can read versions without minting a transfer grant',
+    200 === $r['status'] && is_string($versions['version'] ?? null)
+    && is_string($versions['channel'] ?? null) && is_bool($versions['hasBuild'] ?? null)
+    && is_array($versions['files'] ?? null) && 1 === count($rows())
+);
+$r = $as('fog_it_hostview', 'GET', $versionPath);
+$t->check('an unrelated Bearer scope cannot read peer versions', 403 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', $versionPath, '', [], true);
+$t->check('legacy credentials cannot read peer versions', 401 === $r['status'] && $code($r) === 'auth.bearer_required');
+$r = $as('fog_it_pull', 'GET', '/fog/imagetransfer/versions');
+$t->check('the unversioned API does not expose peer versions', 404 === $r['status']);
+$r = $as('fog_it_pull', 'POST', $versionPath);
+$t->check('the peer versions endpoint rejects writes', 405 === $r['status']);
 $t->check('host.view token: no row stored', 1 === count($rows()));
 
 // The two 409s and the 404.

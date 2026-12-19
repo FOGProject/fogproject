@@ -280,6 +280,7 @@ class Authorization extends FOGBase
             '' => 'remoteserver.view',
             'list' => 'remoteserver.view',
             'getremoteserverlist' => 'remoteserver.view',
+            'getversioninformation' => 'remoteserver.view',
             'getremoteimages' => 'remoteserver.view',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
@@ -727,6 +728,7 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'peerversioninformation' => 'imagetransfer.pull',
         'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.

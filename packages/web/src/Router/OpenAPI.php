@@ -4162,6 +4162,7 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'peerversioninformation' => 'GetVersions',
             'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
@@ -4232,6 +4233,7 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'peerversioninformation' => 'Imagetransfer',
             'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
@@ -8292,6 +8294,39 @@ class OpenAPI extends FOGBase
         ]]];
         return [
             '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/versions' => [
+                'get' => self::_op(
+                    '',
+                    'peerversioninformation',
+                    _('Read installed versions for a paired server'),
+                    _('Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('Installed version information.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['version', 'channel', 'hasBuild', 'files'],
+                                'properties' => [
+                                    'version' => $string,
+                                    'channel' => $string,
+                                    'hasBuild' => ['type' => 'boolean'],
+                                    'files' => ['type' => 'array', 'items' => [
+                                        'type' => 'object',
+                                        'required' => ['name', 'role', 'version', 'release'],
+                                        'properties' => [
+                                            'name' => $string,
+                                            'role' => ['type' => 'string', 'enum' => ['kernel', 'init']],
+                                            'version' => $string,
+                                            'release' => $string,
+                                        ],
+                                    ]],
+                                ],
+                            ]]],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('The token lacks the pairing permission.'))
+                ),
+            ],
             '/imagetransfer' => [
                 'get' => self::_op(
                     '',

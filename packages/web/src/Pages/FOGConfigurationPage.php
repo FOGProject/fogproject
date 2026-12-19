@@ -31,6 +31,7 @@ use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
@@ -174,21 +175,14 @@ class FOGConfigurationPage extends FOGPage
         // Main Grouping
         echo '<div id="fogversion">';
 
-        echo $this->_box(
-            $this->title,
-            '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . \Initiator::e(FOG_VERSION) . '</p>'
-            . '<div id="fog-update-information" aria-live="polite">'
-            . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
-            . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
-            . '<table class="table table-striped d-none"><thead><tr>'
-            . '<th scope="col">' . _('Channel') . '</th>'
-            . '<th scope="col">' . _('Available FOG version') . '</th>'
-            . '<th scope="col">' . _('Status') . '</th>'
-            . '</tr></thead><tbody></tbody></table></div>'
-        );
+        echo $this->_box($this->title, $this->_localVersionPanel());
 
         echo $this->_box(_('Installed FOS boot files'), $this->_installedFosTable());
+
+        if (Authorization::can('remoteserver.view')) {
+            $peers = RemotePull::rows('SELECT `rsID`, `rsName` FROM `remoteServers` ORDER BY `rsName`');
+            echo $this->_box(_('Paired FOG Servers'), $this->_peerVersionTable($peers));
+        }
 
         // Per-node kernel versions. The grouping div id is the accordion parent
         // (#nodekernvers) referenced by each node panel in $renderNodes.
@@ -201,6 +195,61 @@ class FOGConfigurationPage extends FOGPage
         // End Main Grouping
         echo '</div>';
     }
+    /**
+     * The installed FOG version and the asynchronous channel summary.
+     *
+     * @return string
+     */
+    private function _localVersionPanel()
+    {
+        return '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . \Initiator::e(FOG_VERSION) . '</p>'
+            . '<div id="fog-update-information" aria-live="polite">'
+            . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
+            . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
+            . '<div class="table-responsive"><table class="table table-striped d-none"><thead><tr>'
+            . '<th scope="col">' . _('Channel') . '</th>'
+            . '<th scope="col">' . _('Available FOG version') . '</th>'
+            . '<th scope="col">' . _('Status') . '</th>'
+            . '</tr></thead><tbody></tbody></table></div></div>';
+    }
+
+    /**
+     * Render local peer names. Version requests run independently in the browser.
+     *
+     * @param array $peers Visible pairing records
+     *
+     * @return string
+     */
+    private function _peerVersionTable(array $peers)
+    {
+        if (!$peers) {
+            return '<p class="text-body-secondary mb-0">' . _('No paired FOG servers.') . '</p>';
+        }
+        $unavailable = _('Unavailable');
+        $html = '<div id="fog-peer-versions" class="table-responsive" data-unavailable="'
+            . \Initiator::e($unavailable) . '" data-no-update="'
+            . \Initiator::e(_('No newer comparable version')) . '">'
+            . '<table class="table table-striped"><thead><tr>'
+            . '<th scope="col">' . _('Server') . '</th>'
+            . '<th scope="col">' . _('Installed FOG version') . '</th>'
+            . '<th scope="col">' . _('Installed FOS boot files') . '</th>'
+            . '<th scope="col">' . _('Available FOG updates') . '</th>'
+            . '<th scope="col">' . _('Status') . '</th>'
+            . '<th scope="col">' . _('Last successful version check') . '</th>'
+            . '</tr></thead><tbody>';
+        foreach ($peers as $peer) {
+            $html .= '<tr data-peer-id="' . (int)$peer['rsID'] . '">'
+                . '<th scope="row" class="text-break">' . \Initiator::e($peer['rsName']) . '</th>'
+                . '<td class="peer-version text-break">' . $unavailable . '</td>'
+                . '<td class="peer-fos text-break">' . $unavailable . '</td>'
+                . '<td class="peer-updates">' . $unavailable . '</td>'
+                . '<td class="peer-status" aria-live="polite">' . _('Checking…') . '</td>'
+                . '<td class="peer-time">' . $unavailable . '</td></tr>';
+        }
+        return $html . '</tbody></table></div>';
+    }
+
     /**
      * Render the installed local FOS inventory alongside the channel panel.
      *

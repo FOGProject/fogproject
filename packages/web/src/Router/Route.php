@@ -4320,6 +4320,13 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
         self::_registerRoute(
             $r,
+            'GET',
+            '/imagetransfer/versions',
+            [__CLASS__, 'peerVersionInformation'],
+            'peerversioninformation'
+        );
+        self::_registerRoute(
+            $r,
             'POST',
             '/agent-peer-approval',
             [__CLASS__, 'agentPeerApproval'],
@@ -7428,6 +7435,23 @@ class Route extends FOGBase
             return true;
         }
         return false;
+    }
+    /**
+     * Read-only version inventory for the existing server pairing credential.
+     *
+     * @return void
+     */
+    public static function peerVersionInformation()
+    {
+        if (self::_imageTransferRefused('peerversioninformation')) {
+            return;
+        }
+        $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
+        header('Cache-Control: no-store');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(\FOG\Util\UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
+        );
     }
     /**
      * Read-only approval evidence for an explicitly paired scoped Bearer.

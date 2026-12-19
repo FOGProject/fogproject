@@ -1,11 +1,14 @@
 (function($) {
-  var updates = $('#fog-update-information');
+  var updates = $('#fog-update-information'),
+    published = $.Deferred(),
+    channels = [];
   if (updates.length) {
     $.getJSON('../status/updateinfo.php').done(function(data) {
       if (!data || !Array.isArray(data.rows)) {
         updates.find('.fog-update-unavailable').removeClass('d-none');
         return;
       }
+      channels = data.rows;
       var body = updates.find('tbody');
       data.rows.forEach(function(row) {
         $('<tr>')
@@ -19,7 +22,71 @@
       updates.find('.fog-update-unavailable').removeClass('d-none');
     }).always(function() {
       updates.find('.fog-update-loading').addClass('d-none');
+      published.resolve(channels);
     });
+  } else {
+    published.resolve(channels);
+  }
+
+  // Keep the installed version and channel request independent of peer
+  // latency. Limit concurrent requests and never poll an offline server.
+  var peers = $('#fog-peer-versions'),
+    pending = peers.find('[data-peer-id]').toArray(),
+    unavailable = peers.attr('data-unavailable');
+
+  function showPeer(row, data) {
+    var versions = data.versions;
+    row.find('.peer-status').text(data.status || unavailable);
+    if (!versions) {
+      return;
+    }
+    var installed = versions.version + (versions.channel ? ' (' + versions.channel + ')' : '');
+    row.find('.peer-version').text(installed);
+    row.find('.peer-time').text(data.checkedAt || unavailable);
+    if (versions.files.length) {
+      var files = $('<ul class="list-unstyled mb-0">');
+      versions.files.forEach(function(file) {
+        var metadata = [file.version, file.release].filter(Boolean).join(' · ');
+        $('<li>').append($('<strong>').text(file.name), ' ', $('<span>').text(metadata || unavailable))
+          .appendTo(files);
+      });
+      row.find('.peer-fos').empty().append(files);
+    }
+    published.done(function(available) {
+      var comparable = available.filter(function(release) {
+        return versions.key && release.key && release.key[0] === versions.key[0];
+      });
+      var updatesFound = comparable.filter(function(release) {
+        return release.key > versions.key;
+      });
+      row.find('.peer-updates').text(updatesFound.length
+        ? updatesFound.map(function(release) { return release.channel + ' ' + release.version; }).join(', ')
+        : comparable.length ? peers.attr('data-no-update') : unavailable);
+    });
+  }
+
+  function loadPeer() {
+    if (!peers.length || !document.body.contains(peers[0])) {
+      return;
+    }
+    var row = $(pending.shift());
+    if (!row.length) {
+      return;
+    }
+    $.ajax({
+      url: '../management/index.php',
+      dataType: 'json',
+      data: {node: 'remoteserver', sub: 'getVersionInformation', id: row.attr('data-peer-id')},
+      timeout: 12000
+    }).done(function(data) {
+      showPeer(row, data || {});
+    }).fail(function(xhr) {
+      row.find('.peer-status').text((xhr.responseJSON || {}).status || unavailable);
+    }).always(loadPeer);
+  }
+
+  for (var worker = 0; worker < 3 && pending.length; worker++) {
+    loadPeer();
   }
 
   /**

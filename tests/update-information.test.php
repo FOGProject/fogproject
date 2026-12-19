@@ -113,4 +113,20 @@ $t->check(
     && UpdateInformation::compareChannel('1.8.1.2', 'Stable', '1.9.0-beta.2', 'Beta') === null
     && UpdateInformation::compareChannel('1.8.1.2', 'Development', '1.8.1.30', 'Stable') === null
 );
+$remote = UpdateInformation::peerVersions('{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
+$t->check(
+    'peer versions share the comparison key and discard invalid inventory fields',
+    $remote !== null && $remote['key'] === UpdateInformation::comparisonKey('1.9.0-beta.4', 'Beta')
+    && $remote['files'] === [['name' => 'init.xz', 'version' => '', 'release' => '1.9']]
+);
+$remote = UpdateInformation::peerVersions('{"version":"1.8.1","channel":"Stable","hasBuild":false}');
+$t->check(
+    'a peer without a known build remains displayable but cannot signal an update',
+    $remote !== null && $remote['version'] === '1.8.1' && $remote['key'] === null && $remote['files'] === []
+);
+$t->check(
+    'invalid remote versions are never used as installed versions',
+    UpdateInformation::peerVersions('{"version":42}') === null
+    && UpdateInformation::peerVersions('<html>Old remote</html>') === null
+);
 $t->finish();

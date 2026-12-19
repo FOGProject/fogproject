@@ -28,7 +28,7 @@ $labels = ['Stable' => _('Stable'), 'Patches' => _('Patches'), 'Beta' => _('Beta
 $rows = [];
 // Without the generated file System.php has only the release base, even on
 // a development checkout. There is no reliable installed build to compare.
-$installedBuild = is_readable(__DIR__ . '/../commons/version.php');
+$installedBuild = UpdateInformation::hasLocalBuild();
 $versions = UpdateInformation::channelVersions([UpdateInformation::class, 'fetchUpstream']);
 foreach ($versions as $channel => $version) {
     $status = '';
@@ -44,6 +44,7 @@ foreach ($versions as $channel => $version) {
     }
     $rows[] = [
         'channel' => $labels[$channel],
+        'key' => $version === null ? null : UpdateInformation::comparisonKey($version, $channel),
         'version' => $version === '' ? _('Unavailable') : ($version ?? _('Not published')),
         'status' => $status,
     ];

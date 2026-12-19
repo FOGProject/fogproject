@@ -171,20 +171,126 @@ class UpdateInformation
         string $available,
         string $channel
     ): ?int {
+        $left = self::comparisonKey($installed, $installedChannel);
+        $right = self::comparisonKey($available, $channel);
+        return $left !== null && $right !== null && $left[0] === $right[0]
+            ? $left <=> $right
+            : null;
+    }
+
+    /**
+     * Normalize a known build for comparisons in PHP and the version panel.
+     * The prefix identifies the family. Fixed-width fields sort numerically.
+     *
+     * @param string $version A version from a known build
+     * @param string $channel The source's version channel
+     *
+     * @return string|null
+     */
+    public static function comparisonKey(string $version, string $channel): ?string
+    {
+        $prefix = 'r';
         if ($channel === 'Beta') {
-            $format = '/\A([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)\z/';
-            if ($installedChannel !== 'Beta'
-                || !preg_match($format, $installed, $left)
-                || !preg_match($format, $available, $right)
-            ) {
+            if (!preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)\z/', $version, $parts)) {
                 return null;
             }
-            return self::compareRelease($left[1] . '.' . $left[2], $right[1] . '.' . $right[2]);
-        }
-        if (!in_array($installedChannel, ['Stable', 'Patches'], true)) {
+            $version = $parts[1] . '.' . $parts[2];
+            $prefix = 'b';
+        } elseif (!in_array($channel, ['Stable', 'Patches'], true)) {
             return null;
         }
-        return self::compareRelease($installed, $available);
+        if (!preg_match(self::RELEASE_FORMAT, $version)) {
+            return null;
+        }
+        $fields = array_pad(explode('.', $version), 4, '0');
+        return $prefix . sprintf('%08d%08d%08d%08d', ...$fields);
+    }
+
+    /**
+     * Whether the native version generator recorded an installed build.
+     *
+     * @return bool
+     */
+    public static function hasLocalBuild(): bool
+    {
+        return is_readable(dirname(__DIR__, 2) . '/commons/version.php');
+    }
+
+    /**
+     * Metadata shared with a paired server. All fields are version information.
+     *
+     * @param string $directory Configured boot directory
+     *
+     * @return array
+     */
+    public static function localVersions(string $directory): array
+    {
+        $files = [];
+        foreach (array_slice(self::installedFos($directory), 0, 100) as $file) {
+            $files[] = [
+                'name' => $file['name'],
+                'role' => $file['role'],
+                'version' => $file['kernelVersion'],
+                'release' => $file['releaseTag'],
+            ];
+        }
+        return [
+            'version' => FOG_VERSION,
+            'channel' => FOG_CHANNEL,
+            'hasBuild' => self::hasLocalBuild(),
+            'files' => $files,
+        ];
+    }
+
+    /**
+     * Validate the pairing response and expose only known, displayable fields.
+     *
+     * @param string $body Successful paired response body
+     *
+     * @return array|null
+     */
+    public static function peerVersions(string $body): ?array
+    {
+        $data = json_decode($body, true);
+        $version = self::peerText($data['version'] ?? null, 64);
+        $channel = self::peerText($data['channel'] ?? null, 40);
+        if (!preg_match('/\A[0-9A-Za-z][0-9A-Za-z.+_-]*\z/', $version)) {
+            return null;
+        }
+        $files = [];
+        $source = $data['files'] ?? null;
+        foreach (is_array($source) ? array_slice($source, 0, 100) : [] as $file) {
+            $name = self::peerText($file['name'] ?? null, 255);
+            $role = $file['role'] ?? null;
+            if ($name !== '' && in_array($role, [FOGPage::BOOT_ROLE_KERNEL, FOGPage::BOOT_ROLE_INIT], true)) {
+                $files[] = [
+                    'name' => $name,
+                    'version' => self::peerText($file['version'] ?? null, 256),
+                    'release' => self::peerText($file['release'] ?? null, 128),
+                ];
+            }
+        }
+        return [
+            'version' => $version,
+            'channel' => $channel,
+            'key' => ($data['hasBuild'] ?? null) === true ? self::comparisonKey($version, $channel) : null,
+            'files' => $files,
+        ];
+    }
+
+    /**
+     * Accept bounded text without control characters.
+     *
+     * @param mixed $value A peer field
+     * @param int   $limit Maximum byte length
+     *
+     * @return string
+     */
+    private static function peerText($value, int $limit): string
+    {
+        return is_string($value) && strlen($value) <= $limit && !preg_match('/[\x00-\x1f\x7f]/', $value)
+            ? $value
+            : '';
     }
 
     /**
