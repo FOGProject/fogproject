@@ -245,7 +245,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                         <a href="../management/index.php" class="nav-link"><b>FOG</b> <?= _('Project'); ?></a>
                     </li>
                     <?php // #3044: label badge (when set), then host and IP. ?>
-                    <li class="nav-item d-flex align-items-center ms-2 fog-server-identity">
+                    <li class="nav-item d-flex align-items-center ms-2 fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
                         <?php if ($serverIdentity['label'] !== ''): ?>
                         <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
                         <?php endif; ?>
