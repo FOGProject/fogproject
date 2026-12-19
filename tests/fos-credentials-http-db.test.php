@@ -200,6 +200,16 @@ try {
             'imageid' => '10', 'doimage' => $deploy ? '1' : '0'
         ]);
     };
+    // Full registration shares the lockout (#3105). Start it from a clean
+    // window: the replacement check above left one bad attempt.
+    array_map('unlink', glob($dir . '/fog_auth_ratelimit_*') ?: []);
+    // The server names the file from its own REMOTE_ADDR, so find it by glob.
+    $attempts = static function () use ($dir): int {
+        clearstatcache();
+        $files = glob($dir . '/fog_auth_ratelimit_*') ?: [];
+        $data = $files ? json_decode((string)file_get_contents($files[0]), true) : null;
+        return is_array($data) ? (int)($data['attempts'] ?? 0) : 0;
+    };
     $check('Full Registration needs no login without AD or deployment', 'Done, without imaging!', $send(
         $register, $full('full-plain', 1, false)
     ));
@@ -208,6 +218,7 @@ try {
     ));
     $t->check('Quick Registration stores the MAC-derived host',
         1 === (int)$pdo->query("SELECT COUNT(*) FROM hosts WHERE hostName = '020000000202'")->fetchColumn());
+    $t->check('registration with no login leaves no lockout attempt', 0 === $attempts());
     $check('Registration with Deployment uses original POST', 'Done, with imaging', $send(
         $register, $full('full-deploy', 3, true) . '&' . str_replace('%2B', '+', $valid), $bad
     ));
@@ -217,6 +228,16 @@ try {
     $check('registration rejects a missing POST password with a query value', 'Done, without imaging: Invalid Login.', $send(
         $register, $full('full-missing', 5, true) . '&username=' . $good['username'], $good
     ));
+    $t->check('a bad full-registration login counts toward the lockout', 1 === $attempts());
+    // Lock the address the server wrote, then send a valid login.
+    $lockFile = (glob($dir . '/fog_auth_ratelimit_*') ?: [''])[0];
+    if ('' !== $lockFile) {
+        file_put_contents($lockFile, json_encode(['attempts' => 5, 'timestamp' => time()]));
+        $check('a locked address gets Invalid Login from full registration', 'Done, without imaging: Invalid Login.', $send(
+            $register, $full('full-locked', 10, true) . '&' . $valid
+        ));
+        unlink($lockFile);
+    }
     $check('registration deployment still checks permissions', 'Done, without imaging: that account may not deploy.', $send(
         $register, $full('full-viewer', 6, true) . '&' . $viewer
     ));

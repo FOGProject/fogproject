@@ -12,7 +12,8 @@
  *  - A window older than 300 s restarts at 1, and is no longer locked.
  *  - clear() removes the file.
  *  - The original on-disk window remains readable.
- *  - checkcredentials.php delegates to the same limiter as replacehost.php.
+ *  - checkcredentials.php and full registration delegate to the same limiter
+ *    as replacehost.php.
  *
  * DB-free. The address is unique per run, so parallel tests never share a
  * lockout file.
@@ -77,11 +78,29 @@ $t->check(
 $cc = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/service/checkcredentials.php'
 );
+// Full registration checks the same login (Registration::_registrantLoginValid),
+// so it shares the lockout too: otherwise it is an unthrottled password oracle.
+$reg = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Boot/Registration.php'
+);
 foreach (['remoteIP', 'locked', 'recordBad', 'clear'] as $method) {
     $t->check(
         "checkcredentials.php uses LoginRateLimit::$method()",
         false !== strpos($cc, "LoginRateLimit::$method(")
     );
+    $t->check(
+        "Registration uses LoginRateLimit::$method()",
+        false !== strpos($reg, "LoginRateLimit::$method(")
+    );
 }
+// Quick registration sends no login through the same check. An empty
+// username must short-circuit before recordBad(), or every quick-registered
+// host counts as a bad login for its address.
+$guard = strpos($reg, "if ('' === \$username || LoginRateLimit::locked(\$remoteIP)) {");
+$record = strpos($reg, 'LoginRateLimit::recordBad($remoteIP)');
+$t->check(
+    'Registration skips the lockout for an empty username before recordBad()',
+    false !== $guard && false !== $record && $guard < $record
+);
 
 $t->finish();

@@ -16,6 +16,7 @@ namespace FOG\Boot;
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
@@ -674,14 +675,29 @@ class Registration extends FOGBase
     /**
      * The once-per-request answer to "is the posted FOG login valid".
      *
+     * Throttled with the same LoginRateLimit as checkcredentials.php and
+     * replacehost.php, so full registration is not a third endpoint that
+     * answers unlimited password guesses. No username is no guess: quick
+     * registration sends none and must not count toward the lockout.
+     *
      * @return bool
      */
     private static function _registrantLoginValid()
     {
         if (null === self::$_loginValid) {
             list($username, $password) = self::_postedCredentials();
-            self::$_loginValid = (bool)(new User())
-                ->passwordValidate($username, $password);
+            $remoteIP = LoginRateLimit::remoteIP();
+            if ('' === $username || LoginRateLimit::locked($remoteIP)) {
+                self::$_loginValid = false;
+            } else {
+                self::$_loginValid = (bool)(new User())
+                    ->passwordValidate($username, $password);
+                if (self::$_loginValid) {
+                    LoginRateLimit::clear($remoteIP);
+                } else {
+                    LoginRateLimit::recordBad($remoteIP);
+                }
+            }
         }
         return self::$_loginValid;
     }

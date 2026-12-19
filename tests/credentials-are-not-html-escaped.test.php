@@ -182,12 +182,17 @@ if (false === strpos(\FOG\Base\FOGBase::stripAndDecodeItem(base64_encode('a<b&c'
 
 /*
  * The whole read is anchored, not just the function name. A grep for
- * "decodeCredential" alone passes on a line whose result is thrown away, and
- * a grep for the closure alone passes if someone re-reads $_POST after it.
+ * "decodeCredential" alone passes on a line whose result is thrown away. The
+ * pin wants the POST read as the whole argument of decodeCredential(), so a
+ * query-string fallback (`?? filter_input(INPUT_GET, ...)`) fails it.
  */
 foreach (['username', 'password'] as $field) {
     $read = "filter_input(INPUT_POST, '$field', FILTER_UNSAFE_RAW)";
-    foreach (['Registration' => [$reg, 'self'], 'checkcredentials.php' => [$cc, 'FOGCore']] as $site => $parts) {
+    $sites = [
+        'Registration' => [$reg, 'self'],
+        'checkcredentials.php' => [$cc, 'FOGCore'],
+    ];
+    foreach ($sites as $site => $parts) {
         list($code, $class) = $parts;
         $decode = preg_quote($class . '::decodeCredential(', '/');
         if (!preg_match('/' . $decode . '\s*' . preg_quote($read, '/') . '\s*\)/', $code)) {
