@@ -13,8 +13,9 @@ in the pull request body.
 
 - **Pick the base branch from the table in `CLAUDE.md`, "Feature development
   order".** A bug fix, a security fix or a minor enhancement goes to
-  `dev-branch`. A feature goes to the current `working-*` branch. Never open a
-  second pull request of the same fix into `working-*`.
+  `dev-branch`. A feature goes to the current `working-*` branch. A bug in code
+  that exists only on `working-*` is fixed on `working-*`. Never open a second
+  pull request of the same fix into `working-*`.
 - **Read the issue and its comments.** The maintainer often decides the design
   in a comment. Do not reopen a decision that a comment already made.
 - **Plan first when the change is risky.** Risky means: authentication, a

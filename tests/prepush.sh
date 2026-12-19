@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # tests/prepush.sh -- run the fast source-lint tests before a push.
 #
 # What: runs the static tests that pin source shape (namespace backslash on
@@ -47,10 +47,13 @@ for t in $tests; do
     ( php "tests/$t.test.php" >"$out/$t.log" 2>&1; echo $? >"$out/$t.rc" ) &
 done
 fail=0
+# A file, not process substitution: the script must run under a POSIX sh
+# (dash on Debian and Ubuntu runners), as AGENTS.md tells agents to call it.
+git diff --name-only "$base"...HEAD -- '*.php' >"$out/changed"
 while IFS= read -r f; do
     [ -f "$f" ] || continue
     php -l "$f" >/dev/null 2>"$out/lint.err" || { echo "FAIL php -l $f"; cat "$out/lint.err"; fail=1; }
-done < <(git diff --name-only "$base"...HEAD -- '*.php')
+done <"$out/changed"
 wait
 for t in $tests; do
     [ -f "$out/$t.rc" ] || continue
