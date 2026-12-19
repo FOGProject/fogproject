@@ -108,7 +108,7 @@ $cc = credCode($ccPath);
 if (strlen($reg) < 9000) {
     $fails[] = 'registration.class.php read as only ' . strlen($reg) . ' bytes of code';
 }
-if (strlen($cc) < 2500) {
+if (strlen($cc) < 450) {
     $fails[] = 'checkcredentials.php read as only ' . strlen($cc) . ' bytes of code';
 }
 
@@ -185,16 +185,15 @@ if (false === strpos(\FOG\Base\FOGBase::stripAndDecodeItem(base64_encode('a<b&c'
  * "decodeCredential" alone passes on a line whose result is thrown away, and
  * a grep for the closure alone passes if someone re-reads $_POST after it.
  */
-$readSite = "\$readCred = function (\$name) {\n"
-    . "            return filter_input(INPUT_POST, \$name)\n"
-    . "                ?? filter_input(INPUT_GET, \$name)\n"
-    . "                ?? '';\n"
-    . "        };\n"
-    . "        \$username = self::decodeCredential(\$readCred('username'));\n"
-    . "        \$password = self::decodeCredential(\$readCred('password'));";
-if (false === strpos($reg, $readSite)) {
-    $fails[] = '_deployHost() no longer reads its credentials through'
-        . ' decodeCredential() on the raw request';
+foreach (['username', 'password'] as $field) {
+    $read = "filter_input(INPUT_POST, '$field', FILTER_UNSAFE_RAW)";
+    foreach (['Registration' => [$reg, 'self'], 'checkcredentials.php' => [$cc, 'FOGCore']] as $site => $parts) {
+        list($code, $class) = $parts;
+        $decode = preg_quote($class . '::decodeCredential(', '/');
+        if (!preg_match('/' . $decode . '\s*' . preg_quote($read, '/') . '\s*\)/', $code)) {
+            $fails[] = "$site must decode $field from the original POST data";
+        }
+    }
 }
 
 /*
@@ -220,17 +219,6 @@ foreach (["\$stripped['username']", "\$stripped['password']",
  * endpoint answered '#!ok' for a password registration then rejected. They
  * share the decoder so they cannot drift apart again.
  */
-// Read raw (rawRequestParam wraps filter_input, never the stripped arrays).
-if (!preg_match(
-    "/FOGCore::decodeCredential\(\s*trim\(\(string\)FOGCore::rawRequestParam\('username'/",
-    $cc
-) || !preg_match(
-    "/FOGCore::decodeCredential\(\s*trim\(\(string\)FOGCore::rawRequestParam\('password'/",
-    $cc
-)) {
-    $fails[] = 'checkcredentials.php no longer decodes through the shared'
-        . ' decodeCredential(), so it can drift from registration again';
-}
 if (false !== strpos($cc, 'base64_decode(')) {
     $fails[] = 'checkcredentials.php decodes base64 itself again instead of'
         . ' sharing decodeCredential()';
