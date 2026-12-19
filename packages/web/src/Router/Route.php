@@ -791,6 +791,7 @@ class Route extends FOGBase
         // credential column.
         'remoteserver' => [
             'tokenCipher',
+            'peerApprovalTokenID',
         ],
         // A webhook endpoint's signing secret, as a hash and as ciphertext
         // (ADR 0051 section 6). webhookendpoint is not in $validClasses
@@ -4317,6 +4318,13 @@ class Route extends FOGBase
         // /api/v1, so the frozen unversioned answers do not change.
         self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
+        self::_registerRoute(
+            $r,
+            'POST',
+            '/agent-peer-approval',
+            [__CLASS__, 'agentPeerApproval'],
+            'agentpeerapproval'
+        );
         // Outbound webhooks (ADR 0051 section 6). A fixed set of routes on
         // one class, not generic CRUD, and `webhook` is not in
         // $validClasses: create and rotate return a signing secret once, and
@@ -7398,12 +7406,12 @@ class Route extends FOGBase
      *
      * @return bool True when the handler must stop (the answer is sent).
      */
-    private static function _imageTransferRefused()
+    private static function _imageTransferRefused($node = 'imagetransfer')
     {
         if (!Problem::$strict) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound('imagetransfer')
+                Problem::notFound($node)
             );
             return true;
         }
@@ -7420,6 +7428,27 @@ class Route extends FOGBase
             return true;
         }
         return false;
+    }
+    /**
+     * Read-only approval evidence for an explicitly paired scoped Bearer.
+     *
+     * @return void
+     */
+    public static function agentPeerApproval()
+    {
+        if (self::_imageTransferRefused('agentpeerapproval')) {
+            return;
+        }
+        $request = self::_jsonBody();
+        if (!\FOG\Agent\PeerApproval::approved(self::$_bearerTokenID, $request)) {
+            self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
+            return;
+        }
+        header('Cache-Control: no-store');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['approved' => true, 'nonce' => $request['nonce'], 'key' => $request['key'], 'os' => $request['os']])
+        );
     }
     /**
      * Chooses the node that serves an image to a pull (ADR 0055, D3a).

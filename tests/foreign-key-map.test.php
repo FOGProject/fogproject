@@ -466,6 +466,7 @@ $expected = [
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
     'remoteServers.rsStorageGroupID',
+    'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,
     // CASCADE: a row belongs to the image it came from and to the image it
     // made.
