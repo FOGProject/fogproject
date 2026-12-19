@@ -437,35 +437,30 @@ final class SmbiosIdentity
         return false;
     }
     /**
-     * Whether a row was found only through the memory fingerprint, which
-     * pick() never scores alone (#1902).
+     * Whether a row matches the reported UUID, system serial or board serial.
      *
-     * Such a row is no candidate at all. A caller that treats "rows found,
-     * no pick" as ambiguous must leave it out, or moved modules would hold
-     * the reporting machine in a conflict for as long as the old host keeps
-     * its fingerprint.
+     * Only such a row is a candidate. A row that matches only the asset tag
+     * or the memory fingerprint cannot identify a host (pick() never lets
+     * either win alone), so a caller that treats "rows found, no pick" as
+     * ambiguous must not count it, or a stray tag or moved modules would
+     * block a machine that its MAC identifies cleanly (#1902).
      *
      * @param array        $filter field => canonical value, from usable()
      * @param array|object $row    an inventory row
      *
      * @return bool
      */
-    public static function onlyMemory(array $filter, $row)
+    public static function primaryMatch(array $filter, $row)
     {
         $row = (array)$row;
-        $want = array_map('strtolower', $filter);
-        $have = [];
-        foreach (self::FIELDS as $field) {
-            $have[$field] = strtolower(self::canonicalize($row[$field] ?? ''));
+        foreach (array_keys(self::PRIMARY) as $field) {
+            if (isset($filter[$field])
+                && strtolower(self::canonicalize($row[$field] ?? '')) === strtolower($filter[$field])
+            ) {
+                return true;
+            }
         }
-        $matched = array_intersect_assoc($have, $want);
-        // A host that holds the reported asset tag stays: pick() counts the
-        // tag's holders in the rows (#2323), and the same machine without
-        // memory serials would find this host by its tag.
-        if (isset($matched['caseasset'])) {
-            return false;
-        }
-        return array_keys($matched) === [self::MEMORY_FIELD];
+        return false;
     }
     /**
      * Whether a FOG_HOST_IDENTIFY_SMBIOS value lets a unique firmware match

@@ -330,9 +330,9 @@ $fake->pdo->log = [];
 $alone = I::resolve($mem($memSerials));
 $t->check('resolve(): the fingerprint alone names no host and is no conflict',
     ['status' => 'unresolved', 'host_id' => 0] === $alone);
-// The fingerprint adds nothing without a UUID or serial: a host that holds the
-// reported fingerprint and asset tag answers exactly as a host that holds only
-// the tag does (#1902).
+// The fingerprint and the asset tag add nothing without a UUID or serial: a
+// host that holds both answers exactly as a host that holds only the tag, and
+// neither is a candidate, so with no MAC the answer is 'unresolved' (#1902).
 $tagRow = function ($fingerprint) {
     return function ($columns, $n) use ($fingerprint) {
         if (in_array('iHostID', $columns, true)) {
@@ -346,8 +346,8 @@ $fake->pdo->rowFactory = $tagRow($memFingerprint);
 $memAndTag = I::resolve(['macs' => [], 'memory_serials' => $memSerials, 'chassis_asset' => 'TAG-9']);
 $fake->pdo->rowFactory = $tagRow('');
 $tagOnly = I::resolve(['macs' => [], 'chassis_asset' => 'TAG-9']);
-$t->check('resolve(): fingerprint plus tag answers as the tag alone, and names no host',
-    0 === $memAndTag['host_id'] && $memAndTag === $tagOnly);
+$t->check('resolve(): fingerprint plus tag answers as the tag alone, unresolved',
+    ['status' => 'unresolved', 'host_id' => 0] === $memAndTag && $memAndTag === $tagOnly);
 $fake->pdo->rowFactory = $storedInventory($memFingerprint);
 $t->check('the inventory lookup carries the fingerprint, not the list',
     false !== strpos(implode("\n", (array)$fake->pdo->log), "`iMemSerials` = '$memFingerprint'"));
@@ -410,6 +410,30 @@ $fake->pdo->rowFactory = function ($columns, $n) {
 };
 $t->check('a changed serial set does not block the host its MAC names',
     ['status' => 'resolved', 'host_id' => 9] === I::resolve(['macs' => ['00:11:22:33:44:55'], 'memory_serials' => ['SN-NEW999']]));
+// A row that matches only the asset tag (another host, 5) is no candidate, so
+// it does not block the host its MAC names (#1902). It used to answer
+// 'conflict'.
+$fake->pdo->rowFactory = function ($columns, $n) {
+    if (in_array('iHostID', $columns, true)) {
+        return ['hostID' => 5, 'iID' => 3, 'iHostID' => 5, 'iCaseasset' => 'TAG-5']
+            + FogFakePdo::defaultRow($columns, $n);
+    }
+    $row = FogFakePdo::defaultRow($columns, $n);
+    $row['hmHostID'] = 9;
+    $row['hmPending'] = 0;
+    return $row;
+};
+$t->check('a tag-only match on another host does not block the host its MAC names',
+    ['status' => 'resolved', 'host_id' => 9] === I::resolve(['macs' => ['00:11:22:33:44:55'], 'chassis_asset' => 'TAG-5']));
+$fake->pdo->rowFactory = function ($columns, $n) {
+    if (in_array('iHostID', $columns, true)) {
+        return null;
+    }
+    $row = FogFakePdo::defaultRow($columns, $n);
+    $row['hmHostID'] = 9;
+    $row['hmPending'] = 0;
+    return $row;
+};
 $t->check('enrollment: a changed serial set does not block the MAC host',
     [9, Enrollment::REASON_KNOWN] === $legacy->invoke(null, ['memory_serials' => ['SN-NEW999']], ['00:11:22:33:44:55'], 'windows'));
 

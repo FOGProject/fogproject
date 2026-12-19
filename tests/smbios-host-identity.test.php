@@ -453,30 +453,39 @@ $t->check(
         ]
     )
 );
-// onlyMemory(): a row found only through the fingerprint is no candidate, so
-// MachineIdentity::resolve() does not call the answer ambiguous.
+// primaryMatch(): only a row that matches the UUID or a serial is a candidate,
+// so MachineIdentity::resolve() does not call the answer ambiguous for a row
+// found through the fingerprint or the asset tag alone (#1902).
 $t->check(
-    'onlyMemory: a row found only by moved modules',
-    true === SmbiosIdentity::onlyMemory($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'])
+    'primaryMatch: a row found only by moved modules is no candidate',
+    false === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'])
 );
 $t->check(
-    'onlyMemory: a row found only by the fingerprint, with a blank stored serial',
-    true === SmbiosIdentity::onlyMemory($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => ''])
+    'primaryMatch: a row found only by the fingerprint, with a blank stored serial, is no candidate',
+    false === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => ''])
 );
 $t->check(
-    'onlyMemory: a matching serial keeps the row a candidate',
-    false === SmbiosIdentity::onlyMemory($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-B'])
+    'primaryMatch: a row found only by the asset tag is no candidate',
+    false === SmbiosIdentity::primaryMatch(SmbiosIdentity::usable(['caseasset' => 'TAG-T']), ['hostID' => 1, 'caseasset' => 'TAG-T'])
 );
 $t->check(
-    'onlyMemory: a row that also matches the UUID stays a candidate',
-    false === SmbiosIdentity::onlyMemory(
+    'primaryMatch: a matching serial makes the row a candidate, in any case',
+    true === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'serial-b'])
+);
+$t->check(
+    'primaryMatch: a matching UUID makes the row a candidate',
+    true === SmbiosIdentity::primaryMatch(
         SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']),
         ['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']
     )
 );
-// A memory-only host that holds the reported asset tag stays a row: pick()
-// counts the tag's holders, and a tag that two hosts hold scores nothing.
-// Dropping host 1 here would leave host 2 the only holder, and its tag would
+$t->check(
+    'primaryMatch: a matching board serial makes the row a candidate',
+    true === SmbiosIdentity::primaryMatch(SmbiosIdentity::usable(['mbserial' => 'BOARD-1']), ['hostID' => 1, 'mbserial' => 'BOARD-1'])
+);
+// pick() sees every row, so it counts every holder of the reported asset tag:
+// a tag that two hosts hold scores nothing. Host 1 matches only the tag and
+// the fingerprint, and still counts as a holder, so host 2's tag does not
 // break the UUID tie with host 3.
 $tagReport = SmbiosIdentity::usable(['sysuuid' => $uuidA, 'sysserial' => 'SER-B', 'caseasset' => 'TAG-T', 'memserials' => $fp]);
 $tagRows = [
@@ -485,15 +494,9 @@ $tagRows = [
     ['hostID' => 3, 'sysuuid' => $uuidA],
 ];
 $t->check(
-    'onlyMemory: a host that holds the reported tag stays a row',
-    false === SmbiosIdentity::onlyMemory($tagReport, $tagRows[0])
-);
-$kept = array_values(array_filter($tagRows, function ($row) use ($tagReport) {
-    return !SmbiosIdentity::onlyMemory($tagReport, $row);
-}));
-$t->check(
-    'pick: after the filter, a tag two hosts hold still breaks no UUID tie',
-    null === SmbiosIdentity::pick($tagReport, $kept)
+    'pick: a tag two hosts hold breaks no UUID tie, though one holder is no candidate',
+    null === SmbiosIdentity::pick($tagReport, $tagRows)
+        && false === SmbiosIdentity::primaryMatch($tagReport, $tagRows[0])
 );
 $t->check(
     'pick: the serial comparison ignores case, so a case-only difference still picks',
