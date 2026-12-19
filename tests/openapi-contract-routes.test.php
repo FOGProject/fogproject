@@ -115,6 +115,7 @@ const CONTRACT_UNVERSIONED_REFUSED = [
 const CONTRACT_V1_ONLY = [
     'GET imagetransferlist' => true,
     'POST imagetransfergrant' => true,
+    'GET peerversioninformation' => true,
     'POST agentpeerapproval' => true,
 ];
 
