@@ -554,6 +554,9 @@ const TABLE = [
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.
     'BootToken' => 'TaskHandling',
+    // Checks and stores the progress FOS posts to /fos/v1/task/progress.
+    // Task machinery: it writes the task's progress columns.
+    'FosProgress' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',

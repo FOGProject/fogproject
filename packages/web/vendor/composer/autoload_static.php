@@ -583,6 +583,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\VerifySlots' => __DIR__ . '/../..' . '/src/Service/VerifySlots.php',
         'FOG\\Service\\WebhookSender' => __DIR__ . '/../..' . '/src/Service/WebhookSender.php',
         'FOG\\TaskHandling\\BootToken' => __DIR__ . '/../..' . '/src/TaskHandling/BootToken.php',
+        'FOG\\TaskHandling\\FosProgress' => __DIR__ . '/../..' . '/src/TaskHandling/FosProgress.php',
         'FOG\\TaskHandling\\TaskError' => __DIR__ . '/../..' . '/src/TaskHandling/TaskError.php',
         'FOG\\TaskHandling\\TaskQueue' => __DIR__ . '/../..' . '/src/TaskHandling/TaskQueue.php',
         'FOG\\TaskHandling\\TaskingElement' => __DIR__ . '/../..' . '/src/TaskHandling/TaskingElement.php',

@@ -546,6 +546,7 @@ return array(
     'FOG\\Service\\VerifySlots' => $baseDir . '/src/Service/VerifySlots.php',
     'FOG\\Service\\WebhookSender' => $baseDir . '/src/Service/WebhookSender.php',
     'FOG\\TaskHandling\\BootToken' => $baseDir . '/src/TaskHandling/BootToken.php',
+    'FOG\\TaskHandling\\FosProgress' => $baseDir . '/src/TaskHandling/FosProgress.php',
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
     'FOG\\TaskHandling\\TaskQueue' => $baseDir . '/src/TaskHandling/TaskQueue.php',
     'FOG\\TaskHandling\\TaskingElement' => $baseDir . '/src/TaskHandling/TaskingElement.php',
