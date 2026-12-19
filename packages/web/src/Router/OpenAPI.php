@@ -4162,6 +4162,7 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
             'webhooklist' => 'List',
@@ -4231,6 +4232,7 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
             'webhookcreate' => 'Webhook',
@@ -8257,7 +8259,39 @@ class OpenAPI extends FOGBase
         ];
         $listPage = self::_listEnvelopeSchema();
         $listPage['properties']['data']['items'] = $listItem;
+        $peerFields = [
+            'key' => ['type' => 'string', 'pattern' => '^[0-9a-f]{64}$'],
+            'nonce' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+            'os' => ['type' => 'string', 'enum' => ['windows', 'linux', 'darwin']]
+        ];
+        $peer = self::_op(
+            '',
+            'agentpeerapproval',
+            _('Check a current agent approval for a paired server'),
+            _('Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies.'),
+            [
+                '200' => [
+                    'description' => _('The current local approval, bound to this query.'),
+                    'content' => ['application/json' => ['schema' => [
+                        'type' => 'object',
+                        'required' => ['key', 'nonce', 'os', 'approved'],
+                        'properties' => $peerFields + ['approved' => ['type' => 'boolean', 'enum' => [true]]]
+                    ]]]
+                ]
+            ] + self::_errorResponse('401', $bearer)
+                + self::_errorResponse('403', _('The token owner lacks permission to check peer approvals.'))
+                + self::_errorResponse('404', _('No applicable peer approval.'))
+        );
+        $peer['requestBody'] = ['required' => true, 'content' => ['application/json' => [
+            'schema' => [
+                'type' => 'object',
+                'required' => ['key', 'nonce', 'os'],
+                'properties' => $peerFields
+            ],
+            'example' => ['key' => str_repeat('0', 64), 'nonce' => str_repeat('0', 32), 'os' => 'linux']
+        ]]];
         return [
+            '/agent-peer-approval' => ['post' => $peer],
             '/imagetransfer' => [
                 'get' => self::_op(
                     '',

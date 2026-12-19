@@ -1598,7 +1598,7 @@ return [
             ],
         ],
         'remoteServers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteServers` ( `rsID` int(11) NOT NULL AUTO_INCREMENT, `rsName` varchar(255) NOT NULL, `rsURL` varchar(255) NOT NULL, `rsPin` varchar(64) NOT NULL DEFAULT \'\', `rsPendingPin` varchar(64) NOT NULL DEFAULT \'\', `rsTokenCipher` text DEFAULT NULL, `rsStorageGroupID` int(11) DEFAULT NULL, `rsEnabled` tinyint(1) NOT NULL DEFAULT 1, `rsLastContact` datetime DEFAULT NULL, `rsUnreachableSince` datetime DEFAULT NULL, `rsLastError` varchar(255) NOT NULL DEFAULT \'\', `rsCreated` datetime NOT NULL DEFAULT current_timestamp(), `rsPeerApprovalPull` tinyint(1) NOT NULL DEFAULT 0, `rsPeerApprovalTokenID` int(11) DEFAULT NULL, PRIMARY KEY (`rsID`), UNIQUE KEY `rsName` (`rsName`), UNIQUE KEY `rsPeerApprovalTokenID` (`rsPeerApprovalTokenID`), KEY `rsStorageGroupID` (`rsStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'rsID' => 'int(11) NOT NULL',
                 'rsName' => 'varchar(255) NOT NULL',
@@ -1612,6 +1612,8 @@ return [
                 'rsUnreachableSince' => 'datetime DEFAULT NULL',
                 'rsLastError' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'rsCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'rsPeerApprovalPull' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rsPeerApprovalTokenID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'rolePermissions' => [

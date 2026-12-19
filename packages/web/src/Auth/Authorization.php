@@ -727,6 +727,7 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
@@ -1070,6 +1071,7 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
             'task' => _('Tasks'),
@@ -1278,6 +1280,7 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
+            'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
             // No schema step seeds it: only a holder of '*' has it until an

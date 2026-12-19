@@ -1330,9 +1330,64 @@ $slots = max(2, (int)getenv('CFW_SLOTS') ?: 10);
 $started = microtime(true);
 cfwRun([$mint], 1, $timing);
 $jobs = [];
-// CFW_ONLY=host,image limits the walk to those classes, for a quick look at
-// one finding. A limited walk skips the coverage ratchet.
+// CFW_ONLY=host,image limits the walk to those classes. Use
+// CFW_ONLY=agent-peer-approval for just the paired approval lookup.
+// A limited walk skips the coverage ratchet.
 $only = array_filter(explode(',', (string)getenv('CFW_ONLY')));
+if ((!count($only) || in_array('agent-peer-approval', $only, true)) && isset($doc['paths']['/agent-peer-approval'])) {
+    // The walk's other jobs use the same Bearer. Set up and tear down the
+    // explicit pairing serially before any of those jobs can use the database.
+    $peerJob = static function () use ($pdo, $walk, $t) {
+        $token = (int)$pdo->query("SELECT atID FROM apiTokens WHERE atName = 'contract' AND atUserID = 1")->fetchColumn();
+        $pdo->exec("INSERT INTO hosts (hostName, hostPending) VALUES ('cfw-peer', 0)");
+        $host = (int)$pdo->lastInsertId();
+        $request = ['key' => str_repeat('1', 64), 'nonce' => str_repeat('2', 32), 'os' => 'linux'];
+        $scope = $pdo->prepare('UPDATE apiTokens SET atScopes = ? WHERE atID = ?');
+        $peer = 0;
+        $site = 0;
+        try {
+            $scope->execute(['["agentpeer.read"]', $token]);
+            $pdo->exec("INSERT INTO sites (siteName) VALUES ('cfw-peer-site')");
+            $site = (int)$pdo->lastInsertId();
+            $pdo->prepare('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (?,1)')->execute([$site]);
+            $pdo->prepare('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (?,?)')->execute([$site, $host]);
+            $pdo->prepare(
+                'INSERT INTO remoteServers (rsName,rsURL,rsPin,rsPeerApprovalTokenID) VALUES (?, ?, ?, ?)'
+            )->execute(['contract-peer', 'https://peer.example.test/fog', str_repeat('A', 43) . '=', $token]);
+            $peer = (int)$pdo->lastInsertId();
+            $pdo->prepare(
+                "INSERT INTO agentEnrollment (aeHostID,aeFingerprint,aeCSR,aeOS,aeState,aeDecidedVia)"
+                . " VALUES (?,?,'fixture','linux','issued','admin')"
+            )->execute([$host, $request['key']]);
+            $pdo->prepare(
+                "INSERT INTO hostAgents (haHostID,haOS,haFingerprint,haNotAfter)"
+                . " VALUES (?,'linux',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))"
+            )->execute([$host, $request['key']]);
+            $path = '/agent-peer-approval';
+            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
+            $t->check(
+                'the paired Bearer gets a positive approval for the exact key, nonce and OS (HTTP ' . $answer['status'] . ')',
+                200 === $answer['status'] && (array)$answer['json'] == ['approved' => true] + $request
+            );
+            $answer = yield from $walk('POST', $path, $path, ['key' => str_repeat('3', 64)] + $request, $bearer);
+            $t->check('the paired Bearer is refused for an unknown key', 404 === $answer['status']);
+            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ? AND shmHostID = ?')->execute([$site, $host]);
+            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
+            $t->check('the same approval is refused outside the Bearer owner site', 404 === $answer['status']);
+        } finally {
+            $scope->execute([null, $token]);
+            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM siteUserMembers WHERE sumSiteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM sites WHERE siteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM remoteServers WHERE rsID = ?')->execute([$peer]);
+            $pdo->prepare('DELETE FROM agentEnrollment WHERE aeHostID = ?')->execute([$host]);
+            $pdo->prepare('DELETE FROM hostAgents WHERE haHostID = ?')->execute([$host]);
+            $pdo->prepare('DELETE FROM hosts WHERE hostID = ?')->execute([$host]);
+        }
+    };
+    cfwRun([$peerJob()], 1, $timing);
+}
 foreach ($classes as $class => $info) {
     if (!count($only) || in_array($class, $only, true)) {
         $jobs[] = $classJob($class, $info);

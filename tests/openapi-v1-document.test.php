@@ -215,13 +215,18 @@ $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/tok
 // (ADR 0054 D1).
 // And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
 // and the unversioned prefix answers 404, so only the v1 document lists them.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}'];
+// The peer approval lookup is also v1-only.
+$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/agent-peer-approval'];
 $t->check(
     'both documents list the same paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
         === array_values(array_diff(array_keys($old['paths']), $agentOnly))
 );
 $t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
+$t->check(
+    'the peer approval operation is documented only in v1',
+    isset($v1['paths']['/agent-peer-approval']['post']) && !isset($old['paths']['/agent-peer-approval'])
+);
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
     $v1['servers'][0]['url'] . '/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')
