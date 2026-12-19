@@ -9488,8 +9488,10 @@ _servedCertName() {
     echo "${NET_fog_server_ip}"
 }
 # Report the key presented by the local TLS listener for this web host.
+# An empty host (no web host row yet, or the read failed) falls back to the
+# name the certificate was issued for, as _resolveNetbootHost does.
 _reportWebCertificateSpki() {
-    local host="$1" spki
+    local host="${1:-$(_servedCertName)}" spki
     if spki=$(php -r '
         require $argv[1];
         $host = $argv[2];

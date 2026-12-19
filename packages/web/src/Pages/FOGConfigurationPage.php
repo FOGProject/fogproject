@@ -769,9 +769,13 @@ class FOGConfigurationPage extends FOGPage
                 self::webrootPath()
             )
         );
-        $body = $this->_webCertificateSpki(FosTlsPin::pinHex($pin));
+        $spki = FosTlsPin::pinHex($pin);
+        $body = $this->_webCertificateSpki($spki);
+        // No PKI status: show the tab only when the key was read. A storage
+        // node's FOG_WEB_HOST names the master, which localPin() refuses, and
+        // a tab that says only "Not available" there helps nobody.
         if (null === $status) {
-            return $body;
+            return '' === $spki ? '' : $body;
         }
         $custom = (array) ($status['custom_pki'] ?? []);
         $pending = (array) ($status['pending_csr'] ?? []);
@@ -1157,11 +1161,11 @@ class FOGConfigurationPage extends FOGPage
      */
     private function _webCertificateSpki(string $spki): string
     {
-        $label = _('Web certificate SPKI (SHA-256)');
+        $label = \Initiator::e(_('Web certificate SPKI (SHA-256)'));
         if ('' === $spki) {
             return '<p><strong>' . $label . '</strong> '
                 . '<span class="text-muted">'
-                . _('Unavailable: could not read the certificate from the configured HTTPS address.')
+                . \Initiator::e(_('Not available: could not read the certificate from the configured HTTPS address.'))
                 . '</span></p>';
         }
 
@@ -1173,7 +1177,7 @@ class FOGConfigurationPage extends FOGPage
             . '<button type="button" class="btn btn-outline-secondary" id="pki-copy-web-spki"'
             . ' data-copied="' . \Initiator::e(_('Copied.')) . '"'
             . ' data-copy-failed="' . \Initiator::e(_('Could not copy. Select and copy the value manually.')) . '">'
-            . _('Copy') . '</button></div>'
+            . \Initiator::e(_('Copy')) . '</button></div>'
             . '<span class="form-text" id="pki-web-spki-copy-status" role="status"></span>'
             . '</div>';
     }
