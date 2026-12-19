@@ -6675,6 +6675,54 @@ class OpenAPI extends FOGBase
                     ]
                 )
             ],
+            '/fos/v1/task/progress' => [
+                'post' => self::_op(
+                    '',
+                    'fostaskprogress',
+                    _('FOS imaging progress'),
+                    _('Posted by FOS while it images a disk. No token or '
+                        . 'session applies: the body carries the MAC of a '
+                        . 'registered host and the report token that '
+                        . 'hostinfo.php issued for its task. The values are '
+                        . 'numbers; the server formats the text the task list '
+                        . 'shows. On a capture, partition_bytes is added to '
+                        . 'the image size. A hostless task has no report '
+                        . 'token and posts to service/progress.php instead.'),
+                    [
+                        '200' => [
+                            'description' => _('The progress was stored.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'status' => ['type' => 'string', 'enum' => ['ok']]
+                                ]
+                            ]]]
+                        ],
+                        '401' => ['description' => _('Unknown host, no active task, or a missing or wrong report token.')],
+                        '409' => ['description' => _('The task is not an imaging task, or its image is not valid.')],
+                        '422' => ['description' => _('A field is missing or out of range. The reason names it.')]
+                    ],
+                    [],
+                    [
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
+                            'properties' => [
+                                'mac' => ['type' => 'string'],
+                                'fogreporttoken' => ['type' => 'string', 'minLength' => 64, 'maxLength' => 64, 'description' => _('64 lowercase hex characters.')],
+                                'bytes_done' => ['type' => 'integer', 'minimum' => 0],
+                                'bytes_total' => ['type' => 'integer', 'minimum' => 0],
+                                'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
+                                'elapsed_s' => ['type' => 'integer', 'minimum' => 0],
+                                'remaining_s' => ['type' => 'integer', 'minimum' => 0],
+                                'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
+                                'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
+                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')]
+                            ]
+                        ]]]
+                    ]
+                ) + ['security' => []]
+            ],
             '/agent/enrollments' => [
                 'get' => self::_op(
                     '',
