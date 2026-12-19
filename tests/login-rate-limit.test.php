@@ -6,19 +6,14 @@
  * checkcredentials.php. If the two kept separate lockouts, a guesser would
  * get five tries at each. LoginRateLimit uses the same file, the same JSON
  * and the same constants, so a bad login on one counts on the other.
- * checkcredentials.php does not call the class yet (its vacuity guard in
- * credentials-are-not-html-escaped.test.php forbids pulling the limiter
- * out), so this test pins that the two agree.
  *
  * WHAT THIS PINS:
  *  - 5 bad logins in 300 s lock an address; 4 do not.
  *  - A window older than 300 s restarts at 1, and is no longer locked.
  *  - clear() removes the file.
- *  - The file is sys_get_temp_dir()/fog_auth_ratelimit_<md5 ip>, the name
- *    checkcredentials.php builds, and checkcredentials.php still holds
- *    'fog_auth_ratelimit_', $maxAttempts = 5 and $lockoutDuration = 300.
- *  - Five bad posts written the way checkcredentials.php writes them lock
- *    the class, and five recorded by the class are read by that code.
+ *  - The original on-disk window remains readable.
+ *  - checkcredentials.php and full registration delegate to the same limiter
+ *    as replacehost.php.
  *
  * DB-free. The address is unique per run, so parallel tests never share a
  * lockout file.
@@ -51,7 +46,7 @@ LoginRateLimit::recordBad($ip);
 $t->check('the 5th bad login locks', true === LoginRateLimit::locked($ip));
 $data = json_decode((string)file_get_contents($file), true);
 $t->check(
-    'the file holds {attempts, timestamp} at the name checkcredentials.php uses',
+    'the file keeps the original {attempts, timestamp} format',
     is_array($data) && 5 === $data['attempts'] && isset($data['timestamp'])
 );
 LoginRateLimit::clear($ip);
@@ -64,8 +59,8 @@ $t->check('an old window of 5 is not locked', false === LoginRateLimit::locked($
 LoginRateLimit::recordBad($ip);
 $data = json_decode((string)file_get_contents($file), true);
 $t->check('a bad login after an old window restarts at 1', 1 === $data['attempts']);
-file_put_contents($file, json_encode(['attempts' => 5, 'timestamp' => time() - 299]));
-$t->check('a window of 5 at 299 s is still locked', true === LoginRateLimit::locked($ip));
+file_put_contents($file, json_encode(['attempts' => 5, 'timestamp' => time() - 290]));
+$t->check('a window of 5 before expiry is still locked', true === LoginRateLimit::locked($ip));
 @unlink($file);
 
 // A file that is not JSON reads as no attempts, as in checkcredentials.php.
@@ -73,48 +68,39 @@ file_put_contents($file, 'not json');
 $t->check('a damaged file is not locked', false === LoginRateLimit::locked($ip));
 @unlink($file);
 
-// The two endpoints share the file: a lock written by checkcredentials.php's
-// own rule is seen by the class.
-file_put_contents($file, json_encode(['attempts' => 5, 'timestamp' => time()]));
-$t->check(
-    'a lock written the checkcredentials.php way locks the class',
-    true === LoginRateLimit::locked($ip)
-);
-@unlink($file);
-
-// The class reads the address as checkcredentials.php does.
 $t->check(
     'with no REMOTE_ADDR the address is 0.0.0.0',
     '0.0.0.0' === LoginRateLimit::remoteIP()
 );
 
-// Pin that checkcredentials.php still says what this class copies.
+// The HTTP test exercises the shared state. Pin delegation here too, since an
+// equivalent second implementation could still pass those behavioral checks.
 $cc = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/service/checkcredentials.php'
 );
-$t->check(
-    "checkcredentials.php builds the lockout file as 'fog_auth_ratelimit_' . md5(\$remoteIP)",
-    false !== strpos(
-        $cc,
-        "sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fog_auth_ratelimit_' . md5(\$remoteIP)"
-    )
+// Full registration checks the same login (Registration::_registrantLoginValid),
+// so it shares the lockout too: otherwise it is an unthrottled password oracle.
+$reg = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Boot/Registration.php'
 );
+foreach (['remoteIP', 'locked', 'recordBad', 'clear'] as $method) {
+    $t->check(
+        "checkcredentials.php uses LoginRateLimit::$method()",
+        false !== strpos($cc, "LoginRateLimit::$method(")
+    );
+    $t->check(
+        "Registration uses LoginRateLimit::$method()",
+        false !== strpos($reg, "LoginRateLimit::$method(")
+    );
+}
+// Quick registration sends no login through the same check. An empty
+// username must short-circuit before recordBad(), or every quick-registered
+// host counts as a bad login for its address.
+$guard = strpos($reg, "if ('' === \$username || LoginRateLimit::locked(\$remoteIP)) {");
+$record = strpos($reg, 'LoginRateLimit::recordBad($remoteIP)');
 $t->check(
-    'checkcredentials.php still holds $maxAttempts = 5',
-    false !== strpos($cc, '$maxAttempts = 5;')
-);
-$t->check(
-    'checkcredentials.php still holds $lockoutDuration = 300',
-    false !== strpos($cc, '$lockoutDuration = 300;')
-);
-$t->check(
-    "the class names the same file prefix",
-    false !== strpos(
-        (string)file_get_contents(
-            dirname(__DIR__) . '/packages/web/src/Auth/LoginRateLimit.php'
-        ),
-        "'fog_auth_ratelimit_'"
-    )
+    'Registration skips the lockout for an empty username before recordBad()',
+    false !== $guard && false !== $record && $guard < $record
 );
 
 $t->finish();

@@ -22,11 +22,6 @@ namespace FOG\Auth;
  * constants: 5 bad logins in 300 seconds lock an address. A bad login on one
  * endpoint counts on the other.
  *
- * checkcredentials.php does not call this class yet: tests/credentials-are-
- * not-html-escaped.test.php requires that file to keep 2500 bytes of code,
- * and pulling its limiter out drops it below that. tests/login-rate-limit.
- * test.php pins that the two still agree.
- *
  * @category LoginRateLimit
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
