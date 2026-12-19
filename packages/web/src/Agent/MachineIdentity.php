@@ -92,15 +92,16 @@ class MachineIdentity extends FOGBase
         }
         $filter = SmbiosIdentity::usable($ids);
         $rows = empty($filter) ? [] : (array)Route::getList('inventory', $filter, 'OR');
-        // A host found only through the memory fingerprint is no candidate,
-        // so it must not make the answer ambiguous (#2329, #1902).
-        $rows = array_values(array_filter(
+        $smbios = SmbiosIdentity::pick($filter, $rows);
+        // Only a row that matches the UUID or a serial is a candidate. A row
+        // found only through the asset tag or the memory fingerprint must not
+        // make the answer ambiguous (#2329, #1902): the MAC decides instead.
+        $candidates = array_filter(
             $rows,
             function ($row) use ($filter) {
-                return !SmbiosIdentity::onlyMemory($filter, $row);
+                return SmbiosIdentity::primaryMatch($filter, $row);
             }
-        ));
-        $smbios = SmbiosIdentity::pick($filter, $rows);
+        );
         $macHosts = self::macHostIDs($identity['macs'] ?? []);
         if (null === $macHosts) {
             return ['status' => 'conflict', 'host_id' => 0];
@@ -121,7 +122,7 @@ class MachineIdentity extends FOGBase
         }
         $answer = self::choose(
             $smbios,
-            !empty($rows) && null === $smbios,
+            !empty($candidates) && null === $smbios,
             array_values($macHosts),
             $macClash,
             $sharedHosts
