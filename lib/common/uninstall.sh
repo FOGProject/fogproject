@@ -503,6 +503,10 @@ uninstallFOG() {
     if [[ -L /var/log/fog ]]; then
         rm -f /var/log/fog >>$error_log 2>&1 || st=1
     fi
+    if autoUpdateSystemdAvailable; then
+        systemctl disable --now fog-update.timer >>$error_log 2>&1
+    fi
+    rm -f "${autoUpdateUnitDir%/}/fog-update.service" "${autoUpdateUnitDir%/}/fog-update.timer" >>$error_log 2>&1 || st=1
     rm -f /etc/cron.d/fog_reporting >>$error_log 2>&1 || st=1
     rm -f /etc/nfs.conf.d/fog-nfs.conf /usr/etc/nfs.conf.d/fog-nfs.conf >>$error_log 2>&1
     rm -f "$nfsfogexports" >>$error_log 2>&1
