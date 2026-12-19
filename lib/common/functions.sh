@@ -370,7 +370,7 @@ resolveAutoUpdate() {
 # checkout) when FOG_auto_update is set; disable only on an explicit
 # --no-auto-update, so a plain upgrade never turns a timer off.
 configureAutoUpdate() {
-    local fosChannel unitdir="${autoUpdateUnitDir%/}" updater
+    local fosChannel unitdir="${autoUpdateUnitDir%/}" updater status rc
     if [[ -n $sNoAutoUpdate ]]; then
         dots "Disabling unattended updates"
         systemctl disable --now fog-update.timer >>$error_log 2>&1
@@ -395,7 +395,60 @@ configureAutoUpdate() {
         && chmod 0644 "$autoUpdateConfFile" "$unitdir/fog-update.service" "$unitdir/fog-update.timer" >>$error_log 2>&1 \
         && systemctl daemon-reload >>$error_log 2>&1 \
         && systemctl enable --now fog-update.timer >>$error_log 2>&1
-    errorStat $?
+    status=$?
+    errorStat $status
+    rc=$?
+    [[ $status -eq 0 ]] && warnAutoUpdateOrigin
+    return $rc
+}
+# Warns, and never fails the install, when the timer's unattended run could not
+# reach the checkout's origin. The timer runs updatefog.sh as root from systemd:
+# no terminal, no SSH agent, no SUDO_UID. Its channel lookup runs
+# `git ls-remote` as root, and its fetch runs as the checkout's owner through
+# repoGit (runuser). An SSH origin fails both, every night, and the only sign
+# is `result: failure` in update-status.json. So probe both the way the timer
+# will: non-interactive, bounded, and with SUDO_UID unset for the owner probe.
+warnAutoUpdateOrigin() {
+    local origin probeCmd=() okRoot=1 okOwner=1
+    origin=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
+    # No checkout or no origin: nothing the timer would fetch from.
+    [[ -n $origin ]] || return 0
+    command -v timeout >/dev/null 2>&1 && probeCmd=(timeout 30)
+    # Both probes run with the timer's environment: no agent, no caller's
+    # GIT_SSH_COMMAND, no terminal to prompt on (BatchMode stands in for that).
+    # `env -u`, not `unset`: unset removes only the innermost layer of a
+    # variable that a caller also set in a function's temporary environment.
+    local sshCfg probeEnv=(env -u SSH_AUTH_SOCK -u SUDO_UID -u GIT_SSH GIT_TERMINAL_PROMPT=0)
+    local sshOpts='-o BatchMode=yes -o ConnectTimeout=15'
+    # Probe 1: as root, the way the channel lookup runs. That lookup runs
+    # outside the checkout, so the checkout's core.sshCommand does not apply.
+    "${probeEnv[@]}" "GIT_SSH_COMMAND=ssh $sshOpts" "${probeCmd[@]}" \
+        git ls-remote --heads "$origin" >/dev/null 2>>$error_log || okRoot=0
+    # Probe 2: through repoGit, the way the fetch runs; with SUDO_UID gone it
+    # picks the checkout's owner, as under systemd. The fetch runs inside the
+    # checkout, so its core.sshCommand (a deploy key, say) applies. timeout
+    # cannot run a shell function, so the functions are exported to a child
+    # bash, inside a subshell so the export does not outlive the probe.
+    sshCfg=$(repoGit "${FOG_git_path}" config --get core.sshCommand 2>/dev/null)
+    (
+        export -f repoGit asRepoOwner repoOwner
+        "${probeEnv[@]}" "GIT_SSH_COMMAND=${sshCfg:-ssh} $sshOpts" "${probeCmd[@]}" \
+            bash -c 'repoGit "$1" ls-remote --heads origin' _ "${FOG_git_path}" >/dev/null 2>>$error_log
+    ) || okOwner=0
+    [[ $okRoot -eq 1 && $okOwner -eq 1 ]] && return 0
+    echo " * The update timer is enabled, but the update cannot reach origin"
+    echo " | without a terminal or an SSH agent, so every unattended run will fail."
+    # Strip any user:token an https origin carries: install output gets pasted.
+    echo " | Origin is: $(sed -E 's#(://)[^/@]*@#\1#' <<< "$origin")"
+    if [[ ${origin,,} =~ ^(ssh://)?git@github\.com[:/]fogproject/fogproject(\.git)?/?$ ]]; then
+        echo " | To fix it, fetch over https and keep pushes on SSH:"
+        echo " |"
+        echo " |     git -C ${FOG_git_path} remote set-url origin https://github.com/FOGProject/fogproject.git"
+        echo " |     git -C ${FOG_git_path} remote set-url --push origin ${origin}"
+    else
+        echo " | To fix it, give origin a URL that root can fetch without credentials."
+    fi
+    return 0
 }
 # Records the commit this install is being built from, so a LATER failed run
 # can name something to go back to. Called immediately before writeUpdateFile,

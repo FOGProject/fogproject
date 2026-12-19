@@ -148,6 +148,67 @@ sNoAutoUpdate=1
 configureAutoUpdate >/dev/null 2>&1
 grep -qx 'enabled=0' "$autoUpdateConfFile" && ok "--no-auto-update marks update.conf enabled=0" || bad "enabled not cleared"
 
+echo "== configureAutoUpdate warns when origin is unreachable =="
+
+# A real checkout whose origin is a local path: no network, no credentials.
+git init -q "$WORK/clone" >/dev/null 2>&1
+git init -q --bare "$WORK/good.git" >/dev/null 2>&1
+originProbe() {
+    # $1: the origin URL. Prints the output and the status of configureAutoUpdate.
+    git -C "$WORK/clone" remote remove origin >/dev/null 2>&1
+    git -C "$WORK/clone" remote add origin "$1"
+    rm -f "$autoUpdateUnitDir/fog-update.service" "$autoUpdateUnitDir/fog-update.timer"
+    (
+        sNoAutoUpdate="" FOG_auto_update=patches BOOT_fos_channel=latest FOG_git_path="$WORK/clone"
+        chown() { :; }
+        configureAutoUpdate 2>&1
+        echo "rc=$?"
+    )
+}
+out=$(originProbe "$WORK/does-not-exist.git")
+[[ $out == *"cannot reach origin"* ]] && ok "an unreachable origin prints the warning" || bad "no warning for an unreachable origin: $out"
+[[ $out == *"rc=0" ]] && ok "the warning does not change the return status" || bad "return status changed: $out"
+[[ -f $autoUpdateUnitDir/fog-update.service && -f $autoUpdateUnitDir/fog-update.timer ]] && ok "the units are still written" || bad "units missing after the warning"
+[[ $out == *"credentials"* ]] && ok "a non-GitHub origin is told to use a URL root can fetch" || bad "no generic advice: $out"
+[[ $out != *"set-url origin https://github.com"* ]] && ok "no https fix is suggested for a non-GitHub origin" || bad "https fix suggested: $out"
+# A fake ssh first on PATH fails every SSH probe with no network, and logs
+# whether it saw an agent socket. The caller's agent and GIT_SSH_COMMAND must
+# both be dropped, because the timer has neither.
+mkdir -p "$WORK/fakebin"
+printf '#!/bin/sh\n: > "%s/ssh-ran"\n[ -n "$SSH_AUTH_SOCK" ] && : > "%s/saw-agent"\nexit 255\n' "$WORK" "$WORK" > "$WORK/fakebin/ssh"
+chmod +x "$WORK/fakebin/ssh"
+out=$(PATH="$WORK/fakebin:$PATH" SSH_AUTH_SOCK=/nonexistent.sock GIT_SSH_COMMAND=true originProbe "git@github.com:FOGProject/fogproject.git")
+[[ ! -e $WORK/saw-agent ]] && ok "the probe drops the caller's SSH agent" || bad "the probe passed SSH_AUTH_SOCK to ssh"
+# ssh ran at all only if the caller's GIT_SSH_COMMAND=true was not used.
+[[ -e $WORK/ssh-ran ]] && ok "the probe drops the caller's GIT_SSH_COMMAND" || bad "the caller's GIT_SSH_COMMAND was used"
+if [[ $out == *"cannot reach origin"* ]]; then
+    [[ $out == *"remote set-url origin https://github.com/FOGProject/fogproject.git"* && $out == *"remote set-url --push origin git@github.com:FOGProject/fogproject.git"* ]] \
+        && ok "a GitHub SSH origin gets the https fetch / SSH push fix" || bad "fix text wrong: $out"
+else
+    bad "no warning for an unreachable GitHub SSH origin: $out"
+fi
+out=$(originProbe "$WORK/good.git")
+[[ $out != *"cannot reach origin"* ]] && ok "a reachable origin prints no warning" || bad "warned on a reachable origin: $out"
+[[ $out == *"rc=0" ]] && ok "a reachable origin returns 0" || bad "reachable origin status: $out"
+# The checkout's core.sshCommand (a deploy key) is what the fetch uses, so
+# the owner probe must use it too.
+printf '#!/bin/sh\n: > "%s/deploy-key-ran"\nexit 255\n' "$WORK" > "$WORK/fakebin/deploy-ssh"
+chmod +x "$WORK/fakebin/deploy-ssh"
+git -C "$WORK/clone" config core.sshCommand "$WORK/fakebin/deploy-ssh"
+out=$(PATH="$WORK/fakebin:$PATH" originProbe "git@github.com:FOGProject/fogproject.git")
+[[ -e $WORK/deploy-key-ran ]] && ok "the owner probe uses the checkout's core.sshCommand" || bad "core.sshCommand ignored: $out"
+git -C "$WORK/clone" config --unset core.sshCommand
+# Root can reach origin, the checkout's owner cannot: the fetch would fail.
+# The fake runuser passes the origin read through and fails only ls-remote.
+printf '#!/bin/sh\nshift 3\ncase "$*" in *ls-remote*) exit 1 ;; esac\nexec "$@"\n' > "$WORK/fakebin/runuser"
+chmod +x "$WORK/fakebin/runuser"
+out=$(repoOwner() { echo alice; }; PATH="$WORK/fakebin:$PATH" originProbe "$WORK/good.git")
+[[ $out == *"cannot reach origin"* ]] && ok "an origin only root can reach prints the warning" || bad "no warning when the owner probe fails: $out"
+# A token in an https origin is not printed. Port 1 refuses at once.
+out=$(originProbe "https://someone:SECRETTOKEN@127.0.0.1:1/fog.git")
+[[ $out == *"cannot reach origin"* && $out != *SECRETTOKEN* && $out == *"https://127.0.0.1:1/fog.git"* ]] \
+    && ok "the warning strips credentials from the origin URL" || bad "credential handling: $out"
+
 echo "== updatefog.sh --unattended =="
 
 body=$(sed -n '/^updateConfFile=/,/^trap finishUpdate EXIT$/p' "$UPDATER" | sed '$d')
