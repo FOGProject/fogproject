@@ -18,19 +18,19 @@ Documentation: <https://docs.fogproject.org>
 
 ## Compatibility
 
-Nightly results across supported PHP and database versions. Pull requests gate on PHP 7.4, MariaDB 10.5 and 11.8, and MySQL 8.0.13.
+Nightly results across supported PHP and database versions. Pull requests gate on PHP 7.4 and MariaDB 10.5. The rest run nightly.
 
-| | dev-branch | working-1.9 |
+| | dev-branch | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/branch.json) |
 |---|---|---|
-| PHP 7.4 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-7.4.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/php-7.4.json) |
-| PHP 8.3 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.3.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/php-8.3.json) |
-| PHP 8.4 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.4.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/php-8.4.json) |
-| PHP 8.5 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.5.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/php-8.5.json) |
-| MariaDB 10.5 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mariadb-10.5.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/mariadb-10.5.json) |
-| MariaDB 11.8 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mariadb-11.8.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/mariadb-11.8.json) |
-| MySQL 8.0 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-8.0.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/mysql-8.0.json) |
-| MySQL 8.0.13 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-8.0.13.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/mysql-8.0.13.json) |
-| MySQL 9 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-9.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/working-1.9/mysql-9.json) |
+| PHP 7.4 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-7.4.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/php-7.4.json) |
+| PHP 8.3 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.3.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/php-8.3.json) |
+| PHP 8.4 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.4.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/php-8.4.json) |
+| PHP 8.5 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/php-8.5.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/php-8.5.json) |
+| MariaDB 10.5 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mariadb-10.5.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mariadb-10.5.json) |
+| MariaDB 11.8 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mariadb-11.8.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mariadb-11.8.json) |
+| MySQL 8.0 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-8.0.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mysql-8.0.json) |
+| MySQL 8.0.13 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-8.0.13.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mysql-8.0.13.json) |
+| MySQL 9 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-9.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mysql-9.json) |
 
 ## Install
 
