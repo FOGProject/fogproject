@@ -19584,15 +19584,30 @@ class Route extends FOGBase
             self::$data = ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
             return;
         }
-        self::$data = ['data' => [], 'companions' => [], 'tag' => '', 'status' => 'unavailable'];
+        self::$data = self::_fosCatalog($url, $role, $channel);
+    }
+
+    /**
+     * Resolve the web response before publishing it to the router.
+     *
+     * @param string $url     FOS GitHub releases endpoint
+     * @param string $role    Kernel or initrd
+     * @param mixed  $channel Web catalog selection
+     *
+     * @return array
+     */
+    private static function _fosCatalog($url, $role, $channel)
+    {
+        // The HTTP client's settings reads also use Route::getData().
+        $catalog = ['data' => [], 'companions' => [], 'tag' => '', 'status' => 'unavailable'];
         if (!in_array($channel, ['release', 'latest', 'all'], true)) {
-            return;
+            return $catalog;
         }
         $tag = '';
         if ($channel === 'release') {
             $tag = \FOG\Util\UpdateInformation::fosReleaseTag(FOG_VERSION);
             if ($tag === '') {
-                return;
+                return $catalog;
             }
             $url .= '/tags/' . rawurlencode($tag);
         } elseif ($channel === 'latest') {
@@ -19612,12 +19627,12 @@ class Route extends FOGBase
             10
         );
         if ($status === 404 && $channel !== 'all') {
-            self::$data['status'] = 'missing';
-            return;
+            $catalog['status'] = 'missing';
+            return $catalog;
         }
         $releases = json_decode((string)($response[0] ?? ''));
         if ($status !== 200) {
-            return;
+            return $catalog;
         }
         if ($channel !== 'all') {
             $releasedTag = $releases->tag_name ?? '';
@@ -19626,16 +19641,17 @@ class Route extends FOGBase
                 || ($tag !== '' && $releasedTag !== $tag)
                 || !is_array($releases->assets ?? null)
             ) {
-                return;
+                return $catalog;
             }
-            self::$data['tag'] = $releasedTag;
+            $catalog['tag'] = $releasedTag;
             $releases = [$releases];
         } elseif (!is_array($releases)) {
-            return;
+            return $catalog;
         }
-        self::$data['data'] = self::kernelOrInitJson($releases, $role, true);
-        self::$data['companions'] = self::kernelOrInitJson($releases, $role === 'kernel' ? 'initrd' : 'kernel', true);
-        self::$data['status'] = self::$data['data'] ? 'ready' : 'empty';
+        $catalog['data'] = self::kernelOrInitJson($releases, $role, true);
+        $catalog['companions'] = self::kernelOrInitJson($releases, $role === 'kernel' ? 'initrd' : 'kernel', true);
+        $catalog['status'] = $catalog['data'] ? 'ready' : 'empty';
+        return $catalog;
     }
     /**
      * Return node's log files.

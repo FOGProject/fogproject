@@ -44,6 +44,8 @@ $fetcher = new class {
     public function process($url, $method = 'GET', $data = null, $json = false, $auth = false, $callback = null, $file = false, $timeout = false)
     {
         $this->requests[] = [$url, $method, $timeout];
+        // The native client's proxy settings lookup consumes the router data.
+        Route::getData();
         [$status, $response] = $this->routes[$url] ?? [0, null];
         if ($callback) {
             $callback($response, $status);
@@ -60,6 +62,7 @@ FogTestHarness::setStatic(Route::class, 'FOGURLRequests', $fetcher);
 
 Route::availablekernels('release');
 $data = json_decode(Route::getData(), true);
+$t->check('client settings reads cannot clear the catalog response', is_array($data) && isset($data['companions']));
 $t->check(
     'Release requests its exact native tag once for both roles',
     $fetcher->requests === [["$base/tags/$releaseTag", 'GET', 10]]
