@@ -93,9 +93,25 @@ $sourceAudit = $pdo->query("SELECT alText FROM auditLog WHERE alText LIKE 'appro
 $t->check('a positive source answer writes one audit row naming the pairing, user, enrollment and host', count($sourceAudit) === 1
     && strpos($sourceAudit[0], 'Server A (remote server 3, token user pair-reader, enrollment ' . $match['aeID'] . ', host source-host)') !== false);
 $pdo->exec('RENAME TABLE auditLog TO auditLogHidden');
-PeerApproval::auditAnswer($match);
+$failedWrite = PeerApproval::answer(11, $query);
 $pdo->exec('RENAME TABLE auditLogHidden TO auditLog');
-$t->check('a failed audit write does not change the source answer', PeerApproval::approved(11, $query));
+$t->check('a failed audit write does not change the source answer', $failedWrite !== null && (int)$failedWrite['hostID'] === 10);
+$auditCount = static function () use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alText LIKE 'approval answered for peer%'")->fetchColumn();
+};
+$beforeNegative = $auditCount();
+$t->check('a refused answer writes no audit row', PeerApproval::answer(11, ['key' => str_repeat('a', 64)] + $query) === null
+    && PeerApproval::answer(12, $query) === null && $auditCount() === $beforeNegative);
+$t->check('a positive answer writes exactly one more audit row', PeerApproval::answer(11, $query) !== null && $auditCount() === $beforeNegative + 1);
+$routeSource = file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php');
+preg_match('/function agentPeerApproval\(\)\s*\{(.*?)\n    \}\n/s', $routeSource, $routeBody);
+$t->check('the route answers through PeerApproval::answer and never audits on its own', isset($routeBody[1])
+    && strpos($routeBody[1], 'PeerApproval::answer(') !== false && strpos($routeBody[1], 'auditAnswer') === false);
+$peerSource = file_get_contents(__DIR__ . '/../packages/web/src/Agent/PeerApproval.php');
+preg_match('/function answer\(.*?\n    \}\n/s', $peerSource, $answerBody);
+$t->check('answer() audits only after the null return', isset($answerBody[0])
+    && strpos($answerBody[0], 'return null;') !== false
+    && strpos($answerBody[0], 'return null;') < strpos($answerBody[0], 'auditAnswer('));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
 TokenScope::bind(1, [PeerApproval::PERMISSION]);
 $pdo->exec('UPDATE apiTokens SET atUserID=1 WHERE atID=11');

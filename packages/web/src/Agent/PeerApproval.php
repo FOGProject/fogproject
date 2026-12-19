@@ -73,6 +73,27 @@ class PeerApproval
     }
 
     /**
+     * The source's answer to a peer: the match, audited, or null.
+     *
+     * Only a positive answer is audited. A failed audit write never turns
+     * a positive answer into a refusal.
+     *
+     * @param int   $tokenID The token authenticated by the API router.
+     * @param array $request The peer query.
+     *
+     * @return array|null The result of lookup(), or null for a refusal.
+     */
+    public static function answer(int $tokenID, array $request): ?array
+    {
+        $match = self::lookup($tokenID, $request);
+        if ($match === null) {
+            return null;
+        }
+        self::auditAnswer($match);
+        return $match;
+    }
+
+    /**
      * Writes one audit row for a positive answer on the source server.
      *
      * A failed write never changes the answer.
