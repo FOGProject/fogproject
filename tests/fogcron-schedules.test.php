@@ -21,6 +21,8 @@
  * on the clock. The TaskScheduler and Route checks read the source, in the
  * manner of tests/group-power-management-is-a-grant.test.php.
  *
+ * FOG_TEST_SERIAL: section A asserts a child php answers within 1s; CPU load from tests running beside it made that take 1.6s in CI.
+ *
  * Usage: php tests/fogcron-schedules.test.php
  * Exit status 0 = pass, 1 = fail.
  *
