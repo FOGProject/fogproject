@@ -639,13 +639,13 @@ class Registration extends FOGBase
          * "Invalid Login" here. This is the same decoder that endpoint uses,
          * so the two cannot answer differently again. Forums topic 18228.
          */
-        $readCred = function ($name) {
-            return filter_input(INPUT_POST, $name)
-                ?? filter_input(INPUT_GET, $name)
-                ?? '';
-        };
-        $username = self::decodeCredential($readCred('username'));
-        $password = self::decodeCredential($readCred('password'));
+        // Full registration rewrites $_POST before it checks the login.
+        $username = self::decodeCredential(
+            filter_input(INPUT_POST, 'username', FILTER_UNSAFE_RAW)
+        );
+        $password = self::decodeCredential(
+            filter_input(INPUT_POST, 'password', FILTER_UNSAFE_RAW)
+        );
         return [
             (false === $username) ? '' : $username,
             (false === $password) ? '' : $password,
