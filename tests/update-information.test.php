@@ -193,8 +193,8 @@ file_put_contents(
     FOG_CACHE_DIR . '/update-information.' . hash('sha256', 'poisoned') . '.json',
     json_encode(['ts' => time(), 'data' => ['Stable' => '']])
 );
-$calls = 0;
+$before = $calls;
 UpdateInformation::cached('poisoned', $load, $good);
-$t->check('a stored value the check refuses is fetched again', $calls === 1);
+$t->check('a stored value the check refuses is fetched again', $calls === $before + 1);
 $clearCache();
 $t->finish();

@@ -19642,12 +19642,11 @@ class Route extends FOGBase
             }
         );
         $status = (int)($fetched['status'] ?? 0);
-        $response = [$fetched['body'] ?? ''];
         if ($status === 404 && $channel !== 'all') {
             $catalog['status'] = 'missing';
             return $catalog;
         }
-        $releases = json_decode((string)($response[0] ?? ''));
+        $releases = json_decode((string)($fetched['body'] ?? ''));
         if ($status !== 200) {
             return $catalog;
         }
