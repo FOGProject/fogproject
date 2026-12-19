@@ -12,6 +12,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require __DIR__ . '/lib/named-schema-db.php';
+require_once __DIR__ . '/lib/portable-create.php';
 
 FogTestHarness::boot('image-engine-schema');
 $pdo = namedDbOpen();
@@ -19,7 +20,7 @@ $t = new FogChecks();
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $fresh = $manifest['tables']['images']['create'];
 $column = ", `imageEngine` varchar(9) NOT NULL DEFAULT 'partclone'";
-$pdo->exec(str_replace($column, '', $fresh));
+$pdo->exec(portableCreate($pdo, str_replace($column, '', $fresh)));
 $pdo->exec(
     "INSERT INTO `images` (`imageName`, `imagePath`, `imageTypeID`, "
     . "`imagePartitionTypeID`, `imageFormat`) "
@@ -46,7 +47,7 @@ $pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageName` = 'legac
 $t->check('WIM definitions can be stored', 'wim' === $pdo->query('SELECT `imageEngine` FROM `images` WHERE `imageID` = 1')->fetchColumn());
 
 $pdo->exec('DROP TABLE `images`');
-$pdo->exec($fresh);
+$pdo->exec(portableCreate($pdo, $fresh));
 $pdo->exec(
     "INSERT INTO `images` (`imageName`, `imagePath`, `imageTypeID`, "
     . "`imagePartitionTypeID`) VALUES ('fresh', 'fresh', 1, 1)"

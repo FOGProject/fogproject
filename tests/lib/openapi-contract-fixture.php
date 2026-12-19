@@ -416,6 +416,11 @@ function cfxOverrides($table)
         return '192.0.2.' . (10 + $k);
     };
     $map = [
+        'images' => [
+            'imageEngine' => static function ($k) {
+                return 'partclone';
+            },
+        ],
         'hosts' => [
             'hostName' => static function ($k) {
                 return 'cfhost' . $k;

@@ -149,8 +149,10 @@ $r = $run('POST', '/fog/api/v1/image', $create + ['imageEngine' => 'wim', 'isEna
 $w = $imageWrite($r);
 $t->check('v1 POST creates WIM metadata', 201 === $r['status'] && 'wim' === ($w[':imageEngine_insert'] ?? null));
 foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
-    $r = $run('POST', $uri, $create + ['imageEngine' => 'other', 'isEnabled' => true]);
-    $t->check("$uri rejects an unknown imaging engine without writing", 400 === $r['status'] && null === $imageWrite($r));
+    foreach (['other', 'imageEng0', 'v1x'] as $engine) {
+        $r = $run('POST', $uri, $create + ['imageEngine' => $engine, 'isEnabled' => true]);
+        $t->check("$uri rejects imaging engine $engine without writing", 400 === $r['status'] && null === $imageWrite($r));
+    }
 }
 $r = $run('PUT', '/fog/api/v1/image/1', ['imageEngine' => 'wim', 'isEnabled' => true]);
 $t->check('an existing Partclone image cannot be relabeled through v1 PUT', 400 === $r['status'] && null === $imageWrite($r));
