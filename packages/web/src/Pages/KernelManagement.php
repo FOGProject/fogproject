@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UpdateInformation;
 
 /**
  * Kernels and Inits.
@@ -882,7 +883,7 @@ class KernelManagement extends FOGPage
      */
     private function _fosChannelSelector()
     {
-        $default = \FOG\Util\UpdateInformation::defaultFosChannel(FOG_VERSION);
+        $default = UpdateInformation::defaultFosChannel(FOG_VERSION);
         $options = ['release' => _('FOS Release'), 'latest' => _('Latest'), 'all' => _('Release history')];
         $messages = [
             'loading' => _('Loading FOS versions…'),
@@ -896,7 +897,7 @@ class KernelManagement extends FOGPage
             . '<select id="fos-update-channel" class="form-select w-auto">';
         foreach ($options as $value => $label) {
             $html .= '<option value="' . $value . '"' . ($default === $value ? ' selected' : '')
-                . '>' . $label . '</option>';
+                . '>' . \Initiator::e($label) . '</option>';
         }
         $html .= '</select><span id="fos-update-status" class="text-body-secondary" role="status"';
         foreach ($messages as $state => $message) {

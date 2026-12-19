@@ -8064,6 +8064,7 @@ abstract class FOGPage extends FOGBase
             ];
         }
         $size = (int)$stat['size'];
+        $notRecorded = _('not recorded in the boot file inventory');
         /**
          * mtime, not ctime. The old panel used ctime and reported every
          * file's "Installed Date" as the date of the last install, because
@@ -8083,7 +8084,7 @@ abstract class FOGPage extends FOGBase
             $tagValue = trim((string)$row->get('releaseTag'));
             $tagReason = '';
             if ('' === $tagValue && $readOnly) {
-                $tagReason = _('not recorded in the boot file inventory');
+                $tagReason = $notRecorded;
             } elseif ('' === $tagValue) {
                 /**
                  * No stored tag, so ask again rather than reporting a
@@ -8139,7 +8140,7 @@ abstract class FOGPage extends FOGBase
                 'checksum' => '',
                 'kernelVersion' => $version,
                 'releaseTag' => '',
-                'tagReason' => _('not recorded in the boot file inventory'),
+                'tagReason' => $notRecorded,
                 'pinned' => (bool)($row ? (int)$row->get('pinned') : 0)
             ];
         }

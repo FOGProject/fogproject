@@ -1,5 +1,7 @@
 (function($) {
-  // Both pages use the same release catalog and download flow.
+  // The role is the only line that differs between fog.kernels.kernel.js and
+  // fog.kernels.initrd.js. Every other line is the same in both files;
+  // tests/kernel-initrd-js-in-sync.test.sh refuses a one-sided change.
   var role = 'kernel';
   var otherRole = role === 'kernel' ? 'initrd' : 'kernel',
     listSub = role === 'kernel' ? 'getKernels' : 'getInitrds',
