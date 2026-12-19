@@ -1,16 +1,26 @@
 (function($) {
-  // FOG Version information gathering.
-  var vers = $('.placehere').attr('vers');
-  $.ajax({
-    url: '../status/mainversion.php',
-    dataType: 'json',
-    success: function(data, textStatus, jqXHR) {
-      $('.placehere').append(data);
-    },
-    error: function(jqXHR, textStatus, errorThrown) {
-      $('.placehere').append(textStatus);
-    }
-  });
+  var updates = $('#fog-update-information');
+  if (updates.length) {
+    $.getJSON('../status/updateinfo.php').done(function(data) {
+      if (!data || !Array.isArray(data.rows)) {
+        updates.find('.fog-update-unavailable').removeClass('d-none');
+        return;
+      }
+      var body = updates.find('tbody');
+      data.rows.forEach(function(row) {
+        $('<tr>')
+          .append($('<th scope="row">').text(row.channel))
+          .append($('<td>').text(row.version))
+          .append($('<td>').text(row.status))
+          .appendTo(body);
+      });
+      updates.find('table').removeClass('d-none');
+    }).fail(function() {
+      updates.find('.fog-update-unavailable').removeClass('d-none');
+    }).always(function() {
+      updates.find('.fog-update-loading').addClass('d-none');
+    });
+  }
 
   /**
    * Escape a value from the node before putting it in the page.

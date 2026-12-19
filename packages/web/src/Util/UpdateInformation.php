@@ -1,0 +1,236 @@
+<?php
+/**
+ * Read-only FOG release information.
+ *
+ * PHP version 7.4+
+ */
+
+namespace FOG\Util;
+
+use FOG\Base\FOGPage;
+use FOG\Net\FOGURLRequests;
+
+class UpdateInformation
+{
+    private const API = 'https://api.github.com/repos/FOGProject/fogproject/';
+    private const RELEASE_FORMAT = '/\A[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:\.[0-9]{1,8})?\z/';
+
+    /**
+     * Resolve the branch versions used by the native update channels.
+     *
+     * @param callable $fetch HTTPS text lookup
+     *
+     * @return array<string, string|null> Empty for unavailable, null for unpublished
+     */
+    public static function channelVersions(callable $fetch): array
+    {
+        // System.php contains the release base, which can omit the actual
+        // Stable build number. The release tag is the native Stable version.
+        $body = $fetch(self::API . 'releases/latest');
+        $release = is_string($body) ? json_decode($body, true) : null;
+        $tag = $release['tag_name'] ?? null;
+        $stable = ($release['target_commitish'] ?? null) === 'stable'
+            && is_string($tag) && preg_match(self::RELEASE_FORMAT, $tag)
+            ? $tag
+            : '';
+        $patches = '';
+        $patchSource = self::branchVersion($fetch, 'dev-branch');
+        if (preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)(?:\.[0-9]+)?\z/', $patchSource, $parts)) {
+            $base = $parts[1];
+            // fog-version.sh counts from the release base if it is an
+            // ancestor. Older or divergent histories count from master.
+            $comparison = self::compareRefs($fetch, $base, 'dev-branch');
+            if ($comparison !== null && $comparison['behind_by'] !== 0) {
+                $comparison = self::compareRefs($fetch, 'master', 'dev-branch');
+            }
+            if ($comparison !== null) {
+                $patches = $base . '.' . $comparison['ahead_by'];
+            }
+        }
+
+        return [
+            'Stable' => $stable,
+            'Patches' => $patches,
+            'Beta' => self::betaVersion($fetch),
+        ];
+    }
+
+    /**
+     * Resolve the newest working branch and count commits as fog-version.sh does.
+     *
+     * @param callable $fetch HTTPS text lookup
+     *
+     * @return string|null Empty for unavailable, null when no beta is published
+     */
+    private static function betaVersion(callable $fetch): ?string
+    {
+        $body = $fetch(self::API . 'git/matching-refs/heads/working-');
+        if (!is_string($body)) {
+            return '';
+        }
+        $refs = json_decode($body);
+        if (!is_array($refs)) {
+            return '';
+        }
+        if ($refs === []) {
+            return null;
+        }
+        $branches = [];
+        foreach ($refs as $ref) {
+            $name = $ref->ref ?? null;
+            if (is_string($name) && preg_match('/\Arefs\/heads\/(working-[0-9A-Za-z._-]+)\z/', $name, $parts)) {
+                $branches[] = $parts[1];
+            }
+        }
+        rsort($branches, SORT_NATURAL);
+        $branch = $branches[0] ?? '';
+        if (!preg_match('/\Aworking-([0-9]+\.[0-9]+)\z/', $branch, $series)) {
+            return '';
+        }
+        $comparison = self::compareRefs($fetch, 'master', $branch);
+        return $comparison === null ? '' : $series[1] . '.0-beta.' . $comparison['ahead_by'];
+    }
+
+    /**
+     * GitHub's ahead count is the number of commits in the native base..head range.
+     *
+     * @param callable $fetch HTTPS text lookup
+     * @param string   $base  Release base or master
+     * @param string   $head  Channel branch
+     *
+     * @return array{ahead_by: int, behind_by: int}|null
+     */
+    private static function compareRefs(callable $fetch, string $base, string $head): ?array
+    {
+        $body = $fetch(self::API . 'compare/' . rawurlencode($base)
+            . '...' . rawurlencode($head) . '?per_page=1');
+        $data = is_string($body) ? json_decode($body, true) : null;
+        $ahead = $data['ahead_by'] ?? null;
+        $behind = $data['behind_by'] ?? null;
+        return is_int($ahead) && is_int($behind) && $ahead >= 0 && $behind >= 0
+            ? ['ahead_by' => $ahead, 'behind_by' => $behind]
+            : null;
+    }
+
+    /**
+     * Read the version from the same upstream source as FOGUpdater.
+     *
+     * @param callable $fetch HTTPS text lookup
+     * @param string   $branch Upstream release branch
+     *
+     * @return string
+     */
+    public static function branchVersion(callable $fetch, string $branch): string
+    {
+        $base = 'https://raw.githubusercontent.com/FOGProject/fogproject/'
+            . rawurlencode($branch) . '/packages/web/';
+        foreach (['src/Base/System.php', 'lib/fog/system.class.php'] as $path) {
+            $source = $fetch($base . $path);
+            if (is_string($source) && preg_match(
+                "/^\\s*define\\('FOG_VERSION',\\s*'([0-9A-Za-z.-]{1,64})'\\);/m",
+                $source,
+                $match
+            )) {
+                return $match[1];
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Compare release versions, treating a missing fourth component as zero.
+     *
+     * @param string $installed Installed version
+     * @param string $available Published version
+     *
+     * @return int|null Negative if an update is available, null if incomparable
+     */
+    public static function compareRelease(string $installed, string $available): ?int
+    {
+        if (!preg_match(self::RELEASE_FORMAT, $installed) || !preg_match(self::RELEASE_FORMAT, $available)) {
+            return null;
+        }
+        $left = array_pad(array_map('intval', explode('.', $installed)), 4, 0);
+        $right = array_pad(array_map('intval', explode('.', $available)), 4, 0);
+        return $left <=> $right;
+    }
+
+    /**
+     * Compare builds in the same version family.
+     *
+     * @param string $installed        Installed version
+     * @param string $installedChannel Installed build channel
+     * @param string $available        Published version
+     * @param string $channel          Published channel
+     *
+     * @return int|null Negative if an update is available, null if incomparable
+     */
+    public static function compareChannel(
+        string $installed,
+        string $installedChannel,
+        string $available,
+        string $channel
+    ): ?int {
+        if ($channel === 'Beta') {
+            $format = '/\A([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)\z/';
+            if ($installedChannel !== 'Beta'
+                || !preg_match($format, $installed, $left)
+                || !preg_match($format, $available, $right)
+            ) {
+                return null;
+            }
+            return self::compareRelease($left[1] . '.' . $left[2], $right[1] . '.' . $right[2]);
+        }
+        if (!in_array($installedChannel, ['Stable', 'Patches'], true)) {
+            return null;
+        }
+        return self::compareRelease($installed, $available);
+    }
+
+    /**
+     * List the local FOS boot files using the native read-only inspection.
+     *
+     * @param string $directory Configured boot file directory
+     *
+     * @return array
+     */
+    public static function installedFos(string $directory): array
+    {
+        $files = $directory !== '' && is_dir($directory) ? @scandir($directory) : false;
+        $rows = [];
+        foreach ($files ?: [] as $name) {
+            $path = $directory . DIRECTORY_SEPARATOR . $name;
+            if (!is_file($path)) {
+                continue;
+            }
+            $info = FOGPage::bootFileInfo($path, true);
+            if (in_array($info['role'], [FOGPage::BOOT_ROLE_KERNEL, FOGPage::BOOT_ROLE_INIT], true)) {
+                $rows[] = $info;
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Fetch public release metadata using FOG's configured outbound HTTP client.
+     *
+     * @param string $url A fixed upstream HTTPS URL
+     *
+     * @return string|null
+     */
+    public static function fetchUpstream(string $url): ?string
+    {
+        $requests = new FOGURLRequests();
+        $requests->get($url, null, [
+            CURLOPT_USERAGENT => 'FOG Update Information',
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_FAILONERROR => true,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ]);
+        $response = $requests->execute()[0] ?? null;
+        return is_string($response) ? $response : null;
+    }
+}
