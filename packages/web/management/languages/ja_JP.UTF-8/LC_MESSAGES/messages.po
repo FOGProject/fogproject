@@ -4176,6 +4176,9 @@ msgstr "%2$d 列に含まれる %1$d 件の参照値 `0` を NULL に変換し�
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr "コピー"
 
@@ -4242,6 +4245,9 @@ msgstr "キャッチオールサイトを作成できませんでした"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -11212,6 +11218,9 @@ msgstr "ここでは許可されていません"
 #, fuzzy
 msgid "Not available"
 msgstr "利用不可"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -20863,6 +20872,10 @@ msgstr "Web サーバー"
 #, fuzzy
 msgid "Web address"
 msgstr "アドレス"
+
+#, fuzzy
+msgid "Web certificate SPKI (SHA-256)"
+msgstr "証明書 SHA-256"
 
 msgid "Web server certificate"
 msgstr "Web サーバー証明書"

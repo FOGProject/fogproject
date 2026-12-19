@@ -220,8 +220,12 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   base + the entry and tests that. So the queue is not a version-bump
   mechanism — the version left git in GH-1510/GH-1513 — it is the thing that
   now catches a pull request whose base moved under it;
-- **ten checks must pass**: the nine `fogproject / …` contexts plus
-  `phpstan`. `regenerate / …` is deliberately *not* required: it is skipped on
+- **nine checks must pass**: the eight `fogproject / …` contexts (tests
+  (PHP 7.4), vendor, schema on mariadb:10.5, schema on mariadb:11.8, schema on
+  mysql:8.0.13, release pins resolve, upgrade rehearsal, upgrade from stable)
+  plus `phpstan`. PHP 8.3, 8.4, 8.5, mysql:8.0 and mysql:9 run nightly in
+  fog-workflows' `fogproject-nightly.yml`, with README badges, and in the
+  stable release gate. `regenerate / …` is deliberately *not* required: it is skipped on
   fork PRs, and requiring it would leave those unmergeable.
   `fogproject / upgrade from stable` was added on 2026-10-28. It builds a real
   1.5 database with 1.5's own updater and upgrades it with the pull request's
