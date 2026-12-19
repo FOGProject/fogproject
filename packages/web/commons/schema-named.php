@@ -55,6 +55,37 @@ use FOG\Db\DatabaseManager;
  * The list is in run order. Add a step at the end. Never reorder, rename or
  * remove one: a database records the ID.
  */
+// Both #3053 steps use the same guard. A recorded original ID skips that
+// step entirely, so the repair also needs its own ID.
+$ensureRegistrationPendingColumn = static function ($db) {
+    $result = $db->query(
+        "SELECT COLUMN_TYPE AS columnType FROM information_schema.COLUMNS "
+        . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hosts' "
+        . "AND COLUMN_NAME = 'hostSbRegistrationPending'"
+    );
+    if (false !== $result->error) {
+        return (string) $db->error;
+    }
+    $columnType = $result->fetch()->get('columnType');
+    $type = is_string($columnType) ? strtolower($columnType) : '';
+    if ($type === 'varchar(85)') {
+        return true;
+    }
+    if ($type === '') {
+        $operation = 'ADD COLUMN';
+    } elseif (in_array($type, ['timestamp', 'tinyint(1)'], true)) {
+        // Old drafts stored only a deadline or a flag. Their converted text
+        // cannot match the new deadline:hash format or authorize a report.
+        $operation = 'MODIFY COLUMN';
+    } else {
+        return _('Unexpected Secure Boot registration pending column type');
+    }
+    $result = $db->query(
+        'ALTER TABLE hosts ' . $operation . ' hostSbRegistrationPending varchar(85) NULL DEFAULT NULL'
+    );
+    return false === $result->error ? true : (string) $db->error;
+};
+
 return [
     'steps' => [
         [
@@ -1841,6 +1872,38 @@ return [
                         return false === $res->error
                             ? true
                             : (string)$db->error;
+                    },
+                ];
+            },
+        ],
+        [
+            'id' => 'gh3053-registration-secure-boot',
+            'run' => function () use ($ensureRegistrationPendingColumn): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    static function () use ($db, $ensureRegistrationPendingColumn) {
+                        return $ensureRegistrationPendingColumn($db);
+                    },
+                    "INSERT IGNORE INTO globalSettings "
+                    . "(settingKey, settingDesc, settingValue, settingCategory) VALUES "
+                    . "('FOG_REGISTRATION_SB_SETUP', "
+                    . "'Enroll Secure Boot during registration in UEFI Setup Mode. "
+                    . "This replaces db, KEK and PK. OEM key entries may be lost. "
+                    . "Keep the BitLocker recovery key available. (Default off)', "
+                    . "'0', 'FOG Boot Settings')",
+                ];
+            },
+        ],
+        [
+            'id' => 'gh3053-registration-pending-type',
+            'requires' => ['gh3053-registration-secure-boot'],
+            'run' => function () use ($ensureRegistrationPendingColumn): array {
+                // @phpstan-ignore outOfClass.self
+                $db = self::$DB;
+                return [
+                    static function () use ($db, $ensureRegistrationPendingColumn) {
+                        return $ensureRegistrationPendingColumn($db);
                     },
                 ];
             },

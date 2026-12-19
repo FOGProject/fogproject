@@ -107,6 +107,7 @@ class HostManagement extends FOGPage
         'trusted',
         'mok',
         'mok-pending',
+        'registration',
         'manual',
     ];
     /**
@@ -2775,12 +2776,9 @@ class HostManagement extends FOGPage
             ),
             // ASSERTED -- editable, and the three below are one record.
             //
-            // Enrollment happens three ways and only two of them can write
-            // this themselves: fog.enrollsb reports the db and MOK paths, and
-            // a technician at the machine with a USB stick reports nothing at
-            // all. Leaving these hand-editable is what makes the third path
-            // recordable; it is also why they carry less authority than the
-            // reported state above, not more.
+            // The enrollment task and registration can write these fields.
+            // A technician can also record a manual enrollment here. Keep
+            // this record separate from the boot observation above.
             self::makeLabel(
                 $labelClass,
                 'sbenrolled',
@@ -2805,7 +2803,7 @@ class HostManagement extends FOGPage
             ) => self::makeInput(
                 'form-control hostsbenrollvia-input',
                 'sbenrollvia',
-                'db, trusted, mok, mok-pending, manual',
+                'db, trusted, mok, mok-pending, registration, manual',
                 'text',
                 'sbenrollvia',
                 $sbEnrollVia,
@@ -3259,7 +3257,7 @@ class HostManagement extends FOGPage
             throw new \Exception(
                 _(
                     'Enrolled Via must be one of: db, trusted, mok, '
-                    . 'mok-pending, manual'
+                    . 'mok-pending, registration, manual'
                 )
             );
         }
