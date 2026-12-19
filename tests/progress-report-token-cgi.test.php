@@ -114,7 +114,7 @@ if ('cli' !== PHP_SAPI) {
  * @param array $case the fake database: type, reportHash
  * @param array $post the posted fields; a null value is not sent
  *
- * @return array the tables written, in order, or null when the child failed
+ * @return array|null the tables written, in order, or null when the child failed
  */
 function prtRun(array $case, array $post)
 {
