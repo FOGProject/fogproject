@@ -24,9 +24,11 @@ register_shutdown_function(static function () use ($scratch) {
 });
 
 require __DIR__ . '/lib/edit-field-db.php';
+require __DIR__ . '/lib/agent-peer-approval-clock.php';
 
 use FOG\Agent\Enrollment;
 use FOG\Agent\PeerApproval;
+use FOG\Agent\PeerApprovalTestClock;
 use FOG\Agent\Seat;
 use FOG\Auth\TokenScope;
 use FOG\Db\SchemaReconciler;
@@ -181,6 +183,8 @@ $t->check('each queried pairing gets a separate nonce', $nonceA !== null && $non
 $pdo->exec('UPDATE remoteServers SET rsPeerApprovalPull=0 WHERE rsID=4');
 $t->check('disabling the selected pair invalidates its evidence before issuance', !PeerApproval::stillEnabled($selected));
 $pdo->exec('UPDATE remoteServers SET rsPeerApprovalPull=1 WHERE rsID=4');
+PeerApprovalTestClock::$now += PeerApproval::TIMEOUT * 1000000000 + 1;
+$t->check('expired evidence cannot be used even while its pairing is enabled', !PeerApproval::stillEnabled($selected));
 $sourceC = 'unapproved';
 $t->check('no reachable positive source preserves the pending path', PeerApproval::request($fingerprint, 'linux') === null);
 $sourceC = 'approved';
@@ -193,6 +197,14 @@ file_put_contents($scratch . '/sudo', "#!/bin/sh\n"
     . 'openssl x509 -req -in "$s.csr" -signkey "$root/signing.key" -out "$s.pem" -days 1 2>/dev/null' . "\n");
 chmod($scratch . '/sudo', 0700);
 putenv('PATH=' . $scratch . ':' . getenv('PATH'));
+PeerApprovalTestClock::$signingTime = PeerApproval::TIMEOUT * 1000000000 + 1;
+$expired = Enrollment::handle($request, '192.0.2.20');
+PeerApprovalTestClock::$signingTime = 0;
+$t->check('approval that expires during signing stays pending', $expired[0] === 202);
+$t->check('expired issuance leaves no seat or successful peer audit', (int)$pdo->query(
+    "SELECT (SELECT COUNT(*) FROM hostAgents WHERE haHostID=20)"
+    . " + (SELECT COUNT(*) FROM auditLog WHERE alText LIKE 'issued via peer%')"
+)->fetchColumn() === 0);
 $parallel = null;
 $transport->mode = 'overlap';
 $fetch = ImagePull::$fetcher;
@@ -204,12 +216,18 @@ ImagePull::$fetcher = static function ($url, $options, $receive) use (&$parallel
     return $fetch($url, $options, $receive);
 };
 $issue = Enrollment::handle($request, '192.0.2.20');
-$t->check('valid online evidence issues a local certificate', $parallel[0] === 200 && !empty($parallel[1]['certificate_pem']));
+$t->check('valid online evidence issues a local certificate', ($parallel[0] ?? null) === 200 && !empty($parallel[1]['certificate_pem']));
 $t->check('a request already awaiting peer evidence cannot issue a second certificate', $issue[0] === 202);
-$t->check('successful issuance creates exactly one seat', (int)$pdo->query('SELECT COUNT(*) FROM hostAgents WHERE haHostID=20')->fetchColumn() === 1);
+$hasSeat = $t->check('successful issuance creates exactly one seat', (int)$pdo->query(
+    'SELECT COUNT(*) FROM hostAgents WHERE haHostID=20'
+)->fetchColumn() === 1);
 $audit = $pdo->query("SELECT alText FROM auditLog WHERE alText LIKE 'issued via peer%'")->fetchAll(\PDO::FETCH_COLUMN);
 $t->check('the successful decision audits only the source that returned the evidence', count($audit) === 1 && strpos($audit[0], 'Server C (remote server 4, enrollment ') !== false);
 $t->check('a repeated request preserves the existing seat without a second approval', Enrollment::handle($request, '192.0.2.20')[0] === 202 && (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alText LIKE 'issued via peer%'")->fetchColumn() === 1);
+if (!$hasSeat) {
+    // The following revocation needs a seat. Report the failed prerequisite.
+    $t->finish();
+}
 Seat::remove(20, 'linux', 'tester');
 $before = $calls;
 $t->check('local seat removal takes precedence', Enrollment::handle($request, '192.0.2.20')[0] === 202 && $calls === $before);
