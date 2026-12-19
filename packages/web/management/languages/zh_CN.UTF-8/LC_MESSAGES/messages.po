@@ -4438,6 +4438,9 @@ msgstr ""
 msgid "Copied"
 msgstr ""
 
+msgid "Copied."
+msgstr ""
+
 msgid "Copy"
 msgstr ""
 
@@ -4504,6 +4507,9 @@ msgstr "无法创建管理单元工作"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
 #, fuzzy
@@ -12139,6 +12145,9 @@ msgstr "这里不允许"
 #, fuzzy
 msgid "Not available"
 msgstr "不可用"
+
+msgid "Not available: could not read the certificate from the configured HTTPS address."
+msgstr ""
 
 msgid "Not available: the web server does not serve HTTPS on this address"
 msgstr ""
@@ -22358,6 +22367,9 @@ msgstr "网络服务器"
 #, fuzzy
 msgid "Web address"
 msgstr "IP地址"
+
+msgid "Web certificate SPKI (SHA-256)"
+msgstr ""
 
 msgid "Web server certificate"
 msgstr ""
