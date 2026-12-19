@@ -453,7 +453,7 @@ class FOGSSH
         $relative = trim($imagePath, '/');
         $display = rtrim($root, '/') . '/' . $relative;
         $unverified = sprintf(_('Unable to verify the capture destination: %s'), $display);
-        if ('' === $relative || !str_starts_with($root, '/')
+        if ('' === $relative || 0 !== strpos($root, '/')
             || \FOG\Util\SyncPathRules::hasDotFolder($relative)
             || \FOG\Util\SyncPathRules::hasControlChar($relative)
         ) {
@@ -461,7 +461,7 @@ class FOGSSH
         }
 
         $resolvedRoot = @$this->sftp_realpath($root);
-        if (false === $resolvedRoot || !str_starts_with($resolvedRoot, '/')) {
+        if (false === $resolvedRoot || 0 !== strpos($resolvedRoot, '/')) {
             throw new \Exception($unverified);
         }
         $base = rtrim($resolvedRoot, '/');
@@ -540,15 +540,15 @@ class FOGSSH
             // without treating the filesystem device number as a mount ID.
             $fields = explode(' ', $record);
             if (count($fields) < 10 || !ctype_digit($fields[0])
-                || !str_starts_with($fields[4], '/') || !in_array('-', $fields, true)
+                || 0 !== strpos($fields[4], '/') || !in_array('-', $fields, true)
             ) {
                 throw new \Exception($unverified);
             }
             $mount = strtr($fields[4], ['\040' => ' ', '\011' => "\t", '\012' => "\n", '\134' => '\\']);
             $hasRoot = $hasRoot || '/' === $mount;
-            if (str_starts_with($mount, $base . '/')
-                && ($mount === $dest || str_starts_with($dest, $mount . '/')
-                    || str_starts_with($mount, $dest . '/'))
+            if (0 === strpos($mount, $base . '/')
+                && ($mount === $dest || 0 === strpos($dest, $mount . '/')
+                    || 0 === strpos($mount, $dest . '/'))
             ) {
                 throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
             }
