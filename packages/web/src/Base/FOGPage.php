@@ -3841,11 +3841,12 @@ abstract class FOGPage extends FOGBase
             if (!rename($partial, $path)) {
                 throw new \Exception(_('Unable to stage the completed download.'));
             }
+            $partial = null;
         } finally {
             if (is_resource($file)) {
                 fclose($file);
             }
-            if (is_file($partial)) {
+            if ($partial !== null && is_file($partial)) {
                 unlink($partial);
             }
         }
@@ -8913,7 +8914,7 @@ abstract class FOGPage extends FOGBase
     public function getKernels()
     {
         header('Content-type: application/json');
-        Route::availablekernels();
+        Route::availablekernels(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }
@@ -8925,7 +8926,7 @@ abstract class FOGPage extends FOGBase
     public function getInitrds()
     {
         header('Content-type: application/json');
-        Route::availableinitrds();
+        Route::availableinitrds(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }

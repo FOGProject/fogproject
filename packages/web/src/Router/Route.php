@@ -19401,18 +19401,30 @@ class Route extends FOGBase
     }
     /**
      * Presents the kernel or initrd listing from github
-     * @param array $data The data from github to parse.
-     * @param string $type The type of data to parse, either kernel or initrd
+     * @param array  $data   The releases from GitHub
+     * @param string $type   Kernel or initrd
+     * @param bool   $pinned Require a download URL bound to its FOS release tag
      *
      * @return array The parsed data to present in the frontend
      */
-    public static function kernelOrInitJson($data, $type)
+    public static function kernelOrInitJson($data, $type, $pinned = false)
     {
         if ($type != 'kernel' && $type != 'initrd') {
             return [];
         }
+        $architectures = $type === 'kernel'
+            ? ['arm_Image' => 'arm64', 'bzImage' => '64', 'bzImage32' => '32']
+            : ['arm_init.cpio.gz' => 'arm64', 'init.xz' => '64', 'init_32.xz' => '32'];
         $jsonData = [];
-        foreach ($data as &$release) {
+        foreach ((array)$data as $release) {
+            if (!is_object($release)
+                || !is_string($release->body ?? null)
+                || !is_string($release->tag_name ?? null)
+                || !is_string($release->name ?? null)
+                || !is_array($release->assets ?? null)
+            ) {
+                continue;
+            }
             if ($type == 'kernel') {
                 $patt = '/Linux kernel (.*)?/';
             } elseif ($type == 'initrd') {
@@ -19424,159 +19436,206 @@ class Route extends FOGBase
                 $release_version,
                 PREG_OFFSET_CAPTURE
             );
-            if (!$found_match) {
+            if (!$found_match || !isset($release_version[1][0])) {
                 continue;
             }
             $rel_ver = $release->tag_name;
-            foreach ($release->assets as &$asset) {
-                if ($type == 'kernel' && !in_array($asset->name, ['arm_Image', 'bzImage', 'bzImage32'])) {
+            foreach ($release->assets as $asset) {
+                if (!is_object($asset) || !is_string($asset->name ?? null)
+                    || !is_string($asset->browser_download_url ?? null)
+                ) {
                     continue;
                 }
-                if ($type == 'initrd' && !in_array($asset->name, ['arm_init.cpio.gz', 'init.xz', 'init_32.xz'])) {
+                $arch_short = $architectures[$asset->name] ?? null;
+                if ($arch_short === null) {
+                    continue;
+                }
+                if ($pinned && (!preg_match('/\A[0-9A-Za-z._-]{1,64}\z/', $rel_ver)
+                    || $asset->browser_download_url !== 'https://github.com/FOGProject/fos/releases/download/'
+                        . $rel_ver . '/' . $asset->name)
+                ) {
                     continue;
                 }
                 $k_i_ver = $release_version[1][0];
-                $arch_short = '';
-                $arch = '';
-                switch ($asset->name) {
-                    case 'arm_Image':
-                    case 'arm_init.cpio.gz':
-                        $arch_short = 'arm64';
-                        $arch = _('ARM 64 Bit');
+                $arch = [
+                    'arm64' => _('ARM 64 Bit'),
+                    '64' => _('Intel 64 Bit'),
+                    '32' => _('Intel 32 Bit'),
+                ][$arch_short];
+                $download_url = base64_encode($asset->browser_download_url);
+                // Lowercased before matching. The feed carries a release
+                // named "EXPERIMENTAL test kernels for issue #108 (do not
+                // use in production)", and a case-sensitive 'Exp' test
+                // drops it into default -- so the one build that says in
+                // its own title not to use it is the one whose Type column
+                // comes out blank.
+                switch (strtolower(substr($release->name, 0, 3))) {
+                    case 'fog':
+                        $_fogParts = explode(' ', $release->name);
+                        $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
                         break;
-                    case 'bzImage':
-                    case 'init.xz':
-                        $arch_short = '64';
-                        $arch = _('Intel 64 Bit');
+                    case 'lat':
+                        $k_hint = ' (devel)';
                         break;
-                    case 'bzImage32':
-                    case 'init_32.xz':
-                        $arch_short = '32';
-                        $arch = _('Intel 32 Bit');
+                    case 'exp':
+                        $k_hint = ' (experimental)';
                         break;
-                }
-                if ($arch_short) {
-                    $download_url = base64_encode($asset->browser_download_url);
-                    // Lowercased before matching. The feed carries a release
-                    // named "EXPERIMENTAL test kernels for issue #108 (do not
-                    // use in production)", and a case-sensitive 'Exp' test
-                    // drops it into default -- so the one build that says in
-                    // its own title not to use it is the one whose Type column
-                    // comes out blank.
-                    switch (strtolower(substr($release->name, 0, 3))) {
-                        case 'fog':
-                            $_fogParts = explode(' ', $release->name);
-                            $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
-                            break;
-                        case 'lat':
-                            $k_hint = ' (devel)';
-                            break;
-                        case 'exp':
-                            $k_hint = ' (experimental)';
-                            break;
-                        default:
-                            $k_hint = '';
-                            break;
+                    default:
+                        $k_hint = '';
+                        break;
 
-                    }
-                    $id = ucfirst($type)
-                        . '_'
-                        . str_replace(
-                            '.',
-                            '_',
-                            $k_i_ver
-                        )
-                        . '_'
-                        . $arch_short;
-                    // `date` is display text ("December 3, 2026") and sorts
-                    // alphabetically. `created` is the same instant as a Unix
-                    // timestamp, so the grid can sort by it chronologically.
-                    $created = (int)strtotime((string)$asset->created_at);
-                    $date = date('F j, Y', $created);
-                    $version = $k_i_ver;
-                    // $k_hint carries a leading space and parentheses from its
-                    // old use as an inline label appended to a title; in a
-                    // column of its own that is just noise.
-                    $k_i_type = trim($k_hint, ' ()');
-                    if ($k_i_type === '') {
-                        // The default arm of the switch above means "prefix not
-                        // recognized", which is an unknown, not a promise of
-                        // stability -- so show the release's own name rather
-                        // than an empty cell. It filters and sorts usefully too.
-                        $k_i_type = $release->name;
-                    }
-                    // Escaped because this is text straight out of the GitHub
-                    // feed and DataTables renders cell data as HTML.
-                    $k_i_type = \Initiator::e($k_i_type);
-                    if ($k_hint === ' (experimental)') {
-                        // The badge replaces the plain text rather than sitting
-                        // next to it -- appending one leaves the cell reading
-                        // "experimental experimental". Plain type text is easy
-                        // to skim past on a page whose whole purpose is picking
-                        // the build every client will boot from.
-                        $k_i_type = '<span class="badge text-bg-warning">'
-                            . $k_i_type
-                            . '</span>';
-                    }
-                    $download = "../management/index.php?node=kernels&sub=$type"
-                        . "&file=$download_url&arch=$arch_short";
-                    $jsonData[] = [
-                        'id' => $id,
-                        'date' => $date,
-                        'created' => $created,
-                        'version' => $version,
-                        'type' => $k_i_type,
-                        'arch' => $arch,
-                        'download' => $download,
-                        'tag_name' => $rel_ver
-                    ];
                 }
+                $id = ucfirst($type)
+                    . '_'
+                    . str_replace(
+                        '.',
+                        '_',
+                        $k_i_ver
+                    )
+                    . '_'
+                    . $arch_short;
+                // `date` is display text ("December 3, 2026") and sorts
+                // alphabetically. `created` is the same instant as a Unix
+                // timestamp, so the grid can sort by it chronologically.
+                $created = (int)strtotime((string)($asset->created_at ?? ''));
+                $date = date('F j, Y', $created);
+                $version = $k_i_ver;
+                // $k_hint carries a leading space and parentheses from its
+                // old use as an inline label appended to a title; in a
+                // column of its own that is just noise.
+                $k_i_type = trim($k_hint, ' ()');
+                if ($k_i_type === '') {
+                    // The default arm of the switch above means "prefix not
+                    // recognized", which is an unknown, not a promise of
+                    // stability -- so show the release's own name rather
+                    // than an empty cell. It filters and sorts usefully too.
+                    $k_i_type = $release->name;
+                }
+                // Escaped because this is text straight out of the GitHub
+                // feed and DataTables renders cell data as HTML.
+                $k_i_type = \Initiator::e($k_i_type);
+                if ($k_hint === ' (experimental)') {
+                    // The badge replaces the plain text rather than sitting
+                    // next to it -- appending one leaves the cell reading
+                    // "experimental experimental". Plain type text is easy
+                    // to skim past on a page whose whole purpose is picking
+                    // the build every client will boot from.
+                    $k_i_type = '<span class="badge text-bg-warning">'
+                        . $k_i_type
+                        . '</span>';
+                }
+                $download = "../management/index.php?node=kernels&sub=$type"
+                    . '&file=' . ($pinned ? rawurlencode($download_url) : $download_url)
+                    . "&arch=$arch_short";
+                $jsonData[] = [
+                    'id' => $id,
+                    'date' => $date,
+                    'created' => $created,
+                    'version' => $version,
+                    'type' => $k_i_type,
+                    'arch' => $arch,
+                    'download' => $download,
+                    'tag_name' => $rel_ver
+                ];
             }
         }
 
         return $jsonData;
     }
     /**
-     * Presents the kernel listing from fogproject.org
+     * Presents the kernel listing from the FOS releases.
+     *
+     * @param mixed $channel Optional web catalog selection
      *
      * @return void
      */
-    public static function availablekernels()
+    public static function availablekernels($channel = null)
     {
-        $assetsInfo = self::$FOGURLRequests->process(
-            //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
-        );
-
-        // Wrapped in `data`, like every list route already is. See
-        // OpenAPI::_rawArrayResponse().
-        self::$data = [
-            'data' => self::kernelOrInitJson(
-                json_decode($assetsInfo[0]),
-                'kernel'
-            )
-        ];
+        self::_availableFosFiles('kernel', $channel);
     }
     /**
-     * Presents the Initrd listing from github
+     * Presents the initrd listing from the FOS releases.
+     *
+     * @param mixed $channel Optional web catalog selection
      *
      * @return void
      */
-    public static function availableinitrds()
+    public static function availableinitrds($channel = null)
     {
-        $assetsInfo = self::$FOGURLRequests->process(
-            //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
-        );
+        self::_availableFosFiles('initrd', $channel);
+    }
 
-        // Wrapped in `data`, like every list route already is. See
-        // OpenAPI::_rawArrayResponse().
-        self::$data = [
-            'data' => self::kernelOrInitJson(
-                json_decode($assetsInfo[0]),
-                'initrd'
-            )
-        ];
+    /**
+     * Load both sides of the web catalog from the same upstream response.
+     *
+     * REST routes keep their historical list shape. The existing management
+     * subs opt into a channel and receive its status and both file roles.
+     *
+     * @param string $role    Kernel or initrd
+     * @param mixed  $channel Web catalog selection, or null for the REST list
+     *
+     * @return void
+     */
+    private static function _availableFosFiles($role, $channel)
+    {
+        $url = 'https://api.github.com/repos/FOGProject/fos/releases';
+        if ($channel === null) {
+            $response = self::$FOGURLRequests->process($url);
+            self::$data = ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
+            return;
+        }
+        self::$data = ['data' => [], 'companions' => [], 'tag' => '', 'status' => 'unavailable'];
+        if (!in_array($channel, ['release', 'latest', 'all'], true)) {
+            return;
+        }
+        $tag = '';
+        if ($channel === 'release') {
+            $tag = \FOG\Util\UpdateInformation::fosReleaseTag(FOG_VERSION);
+            if ($tag === '') {
+                return;
+            }
+            $url .= '/tags/' . rawurlencode($tag);
+        } elseif ($channel === 'latest') {
+            $url .= '/latest';
+        }
+        $status = 0;
+        $response = self::$FOGURLRequests->process(
+            $url,
+            'GET',
+            null,
+            false,
+            false,
+            function ($output, $info) use (&$status) {
+                $status = (int)$info;
+            },
+            false,
+            10
+        );
+        if ($status === 404 && $channel !== 'all') {
+            self::$data['status'] = 'missing';
+            return;
+        }
+        $releases = json_decode((string)($response[0] ?? ''));
+        if ($status !== 200) {
+            return;
+        }
+        if ($channel !== 'all') {
+            $releasedTag = $releases->tag_name ?? '';
+            if (!is_string($releasedTag)
+                || !preg_match('/\A[0-9A-Za-z._-]{1,64}\z/', $releasedTag)
+                || ($tag !== '' && $releasedTag !== $tag)
+                || !is_array($releases->assets ?? null)
+            ) {
+                return;
+            }
+            self::$data['tag'] = $releasedTag;
+            $releases = [$releases];
+        } elseif (!is_array($releases)) {
+            return;
+        }
+        self::$data['data'] = self::kernelOrInitJson($releases, $role, true);
+        self::$data['companions'] = self::kernelOrInitJson($releases, $role === 'kernel' ? 'initrd' : 'kernel', true);
+        self::$data['status'] = self::$data['data'] ? 'ready' : 'empty';
     }
     /**
      * Return node's log files.

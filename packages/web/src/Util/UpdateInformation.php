@@ -125,16 +125,56 @@ class UpdateInformation
         $base = 'https://raw.githubusercontent.com/FOGProject/fogproject/'
             . rawurlencode($branch) . '/packages/web/';
         foreach (['src/Base/System.php', 'lib/fog/system.class.php'] as $path) {
-            $source = $fetch($base . $path);
-            if (is_string($source) && preg_match(
-                "/^\\s*define\\('FOG_VERSION',\\s*'([0-9A-Za-z.-]{1,64})'\\);/m",
-                $source,
-                $match
-            )) {
-                return $match[1];
+            $version = self::_declaredVersion($fetch($base . $path));
+            if ($version !== '') {
+                return $version;
             }
         }
         return '';
+    }
+
+    /**
+     * Read the tracked release constant in the same form as the installer.
+     *
+     * @param mixed $source System.php source, or a failed read
+     *
+     * @return string
+     */
+    private static function _declaredVersion($source): string
+    {
+        return is_string($source) && preg_match(
+            "/^\\s*define\\('FOG_VERSION',\\s*'([0-9A-Za-z.-]{1,64})'\\);/m",
+            $source,
+            $match
+        ) ? $match[1] : '';
+    }
+
+    /**
+     * The same version convention as downloadfiles() in the installer.
+     *
+     * @param string $version Installed FOG version
+     *
+     * @return string
+     */
+    public static function defaultFosChannel(string $version): string
+    {
+        return preg_match('/\A[0-9]\.[0-9]\.[0-9]+\z/', $version) ? 'release' : 'latest';
+    }
+
+    /**
+     * Resolve the exact FOS tag for the web Release selection.
+     *
+     * @param string $version Installed FOG version
+     *
+     * @return string The matching release, or the shipped release base on a development build
+     */
+    public static function fosReleaseTag(string $version): string
+    {
+        if (self::defaultFosChannel($version) === 'release') {
+            return $version;
+        }
+        $base = self::_declaredVersion(@file_get_contents(dirname(__DIR__) . '/Base/System.php'));
+        return self::defaultFosChannel($base) === 'release' ? $base : '';
     }
 
     /**
