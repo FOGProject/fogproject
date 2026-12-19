@@ -92,12 +92,12 @@ class MachineIdentity extends FOGBase
         }
         $filter = SmbiosIdentity::usable($ids);
         $rows = empty($filter) ? [] : (array)Route::getList('inventory', $filter, 'OR');
-        // A host found only through moved memory modules is no candidate,
-        // so it must not make the answer ambiguous (#2329).
+        // A host found only through the memory fingerprint is no candidate,
+        // so it must not make the answer ambiguous (#2329, #1902).
         $rows = array_values(array_filter(
             $rows,
             function ($row) use ($filter) {
-                return !SmbiosIdentity::onlyMovedModules($filter, $row);
+                return !SmbiosIdentity::onlyMemory($filter, $row);
             }
         ));
         $smbios = SmbiosIdentity::pick($filter, $rows);
