@@ -4443,7 +4443,7 @@ class FOGConfigurationPage extends FOGPage
      *
      * @return void
      */
-    public function serverIdentity()
+    public function serverIdentityJson()
     {
         $id = FOGPage::serverIdentity();
         $this->jsonSend(

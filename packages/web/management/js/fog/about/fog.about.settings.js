@@ -157,7 +157,7 @@
     if (name !== 'FOG_SERVER_LABEL' && name !== 'FOG_SERVER_COLOR') {
       return;
     }
-    $.get(base + '&sub=serverIdentity', applyServerIdentity, 'json');
+    $.get(base + '&sub=serverIdentityJson', applyServerIdentity, 'json');
   }
 
   // Settings whose row carries the .settings-refresh-note icon only take

@@ -17,9 +17,9 @@ $check = function ($name, $ok) use (&$fails) {
         $fails[] = $name;
     }
 };
-$check('page serves identity', (bool)preg_match('/function serverIdentity\(\).*?FOGPage::serverIdentity\(\).*?textColor/s', $page));
+$check('page serves identity', (bool)preg_match('/function serverIdentityJson\(\).*?FOGPage::serverIdentity\(\).*?textColor/s', $page));
 $check('shell carries data-label', strpos($shell, 'fog-server-identity" data-label=') !== false);
-$check('js fetches identity', strpos($js, "'&sub=serverIdentity'") !== false);
+$check('js fetches identity', strpos($js, "'&sub=serverIdentityJson'") !== false);
 $check('js handles label and color', strpos($js, 'FOG_SERVER_LABEL') !== false && strpos($js, 'FOG_SERVER_COLOR') !== false);
 $check('js updates stripe', strpos($js, "border-top") !== false);
 $check('js updates title', strpos($js, 'document.title =') !== false);
