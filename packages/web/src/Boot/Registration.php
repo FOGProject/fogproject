@@ -755,8 +755,7 @@ class Registration extends FOGBase
         Host $Host,
         $username,
         $taskName = 'AutoRegTask'
-    )
-    {
+    ) {
         if (!$Host->get('token')) {
             $Host->getManager()->update(
                 ['id' => $Host->get('id')],
