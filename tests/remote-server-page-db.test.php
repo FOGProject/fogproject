@@ -245,6 +245,7 @@ $t->check(
 
 $expected = [
     '' => 'remoteserver.view', 'list' => 'remoteserver.view', 'getremoteserverlist' => 'remoteserver.view',
+    'getversioninformation' => 'remoteserver.view',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
@@ -324,7 +325,7 @@ $t->check(
     // replicationtoken (#3043): the route needs the page's own permission
     // (remoteserver.view); its handler then also needs user.create and the
     // three permissions of the role, which this user does not hold.
-    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list', 'replicationtoken', 'testserver'] === $reach
+    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'getversioninformation', 'list', 'replicationtoken', 'testserver'] === $reach
 );
 $t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
 
@@ -466,6 +467,78 @@ $s = $server();
 $t->check('edit: a new name saves and keeps the pin and the token', 202 === $status && 'source one' === $s['rsName'] && RSP_PIN_A === $s['rsPin'] && $cipher === $s['rsTokenCipher']);
 list($status) = $call('editserverPost', ['id' => 1, 'groupid' => 2]);
 $t->check('edit: a group with no local master is refused', 409 === $status && 1 === (int)$server()['rsStorageGroupID']);
+
+// Exercise the real read handler and the existing paired transport without
+// contacting a server. The stored pairing must be byte-for-byte unchanged.
+$oldFetcher = ImagePull::$fetcher;
+$peerRequests = [];
+$peerStatus = 200;
+$peerErrno = 0;
+$peerBody = '{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":"2026.02","release":"1.9"}]}';
+ImagePull::$fetcher = static function ($url, $options, $receive) use (&$peerRequests, &$peerStatus, &$peerErrno, &$peerBody) {
+    $peerRequests[] = [$url, $options];
+    $receive($peerBody, $peerStatus);
+    return ['status' => $peerStatus, 'errno' => $peerErrno, 'error' => '', 'headers' => []];
+};
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$beforeVersions = $server();
+list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+$peerOptions = $peerRequests[0][1] ?? [];
+$t->check(
+    'versions: one bounded pinned GET with the saved pairing token',
+    count($peerRequests) === 1 && $peerRequests[0][0] === RSP_URL . '/api/v1/imagetransfer/versions'
+    && $peerOptions[CURLOPT_TIMEOUT] === 5 && $peerOptions[CURLOPT_FOLLOWLOCATION] === false
+    && $peerOptions[CURLOPT_PINNEDPUBLICKEY] === 'sha256//' . RSP_PIN_A
+    && in_array('Authorization: Bearer ' . RPF_API_TOKEN, $peerOptions[CURLOPT_HTTPHEADER], true)
+    && !isset($peerOptions[CURLOPT_CUSTOMREQUEST])
+);
+$t->check(
+    'versions: returns the paired build, FOS files and a live timestamp without changing the pairing',
+    $status === 200 && ($versionReply['versions']['version'] ?? '') === '1.9.0-beta.4'
+    && ($versionReply['versions']['files'][0]['version'] ?? '') === '2026.02'
+    && !empty($versionReply['checkedAt']) && $server() === $beforeVersions
+    && strpos((string)json_encode($versionReply), RPF_API_TOKEN) === false
+);
+foreach ([
+    [0, 0, 'Server unreachable'],
+    [0, CURLE_OPERATION_TIMEDOUT, 'Server request timed out'],
+    [0, \FOG\Service\RemotePull::CURLE_PIN, 'Server key does not match the confirmed pin'],
+    [401, 0, 'Server rejected the pairing token or its permission'],
+    [403, 0, 'Server rejected the pairing token or its permission'],
+    [404, 0, 'Server API does not provide version information'],
+    [503, 0, 'Server returned an unsuccessful version response'],
+    [200, 0, 'Server returned invalid version information'],
+] as [$peerStatus, $peerErrno, $expectedStatus]) {
+    $peerBody = '{"version":42}';
+    list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+    $t->check(
+        'versions: ' . $expectedStatus . ' (' . $peerStatus . ')',
+        $status === 200 && $versionReply === ['status' => $expectedStatus] && $server() === $beforeVersions
+    );
+}
+$requestCount = count($peerRequests);
+$pdo->exec('UPDATE remoteServers SET rsEnabled=0 WHERE rsID=1');
+list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+$t->check(
+    'versions: disabled pairing is not contacted',
+    $status === 200 && $versionReply === ['status' => 'Pairing disabled'] && count($peerRequests) === $requestCount
+);
+$pdo->exec('UPDATE remoteServers SET rsEnabled=1 WHERE rsID=1');
+$pdo->exec('UPDATE remoteServers SET rsTokenCipher=NULL WHERE rsID=1');
+list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+$t->check(
+    'versions: pairing without a token is not contacted',
+    $status === 200 && $versionReply === ['status' => 'Pairing is missing a confirmed pin or a usable token']
+    && count($peerRequests) === $requestCount
+);
+$pdo->prepare('UPDATE remoteServers SET rsTokenCipher=? WHERE rsID=1')->execute([$cipher]);
+list($status) = $call('getVersionInformation', [], ['id' => 'invalid']);
+$t->check('versions: rejects an invalid identifier', $status === 400 && count($peerRequests) === $requestCount);
+$_SERVER['REQUEST_METHOD'] = 'POST';
+list($status) = $call('getVersionInformation', [], ['id' => 1]);
+$t->check('versions: rejects POST before contacting a source', $status === 405 && count($peerRequests) === $requestCount);
+unset($_SERVER['REQUEST_METHOD']);
+ImagePull::$fetcher = $oldFetcher;
 
 $seen->reset();
 list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);

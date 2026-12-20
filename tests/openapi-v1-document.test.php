@@ -12,7 +12,7 @@
  *  - On v1 a create answers 201 with a Location header. Unversioned
  *    answers 200.
  *  - The request body and the filter parameter say a datetime needs a zone.
- *  - Both documents list the same paths.
+ *  - Both documents list the same shared paths and preserve their version-only paths.
  *  - The request decides: Problem::$strict selects the v1 document.
  *
  * The unversioned document is also proved unchanged against the tree before
@@ -213,12 +213,10 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
-// and the unversioned prefix answers 404, so only the v1 document lists them.
-// The peer approval lookup is also v1-only.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/agent-peer-approval'];
+// The image transfer and paired version paths are v1-only, as is peer approval.
+$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/agent-peer-approval'];
 $t->check(
-    'both documents list the same paths',
+    'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
         === array_values(array_diff(array_keys($old['paths']), $agentOnly))
 );
@@ -226,6 +224,12 @@ $t->check('the v1 document lists /oauth/token and the unversioned one does not',
 $t->check(
     'the peer approval operation is documented only in v1',
     isset($v1['paths']['/agent-peer-approval']['post']) && !isset($old['paths']['/agent-peer-approval'])
+);
+$t->check(
+    'peer versions are documented as a read-only v1 operation with the pairing permission',
+    array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
+    && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
+    && !isset($old['paths']['/imagetransfer/versions'])
 );
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
