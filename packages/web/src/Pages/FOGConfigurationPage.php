@@ -2422,6 +2422,7 @@ class FOGConfigurationPage extends FOGPage
     {
         $checkbox = [
             'FOG_REGISTRATION_ENABLED' => true,
+            'FOG_REGISTRATION_SB_SETUP' => true,
             'FOG_PXE_MENU_HIDDEN' => true,
             'FOG_QUICKREG_AUTOPOP' => true,
             'FOG_CLIENT_AUTOUPDATE' => true,

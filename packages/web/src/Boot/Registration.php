@@ -49,6 +49,11 @@ class Registration extends FOGBase
      * @var array
      */
     protected $MACs = [];
+
+    // Inventory, enrollment and a retry normally finish in one boot.
+    private const SB_REGISTRATION_MINUTES = 15;
+
+    private bool $_registrationAccepted = false;
     /**
      * The host's primary mac.
      *
@@ -108,6 +113,10 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        $completion = filter_input(INPUT_POST, 'regcomplete');
+        if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
+            header('Cache-Control: no-store');
+        }
         try {
             $this->MACs = self::getHostItem(
                 false,
@@ -116,6 +125,12 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
+            if (null !== $completion) {
+                echo !$check && 'sb-v1' === $completion
+                    ? $this->_completeSecureBootRegistration()
+                    : '##refused';
+                return;
+            }
             if ($this->regExists($check)) {
                 throw new \Exception();
             }
@@ -148,10 +163,175 @@ class Registration extends FOGBase
                 $this->_quickRegAuto();
             }
             $this->_recordNewMachineFirmware();
+            if ($this->_registrationAccepted) {
+                self::_acknowledgeRegistration();
+            }
         } catch (\Exception $e) {
-            die($e->getMessage());
+            echo null === $completion ? $e->getMessage() : '##refused';
+        } finally {
+            if (!$check
+                && null === $completion
+                && !$this->_registrationAccepted
+                && in_array(filter_input(INPUT_POST, 'regsb'), ['0', '1'], true)
+                && self::_registrationEnrollmentEnabled()
+            ) {
+                // A capable client can distinguish this refusal from the
+                // human-readable reply of an older server.
+                echo "\n#!register-refused-v1\n";
+            }
         }
     }
+    /**
+     * Emit a versioned acknowledgement only for an accepted registration.
+     * The hashes bind the downloaded files to this registration response.
+     */
+    private static function _acknowledgeRegistration(): void
+    {
+        $readyForSetup = filter_input(INPUT_POST, 'regsb');
+        if (!in_array($readyForSetup, ['0', '1'], true)) {
+            return;
+        }
+        $reply = '#!register-ok-v1 ' . (int) self::$Host->get('id');
+        $setup = self::_registrationEnrollmentEnabled() ? ' setup-unavailable' : '';
+        if ('' !== $setup && '1' === $readyForSetup && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
+            $hashes = [];
+            $cert = SecureBootState::certPath();
+            foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
+                $path = dirname($cert) . DS . $name;
+                if (!is_readable($path) || !($hash = hash_file('sha256', $path))) {
+                    $hashes = [];
+                    break;
+                }
+                $hashes[] = $hash;
+            }
+            if (!$hashes) {
+                echo "\n" . _('Secure Boot enrollment skipped: the server is missing an enrollment file.') . "\n";
+            } else {
+                $nonce = bin2hex(random_bytes(32));
+                $ready = self::$DB->query(
+                    "UPDATE hosts SET hostSbRegistrationPending = CONCAT(UNIX_TIMESTAMP() + "
+                    . (60 * self::SB_REGISTRATION_MINUTES) . ", ':', :hash) WHERE hostID = :id",
+                    [],
+                    [
+                        ':id' => (int) self::$Host->get('id'),
+                        ':hash' => hash('sha256', $nonce),
+                    ]
+                );
+                if (false === $ready->error && $ready->affectedRows() === 1) {
+                    $setup = ' setup ' . implode(' ', $hashes) . ' ' . $nonce;
+                }
+            }
+        }
+        echo "\n" . $reply . $setup . "\n";
+    }
+
+    private static function _registrationEnrollmentEnabled(): bool
+    {
+        return '1' === self::getSetting('FOG_REGISTRATION_SB_SETUP');
+    }
+
+    /**
+     * Record a client report through the registration endpoint, before any
+     * host creation, MAC attachment, counter claim or task creation.
+     */
+    private function _completeSecureBootRegistration(): string
+    {
+        $expectedID = filter_input(INPUT_POST, 'registeredid', FILTER_VALIDATE_INT);
+        $outcome = filter_input(INPUT_POST, 'result');
+        $nonce = filter_input(INPUT_POST, 'nonce');
+        if (!$expectedID || !$this->PriMAC || !in_array($outcome, ['db', 'none'], true)
+            || !is_string($nonce) || !preg_match('/\A[0-9a-f]{64}\z/', $nonce)
+            || !self::_registrationEnrollmentEnabled()
+        ) {
+            return '##refused';
+        }
+        $cert = '';
+        if ($outcome === 'db') {
+            $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
+            if ('' === $cert || $cert !== SecureBootState::serverFingerprint()) {
+                return '##refused';
+            }
+        }
+
+        // Resolve through registration's MAC and SMBIOS rules without calling
+        // regExists(), which can attach a previously unknown adapter.
+        $smbios = self::smbiosFromRequest();
+        $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
+        $mode = self::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
+        $smbiosID = in_array($mode, SmbiosIdentity::MODES, true)
+            ? (int) HostManager::resolveHostBySmbios($smbios)
+            : 0;
+        $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
+        if ($hostID && MachineIdentity::serialClash($hostID, $smbios) !== null) {
+            $hostID = $mode === 'register' ? $smbiosID : 0;
+        }
+        if ($hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)) {
+            return '##refused';
+        }
+
+        $pending = self::_secureBootRegistrationState($hostID);
+        if (!preg_match('/\A([0-9]{1,19}):([0-9a-f]{64})\z/', $pending, $parts)) {
+            return '##refused';
+        }
+        [, $deadline, $digest] = $parts;
+        // The receipt commits to the exact accepted result. It cannot
+        // authenticate a new update, even with the original nonce.
+        $receipt = hash_hmac('sha256', "registration-completion\0$outcome\0$cert", $nonce);
+        if (hash_equals($digest, $receipt)) {
+            return '##ok';
+        }
+        if (!hash_equals($digest, hash('sha256', $nonce))) {
+            return '##refused';
+        }
+
+        $write = 'hostSbRegistrationPending = :receipt';
+        $guard = '';
+        $params = [
+            ':receipt' => "$deadline:$receipt",
+            ':id' => $hostID,
+            ':pending' => $pending,
+            ':deadline' => (int) $deadline,
+        ];
+        if ($outcome === 'db') {
+            $write .= ", hostSbEnrolled = :stamp, hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert";
+            $guard = " AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
+                . "AND COALESCE(hostSbEnrollCert, '') = ''";
+            $params[':cert'] = $cert;
+            $params[':stamp'] = self::niceDate()->format('Y-m-d H:i:s');
+        }
+        // Compare and set the receipt together with the enrollment fields.
+        // The raw nonce never reaches SQL or the audit trail.
+        $result = self::$DB->query(
+            'UPDATE hosts SET ' . $write . ' WHERE hostID = :id AND hostPending = 0 '
+            . 'AND BINARY hostSbRegistrationPending = :pending AND UNIX_TIMESTAMP() < :deadline '
+            . "AND EXISTS (SELECT 1 FROM globalSettings WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP' "
+            . "AND settingValue = '1')" . $guard,
+            [],
+            $params
+        );
+        if (false !== $result->error) {
+            return '##refused';
+        }
+        // A concurrent identical request may already have won the update.
+        return $result->affectedRows() === 1
+            || hash_equals("$deadline:$receipt", self::_secureBootRegistrationState($hostID))
+            ? '##ok' : '##refused';
+    }
+
+    /**
+     * Read the unexpired nonce hash or receipt using the database clock.
+     */
+    private static function _secureBootRegistrationState(int $hostID): string
+    {
+        $result = self::$DB->query(
+            "SELECT hostSbRegistrationPending AS pending FROM hosts WHERE hostID = :id AND hostPending = 0 "
+            . "AND CAST(SUBSTRING_INDEX(hostSbRegistrationPending, ':', 1) AS UNSIGNED) > UNIX_TIMESTAMP()",
+            [],
+            [':id' => $hostID]
+        );
+        return false === $result->error ? (string) $result->fetch()->get('pending') : '';
+    }
+
     /**
      * Checks if the host exists or not.
      *
@@ -623,6 +803,7 @@ class Registration extends FOGBase
                 ->set('other1', $other1)
                 ->set('other2', $other2)
                 ->save();
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
@@ -1123,6 +1304,7 @@ class Registration extends FOGBase
             } catch (\Exception $e) {
                 echo $e->getMessage();
             }
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
@@ -1189,9 +1371,8 @@ class Registration extends FOGBase
                 'HOST_REGISTER',
                 ['Host' => &self::$Host]
             );
-            throw new \Exception(
-                _('Done, without imaging!')
-            );
+            $this->_registrationAccepted = true;
+            echo _('Done, without imaging!');
         } catch (\Exception $e) {
             echo $e->getMessage();
         }
