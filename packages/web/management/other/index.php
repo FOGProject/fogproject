@@ -42,21 +42,6 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 // isLoggedIn() returns a User, not a bool; see its docblock.
 $isLoggedIn = self::$FOGUser->isLoggedIn()->isValid();
-// Server identity (#3044): signed-in pages only, so the login page discloses
-// nothing about this server before authentication.
-$serverIdentity = $isLoggedIn ? \FOG\Base\FOGPage::serverIdentity() : null;
-// The header stripe and the badge style, built once. serverIdentity() has
-// already validated the color to #rrggbb or ''.
-$identityStripe = $identityBadge = '';
-$identityBadgeClass = ' text-bg-secondary';
-if ($serverIdentity && $serverIdentity['color'] !== '') {
-    $identityStripe = ' style="border-top: 4px solid '
-        . \Initiator::e($serverIdentity['color']) . '"';
-    $identityBadge = ' style="background-color: '
-        . \Initiator::e($serverIdentity['color']) . '; color: '
-        . \Initiator::e($serverIdentity['textColor']) . '"';
-    $identityBadgeClass = '';
-}
 $ulang = htmlspecialchars($_SESSION['FOG_LANG'] ?? '', ENT_QUOTES, 'UTF-8');
 
 // Dark mode: Bootstrap 5 / AdminLTE 4 native theming keys off data-bs-theme on
@@ -114,8 +99,7 @@ ob_start();
     <meta name="theme-color" content="#367fa9"/>
     <meta name="csrf-token" content="<?= htmlspecialchars(CSRF::token(), ENT_QUOTES, 'UTF-8'); ?>"/>
     <link rel="shortcut icon" href="../favicon.ico"/>
-    <?php // #3044: the server label leads the title when signed in, so browser tabs tell servers apart.?>
-    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . ' | ' . _('FOG Project'); ?></title>
+    <title><?= htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . ' | ' . _('FOG Project'); ?></title>
     <?php
     // Process CSS event hooks
     self::$HookManager->processEvent('CSS', ['stylesheets' => &$this->stylesheets]);
@@ -231,8 +215,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
     <?php if ($isLoggedIn): ?>
     <div class="app-wrapper">
         <!-- Header Navigation -->
-        <?php // #3044: a stripe in the server color tops the header. The color is validated to #rrggbb by serverIdentity().?>
-        <nav class="app-header navbar navbar-expand bg-body"<?= $identityStripe; ?>>
+        <nav class="app-header navbar navbar-expand bg-body">
             <div class="container-fluid">
                 <ul class="navbar-nav">
                     <li class="nav-item">
@@ -241,14 +224,8 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <i class="fas fa-bars"></i>
                         </a>
                     </li>
-                    <?php // #3044: label badge (when set), then host and IP. It replaces a "FOG Project" link that duplicated the sidebar brand, and links to the dashboard so the header keeps a home link while the sidebar is collapsed.?>
-                    <li class="nav-item d-flex align-items-center">
-                        <a href="../management/index.php" class="nav-link d-flex align-items-center fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
-                            <?php if ($serverIdentity['label'] !== ''): ?>
-                            <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
-                            <?php endif; ?>
-                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
-                        </a>
+                    <li class="nav-item d-none d-md-block">
+                        <a href="../management/index.php" class="nav-link"><b>FOG</b> <?= _('Project'); ?></a>
                     </li>
                 </ul>
                 <ul class="navbar-nav ms-auto">

@@ -1257,64 +1257,6 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&scope=snapin.view', $form + $basic($cfwSecret));
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&client_id=fogc_cfw0000000000000000000000000000&client_secret=wrong', $form);
     }
-    // FOS's progress route. It takes no API credential: a MAC no host has
-    // is refused before anything is read or written, as a Problem.
-    if (isset($doc['paths']['/fos/v1/task/progress'])) {
-        yield from $walk(
-            'POST',
-            '/fos/v1/task/progress',
-            '/fos/v1/task/progress',
-            json_encode(['mac' => '00:00:5e:00:53:01', 'fogreporttoken' => str_repeat('0', 64)]),
-            ['CONTENT_TYPE' => 'application/json']
-        );
-        // And a 200: a host of its own with one MAC, a queued deploy of an
-        // image with an OS, and the hash of the report token FOS was given.
-        // Copies of fixture rows, so every column the fixture fills is filled.
-        // The task is closed after the walk, so no later operation sees it.
-        $copyRow = static function ($table, $key, array $set) use ($pdo) {
-            $row = $pdo->query('SELECT * FROM `' . $table . '` ORDER BY `' . $key . '` LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
-            if (!is_array($row)) {
-                return 0;
-            }
-            unset($row[$key]);
-            $row = array_merge($row, $set);
-            $pdo->prepare('INSERT INTO `' . $table . '` (`' . implode('`, `', array_keys($row)) . '`) VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')')
-                ->execute(array_values($row));
-
-            return (int)$pdo->lastInsertId();
-        };
-        $progToken = hash('sha256', 'cfwprogress');
-        $progHost = $copyRow('hosts', 'hostID', ['hostName' => 'cfwprogress']);
-        $progImage = $copyRow('images', 'imageID', ['imageName' => 'cfwprogress', 'imagePath' => 'cfwprogress', 'imageOSID' => $rowIds('os')[0]]);
-        $progMac = $progHost ? $copyRow('hostMAC', 'hmID', ['hmHostID' => $progHost, 'hmMAC' => '00:00:5e:00:53:02', 'hmPrimary' => '1']) : 0;
-        $progTask = ($progHost && $progImage && $progMac) ? $copyRow('tasks', 'taskID', [
-            'taskHostID' => $progHost,
-            'taskImageID' => $progImage,
-            'taskTypeID' => 1,
-            'taskStateID' => 3,
-            'taskReportTokenHash' => hash('sha256', $progToken),
-        ]) : 0;
-        if (!$progTask) {
-            $find('POST /fos/v1/task/progress', 'the fixture has no host, image, MAC or task row to copy');
-        } else {
-            yield from $walk(
-                'POST',
-                '/fos/v1/task/progress',
-                '/fos/v1/task/progress',
-                json_encode([
-                    'mac' => '00:00:5e:00:53:02',
-                    'fogreporttoken' => $progToken,
-                    'bytes_done' => 1048576,
-                    'bytes_total' => 4194304,
-                    'rate_bps' => 1048576,
-                    'elapsed_s' => 1,
-                    'remaining_s' => 3,
-                ]),
-                ['CONTENT_TYPE' => 'application/json']
-            );
-            $pdo->prepare('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = ?')->execute([$progTask]);
-        }
-    }
     // Every other method on the path, and the path on the unversioned prefix:
     // the document has no operation for these, so they are not walked; the
     // answer is checked after the walk (405 on /api/v1, 404 unversioned).
@@ -1330,64 +1272,9 @@ $slots = max(2, (int)getenv('CFW_SLOTS') ?: 10);
 $started = microtime(true);
 cfwRun([$mint], 1, $timing);
 $jobs = [];
-// CFW_ONLY=host,image limits the walk to those classes. Use
-// CFW_ONLY=agent-peer-approval for just the paired approval lookup.
-// A limited walk skips the coverage ratchet.
+// CFW_ONLY=host,image limits the walk to those classes, for a quick look at
+// one finding. A limited walk skips the coverage ratchet.
 $only = array_filter(explode(',', (string)getenv('CFW_ONLY')));
-if ((!count($only) || in_array('agent-peer-approval', $only, true)) && isset($doc['paths']['/agent-peer-approval'])) {
-    // The walk's other jobs use the same Bearer. Set up and tear down the
-    // explicit pairing serially before any of those jobs can use the database.
-    $peerJob = static function () use ($pdo, $walk, $t) {
-        $token = (int)$pdo->query("SELECT atID FROM apiTokens WHERE atName = 'contract' AND atUserID = 1")->fetchColumn();
-        $pdo->exec("INSERT INTO hosts (hostName, hostPending) VALUES ('cfw-peer', 0)");
-        $host = (int)$pdo->lastInsertId();
-        $request = ['key' => str_repeat('1', 64), 'nonce' => str_repeat('2', 32), 'os' => 'linux'];
-        $scope = $pdo->prepare('UPDATE apiTokens SET atScopes = ? WHERE atID = ?');
-        $peer = 0;
-        $site = 0;
-        try {
-            $scope->execute(['["agentpeer.read"]', $token]);
-            $pdo->exec("INSERT INTO sites (siteName) VALUES ('cfw-peer-site')");
-            $site = (int)$pdo->lastInsertId();
-            $pdo->prepare('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (?,1)')->execute([$site]);
-            $pdo->prepare('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (?,?)')->execute([$site, $host]);
-            $pdo->prepare(
-                'INSERT INTO remoteServers (rsName,rsURL,rsPin,rsPeerApprovalTokenID) VALUES (?, ?, ?, ?)'
-            )->execute(['contract-peer', 'https://peer.example.test/fog', str_repeat('A', 43) . '=', $token]);
-            $peer = (int)$pdo->lastInsertId();
-            $pdo->prepare(
-                "INSERT INTO agentEnrollment (aeHostID,aeFingerprint,aeCSR,aeOS,aeState,aeDecidedVia)"
-                . " VALUES (?,?,'fixture','linux','issued','admin')"
-            )->execute([$host, $request['key']]);
-            $pdo->prepare(
-                "INSERT INTO hostAgents (haHostID,haOS,haFingerprint,haNotAfter)"
-                . " VALUES (?,'linux',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))"
-            )->execute([$host, $request['key']]);
-            $path = '/agent-peer-approval';
-            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
-            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
-            $t->check(
-                'the paired Bearer gets a positive approval for the exact key, nonce and OS (HTTP ' . $answer['status'] . ')',
-                200 === $answer['status'] && (array)$answer['json'] == ['approved' => true] + $request
-            );
-            $answer = yield from $walk('POST', $path, $path, ['key' => str_repeat('3', 64)] + $request, $bearer);
-            $t->check('the paired Bearer is refused for an unknown key', 404 === $answer['status']);
-            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ? AND shmHostID = ?')->execute([$site, $host]);
-            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
-            $t->check('the same approval is refused outside the Bearer owner site', 404 === $answer['status']);
-        } finally {
-            $scope->execute([null, $token]);
-            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ?')->execute([$site]);
-            $pdo->prepare('DELETE FROM siteUserMembers WHERE sumSiteID = ?')->execute([$site]);
-            $pdo->prepare('DELETE FROM sites WHERE siteID = ?')->execute([$site]);
-            $pdo->prepare('DELETE FROM remoteServers WHERE rsID = ?')->execute([$peer]);
-            $pdo->prepare('DELETE FROM agentEnrollment WHERE aeHostID = ?')->execute([$host]);
-            $pdo->prepare('DELETE FROM hostAgents WHERE haHostID = ?')->execute([$host]);
-            $pdo->prepare('DELETE FROM hosts WHERE hostID = ?')->execute([$host]);
-        }
-    };
-    cfwRun([$peerJob()], 1, $timing);
-}
 foreach ($classes as $class => $info) {
     if (!count($only) || in_array($class, $only, true)) {
         $jobs[] = $classJob($class, $info);

@@ -174,11 +174,6 @@ function installResponder($db, array &$world, array &$calls)
         foreach ($params as $name => $value) {
             $bare[ltrim((string)$name, ':')] = $value;
         }
-        if (0 === strpos($sql, 'SELECT `pID` FROM `printers`')) {
-            return in_array((int)($bare['id'] ?? 0), [3, 5], true)
-                ? ['pID' => (int)$bare['id']]
-                : [];
-        }
         // The scope: SiteScope's own queries.
         if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
             return ['cnt' => 0];

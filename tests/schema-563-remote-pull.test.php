@@ -35,11 +35,9 @@
  * @link     https://fogproject.org
  */
 
-use FOG\Db\DatabaseManager;
 use FOG\Db\SchemaReconciler;
-use FOG\Items\Schema;
 
-require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/schema-step-text.php';
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -106,16 +104,15 @@ try {
 }
 $t->check('a re-run of the step succeeds', $rerun);
 
-// The positional step cannot create the columns added by the named step.
-$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID'];
+// The columns equal the manifest's.
 foreach (['remoteServers', 'remoteImages'] as $table) {
     $have = $pdo->query(
         "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
         . "AND TABLE_NAME = '$table' ORDER BY ORDINAL_POSITION"
     )->fetchAll(\PDO::FETCH_COLUMN);
     $t->check(
-        "$table: the positional columns match the manifest in order",
-        $have === array_values(array_diff(array_keys($manifest['tables'][$table]['columns']), $namedColumns))
+        "$table: the columns are the manifest's, in order",
+        $have === array_keys($manifest['tables'][$table]['columns'])
     );
 }
 
@@ -206,41 +203,5 @@ $t->check(
     'and leaves it with a NULL group, never 0',
     null === $pdo->query('SELECT rsStorageGroupID FROM remoteServers WHERE rsID = 1')->fetchColumn()
 );
-
-$pdo->exec(portableCreate($pdo, $manifest['tables']['apiTokens']['create']));
-efdBind($pdo, $name);
-$namedSteps = array_column(Schema::namedSteps(), 'run', 'id');
-$upgrade = $namedSteps['gh3089-peer-enrollment-approval'] ?? null;
-if (!$t->check('the named peer approval step exists', is_callable($upgrade))) {
-    $t->finish();
-}
-for ($run = 0; $run < 2; $run++) {
-    DatabaseManager::forgetTableColumns();
-    foreach ($upgrade() as $statement) {
-        if (is_string($statement)) {
-            $pdo->exec($statement);
-        } else {
-            $t->check('the named step applies its foreign key group', true === $statement());
-        }
-    }
-}
-$have = $pdo->query(
-    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
-    . "AND TABLE_NAME = 'remoteServers' ORDER BY ORDINAL_POSITION"
-)->fetchAll(\PDO::FETCH_COLUMN);
-$t->check('the upgraded server columns match the entire manifest in order', $have === array_keys(
-    $manifest['tables']['remoteServers']['columns']
-));
-$t->check('an existing pairing keeps peer approval disabled and unbound', [
-    'rsPeerApprovalPull' => 0,
-    'rsPeerApprovalTokenID' => null
-] == $pdo->query(
-    'SELECT rsPeerApprovalPull, rsPeerApprovalTokenID FROM remoteServers WHERE rsID = 1'
-)->fetch(\PDO::FETCH_ASSOC));
-$t->check('the named step adds one inbound binding per token', [
-    'PRIMARY' => 'rsID',
-    'rsName' => 'rsName',
-    'rsPeerApprovalTokenID' => 'rsPeerApprovalTokenID'
-] === $unique($pdo, 'remoteServers'));
 
 $t->finish();

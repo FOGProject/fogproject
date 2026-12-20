@@ -69,7 +69,7 @@ export PATH
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.
 usage() {
-    echo -e "Usage: $0 [-h?y] [--unattended] [--auto-update[=channel]|--no-auto-update] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
+    echo -e "Usage: $0 [-h?y] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
     echo -e "\t-h -? --help\t\tDisplay this info"
     echo -e "\t      --channel\tUpdate channel to track: stable, patches, beta or rc"
     echo -e "\t               \t\tdefaults to whatever this server already tracks."
@@ -83,15 +83,6 @@ usage() {
     echo -e "\t               \t\t(e.g. to test a PR/feature branch). One-off: does"
     echo -e "\t               \t\tnot change the tracked channel for future runs"
     echo -e "\t      --git-path\tOverride the git checkout path this server records"
-    echo -e "\t      --auto-update[=channel]\tOpt in to unattended updates (stable, patches or"
-    echo -e "\t               \t\tbeta; default the tracked channel). Forwarded to"
-    echo -e "\t               \t\tinstallfog.sh, which installs the systemd timer"
-    echo -e "\t      --no-auto-update\tTurn unattended updates off. Forwarded likewise"
-    echo -e "\t      --unattended\tWhat fog-update.service runs. Takes its channel and"
-    echo -e "\t               \t\tFOS channel only from /etc/fog/update.conf, accepts"
-    echo -e "\t               \t\tno other option, skips the run while an imaging task"
-    echo -e "\t               \t\tis active, and records the outcome in"
-    echo -e "\t               \t\t/var/lib/fog/update-status.json"
     echo -e "\t-y    --yes\t\tSkip the confirmation prompt AND run the installer"
     echo -e "\t               \t\tunattended (-Y). Without it the installer runs"
     echo -e "\t               \t\tinteractively, which is what a 1.5 -> 1.6"
@@ -104,7 +95,7 @@ usage() {
 }
 
 shortopts="h?y"
-longopts="help,channel:,fos-channel:,branch:,git-path:,yes,auto-update::,no-auto-update,unattended"
+longopts="help,channel:,fos-channel:,branch:,git-path:,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
@@ -153,38 +144,12 @@ while :; do
             autoYes=1
             shift
             ;;
-        --auto-update)
-            case "${2:-on}" in
-                on | stable | patches | beta) sautoupdate="${2:-on}" ;;
-                *)
-                    echo "Error: --auto-update requires one of: stable, patches, beta"
-                    exit 1
-                    ;;
-            esac
-            shift 2
-            ;;
-        --no-auto-update)
-            sautoupdate=off
-            shift
-            ;;
-        --unattended)
-            unattended=1
-            shift
-            ;;
         --)
             shift
             break
             ;;
     esac
 done
-
-# --unattended is what fog-update.service runs, and it takes no other input:
-# every value comes from /etc/fog/update.conf, so a unit that was edited to carry
-# an argument fails here instead of acting on it.
-if [[ -n $unattended ]] && [[ -n $schannel$sfoschannel$sbranch$sgitpath$sautoupdate || -n $autoYes || $# -gt 0 ]]; then
-    echo "Error: --unattended takes no other option; it reads /etc/fog/update.conf"
-    exit 1
-fi
 
 # ---------------------------------------------------------------------------
 # Re-exec from a copy of this file, before going anywhere near git.
@@ -233,134 +198,6 @@ cd "$workingdir"
 error_log="${workingdir}/error_logs/fog_update_error.log"
 : > "$error_log"
 
-# ---------------------------------------------------------------------------
-# Unattended runs (fog-update.service). Root writes the status file and the web
-# only reads it; nothing here reads anything the web can write.
-# ---------------------------------------------------------------------------
-updateConfFile=/etc/fog/update.conf
-updateStatusFile=/var/lib/fog/update-status.json
-updateStartedAt=""
-updateResult=""
-updateDetail=""
-versionBefore=""
-# Value of FOG_VERSION in a checkout: the generated file first, else the
-# release constants System.php carries.
-fogVersionIn() {
-    local f v
-    for f in "$1/packages/web/commons/version.php" "$1/packages/web/src/Base/System.php"; do
-        [[ -r $f ]] || continue
-        v=$(awk -F"'" "/define\\('FOG_VERSION'/ { print \$4; exit }" "$f")
-        [[ -n $v ]] && { echo "$v"; return 0; }
-    done
-    return 1
-}
-jsonEscape() {
-    local v=${1//\\/\\\\}
-    v=${v//\"/\\\"}
-    v=${v//[$'\n\r\t']/ }
-    printf '%s' "$v"
-}
-# Written atomically: temp file in the same directory, then renamed.
-writeUpdateStatus() {
-    local result="$1" detail="$2" after="$3" ended dir tmp
-    ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    dir=$(dirname "$updateStatusFile")
-    mkdir -p "$dir" || return 1
-    tmp=$(mktemp "$dir/.update-status.XXXXXX") || return 1
-    {
-        printf '{\n'
-        printf '  "started": "%s",\n' "$updateStartedAt"
-        printf '  "ended": "%s",\n' "$ended"
-        printf '  "version_before": "%s",\n' "$(jsonEscape "$versionBefore")"
-        printf '  "version_after": "%s",\n' "$(jsonEscape "$after")"
-        printf '  "channel": "%s",\n' "$(jsonEscape "$FOG_update_channel")"
-        printf '  "result": "%s",\n' "$result"
-        printf '  "detail": "%s",\n' "$(jsonEscape "$detail")"
-        printf '  "log": "%s"\n' "$(jsonEscape "$error_log")"
-        printf '}\n'
-    } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$updateStatusFile" || { rm -f "$tmp"; return 1; }
-}
-finishUpdate() {
-    local rc=$? result="$updateResult" detail="$updateDetail" after="$versionBefore"
-    [[ -n $FOG_UPDATE_COPY ]] && rm -f "$FOG_UPDATE_COPY"
-    [[ -n $unattended ]] || return 0
-    if [[ -z $result ]]; then
-        if [[ $rc -eq 0 ]]; then
-            result=success
-            after=$(fogVersionIn "${FOG_git_path}")
-        else
-            result=failure
-            detail="exit status ${rc}"
-        fi
-    fi
-    writeUpdateStatus "$result" "$detail" "$after"
-}
-# The only configuration an unattended run accepts. Parsed, never sourced: a
-# line that is not one of the three keys with a plain value refuses the run.
-# $2 is the uid that must own the file (root, outside the tests).
-loadUpdateConf() {
-    local file="$1" uid="${2:-0}" line key val owner mode
-    updateConfChannel="" updateConfFos="" updateConfEnabled=""
-    if [[ ! -f $file || -L $file ]]; then
-        echo " * ${file} is missing or not a regular file."
-        return 1
-    fi
-    read -r owner mode < <(stat -c '%u %a' "$file")
-    if [[ $owner != "$uid" ]] || (( 8#$mode & 8#022 )); then
-        echo " * ${file} must be owned by root and not writable by anyone else."
-        return 1
-    fi
-    while IFS= read -r line || [[ -n $line ]]; do
-        [[ -z $line || $line == \#* ]] && continue
-        if [[ ! $line =~ ^(channel|fos_channel|enabled)=([A-Za-z0-9]*)$ ]]; then
-            echo " * ${file} holds a line this updater does not accept."
-            return 1
-        fi
-        key="${BASH_REMATCH[1]}"
-        val="${BASH_REMATCH[2]}"
-        case $key in
-            channel) updateConfChannel="$val" ;;
-            fos_channel) updateConfFos="$val" ;;
-            enabled) updateConfEnabled="$val" ;;
-        esac
-    done < "$file"
-    case $updateConfChannel in
-        stable | patches | beta) ;;
-        *)
-            echo " * ${file}: channel must be one of stable, patches, beta."
-            return 1
-            ;;
-    esac
-    case $updateConfFos in
-        "" | release | latest) ;;
-        *)
-            echo " * ${file}: fos_channel must be release or latest."
-            return 1
-            ;;
-    esac
-    case $updateConfEnabled in
-        0 | 1) ;;
-        *)
-            echo " * ${file}: enabled must be 0 or 1."
-            return 1
-            ;;
-    esac
-}
-# Prints the number of tasks that are queued, checked in or in progress -- the
-# states TaskState::getQueuedStates() and getProgressState() name. Fails when
-# the database cannot be asked.
-activeTaskCount() {
-    local n
-    n=$(MYSQL_PWD="${DB_password}" $sqlclient ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -N -s \
-        --execute="SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)" "${DB_name:-fog}" 2>>"$error_log") || return 1
-    [[ $n =~ ^[0-9]+$ ]] || return 1
-    echo "$n"
-}
-if [[ -n $unattended ]]; then
-    updateStartedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-fi
-trap finishUpdate EXIT
-
 
 # Un-exported on purpose: it inverts errorStat so a failed git step returns
 # control here instead of ending the process, and it must NOT leak into the
@@ -400,33 +237,6 @@ linuxReleaseName_lower="${FOG_os_name,,}"
 . ../lib/common/update.sh
 
 [[ -n $sgitpath ]] && FOG_git_path="$sgitpath"
-versionBefore=$(fogVersionIn "${FOG_git_path}")
-
-if [[ -n $unattended ]]; then
-    loadUpdateConf "$updateConfFile" || exit 1
-    schannel="$updateConfChannel"
-    sfoschannel="$updateConfFos"
-    autoYes=1
-    FOG_update_channel="$schannel"
-    if [[ $updateConfEnabled != 1 ]]; then
-        echo " * Unattended updates are disabled in ${updateConfFile}; nothing to do."
-        updateResult=skipped
-        updateDetail="disabled in update.conf"
-        exit 0
-    fi
-    if ! activeCount=$(activeTaskCount); then
-        echo " * Could not check for active imaging tasks; skipping this run."
-        updateResult=skipped
-        updateDetail="could not check for active tasks"
-        exit 0
-    fi
-    if [[ $activeCount -gt 0 ]]; then
-        echo " * ${activeCount} imaging task(s) active; skipping this run."
-        updateResult=skipped
-        updateDetail="${activeCount} imaging task(s) active"
-        exit 0
-    fi
-fi
 
 # Forwarded to installfog.sh only when the admin actually asked for a channel,
 # so a plain re-run never restates one and cannot overwrite what the server
@@ -598,24 +408,9 @@ if [[ -n $sfoschannel ]]; then
         echo
     fi
 fi
-# Same guard as --fos-channel: an older installer would refuse the option.
-autoUpdateArgs=()
-if [[ -n $sautoupdate ]]; then
-    if grep -q 'auto-update' "${FOG_git_path}/bin/installfog.sh" 2>/dev/null; then
-        case $sautoupdate in
-            on) autoUpdateArgs=(--auto-update) ;;
-            off) autoUpdateArgs=(--no-auto-update) ;;
-            *) autoUpdateArgs=(--auto-update="$sautoupdate") ;;
-        esac
-    else
-        echo " * The installer on ${branch} does not support --auto-update yet."
-        echo " | Updating without it. Unattended updates are unchanged."
-        echo
-    fi
-fi
 # PIPESTATUS, not $?: piping into tee makes $? tee's status, which is 0 even
 # when the installer failed.
-(cd "${FOG_git_path}/bin" && bash installfog.sh "${yesFlag[@]}" "${channelArgs[@]}" "${fosChannelArgs[@]}" "${autoUpdateArgs[@]}" 2>&1 | tee -a "$error_log"; exit "${PIPESTATUS[0]}")
+(cd "${FOG_git_path}/bin" && bash installfog.sh "${yesFlag[@]}" "${channelArgs[@]}" "${fosChannelArgs[@]}" 2>&1 | tee -a "$error_log"; exit "${PIPESTATUS[0]}")
 installStatus=$?
 cd "$workingdir"
 

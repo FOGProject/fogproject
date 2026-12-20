@@ -66,16 +66,7 @@ function cascadeFixture()
         'bundles' => [['bID' => 4], ['bID' => 9]],
         'software' => [['swID' => 5], ['swID' => 6]],
         'snapins' => [['sID' => 5], ['sID' => 6]],
-        // Every column a real SELECT * returns: the printer archive refuses
-        // a row that lacks one.
-        'printers' => [
-            ['pID' => 5, 'pPort' => '', 'pDefFile' => '', 'pModel' => '',
-                'pAlias' => 'printer5', 'pConfig' => '', 'pConfigFile' => '',
-                'pIP' => '', 'pDesc' => null, 'pURI' => ''],
-            ['pID' => 6, 'pPort' => '', 'pDefFile' => '', 'pModel' => '',
-                'pAlias' => 'printer6', 'pConfig' => '', 'pConfigFile' => '',
-                'pIP' => '', 'pDesc' => null, 'pURI' => '']
-        ],
+        'printers' => [['pID' => 5], ['pID' => 6]],
         'hosts' => [['hostID' => 5], ['hostID' => 6]],
         'groups' => [['groupID' => 5], ['groupID' => 6]]
     ];

@@ -250,11 +250,7 @@ $expected = [
     'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
-    'unlink' => 'remoteserver.edit', 'pick' => 'remoteserver.edit',
-    // #3043: the Test Fix buttons, and the replication token card.
-    'fixreplication' => 'remoteserver.edit', 'fixservehttps' => 'remoteserver.edit',
-    'fixchunkindex' => 'remoteserver.edit', 'replicationtoken' => 'remoteserver.view',
-    'deleteserver' => 'remoteserver.delete',
+    'unlink' => 'remoteserver.edit', 'pick' => 'remoteserver.edit', 'deleteserver' => 'remoteserver.delete',
 ];
 // By reflection, so a missing node reads as an empty map and not as a static fact.
 $overrides = (array)(new \ReflectionClass(Authorization::class))->getConstant('SUB_OVERRIDES');
@@ -321,10 +317,7 @@ foreach (array_keys($map) as $sub) {
 sort($reach);
 $t->check(
     'remoteserver.view alone reaches the view subs and no other',
-    // replicationtoken (#3043): the route needs the page's own permission
-    // (remoteserver.view); its handler then also needs user.create and the
-    // three permissions of the role, which this user does not hold.
-    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list', 'replicationtoken', 'testserver'] === $reach
+    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'list', 'testserver'] === $reach
 );
 $t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
 
@@ -1050,9 +1043,7 @@ $before = $snapshot();
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
-    // Eight lines: #3043 added the master node's Serve images over HTTPS
-    // line (ok here: a new node defaults to 1).
-    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
+    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
 );
 $t->check(
     'test: it counts the groups the token sees on the source',

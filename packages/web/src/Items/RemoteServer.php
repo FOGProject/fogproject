@@ -79,8 +79,6 @@ class RemoteServer extends FOGController
         'tokenCipher' => 'rsTokenCipher',
         'storageGroupID' => 'rsStorageGroupID',
         'enabled' => 'rsEnabled',
-        'peerApprovalPull' => 'rsPeerApprovalPull',
-        'peerApprovalTokenID' => 'rsPeerApprovalTokenID',
         'lastContact' => 'rsLastContact',
         'unreachableSince' => 'rsUnreachableSince',
         'lastError' => 'rsLastError',

@@ -1,6 +1,6 @@
 <?php
 /**
- * Snapshot storage for Recently Deleted.
+ * Recently Deleted: a snapshot of a deleted iPXE menu item.
  *
  * PHP version 7.4+
  *
@@ -14,12 +14,11 @@
 namespace FOG\Items;
 
 use FOG\Audit\Audit;
-use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Base\FOGBase;
 
 /**
- * The Recently Deleted bin for iPXE menu items and printers.
+ * The Recently Deleted bin (#2445), for iPXE menu items.
  *
  * A delete path calls captureMenus() BEFORE the rows go. It copies the
  * pxeMenu row, its network scopes and its password hash into one
@@ -53,22 +52,6 @@ class RecycleBin extends FOGBase
      * @var string
      */
     const TYPE_MENU = 'pxemenuoptions';
-
-    /** The deletedObjects.doType of a managed printer. */
-    const TYPE_PRINTER = 'printer';
-
-    /**
-     * The permission node and display name for each supported type.
-     *
-     * @return array
-     */
-    public static function types()
-    {
-        return [
-            self::TYPE_PRINTER => ['node' => 'printer', 'label' => _('Printer')],
-            self::TYPE_MENU => ['node' => 'ipxe', 'label' => _('iPXE Menu Item')]
-        ];
-    }
     /**
      * The MySQL error for a table that does not exist.
      *
@@ -172,112 +155,16 @@ class RecycleBin extends FOGBase
         if (!is_string($json)) {
             throw new \Exception($fail);
         }
-        $result = self::_store(self::TYPE_MENU, $id, (string)($row['pxeName'] ?? ''), $json);
-        if (false !== $result->error) {
-            throw new \Exception($fail);
-        }
-        return (int)self::$DB->insertId();
-    }
-
-    /**
-     * Refuses a printer delete that capturePrinter() would refuse, before
-     * the route fires DELETEMASS_API. capturePrinter() checks again under
-     * its row locks, so a printer that changes in between is still refused.
-     *
-     * @param array $ids the printer IDs the delete will fire the hook for
-     *
-     * @throws \RuntimeException code 403 when a printer or a link is out of scope
-     *
-     * @return void
-     */
-    public static function assertPrintersDeletable(array $ids)
-    {
-        foreach ($ids as $id) {
-            self::_requirePrinterScope((int)$id);
-            PrinterSnapshot::assertDeleteInScope((int)$id);
-        }
-    }
-
-    /**
-     * Captures a locked printer before the route touches its dependencies.
-     *
-     * @param array $row the live printer, locked by the delete transaction
-     *
-     * @return void
-     */
-    public static function capturePrinter(array $row)
-    {
-        $id = (int)$row['pID'];
-        self::_requirePrinterScope($id);
-        $name = $row['pAlias'];
-        $snapshot = PrinterSnapshot::capture($row);
-        self::_store(self::TYPE_PRINTER, $id, $name, $snapshot);
-        self::_auditPrinter('deleted', $id, $name, 'delete');
-        self::logHistory(
-            sprintf('Printer ID: %d Name: %s has been successfully destroyed.', $id, $name),
-            [
-                'type' => History::TYPE_DELETE,
-                'subjectType' => 'printer',
-                'subjectID' => $id,
-                'subjectLabel' => $name
-            ]
-        );
-    }
-
-    /**
-     * Writes the "has failed to destroy" History row for each printer a
-     * failed delete was about. It never throws: the caller is already
-     * reporting the real failure.
-     *
-     * @param array  $ids   the printer IDs
-     * @param string $error the failure message
-     *
-     * @return void
-     */
-    public static function logPrinterDeleteFailed(array $ids, $error)
-    {
-        foreach ($ids as $id) {
-            try {
-                // The sentence is FOGController's own, so it cannot drift
-                // from the one every other failed destroy writes.
-                $printer = new Printer((int)$id);
-                self::logHistory(
-                    $printer->failedDestroyText($error),
-                    [
-                        'type' => History::TYPE_DELETE_FAILED,
-                        'subjectType' => 'printer',
-                        'subjectID' => (int)$id,
-                        'subjectLabel' => (string)$printer->get('name')
-                    ]
-                );
-            } catch (\Throwable $e) {
-                // The delete's own error is the one worth reporting.
-            }
-        }
-    }
-
-    /**
-     * Writes an encoded snapshot with the common deletion metadata.
-     *
-     * @param string $type the object type
-     * @param int    $id   the original object ID
-     * @param string $name the object name
-     * @param string $json the encoded snapshot
-     *
-     * @return object
-     */
-    private static function _store($type, $id, $name, $json)
-    {
-        return self::$DB->query(
+        $result = self::$DB->query(
             'INSERT INTO `deletedObjects`'
             . ' (`doType`,`doObjectID`,`doName`,`doSnapshot`,'
             . '`doDeletedBy`,`doDeletedAt`)'
             . ' VALUES (:type, :oid, :name, :snap, :by, :at)',
             [],
             [
-                ':type' => $type,
+                ':type' => self::TYPE_MENU,
                 ':oid' => $id,
-                ':name' => $name,
+                ':name' => (string)($row['pxeName'] ?? ''),
                 ':snap' => $json,
                 ':by' => self::_actorID(),
                 // The storage zone, as every stored time is written, so the
@@ -285,144 +172,10 @@ class RecycleBin extends FOGBase
                 ':at' => self::storageNow()
             ]
         );
-    }
-
-    /**
-     * Lists only display metadata for the requested authorized type.
-     *
-     * @param string $type the object type
-     *
-     * @return array
-     */
-    public static function listObjects($type)
-    {
-        $entry = self::types()[$type] ?? null;
-        if (!$entry || !Authorization::can($entry['node'] . '.view')) {
-            return [];
+        if (false !== $result->error) {
+            throw new \Exception($fail);
         }
-        $rows = self::_rows(
-            'SELECT d.`doID`,d.`doName`,d.`doObjectID`,d.`doDeletedAt`,u.`uName`'
-            . ' FROM `deletedObjects` d LEFT JOIN `users` u ON u.`uId` = d.`doDeletedBy`'
-            . ' WHERE d.`doType` = :type ORDER BY d.`doDeletedAt` DESC,d.`doID` DESC',
-            [':type' => $type]
-        );
-        if (null === $rows) {
-            throw new \RuntimeException(_('Unable to read Recently Deleted.'), 500);
-        }
-        $days = (int)self::getSetting('FOG_RECYCLEBIN_RETENTION_DAYS');
-        $now = self::niceDate();
-        $result = [];
-        foreach ($rows as $row) {
-            if (!Authorization::objectInScope($entry['node'], (int)$row['doObjectID'])) {
-                continue;
-            }
-            $deleted = self::niceDate($row['doDeletedAt']);
-            $expires = $days > 0 ? (clone $deleted)->modify('+' . $days . ' days') : null;
-            $remaining = _('Until permanently deleted');
-            if ($expires) {
-                $daysLeft = max(0, (int)floor(($expires->getTimestamp() - $now->getTimestamp()) / 86400));
-                if ($expires < $now) {
-                    $remaining = _('Awaiting retention cleanup');
-                } elseif ($daysLeft < 1) {
-                    $remaining = _('Less than one day');
-                } else {
-                    $remaining = sprintf(ngettext('%d day', '%d days', $daysLeft), $daysLeft);
-                }
-            }
-            $result[] = [
-                'id' => (int)$row['doID'],
-                'type' => $entry['label'],
-                'name' => (string)$row['doName'],
-                'deletedBy' => (string)($row['uName'] ?? ''),
-                'deletedAt' => self::toDisplay($row['doDeletedAt'])->format('Y-m-d H:i:s'),
-                'retention' => $remaining
-            ];
-        }
-        return $result;
-    }
-
-    /**
-     * Restores a printer or removes its snapshot permanently.
-     *
-     * @param int  $id      the snapshot ID
-     * @param bool $restore whether to restore the object
-     *
-     * @return array what a restore skipped or restored with the default off
-     */
-    public static function changePrinter($id, $restore)
-    {
-        $action = $restore ? 'create' : 'delete';
-        if (Authorization::refuses('printer.' . $action)) {
-            throw new \RuntimeException(_('Permission denied.'), 403);
-        }
-        return self::$DB->transaction(static function () use ($id, $restore, $action) {
-            $bind = [':id' => (int)$id, ':type' => self::TYPE_PRINTER];
-            $row = self::_rows(
-                'SELECT `doObjectID`,`doName`' . ($restore ? ',`doSnapshot`' : '')
-                . ' FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type FOR UPDATE',
-                $bind
-            )[0] ?? null;
-            if (!$row) {
-                throw new \RuntimeException(_('That printer is no longer in Recently Deleted.'), 404);
-            }
-            $printerID = (int)$row['doObjectID'];
-            self::_requirePrinterScope($printerID);
-            $report = PrinterSnapshot::emptyReport();
-            if ($restore) {
-                $report = PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
-            }
-            self::$DB->query(
-                'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
-                [],
-                $bind
-            );
-            self::_auditPrinter(
-                $restore ? 'restored' : 'purged',
-                $printerID,
-                $row['doName'],
-                $action
-            );
-            return $report;
-        });
-    }
-
-    /**
-     * Checks the printer's object boundary.
-     *
-     * @param int $id the printer ID
-     *
-     * @return void
-     */
-    private static function _requirePrinterScope($id)
-    {
-        if (!Authorization::objectInScope('printer', $id)) {
-            throw new \RuntimeException(_('The printer is outside your object scope.'), 403);
-        }
-    }
-
-    /**
-     * Records the operation in the same transaction as the change.
-     *
-     * @param string $event  the recycle-bin event
-     * @param int    $id     the printer ID
-     * @param string $name   the printer name
-     * @param string $action the permission action
-     *
-     * @return void
-     */
-    private static function _auditPrinter($event, $id, $name, $action)
-    {
-        if (!Audit::recordAside([
-            'type' => 'printer.' . $event,
-            'subjectType' => 'printer',
-            'subjectID' => $id,
-            'subjectLabel' => $name,
-            'permission' => 'printer.' . $action,
-            'affectedCount' => 1,
-            'renderable' => 1
-        ])) {
-            throw new \RuntimeException(_('Unable to record the printer recycle bin operation.'), 500);
-        }
+        return (int)self::$DB->insertId();
     }
     /**
      * Writes the audit row for each item that was moved to the bin.

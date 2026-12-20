@@ -804,10 +804,7 @@ const CFX_SECRET_UNSEEDED_COUNT = 15;
 /** Secret-looking columns that cannot hold a canary (type, foreign key). May only shrink. */
 // 6 since contentTransfers is seeded (ADR 0055): its ctTokenHash now carries
 // a canary, and ctAPITokenID is a foreign key, an id and not a secret.
-// 7 with remoteServers.rsPeerApprovalTokenID (#3089): the id of the API token
-// a paired server's peer approvals use, an int and not a secret, as
-// ctAPITokenID is.
-const CFX_SECRET_CANNOT_COUNT = 7;
+const CFX_SECRET_CANNOT_COUNT = 6;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted
