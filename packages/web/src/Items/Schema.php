@@ -1466,10 +1466,10 @@ class Schema extends FOGController
             if (null !== $dir['error']) {
                 return ['data' => null, 'error' => $dir['error']];
             }
-            $data['steps'] = array_merge(
-                array_values($data['steps']),
-                $dir['steps']
-            );
+            // No array_values(): a keyed steps array must stay keyed, so
+            // namedFileProblems() still refuses it. array_merge() keeps a
+            // string key and renumbers a list.
+            $data['steps'] = array_merge($data['steps'], $dir['steps']);
         }
         return ['data' => $data, 'error' => null];
     }
