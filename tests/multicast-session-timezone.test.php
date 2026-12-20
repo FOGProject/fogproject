@@ -27,6 +27,12 @@ if (isset($argv[1])) {
         if (false !== strpos($sql, 'FROM `storageEpoch`')) {
             return ['seBoundary' => '2025-01-01 00:00:00', 'seZone' => 'Europe/Berlin'];
         }
+        // These cases pin the TIME, so pin the 24-hour ISO format too (#3154).
+        if (($params[':key'] ?? '') === FOGBase::TIME_FORMAT_PREF
+            && 1 === ($params[':uid'] ?? 0)
+        ) {
+            return ['upValue' => 'iso'];
+        }
         if (($params[':key'] ?? '') === FOGBase::TIMEZONE_PREF
             && 1 === ($params[':uid'] ?? 0)
         ) {
@@ -103,9 +109,14 @@ foreach ($cases as $label => [$zone, $pref, $start, $expected, $legacy]) {
     $detail = json_decode((string)shell_exec($command), true) ?? [];
     $details[$label] = $detail;
     $formatted = $expected . ($legacy ? ' *' : '');
+    // The datetime format ends in the zone abbreviation (#3154); the zone is
+    // pinned by the hour, so the abbreviation is dropped before comparing.
+    $noZone = static function ($s) {
+        return preg_replace('/ [A-Z][A-Za-z+0-9-]{0,5}( \*)?$/', '$1', (string)$s);
+    };
     $t->check(
         "$label first paint and refresh display the expected time",
-        $formatted === ($detail['first'] ?? null) && $formatted === ($detail['poll'] ?? null)
+        $formatted === $noZone($detail['first'] ?? null) && $formatted === $noZone($detail['poll'] ?? null)
             && ($detail['firstNote'] ?? null) === ($detail['pollNote'] ?? null)
             && $legacy === !empty($detail['pollNote'])
     );

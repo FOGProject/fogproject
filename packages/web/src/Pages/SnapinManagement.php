@@ -2247,6 +2247,9 @@ class SnapinManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Hosts Assigned count opens.
+        echo self::overviewListModal(['host']);
     }
 
     /**
@@ -2467,6 +2470,68 @@ class SnapinManagement extends FOGPage
     }
 
     /**
+     * The hosts the Hosts Assigned tile counts, as JSON.
+     *
+     * The get prefix maps to snapin.view. The names are host names, so the
+     * user also needs host.view, the permission of the host list.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAssignedHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+
+    /**
+     * The hosts overviewAssigned() counts, by name. No LIMIT.
+     *
+     * @param int         $snapinID The snapin. A non-positive id has no hosts.
+     * @param string|null $where    The host scope fragment, or null for none.
+     *
+     * @return array[] id, name
+     */
+    public static function overviewAssignedHosts($snapinID, $where = null)
+    {
+        if ((int)$snapinID < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `name` '
+            . 'FROM `snapinAssoc` '
+            . 'JOIN `hosts` ON `hosts`.`hostID` = `snapinAssoc`.`saHostID` '
+            . 'WHERE `snapinAssoc`.`saSnapinID` = :snapin'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hosts`.`hostName` ASC',
+            [],
+            [':snapin' => (int)$snapinID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        return $out;
+    }
+
+    /**
      * The snapin's storage groups and the enabled master node of each.
      *
      * Named columns only: `nfsGroupMembers` carries the node's credentials
@@ -2588,7 +2653,7 @@ class SnapinManagement extends FOGPage
                 // NULL when the run's job is gone: no host, not host 0.
                 'hostID' => null === $row['hostID'] ? null : (int)$row['hostID'],
                 'host' => (string)$row['hostName'],
-                'completed' => self::formatTime($row['completed'], 'Y-m-d H:i'),
+                'completed' => self::formatTime($row['completed'], self::displayFormat('datetime-short')),
                 'code' => (int)$row['code'],
                 'ok' => 0 === (int)$row['code']
             ];
@@ -2597,7 +2662,7 @@ class SnapinManagement extends FOGPage
             'kinds' => $kinds,
             'last' => null === $last
                 ? ''
-                : self::formatTime($last, 'Y-m-d H:i'),
+                : self::formatTime($last, self::displayFormat('datetime-short')),
             'failureRate' => $runs > 0
                 ? round(($totals['failed'] ?? 0) / $runs * 100, 1)
                 : null,

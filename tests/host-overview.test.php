@@ -241,12 +241,12 @@ $t->check(
 $t->check(
     'Last Seen is the agent check-in when it is newer than the ping, and sorts first',
     'off30' === $d['offlineHosts'][0]['name']
-        && '2026-12-09 08:00:00' === $d['offlineHosts'][0]['lastseen']
+        && 1 === preg_match('/^2026-12-09 (08:00:00|8:00:00 AM)/', $d['offlineHosts'][0]['lastseen'])
 );
 $t->check(
     'Last Seen is the legacy check-in when it is the newest, and sorts second',
     'off29' === $d['offlineHosts'][1]['name']
-        && '2026-12-08 08:00:00' === $d['offlineHosts'][1]['lastseen']
+        && 1 === preg_match('/^2026-12-08 (08:00:00|8:00:00 AM)/', $d['offlineHosts'][1]['lastseen'])
 );
 $t->check(
     'then the ping, most recently seen first',

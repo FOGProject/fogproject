@@ -319,6 +319,11 @@ class RetryFs extends \FOG\Net\FOGSSH
         return isset($this->tree[$path]);
     }
 
+    public function captureDestinationExists(string $root, string $imagePath): bool
+    {
+        return $this->exists($root . '/' . $imagePath);
+    }
+
     public function delete($path)
     {
         unset($this->tree[$path]);

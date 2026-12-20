@@ -205,7 +205,12 @@ class FosSecretManagement extends FOGPage
                 'name' => $row['name'],
                 'variable' => '$FOGSECRET_' . $row['name'],
                 'user' => $row['user'],
-                'date' => $row['date']
+                'date' => $row['date'],
+                // Painted over the cell by fog.common.js: the viewer's zone
+                // and date and time format (#3154).
+                'date__display' => self::validDate($row['date'])
+                    ? self::formatTime($row['date'], self::displayFormat('datetime'))
+                    : ''
             ];
         }
         self::jsonSend(

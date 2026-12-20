@@ -51,6 +51,10 @@ msgstr " | To nie jest główny węzeł"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "%s nie jest prawidłowym adresem IP ani zakresem CIDR."
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -960,6 +964,9 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A completed download is already staged."
+msgstr ""
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -1100,6 +1107,10 @@ msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
+
+#, fuzzy
+msgid "A host outside your sites"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 #, fuzzy
 msgid "A host record has this name already."
@@ -1651,6 +1662,9 @@ msgstr "Wartość „Nieobecny” usuwa pakiet, jeśli jest zainstalowany."
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Błąd usuwania"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -2270,6 +2284,10 @@ msgstr "Pozwala edytować i tworzyć typy zadań istniejące w FOG."
 
 msgid "Already created"
 msgstr "Już utworzono"
+
+#, fuzzy
+msgid "Already exist"
+msgstr "Czas już istnieje"
 
 msgid "Already impersonating; end the current session first."
 msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bieżącą sesję."
@@ -3009,12 +3027,28 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Automatyczna rejestracja (tryb instalacji / niestandardowy)"
 
+#, fuzzy, php-format
+msgid "Automatic, by language (%s)"
+msgstr "automatycznie"
+
 #, fuzzy
 msgid "Automatic:"
 msgstr "automatycznie"
 
+#, fuzzy
+msgid "Available FOG updates"
+msgstr "Dostępne pliki do pobrania"
+
+#, fuzzy
+msgid "Available FOG version"
+msgstr "Dowolna wersja"
+
 msgid "Available downloads"
 msgstr "Dostępne pliki do pobrania"
+
+#, fuzzy
+msgid "Available versions could not be loaded."
+msgstr "Nie udało się usunąć instancji agenta."
 
 msgid "Awaiting reboot"
 msgstr "Oczekiwanie na ponowne uruchomienie"
@@ -3073,6 +3107,9 @@ msgid "Bearer API Tokens"
 msgstr "Tokeny API typu Bearer"
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Beta"
 msgstr ""
 
 msgid "Bind DN"
@@ -3769,6 +3806,9 @@ msgstr "Sprawdzono"
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
 
+msgid "Checking available versions…"
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr "Sprawdzanie wygasłych zadań zgłoszonych przez klientów..."
 
@@ -3777,6 +3817,10 @@ msgstr "Sprawdzanie zadań, których nie da się uruchomić..."
 
 msgid "Checking if I am the group manager"
 msgstr "Sprawdzanie, czy jestem menedżerem grupy"
+
+#, fuzzy
+msgid "Checking…"
+msgstr "Sprawdzono"
 
 msgid "Checksum differs"
 msgstr ""
@@ -3834,6 +3878,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Wybierz użytkownika"
+
+#, fuzzy
+msgid "Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr "Wybierz strefę czasową, w której chcesz wyświetlać daty i godziny. Zmiana dotyczy wyłącznie Twojego widoku — nie zmienia zapisanych danych ani ustawień innych użytkowników."
 
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
@@ -4126,6 +4174,9 @@ msgstr "Lista rozdzielonych przecinkami relacji do rozwinięcia albo all. Dostę
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr "Znaczniki funkcji protokołu rozdzielane przecinkami, ogłaszane przez GET /agent/v1/enroll: directory-join-target-v1 (tożsamość) i directory-task-operations-v1 (operacje na celu)."
 
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
+
 msgid "Command"
 msgstr "Polecenie"
 
@@ -4416,6 +4467,10 @@ msgstr "Nie udało się otworzyć pliku"
 
 msgid "Could not open local file"
 msgstr "Nie udało się otworzyć pliku lokalnego"
+
+#, fuzzy
+msgid "Could not query the paired server"
+msgstr "Nie udało się przygotować hasła"
 
 #, php-format
 msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
@@ -4992,6 +5047,9 @@ msgstr "Wymagana aktualizacja bazy danych."
 
 msgid "Date"
 msgstr "Data"
+
+msgid "Date and time format"
+msgstr ""
 
 msgid "Day of Month field is invalid"
 msgstr "Nieprawidłowa wartość pola dzień miesiąca"
@@ -5781,7 +5839,8 @@ msgstr "Zarejestrowany certyfikat (SHA-256)"
 msgid "Enrolled Via"
 msgstr "Sposób rejestracji"
 
-msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, manual"
+#, fuzzy
+msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, registration, manual"
 msgstr "Sposób rejestracji musi być jedną z wartości: db, trusted, mok, mok-pending, manual"
 
 msgid "Enrolled certificate must be a SHA-256 fingerprint (64 hex characters)"
@@ -5848,12 +5907,6 @@ msgstr "Błąd: nie można zablokować katalogu przygotowania Secure Boot"
 
 msgid "Error: Could not stage the kernel for signing"
 msgstr "Błąd: nie można przygotować jądra do podpisania"
-
-msgid "Error: Failed to download initrd"
-msgstr "Błąd: nie udało się pobrać initrd"
-
-msgid "Error: Failed to download kernel"
-msgstr "Błąd: nie udało się pobrać jądra"
 
 msgid "Error: Failed to open temp file"
 msgstr "Błąd: nie udało się otworzyć pliku tymczasowego"
@@ -6351,6 +6404,10 @@ msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
 #, fuzzy
+msgid "FOS channel"
+msgstr "Kanał"
+
+#, fuzzy
 msgid "FOS imaging progress"
 msgstr "W toku"
 
@@ -6390,6 +6447,10 @@ msgstr "Jądra FOS na tym serwerze są podpisane dla UEFI Secure Boot"
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
 
+#, fuzzy
+msgid "FOS release information could not be loaded."
+msgstr "Nie udało się usunąć instancji agenta."
+
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr "FOS nie przesłał raportu w ciągu 24 godzin; środowisko init starsze od tego serwera nie raportuje stanu niezarejestrowanego komputera"
 
@@ -6416,6 +6477,10 @@ msgstr "Niepowodzenie"
 
 msgid "Failed"
 msgstr "Niepowodzenie"
+
+#, fuzzy
+msgid "Failed rows"
+msgstr "Nie udało się"
 
 msgid "Failed to"
 msgstr "Nie udało się"
@@ -8512,6 +8577,10 @@ msgstr ""
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
 msgstr ""
 
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
+msgstr ""
+
 msgid "In"
 msgstr "W"
 
@@ -8643,6 +8712,14 @@ msgstr "Zainstalowane"
 msgid "Installed Date"
 msgstr "Data instalacji"
 
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "Zainstalowane wtyczki"
+
+#, fuzzy
+msgid "Installed FOS boot files"
+msgstr "Pliki rozruchowe"
+
 msgid "Installed Plugins"
 msgstr "Zainstalowane wtyczki"
 
@@ -8652,6 +8729,10 @@ msgstr "Zainstalowane oprogramowanie"
 #, fuzzy
 msgid "Installed Versions"
 msgstr "Zainstalowane wtyczki"
+
+#, fuzzy
+msgid "Installed version information."
+msgstr "Nieprawidłowe informacje o serwerze!"
 
 msgid "Integrity"
 msgstr ""
@@ -8821,6 +8902,10 @@ msgstr "Nieprawidłowy typ ścieżki"
 msgid "Invalid product key supplied"
 msgstr "Podano nieprawidłowy klucz produktu"
 
+#, fuzzy
+msgid "Invalid request."
+msgstr "Nieprawidłowe żądanie."
+
 msgid "Invalid retention identifier"
 msgstr "Nieprawidłowy identyfikator okresu przechowywania"
 
@@ -8829,6 +8914,10 @@ msgstr "Nieprawidłowy harmonogram"
 
 msgid "Invalid scheduling type"
 msgstr "Nieprawidłowy typ harmonogramu"
+
+#, fuzzy
+msgid "Invalid server identifier."
+msgstr "Nieprawidłowy identyfikator okresu przechowywania"
 
 msgid "Invalid snapin filename"
 msgstr "Nieprawidłowa nazwa pliku pakietu"
@@ -8993,6 +9082,21 @@ msgstr "Utrzymuje jedną pozycję w menu rozruchowym iPXE dla tego profilu. Odzn
 
 msgid "Kept"
 msgstr "Zachowano"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "Jądro"
@@ -9285,8 +9389,16 @@ msgid "Last service cycle: %s"
 msgstr "Ostatni wynik"
 
 #, fuzzy
+msgid "Last successful version check"
+msgstr "Ostatni udany ping"
+
+#, fuzzy
 msgid "Last verified"
 msgstr "Zweryfikowano"
+
+#, fuzzy
+msgid "Latest"
+msgstr "najnowszy"
 
 msgid "Latest (upgrade at each check)"
 msgstr "Najnowsza (aktualizuj przy każdym sprawdzeniu)"
@@ -9638,11 +9750,18 @@ msgstr "Średnie obciążenie"
 msgid "Load failed"
 msgstr "Ładowanie nie powiodło się"
 
+msgid "Loading FOS versions…"
+msgstr ""
+
 msgid "Loading data to field"
 msgstr "Ładowanie danych do pola"
 
 msgid "Loading remote image synchronization status…"
 msgstr ""
+
+#, fuzzy
+msgid "Loading..."
+msgstr "Oczekiwanie..."
 
 msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
@@ -10602,6 +10721,9 @@ msgstr "Żaden klient FOG nie zgłosił się jeszcze z kluczem."
 msgid "No FOG account exists for %s"
 msgstr "Nie istnieje konto FOG dla %s"
 
+msgid "No FOS release is published for this selection."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "Nie wskazano obrazu"
 
@@ -10703,6 +10825,10 @@ msgstr "Brak bazy danych do wykorzystania"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "ale ostatnio wystąpił błąd na tym komputerze"
+
+#, fuzzy
+msgid "No downloads are available for this selection."
+msgstr "Brak informacji o typie tej kolumny."
 
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
@@ -10903,6 +11029,9 @@ msgstr ""
 msgid "No new tasks found"
 msgstr "Nie znaleziono nowych zadań"
 
+msgid "No newer comparable version"
+msgstr ""
+
 msgid "No node associated"
 msgstr "Brak powiązanego węzła"
 
@@ -10911,6 +11040,10 @@ msgstr "Brak dostępnych węzłów"
 
 msgid "No open slots"
 msgstr "Brak wolnych miejsc"
+
+#, fuzzy
+msgid "No paired FOG servers."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "No password imported; set one before this user can sign in"
 msgstr "Nie zaimportowano hasła; ustaw je, zanim użytkownik będzie mógł się zalogować"
@@ -10963,6 +11096,10 @@ msgstr "Nie przekazano zapytania"
 
 msgid "No query result, use query() first"
 msgstr "Brak wyniku zapytania; najpierw użyj query()"
+
+#, fuzzy
+msgid "No readable FOS boot files found in the configured boot directory."
+msgstr "Brak plików w katalogu rozruchowym."
 
 #, fuzzy
 msgid "No registration profile on this server has this name."
@@ -11468,6 +11605,10 @@ msgstr "Nie wykonano pingu"
 msgid "Not present"
 msgstr "obecny"
 
+#, fuzzy
+msgid "Not published"
+msgstr "Nie wykonano pingu"
+
 msgid "Not recorded"
 msgstr "Nie zapisano"
 
@@ -11638,6 +11779,10 @@ msgstr "Brak przeterminowanych danych do usunięcia"
 
 msgid "Nothing to do on Storage Node Named"
 msgstr "Brak zadań do wykonania na węźle magazynu o nazwie"
+
+#, fuzzy
+msgid "Nothing to list."
+msgstr "Nie ma zmian do zapisania."
 
 msgid "Nothing to save."
 msgstr "Nie ma zmian do zapisania."
@@ -12188,6 +12333,17 @@ msgstr "Podzielone na strony"
 msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
 msgstr ""
 
+#, fuzzy
+msgid "Paired FOG Servers"
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy
+msgid "Pairing disabled"
+msgstr "wyłączone"
+
+msgid "Pairing is missing a confirmed pin or a usable token"
+msgstr ""
+
 msgid "Parent"
 msgstr ""
 
@@ -12255,6 +12411,9 @@ msgid "Password reset requires a user account"
 msgstr "Reset hasła wymaga konta użytkownika"
 
 msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
+msgid "Patches"
 msgstr ""
 
 msgid "Path"
@@ -13187,8 +13346,15 @@ msgstr "Uruchom ponownie instalator na tym węźle, aby zainstalować klucz. Pot
 msgid "Re-run the installer, which restricts them to root. If this persists, check that nothing else is widening permissions on the snapins directory afterward."
 msgstr "Uruchom ponownie instalator, który ograniczy dostęp do roota. Jeśli problem powraca, sprawdź, czy inny proces nie rozszerza później uprawnień katalogu snapins."
 
+#, fuzzy
+msgid "Reachable"
+msgstr "niedostępny"
+
 msgid "Read a server log"
 msgstr "Odczytaj dziennik serwera"
+
+msgid "Read installed versions for a paired server"
+msgstr ""
 
 msgid "Read one of your preferences"
 msgstr "Odczytaj jedną ze swoich preferencji"
@@ -13214,6 +13380,9 @@ msgstr "Kontekst tylko do odczytu dla obserwacji directory-task-operations-v1. O
 #, fuzzy
 msgid "Reading the DHCP leases failed"
 msgstr "Nie udało się zapisać kolejności!"
+
+msgid "Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1."
+msgstr ""
 
 msgid "Ready"
 msgstr "Gotowe"
@@ -13450,6 +13619,14 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release history"
+msgstr "Usuń: %s"
+
+#, fuzzy
+msgid "Release tag"
+msgstr "Wydanie FOS"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -14709,6 +14886,10 @@ msgstr "Data rejestracji Secure Boot jest nieprawidłowa"
 msgid "Secure Boot enrollment material is switched off for this install, or no signing key is configured -- so no platform keys were minted."
 msgstr "Materiały rejestracyjne Secure Boot są wyłączone w tej instalacji albo nie skonfigurowano klucza podpisującego — nie utworzono więc kluczy platformy."
 
+#, fuzzy
+msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
+msgstr "Data rejestracji Secure Boot jest nieprawidłowa"
+
 msgid "Secure Boot kernel signing is not configured on this server"
 msgstr "Podpisywanie jądra dla Secure Boot nie jest skonfigurowane na tym serwerze"
 
@@ -14863,6 +15044,10 @@ msgid "Server"
 msgstr "Usługa"
 
 #, fuzzy
+msgid "Server API does not provide version information"
+msgstr "serwer WWW nie może odczytywać tego pliku"
+
+#, fuzzy
 msgid "Server Add Fail"
 msgstr "Nie udało się zaktualizować: serwer LDAP"
 
@@ -14931,14 +15116,36 @@ msgstr[1] "Serwer jest skonfigurowany do uruchamiania tylko %d zadań multicast"
 msgstr[2] "Serwer jest skonfigurowany do uruchamiania tylko %d zadań multicast"
 
 #, fuzzy
+msgid "Server key does not match the confirmed pin"
+msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
+
+#, fuzzy
 msgid "Server name"
 msgstr "Nazwa serwera LDAP"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr "Limity stronicowania serwera. Publikowane także jako x-fog-paging na początku dokumentu."
 
+msgid "Server rejected the pairing token or its permission"
+msgstr ""
+
+#, fuzzy
+msgid "Server request timed out"
+msgstr "Zaktualizowano: lokalizacja!"
+
+msgid "Server returned an unsuccessful version response"
+msgstr ""
+
+#, fuzzy
+msgid "Server returned invalid version information"
+msgstr "Nieprawidłowe informacje o serwerze!"
+
 msgid "Server status, export and metadata."
 msgstr "Stan serwera, eksport i metadane."
+
+#, fuzzy
+msgid "Server unreachable"
+msgstr "Węzeł jest niedostępny"
 
 #, fuzzy
 msgid "Server updated!"
@@ -15245,6 +15452,10 @@ msgstr "Zaloguj się, aby rozpocząć sesję"
 
 #, php-format
 msgid "Sign in with %s"
+msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+msgid "Sign in with Kerberos"
 msgstr "Zaloguj się przez %s"
 
 msgid "Sign-in failed"
@@ -15733,6 +15944,10 @@ msgstr "automatycznie"
 
 msgid "Spooler"
 msgstr "Bufor wydruku"
+
+#, fuzzy
+msgid "Stable"
+msgstr "Tabela"
 
 msgid "Stale"
 msgstr "Nieaktualny"
@@ -16888,6 +17103,10 @@ msgstr ""
 msgid "The JSON file has no rows to import."
 msgstr ""
 
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -17125,7 +17344,8 @@ msgstr "Treść żądania nie jest prawidłowym dokumentem JSON, wartość minut
 msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
+#, fuzzy
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE. The key display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr "Treść żądania ma postać {\"value\": \"...\"}; akceptowane jest także pole formularza o tej nazwie. PUSTA wartość usuwa preferencję, zamiast zapisywać pusty wpis. Reset nie pozostawia więc wiersza oznaczającego „brak preferencji”. Wartości mają limit 64 KB i są odrzucane, a nie obcinane — przy ponownym odczycie nie można odróżnić obciętego zapisu od uszkodzonych danych. Klucz display.language przyjmuje kod języka obsługiwanego przez FOG (np. fr lub pl), a dla innych kodów zwracany jest status 400. Zapisanie tej preferencji przełącza również bieżącą sesję na wybrany język, a jej usunięcie przywraca język FOG_DEFAULT_LOCALE."
 
 #, php-format
@@ -17192,6 +17412,14 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr "Preferencje wywołującego użytkownika."
+
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
 
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
@@ -17365,6 +17593,10 @@ msgstr ""
 #, fuzzy
 msgid "The download does not match the main server's SHA-256"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
+
+#, fuzzy
+msgid "The download has not completed."
+msgstr "Zapisano preferencję."
 
 msgid "The effective software could not be loaded."
 msgstr "Nie udało się wczytać wynikowego zestawu oprogramowania."
@@ -17822,9 +18054,6 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
-msgid "The initrd list could not be loaded. Only the kernel will download."
-msgstr ""
-
 #, fuzzy
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
@@ -17861,7 +18090,7 @@ msgstr "Rola o tej nazwie już istnieje!"
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
-msgid "The kernel list could not be loaded. Only the initrd will download."
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
 msgstr ""
 
 msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
@@ -18611,6 +18840,10 @@ msgstr "Zaimportowano główny certyfikat CA, ale nie udało się zaktualizować
 msgid "The router address is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "Nie udało się zapisać zatwierdzenia."
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "Wiersz zostaje usunięty, więc token nie będzie już pasować. Operacja zapisana w audycie jako agent.token."
 
@@ -18628,7 +18861,8 @@ msgstr "Wiersz, którego dotyczy raport; przy wyniku ponownego dołączenia do d
 msgid "The rule does not exist."
 msgstr "Obraz nie istnieje."
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
+#, fuzzy
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr "Te same zasady co dla POST: treść żądania ma postać {\"value\": \"...\"}, pusta wartość usuwa preferencję, żądanie bez wartości zwraca status 400, a klucz display.language przyjmuje wyłącznie kod języka obsługiwanego przez FOG."
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -19090,6 +19324,9 @@ msgstr "Unieważniono %d tokenów."
 msgid "The token is not valid"
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
+msgid "The token lacks the pairing permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
@@ -19150,6 +19387,10 @@ msgstr "Przesłany plik przekracza upload_max_filesize"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Przesłano tylko część pliku"
+
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
@@ -20329,6 +20570,10 @@ msgid "Unable to load the generations of this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
+msgid "Unable to load the list."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
@@ -20399,6 +20644,10 @@ msgstr "Nie można ustawić portów LDAP."
 msgid "Unable to set nested group depth."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
+#, fuzzy
+msgid "Unable to stage the completed download."
+msgstr "Nie można ustawić pola działania"
+
 msgid "Unable to uninstall, no method exists for "
 msgstr "Nie można odinstalować — brak metody dla "
 
@@ -20417,6 +20666,10 @@ msgstr "Nie można zaktualizować zadania"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
 
 msgid "Unassigned"
 msgstr "Nieprzypisany"
@@ -20468,6 +20721,9 @@ msgstr "Przy netboot przez HTTPS adres URL musi używać nazwy serwera występuj
 msgid "Undo"
 msgstr "Cofnij"
 
+msgid "Unexpected Secure Boot registration pending column type"
+msgstr ""
+
 msgid "Unicast"
 msgstr "Unicast"
 
@@ -20517,6 +20773,10 @@ msgstr "Nieznana akcja dotycząca adresu"
 
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr "Nieznana możliwość lub status albo element bez raportów dla danej możliwości. Dla wyniku ponownego dołączenia do domeny (element zawiera attempt_id) oznacza również stan inny niż awaiting_reboot, verified, failed lub unknown."
+
+#, fuzzy
+msgid "Unknown date and time format"
+msgstr "Nieznany dostawca tożsamości"
 
 #, fuzzy
 msgid "Unknown field"
@@ -20730,6 +20990,10 @@ msgstr "Stan aktualizacji agenta"
 #, php-format
 msgid "Update a %s"
 msgstr "Zaktualizuj %s"
+
+#, fuzzy
+msgid "Update available"
+msgstr "Niedostępne"
 
 #, fuzzy
 msgid "Update firmware first"
@@ -21101,6 +21365,10 @@ msgstr "Wersja"
 #, fuzzy, php-format
 msgid "Version %s"
 msgstr "Wersje"
+
+#, fuzzy
+msgid "Version comparison unavailable"
+msgstr "Węzeł jest niedostępny"
 
 msgid "Version information and paging bounds."
 msgstr "Informacje o wersji i limity stronicowania."
@@ -21703,6 +21971,14 @@ msgstr "Nie masz uprawnienia do wykonania tej operacji."
 
 msgid "You do not have permission to issue API tokens."
 msgstr "Nie masz uprawnienia do wystawiania tokenów API."
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Nie masz uprawnienia do uruchamiania zadań typu %s."
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -22493,6 +22769,9 @@ msgstr "wiele miejsc pobierania obrazu"
 msgid "must be 0, 1 or 2"
 msgstr "musi wynosić 0, 1 lub 2"
 
+msgid "must be a known date and time format"
+msgstr ""
+
 msgid "must be a whole number from 0 to 100"
 msgstr "musi być liczbą całkowitą od 0 do 100"
 
@@ -22601,6 +22880,10 @@ msgstr "niedostępny"
 
 msgid "not readable"
 msgstr "nieczytelny"
+
+#, fuzzy
+msgid "not recorded in the boot file inventory"
+msgstr "nie zapisano w tym pliku"
 
 msgid "not recorded on this file"
 msgstr "nie zapisano w tym pliku"
@@ -23204,6 +23487,12 @@ msgstr[2] "Problem"
 #~ msgid "Equipment Loan"
 #~ msgstr "Wypożyczenie sprzętu"
 
+#~ msgid "Error: Failed to download initrd"
+#~ msgstr "Błąd: nie udało się pobrać initrd"
+
+#~ msgid "Error: Failed to download kernel"
+#~ msgstr "Błąd: nie udało się pobrać jądra"
+
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "Szacowana liczba instalacji FOG"
 
@@ -23546,9 +23835,6 @@ msgstr[2] "Problem"
 
 #~ msgid "This setting limits the bandwidth for replication between nodes"
 #~ msgstr "To ustawienie ogranicza przepustowość replikacji między węzłami"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Czas już istnieje"
 
 #~ msgid "Too many MACs"
 #~ msgstr "Za dużo adresów MAC"

@@ -21,6 +21,7 @@ use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\TokenIssueForm;
 
 /**
@@ -3062,6 +3063,23 @@ class OpenAPI extends FOGBase
                         . 'needs the firmware.approve permission as well as '
                         . 'hardwaremodel.edit (or .create); without it the '
                         . 'write is refused with a 403.'
+                ]
+            ],
+            // The imaging engine of an image (#3029). The column is a plain
+            // varchar, so the enum is the only place the document can name
+            // the values the model accepts. Not readOnly: create takes it.
+            'image' => [
+                'engine' => [
+                    'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM],
+                    'default' => ImagingEngine::PARTCLONE,
+                    'description' => 'The imaging engine of the image: '
+                        . 'partclone or wim. It is set when the image is '
+                        . 'created and cannot change later: a PUT that '
+                        . 'names a different engine is refused with a 400. '
+                        . 'Any other value is refused with a 400. An image '
+                        . 'created without it uses partclone. The server '
+                        . 'refuses every task for a wim image until WIM '
+                        . 'imaging is available.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -7499,7 +7517,10 @@ class OpenAPI extends FOGBase
                         . 'FOG offers (for example fr or pl) and answers 400 '
                         . 'for any other; storing it also switches the '
                         . 'calling session to that language, and clearing '
-                        . 'it switches back to FOG_DEFAULT_LOCALE.'),
+                        . 'it switches back to FOG_DEFAULT_LOCALE. The key '
+                        . 'display.timeformat takes auto or a preset key '
+                        . '(iso, iso12, dmy, dmy-dot, mdy12) and answers 400 '
+                        . 'for any other.'),
                     $json(
                         [
                             'type' => 'object',
@@ -7536,7 +7557,9 @@ class OpenAPI extends FOGBase
                         . 'empty value clears the preference, a request '
                         . 'with no value at all answers 400, and '
                         . 'display.language takes only a language code FOG '
-                        . 'offers.'),
+                        . 'offers, and display.timeformat takes auto or a '
+                        . 'preset key (iso, iso12, dmy, dmy-dot, mdy12) and '
+                        . 'answers 400 for any other.'),
                     $json(
                         [
                             'type' => 'object',

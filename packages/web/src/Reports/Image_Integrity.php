@@ -151,6 +151,10 @@ class Image_Integrity extends ReportManagement
                 'imageGeneration' => $row['imageGeneration'],
                 'lastSuccess' => $row['lastSuccess'],
                 'readAt' => (string)$row['readAt'],
+                // The viewer's date and time format (#3154); the columns
+                // above stay the sortable machine strings.
+                'lastSuccess__display' => $row['lastSuccess__display'] ?? '',
+                'readAt__display' => $row['readAt__display'] ?? '',
                 'problems' => $problems,
                 'repairAttempts' => $row['repairAttempts']
             ];

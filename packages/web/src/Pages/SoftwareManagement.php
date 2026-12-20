@@ -709,7 +709,7 @@ class SoftwareManagement extends FOGPage
         // A NULL scCheckedAt means no check has run yet: show no time.
         $checked = (
             self::validDate((string)$r['scCheckedAt'])
-            ? self::formatTime($r['scCheckedAt'], 'Y-m-d H:i:s')
+            ? self::formatTime($r['scCheckedAt'], self::displayFormat('datetime'))
             : ''
         );
         $text = sprintf(
@@ -1247,7 +1247,8 @@ class SoftwareManagement extends FOGPage
      * Authorization::_subToAction() maps a GET of 'overview',
      * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
      * with entry N selected. Software entries are not site-scoped; the host
-     * counts and the host rows are.
+     * counts and the host rows are. The lists the host counts open also need
+     * host.view (getOverviewHosts()).
      *
      * @return void
      */
@@ -1280,6 +1281,11 @@ class SoftwareManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. This is the dialog the tile counts open. Its list is
+        // uncapped, so a count gets a button only with host.view, and
+        // getOverviewHosts() refuses without it.
+        echo self::overviewListModal(['host']);
     }
     /**
      * The status buckets of the Overview, in tile order.
@@ -1761,6 +1767,65 @@ class SoftwareManagement extends FOGPage
         ];
     }
     /**
+     * Every targeted host with its bucket, as JSON, for the tile counts.
+     *
+     * The get prefix maps to software.view. This list is uncapped, so it
+     * names hosts past the pane's own capped list: it also needs host.view.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewTargetHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The rows of overviewSummary(), uncapped: the pane list stops at
+     * OVERVIEW_HOST_ROWS, the tile counts do not.
+     *
+     * @param int         $softwareID The entry. A non-positive id has none.
+     * @param string|null $hostWhere  The host scope fragment, or null.
+     *
+     * @return array[] id, name, bucket
+     */
+    public static function overviewTargetHosts($softwareID, $hostWhere = null)
+    {
+        $softwareID = (int)$softwareID;
+        if ($softwareID < 1) {
+            return [];
+        }
+        $hosts = self::overviewTargets($softwareID, $hostWhere);
+        $summary = self::overviewSummary(
+            $hosts,
+            self::overviewStatuses($softwareID, array_column($hosts, 'id'))
+        );
+        $out = [];
+        foreach ($summary['rows'] as $row) {
+            $out[] = [
+                'id' => $row['id'],
+                'name' => $row['name'],
+                'bucket' => $row['bucket']
+            ];
+        }
+        return $out;
+    }
+    /**
      * Sends the overview numbers as JSON.
      *
      * The get prefix maps to the view permission in Authorization.
@@ -1784,7 +1849,7 @@ class SoftwareManagement extends FOGPage
         foreach ($rows as &$row) {
             $row['checked'] = '' === $row['checked']
                 ? ''
-                : self::formatTime($row['checked'], 'Y-m-d H:i');
+                : self::formatTime($row['checked'], self::displayFormat('datetime-short'));
         }
         unset($row);
         $this->jsonSend(

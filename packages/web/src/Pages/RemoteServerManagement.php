@@ -389,8 +389,20 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
-                'lastContact' => (string)$row['rsLastContact'],
-                'unreachableSince' => (string)$row['rsUnreachableSince'],
+                // Shown to the person, so in their zone and date and time
+                // format (#3154); empty stays empty.
+                'lastContact' => self::validDate((string)$row['rsLastContact'])
+                    ? self::formatTime(
+                        $row['rsLastContact'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
+                'unreachableSince' => self::validDate((string)$row['rsUnreachableSince'])
+                    ? self::formatTime(
+                        $row['rsUnreachableSince'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
                 'lastError' => (string)$row['rsLastError']
             ];
         }
@@ -2223,7 +2235,10 @@ class RemoteServerManagement extends FOGPage
                                 $code
                             );
                         }
-                        $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                        // Each import's answer starts with its counts
+                        // (#3165), so say which import they belong to.
+                        $messages[] = ('group' === $class ? _('Groups') : _('Hosts'))
+                            . ': ' . (string)($answer['msg'] ?? $answer['warning'] ?? '');
                     }
                     return $messages;
                 }
@@ -2233,7 +2248,8 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_ACCEPTED,
                 (string)json_encode(
                     [
-                        'msg' => trim(implode(' ', array_filter($messages))),
+                        // One line block per import: each answer is lines.
+                        'msg' => trim(implode("\n", $messages)),
                         'title' => _('Pull Group Success')
                     ]
                 )
@@ -2630,8 +2646,7 @@ class RemoteServerManagement extends FOGPage
         int $okCode,
         int $max,
         int $timeout
-    ): array
-    {
+    ): array {
         $url = rtrim(trim((string)$row['rsURL']), '/');
         $checked = RemotePull::urlAllowed($url);
         if (null === $checked) {

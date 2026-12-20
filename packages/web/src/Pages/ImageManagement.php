@@ -39,6 +39,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -353,6 +354,13 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            // Every task path refuses a WIM image until WIM imaging through
+            // WinPE ships (#3029 phase 2), so the form
+            // offers only Partclone. The API still accepts wim.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control" disabled>'
+                . '<option value="partclone" selected>Partclone</option></select>'
+                . '<input type="hidden" name="engine" value="partclone"/>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -531,6 +539,11 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -828,6 +841,9 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                ImagingEngine::WIM === $this->obj->get('engine')
+                    ? _('WIM (WinPE imaging unavailable)') : 'Partclone',
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -3176,6 +3192,7 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        ImagingEngine::assertAllowed($Image, true);
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }
@@ -3552,6 +3569,9 @@ class ImageManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Hosts Assigned count opens.
+        echo self::overviewListModal(['host']);
     }
     /**
      * One image's summary, as an HTML fragment for the Overview page.
@@ -3756,6 +3776,65 @@ class ImageManagement extends FOGPage
         )->fetch()->get('n');
     }
     /**
+     * The hosts the Hosts Assigned tile counts, as JSON.
+     *
+     * The get prefix maps to image.view. The names are host names, so the
+     * user also needs host.view, the permission of the host list.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAssignedHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The hosts overviewAssigned() counts, by name: every host with this
+     * image assigned, pending ones included. No LIMIT.
+     *
+     * @param int         $imageID The image. A non-positive id has no hosts.
+     * @param string|null $where   The host scope fragment, or null for none.
+     *
+     * @return array[] id, name
+     */
+    public static function overviewAssignedHosts($imageID, $where = null)
+    {
+        if ((int)$imageID < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `hostID` AS `id`, `hostName` AS `name` FROM `hosts` '
+            . 'WHERE `hosts`.`hostImage` = :image'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hostName` ASC',
+            [],
+            [':image' => (int)$imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        return $out;
+    }
+    /**
      * The image's storage groups and their nodes.
      *
      * Named columns only: `nfsGroupMembers` carries the node's credentials
@@ -3853,7 +3932,7 @@ class ImageManagement extends FOGPage
         foreach ($last as $kind => $when) {
             $last[$kind] = null === $when
                 ? ''
-                : self::formatTime($when, 'Y-m-d H:i');
+                : self::formatTime($when, self::displayFormat('datetime-short'));
         }
         return ['kinds' => $kinds, 'last' => $last];
     }

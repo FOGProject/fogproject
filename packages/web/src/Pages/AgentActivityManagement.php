@@ -256,6 +256,13 @@ class AgentActivityManagement extends FOGPage
                     : self::toDisplayStored(
                         (string) $row['lastTime']
                     )->format('Y-m-d H:i:s'),
+                // The viewer's date and time format (#3154); lastTime stays
+                // the sortable machine string.
+                'lastTime__display' => '' === (string) ($row['lastTime'] ?? '')
+                    ? ''
+                    : self::toDisplayStored(
+                        (string) $row['lastTime']
+                    )->format(self::displayFormat('datetime')),
                 'lastType' => (string) ($row['lastType'] ?? ''),
                 // The newest row IN FULL, not just its type. It is the one
                 // row of the host that is always on screen -- the anchor its

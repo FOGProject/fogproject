@@ -69,10 +69,16 @@ function checkMulticastStartDetail(
         "$label leaves the stored start unchanged",
         $stored === $pdo->query('SELECT msStartDateTime FROM multicastSessions WHERE msID = 1')->fetchColumn()
     );
+    // The 'iso' datetime form ends in the zone abbreviation (#3154); the
+    // zone is pinned by the hour, so drop the abbreviation before comparing.
+    $noZone = static function ($s) {
+        return preg_replace('/ [A-Z][A-Za-z+0-9-]{0,5}( \*)?$/', '$1', (string)$s);
+    };
     $checks->check(
         "$label renders the same start on the page and poll",
-        isset($first[2]) && $expected === html_entity_decode($first[2], ENT_QUOTES)
-            && $expected === ($poll['starttime'] ?? null)
+        isset($first[2]) && $expected === $noZone(html_entity_decode($first[2], ENT_QUOTES))
+            && $expected === $noZone($poll['starttime'] ?? null)
+            && html_entity_decode($first[2], ENT_QUOTES) === ($poll['starttime'] ?? null)
     );
     $checks->check(
         "$label renders the same boundary explanation",
@@ -112,6 +118,8 @@ foreach ([
 ] as $label => [$zone, $override, $stored, $expected, $legacy]) {
     $update->execute([$stored]);
     $pref->execute([FOGBase::TIMEZONE_PREF, $override]);
+    // These cases pin the TIME, so pin the 24-hour ISO format too (#3154).
+    $pref->execute([FOGBase::TIME_FORMAT_PREF, 'iso']);
     FogTestHarness::setStatic('FOGBase', 'TimeZone', $zone);
     FOGBase::forgetDisplayPreferences();
     checkMulticastStartDetail($t, $page, $pdo, $label, $stored, $expected, $legacy);

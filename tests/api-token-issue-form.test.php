@@ -379,7 +379,7 @@ $g = TokenIssueForm::gridFields(['scopes' => ['host.view'], 'expires' => '2099-0
 $t->check(
     'gridFields: a list stays a list, an expiry is a display date',
     ['host.view'] === $g['scopes']
-    && 1 === preg_match('/^2099-06-1[56] \d\d:\d\d$/', $g['expires'])
+    && 1 === preg_match('/^2099-06-1[56] \d{1,2}:\d\d( [AP]M)? \S+$/', $g['expires'])
 );
 
 // refusalCode() picks the status the two issue pages send. The source-shape
