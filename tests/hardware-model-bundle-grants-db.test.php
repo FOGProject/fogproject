@@ -226,6 +226,28 @@ $t->check(
     [5400, 5300, 5100, 5200] === ($resolved[15] ?? [])
 );
 
+// --- the one query the resolver and the host Bundles tab share ----------------
+// Resolver::modelBundleGrants() is the model arm of _bundleGrants(), after the
+// OS condition: a matching image OS is listed, another OS is not, no image is
+// not listed for a grant that names an OS, and a grant with no OS is listed.
+$dbProp->setValue(null, new GrantsTestDB($pdo));
+$shared = \FOG\Assign\Resolver::modelBundleGrants([10, 11, 12, 13, 14, 15]);
+$dbProp->setValue(null, $previousDb);
+$bundlesOf = static function ($hostID) use ($shared) {
+    return array_column($shared[$hostID] ?? [], 'bundleID');
+};
+$t->check(
+    'model grants: the Windows host gets the OS grant and the any-OS grants: ' . json_encode($shared[10] ?? null),
+    [51, 52, 53, 54] === $bundlesOf(10) && [1] === array_values(array_unique(array_column($shared[10], 'modelID')))
+);
+$t->check('model grants: the Linux host is not given the Windows-only grant', [51, 53, 54] === $bundlesOf(11));
+$t->check('model grants: a host with no image is not given it either', [51, 53, 54] === $bundlesOf(12));
+$t->check('model grants: no model and a model with no grant give nothing', [] === $bundlesOf(13) && [] === $bundlesOf(14));
+$t->check(
+    'model grants: the resolver is built on it (host 15 keeps its own order)',
+    [5400, 5300, 5100, 5200] === ($resolved[15] ?? [])
+);
+
 // --- the Software overview reads the same grant ---------------------------------
 // Model 4 grants bundle 56, which holds software 700, to Windows images only.
 // Host 16 (Windows image) is reached; 17 (Linux image) and 18 (no image) are
@@ -510,6 +532,53 @@ list($status, $body) = $page('deletebundlePost', ['grantID' => 'abc'], $full);
 $t->check('page: a grantID that is not a whole number is 400, got ' . $status, 400 === $status);
 list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], $full);
 $t->check('page: an allowed caller removes the grant: 200, got ' . $status, 200 === $status && 0 === $pageGrants());
+
+// --- the host Bundles tab lists what the model grants ---------------------------
+// The card is read only, and renders from Resolver::modelBundleGrants(). Host
+// 10 (Windows image, model M1) gets bundles 51, 52 and 54 (53 was deleted
+// above); host 11 (Linux image) does not get 52; host 13 has no model.
+$hostCard = static function ($hostID, array $perms) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    $hp = (new \ReflectionClass(\FOG\Pages\HostManagement::class))->newInstanceWithoutConstructor();
+    $ref = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+    $ref->setAccessible(true);
+    $ref->setValue($hp, new \FOG\Items\Host($hostID));
+    ob_start();
+    try {
+        $hp->hostBundleModelGrants();
+    } finally {
+        $out = ob_get_clean();
+    }
+
+    return $out;
+};
+$out = $hostCard(10, ['bundle.view', 'hardwaremodel.view']);
+$t->check(
+    'host tab: the card lists the bundles of the model, each linked, and the model linked',
+    false !== strpos($out, 'Bundles from the hardware model')
+    && false !== strpos($out, 'node=bundle&sub=edit&id=51')
+    && false !== strpos($out, 'node=bundle&sub=edit&id=52')
+    && false !== strpos($out, 'node=bundle&sub=edit&id=54')
+    && false !== strpos($out, 'node=hardwaremodel&sub=edit&id=1')
+    && false !== strpos($out, 'M1')
+);
+$out = $hostCard(11, ['bundle.view', 'hardwaremodel.view']);
+$t->check(
+    'host tab: the Windows-only bundle is not listed for the Linux host',
+    false !== strpos($out, 'node=bundle&sub=edit&id=51') && false === strpos($out, 'node=bundle&sub=edit&id=52')
+);
+$out = $hostCard(10, ['bundle.view']);
+$t->check(
+    'host tab: without hardwaremodel.view the model is plain text',
+    false !== strpos($out, 'M1') && false === strpos($out, 'node=hardwaremodel')
+);
+$out = $hostCard(13, ['bundle.view', 'hardwaremodel.view']);
+$t->check(
+    'host tab: a host with no model sees the empty text',
+    false !== strpos($out, 'This host gets no bundles from a hardware model.') && false === strpos($out, '<table')
+);
+$t->check('host tab: without bundle.view there is no card', '' === $hostCard(10, ['hardwaremodel.view']));
+$t->check('host tab: the card has no button and no form', false === strpos($hostCard(10, ['bundle.view']), '<button') && false === strpos($hostCard(10, ['bundle.view']), '<form'));
 
 // --- the Bundles list counts the granting model ------------------------------------
 // Bundle 52 is granted by model 1 (the resolver fixture). The count reads the
