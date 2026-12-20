@@ -1865,8 +1865,9 @@ class Group extends FOGController
                 $Image = new Image($chosenImageID);
             } else {
                 $find = ['id' => $hostids];
-                $hostImageIDs = (array)Route::getIds('host', $find, 'imageID');
-                $lowestImageID = self::minId($hostImageIDs);
+                $lowestImageID = self::minId(
+                    Route::getIds('host', $find, 'imageID')
+                );
                 $Image = new Image($lowestImageID);
             }
             if (!$Image->isValid()) {
@@ -1878,6 +1879,11 @@ class Group extends FOGController
             // is not the only one the rows carry. Judge each distinct image
             // now, before anything is canceled or written.
             if ($chosenImageID <= 0) {
+                $hostImageIDs = (array)Route::getIds(
+                    'host',
+                    ['id' => $hostids],
+                    'imageID'
+                );
                 foreach (array_unique(array_map('intval', $hostImageIDs)) as $hostImageID) {
                     if ($hostImageID > 0 && $hostImageID !== (int)$lowestImageID) {
                         ImagingEngine::assertAllowed(
