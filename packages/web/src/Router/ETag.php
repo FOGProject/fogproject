@@ -94,10 +94,9 @@ class ETag extends FOGBase
     /**
      * The per-install key of the entity tags, generated on first use.
      *
-     * Modeled on FOGBase::nodeSecret(). It is not FOG_NODE_SECRET: that secret
-     * authenticates storage nodes, and a tag key is a different power, so one
-     * must not stand in for the other. Changing the setting only invalidates
-     * the tags that clients hold.
+     * It is not a node key: those authenticate storage nodes, and a tag key
+     * is a different power, so one must not stand in for the other. Changing
+     * the setting only invalidates the tags that clients hold.
      *
      * @return string
      */
