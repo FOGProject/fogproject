@@ -75,6 +75,13 @@ final class SmbiosIdentity
      */
     const MEMORY_FIELD = 'memserials';
     /**
+     * The fields the memory fingerprint needs beside it before it scores
+     * (#1902), as keys so they work with array_intersect_key().
+     *
+     * @var array
+     */
+    const PRIMARY = ['sysuuid' => true, 'sysserial' => true, 'mbserial' => true];
+    /**
      * The fields that say whether a booting machine is the stored host,
      * in rank order (see contradicts()).
      *
@@ -430,36 +437,30 @@ final class SmbiosIdentity
         return false;
     }
     /**
-     * Whether a row was found only through a memory fingerprint that pick()
-     * withholds, because movedModules() proves the host is another machine.
+     * Whether a row matches the reported UUID, system serial or board serial.
      *
-     * Such a row is no candidate at all. A caller that treats "rows found,
-     * no pick" as ambiguous must leave it out, or moved modules would hold
-     * the reporting machine in a conflict for as long as the old host keeps
-     * its fingerprint.
+     * Only such a row is a candidate. A row that matches only the asset tag
+     * or the memory fingerprint cannot identify a host (pick() never lets
+     * either win alone), so a caller that treats "rows found, no pick" as
+     * ambiguous must not count it, or a stray tag or moved modules would
+     * block a machine that its MAC identifies cleanly (#1902).
      *
      * @param array        $filter field => canonical value, from usable()
      * @param array|object $row    an inventory row
      *
      * @return bool
      */
-    public static function onlyMovedModules(array $filter, $row)
+    public static function primaryMatch(array $filter, $row)
     {
         $row = (array)$row;
-        $want = array_map('strtolower', $filter);
-        $have = [];
-        foreach (self::FIELDS as $field) {
-            $have[$field] = strtolower(self::canonicalize($row[$field] ?? ''));
+        foreach (array_keys(self::PRIMARY) as $field) {
+            if (isset($filter[$field])
+                && strtolower(self::canonicalize($row[$field] ?? '')) === strtolower($filter[$field])
+            ) {
+                return true;
+            }
         }
-        $matched = array_intersect_assoc($have, $want);
-        // A host that holds the reported asset tag stays: pick() counts the
-        // tag's holders in the rows (#2323), and the same machine without
-        // memory serials would find this host by its tag.
-        if (isset($matched['caseasset'])) {
-            return false;
-        }
-        return array_keys($matched) === [self::MEMORY_FIELD]
-            && self::movedModules($have, $want);
+        return false;
     }
     /**
      * Whether a FOG_HOST_IDENTIFY_SMBIOS value lets a unique firmware match
@@ -632,9 +633,13 @@ final class SmbiosIdentity
      *    tag that two hosts hold is a firmware default or a site-wide value.
      *    An example is a company name typed into every machine. Such a tag
      *    cannot tell machines apart, so it scores nothing (#2323).
-     *  - The memory fingerprint is a firmware field. It scores one point like
-     *    a serial and can identify a host alone. A set that two hosts share
-     *    is a tie (#2329).
+     *  - The memory fingerprint is a tiebreaker only. It scores one point,
+     *    but only for a host that already matches on the system UUID, the
+     *    system serial or the board serial. A memory match alone selects no
+     *    host, so the caller falls back to the MAC (#1902). Modules move
+     *    between machines, and a machine with blank serials gives
+     *    movedModules() nothing to see the move by. A set that two hosts
+     *    share is a tie (#2329).
      *  - The memory fingerprint scores nothing for a host whose stored
      *    system serial or board serial differs from the reported one
      *    (movedModules()). Memory modules move between machines, so a
@@ -687,6 +692,13 @@ final class SmbiosIdentity
             // a serial proves is another machine.
             if (isset($matched[self::MEMORY_FIELD])
                 && self::movedModules($have, $want)
+            ) {
+                unset($matched[self::MEMORY_FIELD]);
+            }
+            // The fingerprint is a tiebreaker: it scores only beside a
+            // primary firmware field (#1902).
+            if (isset($matched[self::MEMORY_FIELD])
+                && !array_intersect_key($matched, self::PRIMARY)
             ) {
                 unset($matched[self::MEMORY_FIELD]);
             }

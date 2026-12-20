@@ -22,7 +22,7 @@
             text = $.escapeHtml(
                 typeof value === 'number' ? value.toLocaleString('en-US') : String(value)
             );
-        el.html(href ? '<a href="' + $.escapeHtml(href) + '">' + text + '</a>' : text);
+        el.html(href && value > 0 ? '<a href="' + $.escapeHtml(href) + '">' + text + '</a>' : text);
     }
 
     function renderOffline(data, t) {

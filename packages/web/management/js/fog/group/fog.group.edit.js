@@ -118,6 +118,14 @@
         item: 'host',
         sub: 'getHostsList'
     });
+    var memberNote = $('#edit-info-card [data-note-assoc="group-host"]');
+    function updateMemberNote(count) {
+        $.groupMemberCount(memberNote, count, Common.id);
+    }
+    updateMemberNote(memberNote.text());
+    memberNote.on('fog:assoccount', function(e, count) {
+        updateMemberNote(count);
+    });
 
     // GH-1938: mass edit the members. The group id goes to the server, which
     // resolves the membership itself, so no grid paging can cut it short.

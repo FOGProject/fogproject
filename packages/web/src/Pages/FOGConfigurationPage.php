@@ -2422,6 +2422,7 @@ class FOGConfigurationPage extends FOGPage
     {
         $checkbox = [
             'FOG_REGISTRATION_ENABLED' => true,
+            'FOG_REGISTRATION_SB_SETUP' => true,
             'FOG_PXE_MENU_HIDDEN' => true,
             'FOG_QUICKREG_AUTOPOP' => true,
             'FOG_CLIENT_AUTOUPDATE' => true,
@@ -4433,6 +4434,27 @@ class FOGConfigurationPage extends FOGPage
     {
         echo $this->_renderSettings();
         exit;
+    }
+    /**
+     * AJAX: the server identity the page shell renders (#3135).
+     *
+     * The settings JS reads it after FOG_SERVER_LABEL or FOG_SERVER_COLOR
+     * is saved, so the header follows without a page reload. The contrast
+     * color comes from the same helper the shell uses.
+     *
+     * @return void
+     */
+    public function serverIdentityJson()
+    {
+        $id = FOGPage::serverIdentity();
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode([
+                'label' => $id['label'],
+                'color' => $id['color'],
+                'textColor' => $id['textColor'],
+            ])
+        );
     }
     /**
      * Log Viewer, which now lives at its own node.

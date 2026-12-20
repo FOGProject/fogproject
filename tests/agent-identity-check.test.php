@@ -304,11 +304,11 @@ $t->check('enrollment: the host\'s own machine is a first binding',
 $memSerials = ['SN-AAA111', '', 'SN-BBB222'];
 $memFingerprint = SmbiosIdentity::memoryFingerprint($memSerials);
 $mem = function ($serials) { return ['macs' => [], 'memory_serials' => $serials]; };
-$storedInventory = function ($fingerprint) {
-    return function ($columns, $n) use ($fingerprint) {
+$storedInventory = function ($fingerprint, $serial = '') {
+    return function ($columns, $n) use ($fingerprint, $serial) {
         if (in_array('iHostID', $columns, true)) {
             // hostID too: the grid formatter behind getList() reads it.
-            return ['hostID' => 9, 'iID' => 4, 'iHostID' => 9, 'iMemSerials' => $fingerprint]
+            return ['hostID' => 9, 'iID' => 4, 'iHostID' => 9, 'iMemSerials' => $fingerprint, 'iSysserial' => $serial]
                 + FogFakePdo::defaultRow($columns, $n);
         }
         return null;
@@ -322,20 +322,52 @@ $fake->responder = function ($sql, $params) {
 };
 $fake->pdo->rowCount = 1;
 
-// The same serials as the stored fingerprint resolve to that host, with no MAC.
+// The fingerprint is a tiebreaker only (#1902): the same serials as the
+// stored fingerprint, with no UUID or serial beside them, name no host. The
+// row is no candidate, so the answer is not 'conflict' either.
 $fake->pdo->rowFactory = $storedInventory($memFingerprint);
 $fake->pdo->log = [];
-$t->check('resolve() finds the host whose stored fingerprint the serials give',
-    ['status' => 'resolved', 'host_id' => 9] === I::resolve($mem($memSerials)));
+$alone = I::resolve($mem($memSerials));
+$t->check('resolve(): the fingerprint alone names no host and is no conflict',
+    ['status' => 'unresolved', 'host_id' => 0] === $alone);
+// The fingerprint and the asset tag add nothing without a UUID or serial: a
+// host that holds both answers exactly as a host that holds only the tag, and
+// neither is a candidate, so with no MAC the answer is 'unresolved' (#1902).
+$tagRow = function ($fingerprint) {
+    return function ($columns, $n) use ($fingerprint) {
+        if (in_array('iHostID', $columns, true)) {
+            return ['hostID' => 9, 'iID' => 4, 'iHostID' => 9, 'iMemSerials' => $fingerprint, 'iCaseasset' => 'TAG-9']
+                + FogFakePdo::defaultRow($columns, $n);
+        }
+        return null;
+    };
+};
+$fake->pdo->rowFactory = $tagRow($memFingerprint);
+$memAndTag = I::resolve(['macs' => [], 'memory_serials' => $memSerials, 'chassis_asset' => 'TAG-9']);
+$fake->pdo->rowFactory = $tagRow('');
+$tagOnly = I::resolve(['macs' => [], 'chassis_asset' => 'TAG-9']);
+$t->check('resolve(): fingerprint plus tag answers as the tag alone, unresolved',
+    ['status' => 'unresolved', 'host_id' => 0] === $memAndTag && $memAndTag === $tagOnly);
+$fake->pdo->rowFactory = $storedInventory($memFingerprint);
 $t->check('the inventory lookup carries the fingerprint, not the list',
     false !== strpos(implode("\n", (array)$fake->pdo->log), "`iMemSerials` = '$memFingerprint'"));
-// The order and an empty slot do not change the fingerprint (hence the host).
+// Beside a matching system serial, the fingerprint scores and the host resolves.
+$fake->pdo->rowFactory = $storedInventory($memFingerprint, 'SN-HOST9');
+$withSerial = function ($serials) { return ['macs' => [], 'memory_serials' => $serials, 'system_serial' => 'SN-HOST9']; };
+$t->check('resolve() finds the host by its serial and fingerprint',
+    ['status' => 'resolved', 'host_id' => 9] === I::resolve($withSerial($memSerials)));
+// The order and an empty slot do not change the fingerprint the lookup sends.
+$fake->pdo->log = [];
+I::resolve($withSerial(['SN-BBB222', 'SN-AAA111', '', '']));
 $t->check('resolve() ignores slot order and empty slots',
-    ['status' => 'resolved', 'host_id' => 9] === I::resolve($mem(['SN-BBB222', 'SN-AAA111', '', ''])));
+    false !== strpos(implode("\n", (array)$fake->pdo->log), "`iMemSerials` = '$memFingerprint'"));
 // A 96-slot machine, or an older agent that sends every slot, is not refused:
 // the first 8 slots decide, as they do for iPXE.
+$fake->pdo->log = [];
+$wide = I::resolve($withSerial(array_merge($memSerials, array_fill(0, 5, ''), array_fill(0, 88, 'SN-EXTRA'))));
 $t->check('resolve() reads only the first 8 of 96 slots',
-    ['status' => 'resolved', 'host_id' => 9] === I::resolve($mem(array_merge($memSerials, array_fill(0, 5, ''), array_fill(0, 88, 'SN-EXTRA')))));
+    ['status' => 'resolved', 'host_id' => 9] === $wide
+        && false !== strpos(implode("\n", (array)$fake->pdo->log), "`iMemSerials` = '$memFingerprint'"));
 // Moved modules: host 9's DIMMs in a machine with another serial. pick()
 // withholds the fingerprint, and the row is no candidate, so the answer is
 // not 'conflict' (which would hold the machine until host 9's fingerprint
@@ -350,7 +382,7 @@ $fake->pdo->rowFactory = function ($columns, $n) use ($memFingerprint) {
 $moved = I::resolve(['macs' => [], 'memory_serials' => $memSerials, 'system_serial' => 'SN-OTHER']);
 $t->check('moved modules name no host and are no conflict',
     0 === $moved['host_id'] && 'conflict' !== $moved['status']);
-$fake->pdo->rowFactory = $storedInventory($memFingerprint);
+$fake->pdo->rowFactory = $storedInventory($memFingerprint, 'SN-HOST9');
 // The legacy resolver reads the map too.
 $fake->responder = function ($sql, $params) {
     if (false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')) {
@@ -361,8 +393,8 @@ $fake->responder = function ($sql, $params) {
     }
     return null;
 };
-$t->check('enrollment: serials that give the stored fingerprint name the host',
-    9 === $legacy->invoke(null, ['memory_serials' => $memSerials], [], 'windows')[0]);
+$t->check('enrollment: the serial and the stored fingerprint name the host',
+    9 === $legacy->invoke(null, ['memory_serials' => $memSerials, 'system_serial' => 'SN-HOST9'], [], 'windows')[0]);
 
 // A changed set (a module was replaced) names no host by itself, and does not
 // block a host the MAC names. The inventory lookup returns no row, as the
@@ -378,6 +410,30 @@ $fake->pdo->rowFactory = function ($columns, $n) {
 };
 $t->check('a changed serial set does not block the host its MAC names',
     ['status' => 'resolved', 'host_id' => 9] === I::resolve(['macs' => ['00:11:22:33:44:55'], 'memory_serials' => ['SN-NEW999']]));
+// A row that matches only the asset tag (another host, 5) is no candidate, so
+// it does not block the host its MAC names (#1902). It used to answer
+// 'conflict'.
+$fake->pdo->rowFactory = function ($columns, $n) {
+    if (in_array('iHostID', $columns, true)) {
+        return ['hostID' => 5, 'iID' => 3, 'iHostID' => 5, 'iCaseasset' => 'TAG-5']
+            + FogFakePdo::defaultRow($columns, $n);
+    }
+    $row = FogFakePdo::defaultRow($columns, $n);
+    $row['hmHostID'] = 9;
+    $row['hmPending'] = 0;
+    return $row;
+};
+$t->check('a tag-only match on another host does not block the host its MAC names',
+    ['status' => 'resolved', 'host_id' => 9] === I::resolve(['macs' => ['00:11:22:33:44:55'], 'chassis_asset' => 'TAG-5']));
+$fake->pdo->rowFactory = function ($columns, $n) {
+    if (in_array('iHostID', $columns, true)) {
+        return null;
+    }
+    $row = FogFakePdo::defaultRow($columns, $n);
+    $row['hmHostID'] = 9;
+    $row['hmPending'] = 0;
+    return $row;
+};
 $t->check('enrollment: a changed serial set does not block the MAC host',
     [9, Enrollment::REASON_KNOWN] === $legacy->invoke(null, ['memory_serials' => ['SN-NEW999']], ['00:11:22:33:44:55'], 'windows'));
 

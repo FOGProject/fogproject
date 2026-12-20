@@ -200,12 +200,13 @@ namespace {
             . "`hostInfoKey`, `hostInfoLock`, `hostInfoLockTime`, "
             . "`hostAuthFailSince`, `hostAuthFailCode`, `hostAuthFailCount`, `hostAuthFailIP`, "
             . "`hostSbState`, `hostSbStateTime`, `hostSbEnrolled`, `hostSbEnrollCert`, `hostSbEnrollVia`, "
+            . "`hostSbRegistrationPending`, "
             . "`hostArchID`, `hostHardwareModelID`, `hostHardwareModelManual`, `hostAgentFingerprint`) VALUES "
             . "(1, 'replhost', 'the lab PC', 10, '1', 'corp.example', 'OU=Lab', 'KEY-1', 'bzImage', 1, NULL, "
             . "'PUBKEY', 'SECTOKEN', 'PREVTOKEN', NOW(), 1, "
             . "'INFOKEY', 1, 99, "
             . "NOW(), 'bad', 3, '10.0.0.9', "
-            . "'enrolled', NOW(), NOW(), 'certfp', 'mok', "
+            . "'enrolled', NOW(), NOW(), 'certfp', 'mok', 'old-registration-state', "
             . "1, 1, 1, '" . str_repeat('f', 64) . "')"
         );
         $pdo->exec(
@@ -561,6 +562,7 @@ namespace {
         && null === $h['hostSbState'] && null === $h['hostSbStateTime'] && null === $h['hostSbEnrolled']
         && null === $h['hostSbEnrollCert'] && null === $h['hostSbEnrollVia']
     );
+    $t->check('(h) the replaced hardware has no pending Secure Boot registration', null === $h['hostSbRegistrationPending']);
     $t->check(
         '(h) the architecture and hardware model are reset, hostReplacedTime is set',
         null === $h['hostArchID'] && null === $h['hostHardwareModelID'] && '0' === $h['hostHardwareModelManual']
