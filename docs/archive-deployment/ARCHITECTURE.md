@@ -1,0 +1,44 @@
+# Deployment of archived image generations
+
+Design proposal for [FOGProject/fogproject#3129](https://github.com/FOGProject/fogproject/issues/3129). Source baseline [`81d1645dbe8367adbe1507921ddb3eb1a08b5e89`](https://github.com/FOGProject/fogproject/commit/81d1645dbe8367adbe1507921ddb3eb1a08b5e89) on `working-1.9`.
+
+## Agreed scope
+
+Current stays the default. Web Deploy and Multicast gain an explicit archived-generation choice. The two existing PXE deploy entries gain the choice behind a setting that defaults to off. Web scheduling retains its existing permissions. PXE Deploy Image retains its menu login policy, and Deploy Image using PIN retains the image PIN. The generation choice grants no access by itself.
+
+The serving node rebuilds and verifies the entire selected generation before FOS can start imaging. One temporary tree belongs to each unicast task or native multicast session. The current image and image catalog are untouched. Native FOS receives its usual files and metadata through the existing NFS, HTTPS and multicast contracts. The first release uses reconstruction for every path. [Accepted scope](https://github.com/FOGProject/fogproject/issues/3129#issuecomment-7868760255) · [Reconstruction and authorization](https://github.com/FOGProject/fogproject/issues/3129#issuecomment-7872212307) · [Integrity before imaging](https://github.com/FOGProject/fogproject/issues/3129#issuecomment-7873074704)
+
+## Source audit
+
+| Area | Reuse and gap on the baseline |
+|---|---|
+| Archive catalog | `ImageGenerations::listFor()` and `ImageArchiveManager` supply archived state, capture details and catalog operations. `requestRestore()` creates a destination record using source image settings. Archived deploy needs a generation-specific settings snapshot and skips the Restore destination lifecycle. |
+| Restore and chunk store | `ImageVerify::_restoreStart()` prepares native rebuild jobs and `_restoreExpected()` resolves expected files. `packages/service/lib/chunk-index.php` runs `ImageArchiveStore::restore()`. Its private `_rebuild()` checks the recipe file set, estimates required space, reads and verifies chunks, and checks rebuilt file hashes and known sizes. Factor out the verified rebuild into a shared operation with a controlled destination. Preserve Restore's manifest/ingest fallback for Restore itself. Archived deployment requires the generation manifest. |
+| Node ownership | `ImageVerify`, `ArchiveWrites`, its DB/API implementations and the archive owner marker provide node execution and reporting precedents. Resolve the archive against the selected serving node's proven local storage and manifest. A shadow database or another node's copy cannot establish local readiness. |
+| Task lifecycle | `TaskQueue`, `TaskingElement`, `TaskError` and `service/hostinfo.php` are existing lifecycle boundaries. `TaskLog` already backs imaging history. Audit scheduling, boot, check-in, completion, cancellation and deletion callers together before changing task state. |
+| NFS | The existing boot and check-in flows hand the export and image path to FOS. Keep the configured root and mount contract. Supply a server-owned relative path for a Ready source at every delivery step. |
+| HTTPS | `ContentToken`, `ContentEndpoint` and `ContentSender` already authorize and serve task content. Resolve the verified source at the authenticated task lookup and keep existing token scope, confinement and send semantics. Replication endpoints retain their existing source rules. |
+| Multicast | `MulticastSessionWrites`, `MulticastTask` and `MulticastManager` own session scheduling, sender files and membership lifecycle. Session assignment, client boot metadata, sender selection and cleanup need the same generation binding. |
+| PXE | `IpxeBootMenu`, `BootMenuBase`, `Registration::queueDeploy()` and the existing PIN flow are the integration points to trace. Preserve each current entry's authorization, including the final submission. |
+
+No related implementation PR was found in the GitHub searches for #3129 and archived-generation deployment. The baseline search found no dedicated archived deployment resolver. [Contribution guide](https://github.com/FOGProject/fogproject/blob/81d1645dbe8367adbe1507921ddb3eb1a08b5e89/CONTRIBUTING.md) · [Repository development rules](https://github.com/FOGProject/fogproject/blob/81d1645dbe8367adbe1507921ddb3eb1a08b5e89/CLAUDE.md)
+
+## Proposed source and lifecycle
+
+1. Keep Current on the existing path. On an explicit archived selection, authorize through the original scheduling entry point. Resolve an eligible node and generation. Persist owner kind and ID, image and generation, serving node, archive identity, expected manifest identity and imaging metadata. A multicast child inherits the effective session's source.
+2. Admit the job and hold the generation in one transaction on the authoritative server. Coordinate manual delete, retention, sweep, source mutation and future storage moves with that hold. A stale sweep plan also needs reconciliation at execution. Keep the lease until teardown is proven complete. A heartbeat timeout alone cannot release a live reader.
+3. Use a reserved server-managed work directory on the selected node. Check ownership, mount/export readiness and available capacity on the destination filesystem, including concurrent reservations. Rebuild from native recipes against the pinned full manifest in a private staging tree. Publish the verified tree atomically on the same filesystem and report its Ready identity through an authenticated, attempt-bound node report. Ignore stale results. A failed rebuild leaves no bootable task and reports the cause, including required size for insufficient capacity.
+4. Resolve the same Ready source at boot, check-in, HTTPS content lookup and multicast sender start. The descriptor supplies approved transport paths and the saved image type, format, OS and partition settings. Clients and requests supply identifiers. The server derives paths. Any missing, changed or invalid archived source fails closed. Keep established task, disk target and transport checks in force.
+5. On completion, cancellation, failure or recovery, prevent new consumers, reconcile existing client/sender/HTTP lifetimes, remove the owned tree and release its reservation and generation hold. Retry cleanup idempotently against the same node and operation identity. Reconcile interrupted staging and orphan trees without deleting paths that cannot be attributed to an operation. Retain the actual generation number and image identity in task history and audit even after archive pruning.
+
+The resolver should take the already selected node and approved storage identity as inputs. Use today's configured single root with existing archive ownership. Keep the interface able to accept an explicit pool/placement identity if #3128 lands later. The future move workflow will need the same admission boundary and must honor active generation holds. Scheduling stays local to the FOG controller and its eligible storage nodes. [Storage path design #3128](https://github.com/FOGProject/fogproject/issues/3128)
+
+## Maintainer decisions requested
+
+1. **Archive metadata.** Which settings should the capture/archive path snapshot for a faithful deployment? Proposal: record all settings consumed by existing FOS and multicast readers. For legacy archives, offer deployment only where authoritative generation metadata can be established. Present the reason when a generation is unavailable.
+2. **Work ownership and reporting.** Prefer a shared task/session source record and the established node-worker/reporting architecture. Confirm the schema shape, readiness signal, and worker responsible for recovery. A synchronous web request would couple rebuild duration to HTTP timeouts.
+3. **Storage layout and cleanup.** Confirm a reserved staging and published namespace under the selected verified root and the export/permission rules. Confirm how to prove NFS and web-offload consumers have released it. For configured HTTPS imaging, qualify native multicast's sender and control path as well as receiver metadata.
+4. **Multicast membership and restart.** Preserve native admission boundaries. Existing tests close joins at transfer start and refuse unsupported rejoins. Later clients admitted before that boundary inherit the same source. Confirm whether the requested late join includes any admission beyond the native boundary and how a recovered session handles unfinished children.
+5. **Compatibility and history.** Confirm the targeted released FOS builds and the existing history and audit surfaces for the generation snapshot. Current uses the existing boot path and metadata. The proposed archived path requires the existing FOS file and argument interface.
+
+See the [implementation plan](IMPLEMENTATION-PLAN.md), [task tracker](TASKS.md), [test plan](TEST-PLAN.md) and [validation record](VALIDATION.md).
