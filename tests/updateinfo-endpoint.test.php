@@ -43,13 +43,25 @@ if (false !== $uieCase && '' !== $uieCase) {
     chmod(FOG_CACHE_DIR . '/update-information.' . hash('sha256', 'channel-versions') . '.json', 0600);
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/status/updateinfo.php');
-    $src = str_replace("require '../commons/base.inc.php';", '', $src);
-    $src = str_replace('FOGCore::checkAuthAndCSRF();', '', $src);
+    // Each line this test strips must match exactly once. A silent miss would
+    // let an auth or CSRF refusal stand in for the permission gate, so a miss
+    // answers a body with no rows and no error, and every check goes red.
+    $strip = static function ($needle, $with, $src) {
+        $n = 0;
+        $out = str_replace($needle, $with, $src, $n);
+        if (1 !== $n) {
+            echo json_encode(['setupError' => $needle]);
+            exit;
+        }
+        return $out;
+    };
+    $src = $strip("require '../commons/base.inc.php';", '', $src);
+    $src = $strip('FOGCore::checkAuthAndCSRF();', '', $src);
     if (!empty($case['grant'])) {
         // A permitted user: the gate itself is exercised by the refusal case.
-        $src = str_replace("Authorization::requirePagePermission('about', 'version');", '', $src);
+        $src = $strip("Authorization::requirePagePermission('about', 'version');", '', $src);
     }
-    $src = str_replace('UpdateInformation::hasLocalBuild()', $case['build'] ? 'true' : 'false', $src);
+    $src = $strip('UpdateInformation::hasLocalBuild()', $case['build'] ? 'true' : 'false', $src);
     $src = str_replace('FOG_VERSION', "'1.8.1.30'", $src);
     $src = str_replace('FOG_CHANNEL', "'Stable'", $src);
     // The page fetches this with getJSON, so a refusal is the JSON 403 arm.
