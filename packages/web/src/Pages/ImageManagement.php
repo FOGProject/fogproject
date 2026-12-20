@@ -3915,7 +3915,7 @@ class ImageManagement extends FOGPage
         foreach ($last as $kind => $when) {
             $last[$kind] = null === $when
                 ? ''
-                : self::formatTime($when, 'Y-m-d H:i');
+                : self::formatTime($when, self::displayFormat('datetime-short'));
         }
         return ['kinds' => $kinds, 'last' => $last];
     }

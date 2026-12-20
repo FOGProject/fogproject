@@ -886,6 +886,16 @@ class Endpoints extends FOGBase
                     : (int)$row['lastDurationMs'],
                 'attempts' => $history[(int)$row['id']] ?? []
             ];
+            // The page shows the time in the viewer's zone and date and time
+            // format (#3154). REST keeps the stored value only.
+            if (null !== $row['nextAttempt']
+                && !\FOG\Router\Route::$apiRequest
+            ) {
+                $out['nextAttempt__display'] = FOGBase::formatTime(
+                    (string)$row['nextAttempt'],
+                    FOGBase::displayFormat('datetime')
+                );
+            }
             if ($snippet) {
                 // The answer body is the endpoint's, not ours: it may not be
                 // valid UTF-8, which would make the whole response fail to

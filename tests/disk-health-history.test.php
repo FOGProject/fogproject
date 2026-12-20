@@ -907,7 +907,7 @@ $t->check(
         'id', 'date', 'disk', 'model', 'serial', 'result', 'tempc', 'wearpct',
         'mediaerrors', 'reallocated', 'pending', 'poweronhours', 'selftest',
         'source',
-    ] === array_values(array_diff(array_keys($byId[1] ?? []), ['DT_RowId']))
+    ] === array_values(array_diff(array_keys($byId[1] ?? []), ['DT_RowId', 'date__display']))
 );
 $t->check(
     'text arrives as stored, for the grid to escape',

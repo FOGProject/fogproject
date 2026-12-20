@@ -2746,6 +2746,7 @@ class TaskManagement extends FOGPage
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
+                'failTime__display' => $failReports[(int)$task->id]['failTime__display'] ?? '',
                 'failText' => $failReports[(int)$task->id]['failText'] ?? '',
                 // Same fields, same names, as the Active Tasks progress cell.
                 'percent' => (string)$task->percent,
@@ -2839,7 +2840,8 @@ class TaskManagement extends FOGPage
                 ),
                 'imageid' => $imageID,
                 'imagename' => $imageName,
-                'starttime' => (string)($session->starttime ?? '')
+                // The viewer's date and time format (#3154), from displayDates().
+                'starttime' => (string)($session->starttime__display ?? $session->starttime ?? '')
                     . ($unadjustedStart ? StorageEpoch::MARKER : ''),
                 'starttimeNote' => $unadjustedStart ? $unadjustedNote : '',
                 // Seconds, as stored.
@@ -2870,7 +2872,8 @@ class TaskManagement extends FOGPage
      *
      * @param int[] $taskIDs The failed tasks' ids.
      *
-     * @return array task id => ['failTime' => string, 'failText' => string].
+     * @return array task id => ['failTime' => string,
+     *               'failTime__display' => string, 'failText' => string].
      */
     private static function _failureReports(array $taskIDs): array
     {

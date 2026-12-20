@@ -518,7 +518,7 @@ class PostDownloadManagement extends FOGPage
     private static function _displayTime($time)
     {
         try {
-            return self::toDisplay((string)$time)->format('Y-m-d H:i:s');
+            return self::toDisplay((string)$time)->format(self::displayFormat('datetime'));
         } catch (\Throwable $e) {
             return (string)$time;
         }

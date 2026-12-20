@@ -694,12 +694,16 @@ function fogBindTimezonePicker() {
     fogPrefFetch('display.language', function(err, value) {
       $('#langSelect').val(err ? '' : (value || ''));
     });
+    fogPrefFetch('display.timeformat', function(err, value) {
+      $('#timeFormatSelect').val(err ? '' : (value || ''));
+    });
   });
   // One Save for both selects. The language is stored first: the server
   // also puts it into the session, so the reload is already in it.
   $('#tzSave').on('click', function() {
     var language = $('#langSelect').val() || '';
     var chosen = $('#tzSelect').val() || '';
+    var timeFormat = $('#timeFormatSelect').val() || '';
     var button = $(this);
     button.prop('disabled', true);
     function failed(storeErr) {
@@ -724,7 +728,13 @@ function fogBindTimezonePicker() {
           failed(storeErr);
           return;
         }
-        window.location.reload();
+        fogPrefStore('display.timeformat', timeFormat, function(fmtErr) {
+          if (fmtErr) {
+            failed(fmtErr);
+            return;
+          }
+          window.location.reload();
+        });
       });
     });
   });
@@ -6227,6 +6237,106 @@ function fogMarkUnadjusted(api, tr, data, note) {
   }
 }
 
+/**
+ * Suffix FOGManagerController::DISPLAY_SUFFIX appends to a date column's key.
+ * It holds the date as the viewer chose to see it (#3154).
+ */
+var FOG_DISPLAY_SUFFIX = '__display';
+
+/**
+ * Paints the viewer's date and time format over the date cells of a row.
+ *
+ * The cell DATA stays the sortable `Y-m-d H:i:s` string, so sorting,
+ * filtering and the CSV/Excel export are untouched. The server sends the
+ * formatted string as a SIBLING key (`hostLastDeploy__display`) and only the
+ * cell's text node is replaced here, for the same reason fogMarkUnadjusted()
+ * decorates the DOM and not the value. Run it BEFORE fogMarkUnadjusted() so
+ * the marker is appended after the new text.
+ *
+ * @param {object} api  the DataTables API for the table
+ * @param {Node}   tr   the row's <tr>
+ * @param {object} data the row's data object
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDates(api, tr, data) {
+  if (!data || typeof data !== 'object') {
+    return;
+  }
+  var columns = api.settings()[0].aoColumns,
+    rowIndex = api.row(tr).index(),
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i,
+    j,
+    cell,
+    nodes;
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      // A hidden column has no node; the Responsive child row is handled by
+      // fogApplyDisplayDatesChild().
+      cell = api.cell(rowIndex, i).node();
+      if (!cell) {
+        continue;
+      }
+      nodes = cell.childNodes;
+      for (j = 0; j < nodes.length; j++) {
+        if (nodes[j].nodeType === 3
+          && $.trim(nodes[j].nodeValue) === String(data[base])) {
+          nodes[j].nodeValue = data[key];
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The same paint for a Responsive child row, which Responsive builds from the
+ * cell DATA and so shows the machine string.
+ *
+ * @param {object} api the DataTables API for the table
+ * @param {object} row the DataTables row API Responsive passed
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDatesChild(api, row) {
+  var data = row.data(),
+    child = row.child(),
+    columns = api.settings()[0].aoColumns,
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i;
+  if (!data || !child || !child.length) {
+    return;
+  }
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      child.find('li[data-dtr-index="' + i + '"] .dtr-data').each(function() {
+        if ($.trim($(this).text()) === String(data[base])) {
+          $(this).text(data[key]);
+        }
+      });
+    }
+  }
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
@@ -6315,6 +6425,8 @@ $.fn.registerTable = function(onSelect, opts) {
       if (!unadjustedTable) {
         unadjustedTable = this.api();
       }
+      // Before the marker, so the glyph lands after the formatted text.
+      fogApplyDisplayDates(unadjustedTable, tr, data);
       var note = unadjustedTable.settings()[0].fogUnadjustedNote;
       // No note means nothing to mark: an install that has not crossed the
       // boundary does not send one, and neither does a client-side table.
@@ -6658,6 +6770,14 @@ $.fn.registerTable = function(onSelect, opts) {
   });
 
   var table = $(this).DataTable(opts);
+
+  // Responsive builds its child rows from cell data, so the date shows the
+  // machine string there; repaint it when a child row is shown (#3154).
+  $(this).off('responsive-display.dt.fogdisp').on('responsive-display.dt.fogdisp', function(e, dtApi, row, showHide) {
+    if (showHide) {
+      fogApplyDisplayDatesChild(table, row);
+    }
+  });
 
   // Delegated off the table's container so the handlers survive the row being
   // rebuilt -- which it is on every draw, and again whenever a column is
