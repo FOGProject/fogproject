@@ -958,9 +958,9 @@ class UserManagement extends FOGPage
      * The Bearer token card: issue, list, disable and delete APITokens.
      *
      * A SEPARATE card from the one above, deliberately. The field above is
-     * users.uAPIToken -- plaintext, permanently re-readable, sent as
-     * fog-user-token beside fog-api-token. These are ADR 0027 tokens: hashed
-     * at rest, shown once, and the only thing Authorization: Bearer accepts.
+     * users.uAPIToken -- write-only, stored as a hash (#3169), sent as
+     * fog-user-token beside fog-api-token. These are ADR 0027 tokens, and
+     * the only thing Authorization: Bearer accepts.
      * Two credentials with different properties should not share a card and
      * read as one setting.
      *
