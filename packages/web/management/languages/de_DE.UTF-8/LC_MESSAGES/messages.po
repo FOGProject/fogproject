@@ -2372,6 +2372,10 @@ msgstr "Erlaubt das Bearbeiten/Erstellen von Task-Typen, die der FOG derzeit hat
 msgid "Already created"
 msgstr "Bereits erstellt"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "Zeit bereits vorhanden"
+
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
@@ -6766,6 +6770,10 @@ msgstr "fehlgeschlagen"
 msgid "Failed"
 msgstr "fehlgeschlagen"
 
+#, fuzzy
+msgid "Failed rows"
+msgstr "Fehler beim"
+
 msgid "Failed to"
 msgstr "Fehler beim"
 
@@ -9064,6 +9072,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 #, fuzzy
@@ -19078,6 +19090,9 @@ msgstr "Dieser Host ist bereits vorhanden."
 msgid "The item is not a live row of this host."
 msgstr "Keinen aktiven Task gefunden für Host"
 
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
+msgstr ""
+
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
@@ -19769,6 +19784,10 @@ msgstr ""
 
 msgid "The router address is inside the DHCP range."
 msgstr ""
+
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr ""
@@ -25555,9 +25574,6 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group. A snapin is checked when every host in the group has it."
 #~ msgstr "Dies ist nicht die primäre Gruppe"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Zeit bereits vorhanden"
 
 #, fuzzy
 #~ msgid "Too many MACs"

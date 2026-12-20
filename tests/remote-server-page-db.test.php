@@ -854,6 +854,13 @@ $t->check(
     'pull group does not warn that the hosts it imported are unknown',
     false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
 );
+// #3165: each import's answer starts with its counts, so the message says
+// which counts are the groups' and which are the hosts'.
+$t->check(
+    'pull group labels the counts of each import: ' . json_encode($body['msg'] ?? ''),
+    1 === preg_match('/^Groups: (All items imported successfully\n)?Imported: 1\./', (string)($body['msg'] ?? ''))
+        && 1 === preg_match('/\nHosts: (All items imported successfully\n)?Imported: 2\./', (string)($body['msg'] ?? ''))
+);
 $urls = array_column($seen->all(), 'url');
 $t->check('a pulled host joins the pulled group only, not a local group of another source group', [] === $inGroup('lab2'));
 $t->check(

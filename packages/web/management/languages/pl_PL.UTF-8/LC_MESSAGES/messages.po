@@ -2245,6 +2245,10 @@ msgstr "Pozwala edytować i tworzyć typy zadań istniejące w FOG."
 msgid "Already created"
 msgstr "Już utworzono"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "Czas już istnieje"
+
 msgid "Already impersonating; end the current session first."
 msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bieżącą sesję."
 
@@ -6313,6 +6317,10 @@ msgstr "Niepowodzenie"
 msgid "Failed"
 msgstr "Niepowodzenie"
 
+#, fuzzy
+msgid "Failed rows"
+msgstr "Nie udało się"
+
 msgid "Failed to"
 msgstr "Nie udało się"
 
@@ -8365,6 +8373,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 msgid "In"
@@ -17575,6 +17587,9 @@ msgstr "Rola o tej nazwie już istnieje!"
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
+msgstr ""
+
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
@@ -18262,6 +18277,10 @@ msgstr "Zaimportowano główny certyfikat CA, ale nie udało się zaktualizować
 
 msgid "The router address is inside the DHCP range."
 msgstr ""
+
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "Nie udało się zapisać zatwierdzenia."
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "Wiersz zostaje usunięty, więc token nie będzie już pasować. Operacja zapisana w audycie jako agent.token."
@@ -23156,9 +23175,6 @@ msgstr[2] "Problem"
 
 #~ msgid "This setting limits the bandwidth for replication between nodes"
 #~ msgstr "To ustawienie ogranicza przepustowość replikacji między węzłami"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Czas już istnieje"
 
 #~ msgid "Too many MACs"
 #~ msgstr "Za dużo adresów MAC"

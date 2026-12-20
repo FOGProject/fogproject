@@ -2222,6 +2222,10 @@ msgstr "現在 FOG に登録されているタスクタイプの編集および�
 msgid "Already created"
 msgstr "既に作成されています"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "この時刻は既に存在します"
+
 msgid "Already impersonating; end the current session first."
 msgstr "既に別のユーザーとして操作しています。先に現在のセッションを終了してください。"
 
@@ -6318,6 +6322,10 @@ msgstr "失敗しました"
 msgid "Failed"
 msgstr "失敗しました"
 
+#, fuzzy
+msgid "Failed rows"
+msgstr "次の処理に失敗しました:"
+
 msgid "Failed to"
 msgstr "次の処理に失敗しました:"
 
@@ -8384,6 +8392,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 msgid "In"
@@ -17677,6 +17689,9 @@ msgstr "このプリンター名は既に存在します"
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
+msgstr ""
+
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
@@ -18368,6 +18383,10 @@ msgstr "ルート CA 証明書をインポートしましたが、このホス�
 
 msgid "The router address is inside the DHCP range."
 msgstr ""
+
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "該当レコードが削除されるため、このトークンが再び一致することはありません。監査ログには agent.token として記録されます。"
@@ -25017,9 +25036,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "This will set the configuration level to all hosts in this group"
 #~ msgstr "このグループ内のすべてのホストに設定レベルを適用します"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "この時刻は既に存在します"
 
 #~ msgid "To perform an imaging task an image must be assigned"
 #~ msgstr "イメージ処理を実行するには、イメージを割り当てる必要があります"
