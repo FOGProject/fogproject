@@ -58,6 +58,10 @@ msgstr ""
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "tipo de tarea no es válida"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1092,6 +1096,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host outside your sites"
+msgstr ""
+
 #, fuzzy
 msgid "A host record has this name already."
 msgstr "Sesión con ese nombre ya existe"
@@ -1664,6 +1671,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Eliminar los datos del archivo"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4282,6 +4292,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
@@ -9440,6 +9453,10 @@ msgid "Invalid product key supplied"
 msgstr "unidad no válida pasó"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "%s se requiere"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "tarea no válido"
 
@@ -9634,6 +9651,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -12490,6 +12522,10 @@ msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "nodo de almacenamiento"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
@@ -16286,6 +16322,9 @@ msgstr ""
 msgid "Sign in with %s"
 msgstr ""
 
+msgid "Sign in with Kerberos"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "Carga ha fallado: %s"
@@ -18135,6 +18174,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "no ha logrado ahorrar"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -20334,6 +20377,9 @@ msgstr "El archivo subido excede la directiva upload_max_filesize en php.ini"
 msgid "The uploaded file was only partially uploaded"
 msgstr "El archivo subido se ha subido sólo parcialmente"
 
+msgid "The user search did not match exactly one entry"
+msgstr ""
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -21508,11 +21554,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -22974,6 +23020,14 @@ msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Haga clic en el botón para exportar la base de datos."
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -25485,6 +25539,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Unable to find basic information!"
 #~ msgstr "No se puede encontrar información básica"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."

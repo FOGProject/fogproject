@@ -55,6 +55,10 @@ msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
 #, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr ""
+
+#, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
@@ -1058,6 +1062,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host outside your sites"
+msgstr ""
+
 msgid "A host record has this name already."
 msgstr ""
 
@@ -1565,6 +1572,9 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 msgid "Accept Fail"
+msgstr ""
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
 msgstr ""
 
 msgid "Accept Success"
@@ -3812,6 +3822,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
@@ -8197,6 +8210,9 @@ msgstr ""
 msgid "Invalid product key supplied"
 msgstr ""
 
+msgid "Invalid request."
+msgstr ""
+
 msgid "Invalid retention identifier"
 msgstr ""
 
@@ -8365,6 +8381,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -10785,6 +10816,9 @@ msgid "Nothing to check against"
 msgstr ""
 
 msgid "Nothing to do on Storage Node Named"
+msgstr ""
+
+msgid "Nothing to list."
 msgstr ""
 
 msgid "Nothing to save."
@@ -14054,6 +14088,9 @@ msgstr ""
 msgid "Sign in with %s"
 msgstr ""
 
+msgid "Sign in with Kerberos"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr ""
 
@@ -15594,6 +15631,9 @@ msgid "The If-None-Match header names the stored object now. No body."
 msgstr ""
 
 msgid "The JSON file has no rows to import."
+msgstr ""
+
+msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
@@ -17581,6 +17621,9 @@ msgstr ""
 msgid "The uploaded file was only partially uploaded"
 msgstr ""
 
+msgid "The user search did not match exactly one entry"
+msgstr ""
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -18648,10 +18691,10 @@ msgstr ""
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr ""
 
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr ""
 
 msgid "Unable to load this group."
@@ -19911,6 +19954,12 @@ msgid "You do not have permission to import this section."
 msgstr ""
 
 msgid "You do not have permission to issue API tokens."
+msgstr ""
+
+msgid "You do not have permission to list hosts."
+msgstr ""
+
+msgid "You do not have permission to list this."
 msgstr ""
 
 msgid "You do not have permission to manage VLANs."

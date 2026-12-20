@@ -60,6 +60,10 @@ msgstr " | Questo non è il nodo master"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "Host non è valido"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1088,6 +1092,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host outside your sites"
+msgstr ""
+
 #, fuzzy
 msgid "A host record has this name already."
 msgstr "Un nome host con questo nome esiste già"
@@ -1655,6 +1662,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Cancellare i file"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4229,6 +4239,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
@@ -9272,6 +9285,10 @@ msgid "Invalid product key supplied"
 msgstr "Token non valido passato"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "è richiesto"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "Non valido Snapin Tasking"
 
@@ -9460,6 +9477,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -12250,6 +12282,10 @@ msgstr "Nome Storage Node"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "Nome Storage Node"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "Nome Storage Node"
 
 #, fuzzy
@@ -15999,6 +16035,9 @@ msgstr ""
 msgid "Sign in with %s"
 msgstr ""
 
+msgid "Sign in with Kerberos"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "Caricamento non riuscito"
@@ -17787,6 +17826,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "fallito il salvataggio"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -19985,6 +20028,9 @@ msgstr "Il file caricato supera upload_max_filesize"
 msgid "The uploaded file was only partially uploaded"
 msgstr "Il file caricato è stato solo parzialmente caricato"
 
+msgid "The user search did not match exactly one entry"
+msgstr ""
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -21155,11 +21201,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -22596,6 +22642,14 @@ msgstr "Nessuna connessione al database"
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Nessuna connessione al database"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Nessuna connessione al database"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -25143,6 +25197,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "Impossibile trovare informazioni di base!"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."
