@@ -51,7 +51,7 @@ const AUS_HASH = 'AUSuserpasshash0123456789';
 
 $pdo->exec(
     "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (5, 'ausvictim', '"
-    . AUS_HASH . "', 1, '" . AUS_TOKEN . "')"
+    . AUS_HASH . "', 1, 'sha256:" . hash('sha256', AUS_TOKEN) . "')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'ausgroup')");
 $pdo->exec(

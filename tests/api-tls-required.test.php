@@ -54,7 +54,7 @@ function apiTlsRunChild($encoded)
     $db = FogTestHarness::fakeDb();
     $settings = $case['settings'] + [
         'FOG_API_ENABLED' => '1',
-        'FOG_API_TOKEN' => 'test',
+        'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'test'),
         'FOG_WEB_ROOT' => '/fog/',
     ];
     $db->responder = function ($sql) use ($settings) {

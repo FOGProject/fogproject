@@ -92,7 +92,8 @@ function efuSeed(\PDO $pdo, $authSource, $apiOnly, $api)
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uDisplay`, `uAllowAPI`, `uAPIToken`, `uAuthSource`, `uAPIOnly`)'
         . " VALUES (1, 'efuser', ?, 'original display', ?, ?, ?, ?)"
     );
-    $q->execute([$efuHash, $api, EFU_TOKEN, $authSource, $apiOnly]);
+    // The token is stored as its hash (#3169).
+    $q->execute([$efuHash, $api, 'sha256:' . hash('sha256', EFU_TOKEN), $authSource, $apiOnly]);
 }
 
 $base = [
@@ -330,7 +331,7 @@ function efuTokenPost(\PDO $pdo, array $extra, $other = null)
     efuSeed($pdo, '', 0, 1);
     $stale = efdBaseline(EfuPage::class, 'user');
     if (null !== $other) {
-        $pdo->prepare('UPDATE `users` SET `uAPIToken` = ? WHERE `uId` = 1')->execute([$other]);
+        $pdo->prepare('UPDATE `users` SET `uAPIToken` = ? WHERE `uId` = 1')->execute(['sha256:' . hash('sha256', $other)]);
     }
     $post = $extra + efdDefaults(efdElements(efdGeneralForm($api)));
     $post['fog_base'] = json_encode($stale);
@@ -342,23 +343,23 @@ function efuTokenPost(\PDO $pdo, array $extra, $other = null)
 // An empty post, and a post of base64 spaces only, keep the token.
 foreach (['empty' => '', 'blank' => base64_encode('   ')] as $label => $blank) {
     list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => $blank]);
-    $t->check("token write-only: an $label post keeps the stored token [$status $error]", 202 === $status && EFU_TOKEN === $stored);
+    $t->check("token write-only: an $label post keeps the stored token [$status $error]", 202 === $status && 'sha256:' . hash('sha256', EFU_TOKEN) === $stored);
 }
 // A typed value replaces it.
 list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => base64_encode('efreplacedtoken')]);
-$t->check("token write-only: a typed value replaces it [$status $error]", 202 === $status && 'efreplacedtoken' === $stored);
+$t->check("token write-only: a typed value replaces it [$status $error]", 202 === $status && 'sha256:' . hash('sha256', 'efreplacedtoken') === $stored);
 // Two at once: another admin set a new token, this user saves blank.
 list($status, $error, $stored) = efuTokenPost($pdo, ['apitoken' => ''], EFU_OTHER_TOKEN);
 $t->check(
     "token write-only: a blank save after another admin set a token keeps theirs [$status $error]",
-    202 === $status && EFU_OTHER_TOKEN === $stored
+    202 === $status && 'sha256:' . hash('sha256', EFU_OTHER_TOKEN) === $stored
 );
 // No failed-save case other than the 409 below: userAPIPost() only sets two
 // values and never throws, so a refused save here is a conflict.
 // The other way round: a typed value over a changed token is a 409 that names
 // the field and carries no value.
 list($status, $error, $stored, $body) = efuTokenPost($pdo, ['apitoken' => base64_encode('efmytokenvalue')], EFU_OTHER_TOKEN);
-$t->check("token write-only conflict: 409, the other admin's token stays [$status $error]", 409 === $status && EFU_OTHER_TOKEN === $stored);
+$t->check("token write-only conflict: 409, the other admin's token stays [$status $error]", 409 === $status && 'sha256:' . hash('sha256', EFU_OTHER_TOKEN) === $stored);
 $decoded = (array)json_decode($body, true);
 $entries = array_values(array_filter(
     (array)($decoded['conflicts'] ?? []),
