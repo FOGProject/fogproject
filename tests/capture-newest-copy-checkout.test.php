@@ -161,6 +161,16 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $mountInfo = self::ROOT_MOUNT;
     public $symlinks = [];
     public $lookupDenied = false;
+    /** @var string where realpath() puts /images; '' leaves it as is */
+    public $realRoot = '';
+
+    /** The tree path of a path the node reports under its real root. */
+    private function _local($path)
+    {
+        return '' !== $this->realRoot && 0 === strpos($path, $this->realRoot)
+            ? '/images' . substr($path, strlen($this->realRoot))
+            : $path;
+    }
 
     public function reset(array $paths, $fails = false)
     {
@@ -171,6 +181,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->mountInfo = self::ROOT_MOUNT;
         $this->symlinks = [];
         $this->lookupDenied = false;
+        $this->realRoot = '';
     }
 
     public function has($path)
@@ -198,11 +209,14 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function sftp_realpath($path)
     {
-        return $path;
+        return '' !== $this->realRoot && 0 === strpos($path, '/images')
+            ? $this->realRoot . substr($path, strlen('/images'))
+            : $path;
     }
 
     public function sftp_lstat($path)
     {
+        $path = $this->_local($path);
         if ($this->lookupDenied) {
             return false;
         }
@@ -214,6 +228,7 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function listDir($remote_dir)
     {
+        $remote_dir = $this->_local($remote_dir);
         if ($this->lookupDenied && '/images' === $remote_dir) {
             return null;
         }
@@ -827,5 +842,54 @@ foreach ([$dev, $httpsDev] as $staging) {
             && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
     );
 }
+
+// The skipped mount check is visible: the capture's audit row is PARTIAL
+// with the reason as its text.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img']);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = '';
+$out = newestCheckout();
+$t->check(
+    "an unreadable mount table: the capture lands and the audit row is PARTIAL (got: $out)",
+    '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null)
+        && newestAudit(Audit::PARTIAL)
+        && newestAudit('The storage node mount table could not be read, so mount points under /images were not checked.')
+);
+
+// A mount at the storage root itself is allowed, even when the node's
+// realpath() puts the configured root somewhere else.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img']);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->realRoot = '/data/images';
+$fs->mountInfo = NewestFs::ROOT_MOUNT . "26 25 8:2 / /data/images rw - ext4 /dev/storage rw\n";
+$out = newestCheckout();
+$t->check(
+    "a mount at the real storage root does not block the capture (got: $out)",
+    '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null)
+);
+
+// A mount point with a space is escaped as \040 in mountinfo. It is still
+// the destination's mount point, so the capture is refused.
+newestWorld(TaskType::CAPTURE);
+$tasks[7]['imagePath'] = 'my img';
+$spaced = '/images/my img';
+$fs->reset([$spaced, $dev, $dev . '/image.img']);
+$fs->tree[$spaced] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = $mountedRoot . "27 26 8:3 / /images/my\\040img rw - ext4 /dev/other rw\n";
+$before = $fs->tree;
+$out = newestCheckout();
+$t->check(
+    "an escaped mount point is refused with the checkout error (got: $out)",
+    false !== strpos($out, 'overlaps a mount point: /images/my img')
+);
+$t->check(
+    'an escaped mount point: the old image and the upload are untouched',
+    $before === $fs->tree && 0 === $fs->tries
+);
 
 $t->finish();

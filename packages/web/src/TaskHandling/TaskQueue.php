@@ -888,7 +888,8 @@ class TaskQueue extends TaskingElement
             throw $e;
         }
         // Move any existing image aside instead of deleting it up front. If the
-        // rename below fails we can put it back.
+        // rename below fails we can put it back, rather than having destroyed
+        // the previous image for a capture that never landed.
         $backup = sprintf('%s.movetmp', $dest);
         $moved = false;
         if ($hasDestination) {

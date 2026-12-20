@@ -13,6 +13,7 @@
 
 namespace FOG\Net;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Util\SyncPathRules;
 
@@ -46,6 +47,14 @@ class FOGSSH
      * @var int
      */
     const CHUNK_SIZE = 262144;
+    /**
+     * The most of /proc/self/mountinfo that _readMountTable() reads.
+     * A real table is a few KB. A larger one is treated as unreadable so a
+     * hostile or broken node cannot make the capture read without bound.
+     *
+     * @var int
+     */
+    const MOUNTINFO_MAX_BYTES = 1048576;
     /**
      * The default data layout
      *
@@ -520,6 +529,12 @@ class FOGSSH
                 'FOG capture: mount table unavailable on the storage node, mount check skipped for %s',
                 $dest
             ));
+            // The log line is not seen by the admin. Record the skipped
+            // check on the capture's audit row as well.
+            Audit::markOutcome(
+                Audit::PARTIAL,
+                sprintf(_('The storage node mount table could not be read, so mount points under %s were not checked.'), $base)
+            );
             return;
         }
         foreach ($mounts as $mount) {
@@ -551,7 +566,7 @@ class FOGSSH
                 // Procfs can return a short read at a record boundary. Seek
                 // to the bytes actually received so SFTP read-ahead cannot
                 // skip the next records and report an apparently clean EOF.
-                if ($offset >= 1024 * 1024 || 0 !== @fseek($stream, $offset)) {
+                if ($offset >= self::MOUNTINFO_MAX_BYTES || 0 !== @fseek($stream, $offset)) {
                     return null;
                 }
                 $chunk = @fread($stream, 8192);
