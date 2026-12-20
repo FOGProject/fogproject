@@ -305,8 +305,9 @@ $t->check(
 efuSeed($pdo, '', 0, 1);
 $html = efdRender(EfuPage::class, 'user');
 $t->check(
-    'token write-only: the page holds neither the stored token nor its base64',
+    'token write-only: the page holds neither the token, its base64, nor its stored hash',
     false === strpos($html, EFU_TOKEN) && false === strpos($html, base64_encode(EFU_TOKEN))
+        && false === strpos($html, 'sha256:' . hash('sha256', EFU_TOKEN))
 );
 $tokenInput = efdParse($html)->getElementById('apitoken');
 $t->check(
