@@ -533,7 +533,8 @@ class FOGSSH
             // check on the capture's audit row as well.
             Audit::markOutcome(
                 Audit::PARTIAL,
-                sprintf(_('The storage node mount table could not be read, so mount points under %s were not checked.'), $base)
+                // Untranslated, like every other alText (Audit::markOutcome).
+                sprintf('The storage node mount table could not be read, so mount points under %s were not checked.', $base)
             );
             return;
         }
