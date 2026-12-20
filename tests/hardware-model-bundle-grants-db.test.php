@@ -493,6 +493,12 @@ list($status, $body) = $page('addbundlePost', $good, $full);
 $t->check('page: an allowed caller grants a bundle with an OS: 201, got ' . $status . ' ' . json_encode($body), 201 === $status && 2 === $osOf(61, 5));
 list($status, $body) = $page('addbundlePost', $good, $full);
 $t->check('page: the same model and bundle again is 409, got ' . $status, 409 === $status && 1 === $pageGrants());
+$t->check(
+    'page: the 409 says it in words, not column names: ' . json_encode($body),
+    false !== strpos((string)($body['error'] ?? ''), 'already granted to this model')
+);
+list($status, $body) = $page('addbundlePost', ['osID' => 0] + $good, $full);
+$t->check('page: the same model and bundle with another OS is 409 too, got ' . $status, 409 === $status && 1 === $pageGrants());
 foreach (
     [
         'an unknown model' => ['modelID' => 9999, 'bundleID' => 61],

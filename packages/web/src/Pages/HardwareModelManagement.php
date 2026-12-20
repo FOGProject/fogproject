@@ -1047,7 +1047,17 @@ class HardwareModelManagement extends FOGPage
                 ->set('modelID', (int)$model->get('id'))
                 ->set('bundleID', (int)$bundle->get('id'))
                 ->set('osID', $osID > 0 ? $osID : null);
-            if (!$grant->save()) {
+            try {
+                $saved = $grant->save();
+            } catch (DuplicateKey $e) {
+                // The unique key is the model and bundle, whatever the OS.
+                // Say that in words: DuplicateKey::sentence() names columns.
+                throw new \InvalidArgumentException(
+                    _('This bundle is already granted to this model. To change its image OS, remove the grant and add it again.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
                 throw new \Exception(_('Grant bundle failed!'));
             }
         } catch (\Throwable $e) {
