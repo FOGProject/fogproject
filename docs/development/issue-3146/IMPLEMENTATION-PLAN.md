@@ -1,0 +1,40 @@
+# FOG #3146 — Implementation plan
+
+**Target** · `FOGProject/fogproject:working-1.9`, audited base `a36153f5d20f9515aaf6e7cd036836296f220fe2`. Draft branch `issue-3146-temporary-firmware-hosts`. See [architecture](ARCHITECTURE.md) and [qualification plan](TEST-PLAN.md). This revision is documentation only.
+
+## Draft PR checklist
+
+- [x] T01 — Upstream architecture and dependency audit. Pin Core and FOS sources, review both issue threads, check related PRs, and identify native integration points.
+- [x] T02 — Temporary maintenance host lifecycle design. Review the allowlist, native MAC ownership, leases, reboot states, and disposal criteria.
+- [x] T03 — Security, authorization and site scope design. Review protected boot, separate task permissions, guard points, and approval enforcement.
+- [x] T04 — Database and upgrade compatibility design. Review named migrations, safe defaults, constraints, and retained evidence below.
+- [x] T05 — Regression and hardware qualification plan. See the [test matrix](TEST-PLAN.md).
+- [ ] T06 — Maintainer architecture review. Resolve open architecture decisions in #3146 and record the accepted design.
+- [ ] T07 — Temporary maintenance host implementation. Add schema, lifecycle service, native host and task integration, and hard assignment guards.
+- [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
+- [ ] T09 — Firmware update authorization and approvals. Wire explicit release approval, task/content authorization, capability gating, and existing safeguards.
+- [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.
+- [ ] T11 — Audit persistence and abandoned session cleanup. Ship the finalizer, site-scoped audit access, and bounded cleanup with recovery for uncertain writes.
+- [ ] T12 — Automated regression tests. Exercise real callers, concurrent transitions, failure injection, and mixed-version behavior.
+- [ ] T13 — FOG-LAB hardware qualification. Run the approved matrix and record actual results with installed commits and build identity.
+- [ ] T14 — Documentation and final integration review. Document configuration, permissions, transport requirements, and recovery. Verify registered behavior, rebase and rerun affected checks, and keep the Draft until applicable qualification is complete.
+
+## Database and upgrade contract
+
+Use an idempotent named schema step under `packages/web/commons/schema-named.php` per ADR 0064. Leave positional schema 570 intact. Regenerate the schema manifest and adjust the OpenAPI contract if any safe read-only state is exposed. Verify fresh install, upgrade from supported Stable and current Beta, repeat upgrade, and interrupted schema-step recovery. Existing hosts get a normal classification by default. Existing native firmware settings, MACs, decisions, offers, and task rows need no backfill or reclassification. Each new switch has a false default and is false when absent. Missing schema, unsupported runtime, or failed persistence keeps the new operations unavailable.
+
+Proposed storage uses an immutable maintenance flag on the native host, a maintenance session with one live reference per host and canonical boot MAC, and durable attempt/result records with site scope independent of the host. Store the exact task and attempt correlation, transition times, disposition, and a deduplication key. Keep report/content credentials in existing task-bound storage where applicable, with expiry and revocation. Index active session lookup, stale state/deadline scanning, and site/time history. Store immutable terminal evidence without a cascading host dependency. Use native audit for scoped events and reporting integration, with separately retained result evidence if the audit header cannot carry the required snapshot atomically. Identify event types and retention limits at review.
+
+Use InnoDB transactions and the existing normalized unique MAC key for create arbitration. Include session and task association in the admission transaction. Establish lock order for session ownership, task transitions, write admission and finalization. Retain the single registered-host MAC ownership semantics when either registration or maintenance wins the race. Prevent partially created hosts and queued tasks that lack a matching maintenance session. Keep active session state and historical evidence separate so a subsequent session may reuse a released MAC. If native association cleanup emits nontransactional hook side effects, commit the authoritative state first with retryable work tracked durably, and verify plugins cannot acquire or retain unrelated references.
+
+## Review and sequencing
+
+T06 is the implementation gate. In the Draft PR use `Refs #3146`, keep the checklist current, and record accepted answers about site resolution, authenticated transport and reboot, menu labels, and retention. Keep the Draft through testing and hardware qualification. Leave auto-merge off.
+
+After review, sequence schema and host admission first, then read-only firmware tasks, then protected update authorization and continuation, then terminal evidence and cleanup. Integrate affected tests with each change. Keep the new settings inert until the applicable server and FOS contracts are wired end to end. Separate the FOS changes in a companion PR if needed and document which released build enables the Core switch. Older FOS remains supported for the existing behavior it already implements. Temporary operations require capability support, and an incompatible or mixed pair must refuse them before launching work. Turning flags off blocks new grants, permits authenticated recovery of in-flight results, and retains audit data. A server downgrade with live temporary records could bypass lifecycle guards. Require drained or reconciled sessions and removal of disposable hosts before a downgrade. Never drop audit as part of rollback.
+
+Use source checks and targeted upstream suites, both upstream PHPStan passes for PHP changes, and `tests/schema-local.sh` for schema changes. Run `tests/prepush.sh` at the upstream-required pre-push stage for the implementation. Use CI for the full suite and document upstream baseline failures separately if observed. Preserve known-current checkouts and avoid obsolete intermediate test-version migrations. Final PR documentation should provide settings and RBAC, an operator guide to session recovery and auditing, the FOS compatibility statement, the `Docs:` line, and screenshots if an operator UI changes.
+
+## Evidence at the proposal stage
+
+The pinned Core source and FOS reference were read and matched to the upstream audit. Source inspection is the only technical evidence for this revision. Automated regressions and physical qualification are pending. A future result entry must identify the exact Core SHA, FOS source and build, case ID, execution environment, and observed result.
