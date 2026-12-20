@@ -23,6 +23,10 @@ The serving node rebuilds and verifies the entire selected generation before FOS
 
 No related implementation PR was found in the GitHub searches for #3129 and archived-generation deployment. The baseline search found no dedicated archived deployment resolver. [Contribution guide](https://github.com/FOGProject/fogproject/blob/81d1645dbe8367adbe1507921ddb3eb1a08b5e89/CONTRIBUTING.md) · [Repository development rules](https://github.com/FOGProject/fogproject/blob/81d1645dbe8367adbe1507921ddb3eb1a08b5e89/CLAUDE.md)
 
+### Generation metadata
+
+`ImageManifestFileManager::forGeneration()` resolves relative file names, sizes and hashes. The manifest and archive catalog do not record historical imaging settings. `BootMenuBase` and `IpxeBootMenu` read the current image's type, partition mode, format and compression. `hostinfo.php` reports its OS and path. `MulticastTask` reads image type, OS, partition mode and file format, including the split-file rule. `ImagingEngine` enforces engine admission at scheduling, boot and check-in. Persist the engine along with the generation-specific FOS metadata at capture/publication, when it still describes the files produced. Keep engine eligibility checks at their existing boundaries. The baseline refuses WIM deploy and WIM multicast. Treat the temporary serving path as a delivery field derived by the resolver.
+
 ## Proposed source and lifecycle
 
 1. Keep Current on the existing path. On an explicit archived selection, authorize through the original scheduling entry point. Resolve an eligible node and generation. Persist owner kind and ID, image and generation, serving node, archive identity, expected manifest identity and imaging metadata. A multicast child inherits the effective session's source.
