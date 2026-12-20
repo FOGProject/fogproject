@@ -217,7 +217,7 @@ foreach (v1GoldenCases() as $name => $case) {
     $class = $case[0];
     $want = [
         'host' => ['createdTime' => 'date', 'deployed' => null, 'lastping' => 'date', 'lastcheckin' => null, 'pending' => true, 'enforce' => false, 'imageID' => null],
-        'image' => ['createdTime' => 'date', 'deployed' => null, 'isEnabled' => true, 'toReplicate' => false, 'imageEngine' => 'partclone'],
+        'image' => ['createdTime' => 'date', 'deployed' => null, 'isEnabled' => true, 'toReplicate' => false, 'engine' => 'partclone'],
         'snapin' => ['createdTime' => 'date', 'isEnabled' => true, 'shutdown' => false, 'hide' => true, 'packtype' => false, 'returnCodes' => null],
         'group' => ['createdTime' => 'date'],
         'storagenode' => ['isGraphEnabled' => true, 'serveHttps' => false, 'pullHttps' => true, 'graphcolor' => null],

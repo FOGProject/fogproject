@@ -645,7 +645,7 @@ if ($broken) {
  * 'expectLine' / 'refuteLine' match against the emitted script.
  */
 $wimDeploy = $scenarios['task-deploy'];
-$wimDeploy['host']['task']['image']['imageEngine'] = 'wim';
+$wimDeploy['host']['task']['image']['engine'] = 'wim';
 $checks = [
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,

@@ -11417,8 +11417,8 @@ class Route extends FOGBase
         // The bulk edit (_joiningUpdate()) reaches here too, so one call
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
-        if ('image' === $classname && property_exists($vars, 'imageEngine')) {
-            ImagingEngine::assertValue($vars->imageEngine);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
         }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
@@ -13576,8 +13576,8 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
-        if ('image' === $classname && property_exists($vars, 'imageEngine')) {
-            ImagingEngine::assertValue($vars->imageEngine);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
         }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.

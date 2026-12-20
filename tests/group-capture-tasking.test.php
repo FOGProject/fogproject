@@ -338,7 +338,7 @@ $testCases = [
         BootMenuBase::taskKernelArgs(new Task(), new TaskType(1), $image, null, null, '');
     }, 'not available yet'],
     'changing the engine on an existing image' => [static function () use ($image) {
-        $image->set('imageEngine', 'partclone')->save();
+        $image->set('engine', 'partclone')->save();
     }, 'cannot change'],
 ];
 foreach ($testCases as $label => [$run, $reason]) {

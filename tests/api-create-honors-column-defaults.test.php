@@ -90,7 +90,7 @@ foreach ([$apply, $edit] as $entry) {
     foreach (['', null, 0, ['wim'], 'WIM', 'unknown'] as $invalid) {
         $refused = false;
         try {
-            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['imageEngine' => $invalid]);
+            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['engine' => $invalid]);
         } catch (\InvalidArgumentException $e) {
             $refused = $e->getCode() === 400;
         }
@@ -98,11 +98,11 @@ foreach ([$apply, $edit] as $entry) {
     }
 }
 $image = new Image();
-$apply->invoke(null, $image, 'image', $imageVars, (object)['imageEngine' => 'wim']);
-$t->check('API creation accepts the WIM engine', 'wim' === $image->get('imageEngine'));
+$apply->invoke(null, $image, 'image', $imageVars, (object)['engine' => 'wim']);
+$t->check('API creation accepts the WIM engine', 'wim' === $image->get('engine'));
 $refused = false;
 try {
-    (new Image())->set('imageEngine', '')->save();
+    (new Image())->set('engine', '')->save();
 } catch (\InvalidArgumentException $e) {
     $refused = $e->getCode() === 400;
 }

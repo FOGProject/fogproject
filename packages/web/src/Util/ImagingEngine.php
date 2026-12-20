@@ -50,7 +50,7 @@ final class ImagingEngine
         if (!is_object($image)) {
             return _('Image is not valid');
         }
-        $engine = $image->get('imageEngine');
+        $engine = $image->get('engine');
         // Partial legacy image objects have no engine field. A full row has
         // the non-null schema default, and explicit writes are validated.
         if (in_array($engine, [self::PARTCLONE, '', null], true)) {

@@ -96,7 +96,7 @@ class Image extends FOGController
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
         'archiveKeep' => 'imageArchiveKeep',
-        'imageEngine' => 'imageEngine'
+        'engine' => 'imageEngine'
     ];
     /**
      * The required fields
@@ -240,11 +240,11 @@ class Image extends FOGController
      */
     public function save()
     {
-        if (array_key_exists('imageEngine', $this->dirty)) {
-            $engine = $this->data['imageEngine'];
+        if (array_key_exists('engine', $this->dirty)) {
+            $engine = $this->data['engine'];
             ImagingEngine::assertValue($engine);
             if ((int)$this->get('id') > 0
-                && $engine !== ($this->original['imageEngine'] ?? ImagingEngine::PARTCLONE)
+                && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
             ) {
                 throw new \InvalidArgumentException(
                     _('The imaging engine cannot change after an image is created.'),
@@ -252,7 +252,7 @@ class Image extends FOGController
                 );
             }
         }
-        if (ImagingEngine::WIM === $this->get('imageEngine')
+        if (ImagingEngine::WIM === $this->get('engine')
             && (int)$this->get('allowRemotePull') === 1
         ) {
             throw new \InvalidArgumentException(

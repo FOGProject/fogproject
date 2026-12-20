@@ -354,10 +354,12 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
-            self::makeLabel($labelClass, 'imageEngine', _('Imaging Engine')) =>
-                '<select id="imageEngine" name="imageEngine" class="form-control">'
-                . '<option value="partclone">Partclone</option>'
-                . '<option value="wim">' . _('WIM (WinPE imaging unavailable)') . '</option></select>',
+            // Every task path refuses a WIM image until phase 2, so the form
+            // offers only Partclone. The API still accepts wim.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control" disabled>'
+                . '<option value="partclone" selected>Partclone</option></select>'
+                . '<input type="hidden" name="engine" value="partclone"/>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -537,9 +539,9 @@ class ImageManagement extends FOGPage
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
                     ->set(
-                        'imageEngine',
-                        filter_has_var(INPUT_POST, 'imageEngine')
-                            ? filter_input(INPUT_POST, 'imageEngine') : ImagingEngine::PARTCLONE
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
                     )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
@@ -838,8 +840,8 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
-            self::makeLabel($labelClass, 'imageEngine', _('Imaging Engine')) =>
-                ImagingEngine::WIM === $this->obj->get('imageEngine')
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                ImagingEngine::WIM === $this->obj->get('engine')
                     ? _('WIM (WinPE imaging unavailable)') : 'Partclone',
             self::makeLabel(
                 $labelClass,

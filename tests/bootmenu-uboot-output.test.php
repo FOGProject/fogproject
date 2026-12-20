@@ -343,7 +343,7 @@ foreach (['task-deploy', 'task-capture', 'host-kernel-override'] as $name) {
 }
 
 $wim = $scenarios['task-deploy'];
-$wim['host']['task']['image']['imageEngine'] = 'wim';
+$wim['host']['task']['image']['engine'] = 'wim';
 $wimOutput = renderScenario($renderer, $wim, $classFile);
 if (false === strpos($wimOutput, 'WIM imaging through WinPE is not available yet.')
     || false === strpos($wimOutput, 'localboot 0')

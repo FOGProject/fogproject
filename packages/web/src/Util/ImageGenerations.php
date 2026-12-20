@@ -415,7 +415,7 @@ class ImageGenerations extends FOGBase
             ->set('osID', $Image->get('osID'))
             ->set('path', $path)
             ->set('imageTypeID', $Image->get('imageTypeID'))
-            ->set('imageEngine', $Image->get('imageEngine') ?: ImagingEngine::PARTCLONE)
+            ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))
