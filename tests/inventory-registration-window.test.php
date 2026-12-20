@@ -49,6 +49,8 @@ use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Net\ReportToken;
+use FOG\Service\NodeReportClient;
+use FOG\Service\NodeWrites;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require __DIR__ . '/lib/hostless-fixture.php';
@@ -76,9 +78,12 @@ function irwAgo($ago)
 
 if ('cli' !== PHP_SAPI) {
     FogTestHarness::boot('inventory-registration-window');
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     error_reporting(E_ERROR | E_PARSE);
+    ini_set('display_errors', '1');
     $db = FogTestHarness::fakeDb();
     $case = json_decode((string)($_GET['case'] ?? '{}'), true);
+    $service = $case['service'] ?? 'inventory.php';
     // An install past the UTC storage boundary with a non-UTC FOG_TZ_INFO:
     // stored dates are UTC, and the display zone is the named one.
     if (!empty($case['tz'])) {
@@ -98,6 +103,7 @@ if ('cli' !== PHP_SAPI) {
     }
     $hostRow['hostID'] = 12;
     $hostRow['hostName'] = 'lab-12';
+    $hostRow['primac'] = IRW_MAC;
     $hostRow['hostCreateDate'] = irwAgo((int)$case['hostAgo']);
     // The active tasks of the host, newest first, as [age in seconds].
     $tasks = [];
@@ -106,14 +112,28 @@ if ('cli' !== PHP_SAPI) {
             'taskID' => 7 + $i,
             'taskHostID' => 12,
             'taskStateID' => TaskState::getQueuedState(),
-            'taskTypeID' => TaskType::DEPLOY,
+            'taskTypeID' => $service === 'inventory.php' ? TaskType::DEPLOY : TaskType::INVENTORY,
             'taskCreateTime' => irwAgo((int)$ago),
             'taskTokenHash' => '',
             'taskReportTokenHash' => $case['reportHash'] ?? hash('sha256', IRW_TOKEN),
         ]);
     }
-    // Every write to inventory and to auditLog: [table, params].
+    // Inventory, check-in and advisory host writes: [table, params].
     $writes = [];
+    $forwarded = [];
+    if (!empty($case['node'])) {
+        $client = new class([]) extends NodeReportClient {
+            public $forwarded = [];
+
+            public function send(array $ops, array $ok = []): ?array
+            {
+                array_push($this->forwarded, ...$ops);
+                return array_fill(0, count($ops), ['ok' => true]);
+            }
+        };
+        $forwarded = &$client->forwarded;
+        NodeWrites::useForTest($client, true);
+    }
     $db->responder = function ($sql, $params) use (
         $hostRow,
         $tasks,
@@ -145,7 +165,7 @@ if ('cli' !== PHP_SAPI) {
             }
             return $tasks ? $tasks[0] : [];
         }
-        if (preg_match('/^(INSERT INTO|UPDATE) `(inventory|auditLog)`/', $sql, $m)) {
+        if (preg_match('/^(INSERT INTO|UPDATE) `(inventory|auditLog|hosts)`/', $sql, $m)) {
             $writes[] = [$m[2], $params];
         }
         return null;
@@ -162,15 +182,15 @@ if ('cli' !== PHP_SAPI) {
         }
         $row = [];
         foreach ($columns as $column) {
-            $row[$column] = $tasks[$n - 1][$column] ?? '';
+            $row[$column] = $tasks[$n - 1][$column] ?? ($column === 'hmMAC' ? IRW_MAC : '');
         }
         return $row;
     };
-    register_shutdown_function(function () use (&$writes) {
-        echo IRW_MARK . json_encode($writes) . "\n";
+    register_shutdown_function(function () use (&$writes, &$forwarded) {
+        echo IRW_MARK . json_encode([$writes, $forwarded]) . "\n";
     });
     $src = (string)file_get_contents(
-        dirname(__DIR__) . '/packages/web/service/inventory.php'
+        dirname(__DIR__) . '/packages/web/service/' . $service
     );
     $src = str_replace("require '../commons/base.inc.php';", '', $src);
     eval('?>' . $src);
@@ -201,7 +221,7 @@ function irwRun(array $case, array $post)
     $pipes = [];
     $proc = proc_open(
         [$bin, '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
         $pipes,
         null,
         $env
@@ -220,9 +240,11 @@ function irwRun(array $case, array $post)
     }
     $head = substr($out, 0, $at);
     $split = preg_split('/\r?\n\r?\n/', $head, 2);
+    $result = json_decode(trim(substr($out, $at + strlen(IRW_MARK))), true);
     return [
         'body' => trim((string)($split[1] ?? $head)),
-        'writes' => json_decode(trim(substr($out, $at + strlen(IRW_MARK))), true),
+        'writes' => $result[0] ?? null,
+        'forwarded' => $result[1] ?? null,
     ];
 }
 
@@ -361,6 +383,77 @@ $t->check(
     'the valid token writes the inventory row and its audit row',
     ['auditLog', 'inventory'] === irwTables($run) && 'Done' === $run['body']
 );
+
+// The observation is independent of the enrollment ledger. The two host
+// update parameters and the host ID are the entire write.
+$task = ['hostAgo' => 600, 'taskAgos' => [0]];
+foreach (['setup', 'enforcing', 'disabled', 'nonefi', 'noefivars'] as $state) {
+    $start = irwAgo(0);
+    $run = irwRun($task, irwPost(IRW_TOKEN) + [
+        'sbstate' => $state,
+        'sbstatetime' => '2000-01-01 00:00:00',
+        'sbenrollcert' => 'ignored',
+    ]);
+    $params = $run['writes'][2][1] ?? [];
+    $time = $params['update_sbstatetime'] ?? '';
+    $t->check(
+        "$state updates only the observation and uses the server clock",
+        'Done' === $run['body']
+        && ['auditLog', 'inventory', 'hosts'] === irwTables($run)
+        && [
+            'update_sbstate' => $state,
+            'update_sbstatetime' => $time,
+            'id' => 12,
+        ] == $params
+        && $time >= $start && $time <= irwAgo(0)
+    );
+}
+foreach (['unknown', 'bad', '', ['setup'], base64_encode('setup'), "set\0up"] as $state) {
+    $run = irwRun($task, irwPost(IRW_TOKEN) + ['sbstate' => $state]);
+    $t->check(
+        'invalid observation leaves the host alone: ' . json_encode($state),
+        'Done' === $run['body'] && ['auditLog', 'inventory'] === irwTables($run)
+    );
+}
+$run = irwRun($task, irwPost(null) + ['sbstate' => 'setup']);
+$t->check('refused inventory cannot report state', [] === irwTables($run));
+
+$forwarded = static function (array $run): array {
+    return array_values(array_filter($run['forwarded'] ?? [], function ($op) {
+        return 'hostBoot' === $op['op'];
+    }));
+};
+$run = irwRun($task + ['node' => true], irwPost(IRW_TOKEN) + ['sbstate' => 'setup']);
+$t->check(
+    'accepted inventory routes the observation without a direct host write',
+    'Done' === $run['body'] && ['auditLog', 'inventory'] === irwTables($run)
+    && [['op' => 'hostBoot', 'host' => 12, 'sbstate' => 'setup']] === $forwarded($run)
+);
+
+foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $service) {
+    $checkIn = $task + ['service' => $service];
+    $run = irwRun($checkIn, ['mac' => IRW_MAC, 'sbstate' => 'enforcing']);
+    $params = $run['writes'][1][1] ?? [];
+    $t->check(
+        "$service records state after check-in: " . json_encode($run),
+        '##@GO' === $run['body']
+        && ['auditLog', 'hosts'] === irwTables($run)
+        && ($params['update_sbstate'] ?? '') === 'enforcing'
+    );
+    $run = irwRun($checkIn, ['mac' => IRW_MAC]);
+    $t->check(
+        "$service accepts older FOS without a host write",
+        '##@GO' === $run['body'] && ['auditLog'] === irwTables($run)
+    );
+    $run = irwRun($checkIn + ['node' => true], ['mac' => IRW_MAC, 'sbstate' => 'nonefi']);
+    $t->check(
+        "$service routes the observation without a direct host write: " . json_encode($run),
+        '##@GO' === $run['body']
+        && !in_array('hosts', irwTables($run) ?? [], true)
+        && [['op' => 'hostBoot', 'host' => 12, 'sbstate' => 'nonefi']] === $forwarded($run)
+    );
+}
+
 $refused = [
     'an empty token' => [[], ''],
     'a wrong token' => [[], str_repeat('0', 64)],

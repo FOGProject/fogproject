@@ -368,9 +368,20 @@ $sb = static function (int $host) use ($pdo) {
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'x86_64']);
 $t->check('hostBoot writes the architecture', true === $r['ok'] && 1 === $arch(100));
 $t->check('hostBoot with an architecture outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'sparc'])['ok']);
+$pdo->exec(
+    "UPDATE `hosts` SET `hostSbEnrolled` = '2026-01-01 02:03:04', "
+    . "`hostSbEnrollCert` = 'AA:BB', `hostSbEnrollVia` = 'db' WHERE `hostID` = 100"
+);
+$host = static function () use ($pdo): array {
+    return $pdo->query('SELECT * FROM `hosts` WHERE `hostID` = 100')->fetch(\PDO::FETCH_ASSOC);
+};
+$before = $host();
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'enforcing']);
 $t->check('hostBoot writes the Secure Boot state, and the time comes from the main server', true === $r['ok'] && 'enforcing' === $sb(100)
     && null !== wrVal($pdo, 'SELECT `hostSbStateTime` FROM `hosts` WHERE `hostID` = 100'));
+$after = $host();
+unset($before['hostSbState'], $before['hostSbStateTime'], $after['hostSbState'], $after['hostSbStateTime']);
+$t->check('hostBoot leaves the rest of the host row intact, including enrollment', $before === $after);
 $t->check('hostBoot with a state outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'bogus'])['ok']);
 $t->check('hostBoot of "unknown" writes nothing and is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'unknown'])['ok']);
 $t->check('hostBoot of a host that does not exist is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 999, 'sbstate' => 'enforcing'])['ok']);

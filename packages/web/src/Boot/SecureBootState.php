@@ -13,6 +13,11 @@
 
 namespace FOG\Boot;
 
+use FOG\Base\FOGCore;
+use FOG\Items\Host;
+use FOG\Managers\HostManager;
+use FOG\Service\NodeWrites;
+
 /**
  * A machine's reported Secure Boot posture, as one word
  *
@@ -222,6 +227,29 @@ class SecureBootState
             return self::UNKNOWN;
         }
         return $state;
+    }
+    /**
+     * Record the advisory observation for a host the FOS endpoint accepted.
+     *
+     * @param Host $host The resolved host.
+     *
+     * @return void
+     */
+    public static function recordFosObservation(Host $host): void
+    {
+        $state = self::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
+        if (self::UNKNOWN === $state) {
+            return;
+        }
+
+        $id = (int)$host->get('id');
+        if (NodeWrites::route(['op' => 'hostBoot', 'host' => $id, 'sbstate' => $state])) {
+            (new HostManager())->update(
+                ['id' => $id],
+                '',
+                ['sbstate' => $state, 'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s')]
+            );
+        }
     }
     /**
      * Whether the enrollment task can do anything useful on this host.
