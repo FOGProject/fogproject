@@ -22,6 +22,7 @@ use FOG\Exception\EditConflict;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
@@ -2649,6 +2650,9 @@ class StorageNodeManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Active Now and Queued counts open.
+        echo self::overviewListModal(['host']);
     }
 
     /**
@@ -2970,6 +2974,214 @@ class StorageNodeManagement extends FOGPage
         ];
     }
 
+    /**
+     * The slots behind the Active Now or Queued tile, as JSON.
+     *
+     * The get prefix maps to storagenode.view. The rows name hosts, so the
+     * user also needs host.view. A state that is not active or queued is a
+     * 400.
+     *
+     * @return void
+     */
+    public function getOverviewTasks()
+    {
+        header('Content-type: application/json');
+        $state = (string)self::requestParam('state', '');
+        if (!in_array($state, ['active', 'queued'], true)) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Invalid request.')])
+            );
+        }
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        // No such node: an empty list, as an invalid id gets everywhere.
+        $rows = $this->obj->isValid()
+            ? self::overviewSlotRows(
+                $this->obj,
+                $state,
+                Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+            )
+            : [];
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['data' => $rows])
+        );
+    }
+    /**
+     * One row per slot the node's Active Now or Queued tile counts.
+     *
+     * Mirrors StorageNode::_slotCount(): a unicast task of a type the node
+     * uses (Multicast left out) takes one slot, and a multicast session takes
+     * one slot, on the master of its group or on the site node it is pinned
+     * to. A unicast row is the host and the task type, and links to the host.
+     * A session row is the session's name and links nowhere.
+     *
+     * With a host scope fragment, a unicast task whose host is outside it,
+     * or a hostless one, still takes its slot: it is one row named "A host
+     * outside your sites" that links nowhere, so the list matches the tile.
+     * The session rows name no host.
+     *
+     * @param StorageNode $node  The node.
+     * @param string      $state 'active' or 'queued'; anything else has none.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array[] id, name, href. href is 'host' for a host row, else ''.
+     */
+    public static function overviewSlotRows(StorageNode $node, $state, $where = null)
+    {
+        if ('active' === $state) {
+            $states = StorageNode::getProgressState();
+        } elseif ('queued' === $state) {
+            $states = StorageNode::getQueuedStates();
+        } else {
+            return [];
+        }
+        $nodeID = (int)$node->get('id');
+        $usedtasks = (array)$node->get('usedtasks');
+        $out = [];
+        $taskTypes = array_values(
+            array_filter(
+                $usedtasks,
+                static function ($typeID) {
+                    return (int)$typeID !== TaskType::MULTICAST;
+                }
+            )
+        );
+        if ($nodeID > 0 && count($taskTypes) > 0) {
+            $tasks = (array)Route::getIds(
+                'task',
+                [
+                    'stateID' => $states,
+                    'storagenodeID' => $nodeID,
+                    'typeID' => $taskTypes
+                ],
+                ['id', 'hostID', 'typeID']
+            );
+            $hostIDs = [];
+            $typeIDs = [];
+            foreach ($tasks as $task) {
+                $hostIDs[] = (int)$task['hostID'];
+                $typeIDs[] = (int)$task['typeID'];
+            }
+            $hostNames = [];
+            $hostIDs = array_values(array_unique(array_filter($hostIDs)));
+            if (count($hostIDs) > 0) {
+                $rows = self::$DB->query(
+                    'SELECT `hostID` AS `id`, `hostName` AS `name` FROM `hosts` '
+                    . 'WHERE `hostID` IN (' . implode(',', $hostIDs) . ')'
+                    . (null === $where ? '' : ' AND (' . $where . ')')
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                // PDODB answers no rows with false, and (array)false is [false].
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    $hostNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            $typeNames = [];
+            $typeIDs = array_values(array_unique($typeIDs));
+            if (count($typeIDs) > 0) {
+                $rows = self::$DB->query(
+                    'SELECT `ttID` AS `id`, `ttName` AS `name` FROM `taskTypes` '
+                    . 'WHERE `ttID` IN (' . implode(',', $typeIDs) . ')'
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    $typeNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            foreach ($tasks as $task) {
+                $hostID = (int)$task['hostID'];
+                // A host outside the user's scope still takes a slot, and the
+                // tile counts it: keep the row so the list matches the tile,
+                // but name no host and link nowhere.
+                if (null !== $where && !isset($hostNames[$hostID])) {
+                    $out[] = [
+                        'id' => 0,
+                        'name' => _('A host outside your sites'),
+                        'href' => ''
+                    ];
+                    continue;
+                }
+                $typeName = $typeNames[(int)$task['typeID']] ?? '';
+                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['id'];
+                $out[] = [
+                    'id' => $hostID,
+                    'name' => '' === $typeName ? $name : $name . ' (' . $typeName . ')',
+                    'href' => $hostID > 0 && isset($hostNames[$hostID]) ? 'host' : ''
+                ];
+            }
+        }
+        foreach (self::overviewSessionRows($node, $states, $usedtasks) as $row) {
+            $out[] = $row;
+        }
+        return $out;
+    }
+    /**
+     * The multicast sessions that take a slot on the node, one row each.
+     *
+     * The same test as the second half of StorageNode::_slotCount(): only
+     * when Multicast is a used type and the node is enabled; a session
+     * pinned to a site node counts on that node, and any other on the master
+     * of its storage group.
+     *
+     * @param StorageNode $node      The node.
+     * @param int|array   $states    The task state id(s).
+     * @param array       $usedtasks The node's used task types.
+     *
+     * @return array[] id, name, href ('')
+     */
+    private static function overviewSessionRows(StorageNode $node, $states, array $usedtasks)
+    {
+        if (!in_array(TaskType::MULTICAST, array_map('intval', $usedtasks), true)
+            || '1' !== (string)$node->get('isEnabled')
+        ) {
+            return [];
+        }
+        $taskids = Route::getIds(
+            'task',
+            [
+                'stateID' => $states,
+                'typeID' => TaskType::MULTICAST
+            ]
+        );
+        $msids = array_unique(
+            (array)Route::getIds(
+                'multicastsessionassociation',
+                ['taskID' => $taskids],
+                'msID'
+            )
+        );
+        if (count($msids) < 1) {
+            return [];
+        }
+        $nodeID = (int)$node->get('id');
+        $isMaster = '1' === (string)$node->get('isMaster');
+        $out = [];
+        foreach ((array)Route::getIds(
+            'multicastsession',
+            ['id' => array_values($msids)],
+            ['id', 'nodeID', 'storagegroupID', 'name']
+        ) as $row) {
+            $pinned = (int)($row['nodeID'] ?? 0);
+            if ($pinned > 0) {
+                $mine = $pinned === $nodeID;
+            } else {
+                $mine = $isMaster
+                    && (int)$row['storagegroupID'] === (int)$node->get('storagegroupID');
+            }
+            if ($mine) {
+                $out[] = [
+                    'id' => (int)$row['id'],
+                    'name' => (string)$row['name'],
+                    'href' => ''
+                ];
+            }
+        }
+        return $out;
+    }
     /**
      * Sends the overview numbers as JSON.
      *

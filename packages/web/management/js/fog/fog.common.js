@@ -694,12 +694,16 @@ function fogBindTimezonePicker() {
     fogPrefFetch('display.language', function(err, value) {
       $('#langSelect').val(err ? '' : (value || ''));
     });
+    fogPrefFetch('display.timeformat', function(err, value) {
+      $('#timeFormatSelect').val(err ? '' : (value || ''));
+    });
   });
   // One Save for both selects. The language is stored first: the server
   // also puts it into the session, so the reload is already in it.
   $('#tzSave').on('click', function() {
     var language = $('#langSelect').val() || '';
     var chosen = $('#tzSelect').val() || '';
+    var timeFormat = $('#timeFormatSelect').val() || '';
     var button = $(this);
     button.prop('disabled', true);
     function failed(storeErr) {
@@ -724,7 +728,13 @@ function fogBindTimezonePicker() {
           failed(storeErr);
           return;
         }
-        window.location.reload();
+        fogPrefStore('display.timeformat', timeFormat, function(fmtErr) {
+          if (fmtErr) {
+            failed(fmtErr);
+            return;
+          }
+          window.location.reload();
+        });
       });
     });
   });
@@ -6227,6 +6237,106 @@ function fogMarkUnadjusted(api, tr, data, note) {
   }
 }
 
+/**
+ * Suffix FOGManagerController::DISPLAY_SUFFIX appends to a date column's key.
+ * It holds the date as the viewer chose to see it (#3154).
+ */
+var FOG_DISPLAY_SUFFIX = '__display';
+
+/**
+ * Paints the viewer's date and time format over the date cells of a row.
+ *
+ * The cell DATA stays the sortable `Y-m-d H:i:s` string, so sorting,
+ * filtering and the CSV/Excel export are untouched. The server sends the
+ * formatted string as a SIBLING key (`hostLastDeploy__display`) and only the
+ * cell's text node is replaced here, for the same reason fogMarkUnadjusted()
+ * decorates the DOM and not the value. Run it BEFORE fogMarkUnadjusted() so
+ * the marker is appended after the new text.
+ *
+ * @param {object} api  the DataTables API for the table
+ * @param {Node}   tr   the row's <tr>
+ * @param {object} data the row's data object
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDates(api, tr, data) {
+  if (!data || typeof data !== 'object') {
+    return;
+  }
+  var columns = api.settings()[0].aoColumns,
+    rowIndex = api.row(tr).index(),
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i,
+    j,
+    cell,
+    nodes;
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      // A hidden column has no node; the Responsive child row is handled by
+      // fogApplyDisplayDatesChild().
+      cell = api.cell(rowIndex, i).node();
+      if (!cell) {
+        continue;
+      }
+      nodes = cell.childNodes;
+      for (j = 0; j < nodes.length; j++) {
+        if (nodes[j].nodeType === 3
+          && $.trim(nodes[j].nodeValue) === String(data[base])) {
+          nodes[j].nodeValue = data[key];
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The same paint for a Responsive child row, which Responsive builds from the
+ * cell DATA and so shows the machine string.
+ *
+ * @param {object} api the DataTables API for the table
+ * @param {object} row the DataTables row API Responsive passed
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDatesChild(api, row) {
+  var data = row.data(),
+    child = row.child(),
+    columns = api.settings()[0].aoColumns,
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i;
+  if (!data || !child || !child.length) {
+    return;
+  }
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      child.find('li[data-dtr-index="' + i + '"] .dtr-data').each(function() {
+        if ($.trim($(this).text()) === String(data[base])) {
+          $(this).text(data[key]);
+        }
+      });
+    }
+  }
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
@@ -6315,6 +6425,8 @@ $.fn.registerTable = function(onSelect, opts) {
       if (!unadjustedTable) {
         unadjustedTable = this.api();
       }
+      // Before the marker, so the glyph lands after the formatted text.
+      fogApplyDisplayDates(unadjustedTable, tr, data);
       var note = unadjustedTable.settings()[0].fogUnadjustedNote;
       // No note means nothing to mark: an install that has not crossed the
       // boundary does not send one, and neither does a client-side table.
@@ -6658,6 +6770,14 @@ $.fn.registerTable = function(onSelect, opts) {
   });
 
   var table = $(this).DataTable(opts);
+
+  // Responsive builds its child rows from cell data, so the date shows the
+  // machine string there; repaint it when a child row is shown (#3154).
+  $(this).off('responsive-display.dt.fogdisp').on('responsive-display.dt.fogdisp', function(e, dtApi, row, showHide) {
+    if (showHide) {
+      fogApplyDisplayDatesChild(table, row);
+    }
+  });
 
   // Delegated off the table's container so the handlers survive the row being
   // rebuilt -- which it is on every draw, and again whenever a column is
@@ -8803,66 +8923,107 @@ function clearAllIntervals(){
   }
 })(jQuery);
 
-$.groupMemberCount = function(element, count, groupId, suffix, filter) {
-  var target = $(element);
+// A count that opens a read-only list of what it counts (#3161, and every
+// Overview pane). The shared dialog is FOGPage::overviewListModal(), echoed
+// once per page.
+//   opts.url     the JSON endpoint, relative to the page.
+//   opts.rows    fn(json) -> array. Default json.data.
+//   opts.filter  fn(row) -> bool. Optional.
+//   opts.href    fn(row) -> link, or '' for a row with no page to open.
+//   opts.label   fn(row) -> text. Default row.name.
+//   opts.suffix  text after the count, for example ' / 12'.
+//   opts.text    what the count reads as. Default String(count).
+//   opts.perm    noun the dialog's data-can must name, or no button.
+// The dialog title is the tile's own label, else the dialog's default.
+$.overviewListCount = function(element, count, opts) {
+  var target = $(element),
+      list = $('#overview-list-body');
+  opts = opts || {};
   count = parseInt(count, 10) || 0;
-  suffix = suffix || '';
-  if (target.text() === String(count) + suffix
-      && (count === 0 || target.find('button').length)) {
+  var suffix = opts.suffix || '',
+      shown = (opts.text === undefined ? String(count) : String(opts.text)),
+      allowed = !opts.perm
+        || (' ' + String(list.data('can') || '') + ' ').indexOf(' ' + opts.perm + ' ') !== -1;
+  if (target.text() === shown + suffix
+      && (count === 0 || !allowed || target.find('button').length)) {
     return;
   }
   target.empty();
-  if (count > 0) {
+  if (count > 0 && allowed) {
     $('<button type="button" class="btn btn-link p-0 align-baseline" style="font: inherit"></button>')
-      .text(String(count))
+      .text(shown)
       .on('click', function() {
-        var modal = $('#group-members-modal'),
-            list = $('#group-members-list'),
-            request = (modal.data('member-request') || 0) + 1;
-        modal.data('member-request', request);
-        list.text(list.data('loading'));
+        var modal = $('#overview-list-modal'),
+            body = $('#overview-list-body'),
+            request = (modal.data('list-request') || 0) + 1;
+        modal.data('list-request', request);
+        $('#overview-list-title').text(
+          target.siblings('p').first().text() || body.data('title') || ''
+        );
+        body.text(body.data('loading'));
         modal.modal('show');
         $.ajax({
-          url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+          url: opts.url,
           dataType: 'json',
           success: function(data) {
-            if (!list[0] || !document.body.contains(list[0])
-                || modal.data('member-request') !== request) {
+            if (!body[0] || !document.body.contains(body[0])
+                || modal.data('list-request') !== request) {
               return;
             }
-            var rows = (data.hosts || []).filter(function(row) {
-              if (filter === 'online' || filter === 'offline') {
-                return row.ping === filter;
-              }
-              return filter !== 'disk' || row.disk === 'failing' || row.disk === 'hot';
+            var label = opts.label || function(row) { return row.name; },
+                rows = (opts.rows ? opts.rows(data) : (data && data.data)) || [];
+            rows = rows.filter(function(row) {
+              return !opts.filter || opts.filter(row);
             }).sort(function(a, b) {
-              return String(a.name).localeCompare(String(b.name));
+              return String(label(a)).localeCompare(String(label(b)));
             });
-            list.empty();
+            body.empty();
             if (!rows.length) {
-              list.text(list.data('empty'));
+              body.text(body.data('empty'));
               return;
             }
-            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(list);
+            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(body);
             rows.forEach(function(row) {
-              $('<a></a>')
-                .attr('href', '?node=host&sub=edit&id=' + encodeURIComponent(row.id))
-                .text(row.name)
-                .appendTo($('<li></li>').appendTo(ul));
+              var li = $('<li></li>').appendTo(ul),
+                  href = opts.href ? opts.href(row) : '';
+              if (href) {
+                $('<a></a>').attr('href', href).text(label(row)).appendTo(li);
+              } else {
+                li.text(label(row));
+              }
             });
           },
           error: function() {
-            if (modal.data('member-request') === request) {
-              list.text(list.data('error'));
+            if (modal.data('list-request') === request) {
+              body.text(body.data('error'));
             }
           }
         });
       })
       .appendTo(target);
   } else {
-    target.text(String(count));
+    target.text(shown);
   }
   if (suffix) {
     target.append(document.createTextNode(suffix));
   }
+};
+
+// The group member count and the group overview's online, offline and disk
+// counts: one group's hosts from getOverview.
+$.groupMemberCount = function(element, count, groupId, suffix, filter) {
+  $.overviewListCount(element, count, {
+    url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+    rows: function(json) { return json.hosts; },
+    filter: function(row) {
+      if (filter === 'online' || filter === 'offline') {
+        return row.ping === filter;
+      }
+      return filter !== 'disk' || row.diskIssue === true;
+    },
+    href: function(row) {
+      return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+    },
+    suffix: suffix
+  });
 };

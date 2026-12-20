@@ -4832,9 +4832,3 @@ parameters:
 			identifier: variable.undefined
 			count: 1
 			path: packages/web/status/logtoview.php
-
-		-
-			message: '#^Variable \$FOGURLRequests might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: packages/web/status/mainversion.php

@@ -37,6 +37,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\RemoteSecret;
 use FOG\Util\TokenIssueForm;
+use FOG\Util\UpdateInformation;
 
 /**
  * The Remote FOG Servers page (ADR 0055, slice 3b): the puller's side.
@@ -388,8 +389,20 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
-                'lastContact' => (string)$row['rsLastContact'],
-                'unreachableSince' => (string)$row['rsUnreachableSince'],
+                // Shown to the person, so in their zone and date and time
+                // format (#3154); empty stays empty.
+                'lastContact' => self::validDate((string)$row['rsLastContact'])
+                    ? self::formatTime(
+                        $row['rsLastContact'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
+                'unreachableSince' => self::validDate((string)$row['rsUnreachableSince'])
+                    ? self::formatTime(
+                        $row['rsUnreachableSince'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
                 'lastError' => (string)$row['rsLastError']
             ];
         }
@@ -397,6 +410,86 @@ class RemoteServerManagement extends FOGPage
             HTTPResponseCodes::HTTP_SUCCESS,
             (string)json_encode(['data' => $data])
         );
+    }
+
+    /**
+     * Read version information for one explicitly paired server.
+     *
+     * @return void
+     */
+    public function getVersionInformation()
+    {
+        header('Cache-Control: no-store');
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            header('Allow: GET');
+            $this->_jsonExit(405, ['status' => _('Method Not Allowed')]);
+        }
+        $id = filter_var(self::requestParam('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id) {
+            $this->_jsonExit(400, ['status' => _('Invalid server identifier.')]);
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        try {
+            $row = self::_serverRow($id);
+        } catch (\Exception $e) {
+            $this->_jsonExit(404, ['status' => _('No such server.')]);
+        }
+        $this->_jsonExit(200, static::readVersionInformation($row));
+    }
+
+    /**
+     * Report a pairing's current version status without updating its record.
+     *
+     * @param array $row The stored pairing
+     *
+     * @return array
+     */
+    protected static function readVersionInformation(array $row): array
+    {
+        if ((int)$row['rsEnabled'] !== 1) {
+            return ['status' => _('Pairing disabled')];
+        }
+        try {
+            $token = self::_readyToken($row);
+        } catch (\Exception $e) {
+            return ['status' => _('Pairing is missing a confirmed pin or a usable token')];
+        }
+        try {
+            $reply = self::_pinnedResponse($row, $token, '/api/v1/imagetransfer/versions', 'GET', 200, 262144, 5);
+        } catch (\Exception $e) {
+            return ['status' => _('Could not query the paired server')];
+        }
+        $status = (int)($reply['status'] ?? 0);
+        $errno = (int)($reply['errno'] ?? 0);
+        if ($errno === RemotePull::CURLE_PIN) {
+            return ['status' => _('Server key does not match the confirmed pin')];
+        }
+        if ($errno === CURLE_OPERATION_TIMEDOUT) {
+            return ['status' => _('Server request timed out')];
+        }
+        if ($status === 0) {
+            return ['status' => _('Server unreachable')];
+        }
+        if ($status === 401 || $status === 403) {
+            return ['status' => _('Server rejected the pairing token or its permission')];
+        }
+        if ($status === 404 || $status === 405 || $status === 501) {
+            return ['status' => _('Server API does not provide version information')];
+        }
+        if ($status !== 200 || $errno !== 0 || !empty($reply['error'])) {
+            return ['status' => _('Server returned an unsuccessful version response')];
+        }
+        $versions = UpdateInformation::peerVersions($reply['body']);
+        if ($versions === null) {
+            return ['status' => _('Server returned invalid version information')];
+        }
+        return [
+            'status' => _('Reachable'),
+            'checkedAt' => self::formatTime(new \DateTime(), 'Y-m-d H:i:s T'),
+            'versions' => $versions,
+        ];
     }
     /**
      * Serves the images a source offers now, with this server's link to each.
@@ -2142,7 +2235,10 @@ class RemoteServerManagement extends FOGPage
                                 $code
                             );
                         }
-                        $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                        // Each import's answer starts with its counts
+                        // (#3165), so say which import they belong to.
+                        $messages[] = ('group' === $class ? _('Groups') : _('Hosts'))
+                            . ': ' . (string)($answer['msg'] ?? $answer['warning'] ?? '');
                     }
                     return $messages;
                 }
@@ -2152,7 +2248,8 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_ACCEPTED,
                 (string)json_encode(
                     [
-                        'msg' => trim(implode(' ', array_filter($messages))),
+                        // One line block per import: each answer is lines.
+                        'msg' => trim(implode("\n", $messages)),
                         'title' => _('Pull Group Success')
                     ]
                 )
@@ -2529,19 +2626,27 @@ class RemoteServerManagement extends FOGPage
      * A request to a source: pinned to the confirmed pin, with the Bearer
      * token. A body is read to a bound and never returned whole on a failure.
      *
-     * @param array  $row    The remoteServers row.
-     * @param string $token  The token in the clear.
-     * @param string $path   The path under the web root.
-     * @param string $method GET or POST.
-     * @param int    $okCode The status whose body is kept.
-     * @param int    $max    The largest body read.
+     * @param array  $row     The remoteServers row.
+     * @param string $token   The token in the clear.
+     * @param string $path    The path under the web root.
+     * @param string $method  GET or POST.
+     * @param int    $okCode  The status whose body is kept.
+     * @param int    $max     The largest body read.
+     * @param int    $timeout Request time limit in seconds.
      *
      * @throws \Exception The failure, with the cause and no response body.
      *
-     * @return string the body
+     * @return array HTTP and curl status with the bounded response body
      */
-    private static function _request(array $row, string $token, string $path, string $method, int $okCode, int $max): string
-    {
+    private static function _pinnedResponse(
+        array $row,
+        string $token,
+        string $path,
+        string $method,
+        int $okCode,
+        int $max,
+        int $timeout
+    ): array {
         $url = rtrim(trim((string)$row['rsURL']), '/');
         $checked = RemotePull::urlAllowed($url);
         if (null === $checked) {
@@ -2552,7 +2657,7 @@ class RemoteServerManagement extends FOGPage
         }
         $body = '';
         $options = RemotePull::curlOptions((string)$row['rsPin'], $checked, $token, ['Accept: application/json'])
-            + [CURLOPT_TIMEOUT => self::REQUEST_TIMEOUT];
+            + [CURLOPT_TIMEOUT => $timeout];
         if ('POST' === $method) {
             $options += [CURLOPT_CUSTOMREQUEST => 'POST', CURLOPT_POSTFIELDS => ''];
         }
@@ -2567,6 +2672,24 @@ class RemoteServerManagement extends FOGPage
                 return true;
             }
         );
+        return ['body' => $body] + $answer;
+    }
+
+    /**
+     * Read the expected body from the existing pinned pairing transport.
+     *
+     * @param array  $row    Stored pairing
+     * @param string $token  Pairing credential
+     * @param string $path   API path
+     * @param string $method HTTP method
+     * @param int    $okCode Expected HTTP status
+     * @param int    $max    Maximum response bytes
+     *
+     * @return string
+     */
+    private static function _request(array $row, string $token, string $path, string $method, int $okCode, int $max): string
+    {
+        $answer = self::_pinnedResponse($row, $token, $path, $method, $okCode, $max, self::REQUEST_TIMEOUT);
         $status = (int)($answer['status'] ?? 0);
         $errno = (int)($answer['errno'] ?? 0);
         $error = (string)($answer['error'] ?? '');
@@ -2609,7 +2732,7 @@ class RemoteServerManagement extends FOGPage
                 in_array($status, [404, 409], true) ? $status : HTTPResponseCodes::HTTP_BAD_GATEWAY
             );
         }
-        return $body;
+        return $answer['body'];
     }
     /**
      * The rows of a source's fog-export document for one class.

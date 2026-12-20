@@ -158,6 +158,8 @@ const TABLE = [
     'RemotePull' => 'Service',
     // The overview reads a join across remote sync tables without a model table.
     'RemoteSyncOverview' => 'Util',
+    // Read-only release lookup and comparison shared by the version displays.
+    'UpdateInformation' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
