@@ -446,7 +446,9 @@ class ImageIntegrity extends FOGBase
                 'sourceGeneration' => $hasRecord ? (int)$row['gen'] : null,
                 'targetGeneration' => (int)$row['imggen'],
                 'status' => self::deriveRow($hasRecord ? $row : null, (int)$row['imggen'], $cutoff),
-                'requested' => $hasRecord ? (int)$row['requested'] !== 0 : null,
+                // Only an admin's request (REQUESTED) is a request. DUE and
+                // SCHEDULED rows are automatic, as in _shape().
+                'requested' => $hasRecord ? self::REQUESTED === (int)$row['requested'] : null,
                 'enabled' => 1 === (int)$row['enabled'],
                 'lastAttempt' => $hasRecord ? self::_timeDisplay($row['attempt']) : null,
                 'lastSuccess' => $hasRecord ? self::_timeDisplay($row['success']) : null,

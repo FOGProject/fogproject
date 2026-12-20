@@ -138,6 +138,7 @@ $db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimar
 $db->exec(
     "INSERT INTO imageVerifications (ivImageID, ivNodeID, ivState, ivGeneration, ivRequested, ivMessage) VALUES"
     . " (1, 1, 'pending', 0, 1, 'fixture-private-diagnostic'),"
+    . " (1, 2, 'pending', 0, 3, ''),"
     . " (7, 3, 'verified', 5, 0, '')"
 );
 
@@ -163,6 +164,12 @@ $t->check('Verification shows requested and unverified copies without a liveness
     && 0 === $pending['sourceGeneration'] && null === $pending['progress']
     && null === $pending['source'] && null === $pending['nextRun']
     && ImageIntegrity::NOT_VERIFIED === $unverified['status'] && null === $unverified['sourceGeneration']);
+// ivRequested 3 is SCHEDULED: automatic, so it is not an admin's request.
+$scheduled = array_values(array_filter($data['rows'], function ($row) {
+    return 'Verify Node B' === $row['destination'] && 'Queued workstation' === $row['image'];
+}));
+$t->check('A scheduled verification is not shown as requested',
+    1 === count($scheduled) && false === $scheduled[0]['requested']);
 $t->check('Native generation comparison detects stale verification',
     ImageIntegrity::STALE === array_column($data['rows'], 'status', 'destination')['Verify Node C']);
 $payload = json_encode($data);
