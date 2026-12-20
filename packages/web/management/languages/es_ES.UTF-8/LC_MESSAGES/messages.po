@@ -363,12 +363,6 @@ msgstr[0] "1 hora"
 msgstr[1] "1 hora"
 
 #, php-format
-msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
-msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
 
@@ -567,10 +561,6 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "%s could not be removed."
-msgstr "se ha actualizado correctamente"
-
-#, fuzzy, php-format
-msgid "%s could not be saved."
 msgstr "se ha actualizado correctamente"
 
 #, fuzzy, php-format
@@ -1000,9 +990,6 @@ msgstr "Evento debe ser una cadena"
 msgid "A domain already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
-msgid "A field is missing or out of range. The reason names it."
-msgstr ""
-
 #, fuzzy
 msgid "A field value is not valid"
 msgstr "tipo de tarea no es válida"
@@ -1274,19 +1261,11 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
-#, fuzzy
-msgid "A printer assignment is outside your sites."
-msgstr "No se ha definido de este alojamiento imagen"
-
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
 msgstr ""
-
-#, fuzzy
-msgid "A printer or assignment conflicts with this snapshot."
-msgstr "No se ha definido de este alojamiento imagen"
 
 #, fuzzy
 msgid "A profile already uses this slug."
@@ -1564,10 +1543,6 @@ msgstr "Una imagen ya existe con este nombre!"
 #, fuzzy
 msgid "A user group with this name already exists!"
 msgstr "Sesión con ese nombre ya existe"
-
-#, php-format
-msgid "A user named %s exists. Pick another name, or issue a token for that user on its API tab."
-msgstr ""
 
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
@@ -2234,9 +2209,6 @@ msgstr "Versión de la CPU"
 msgid "Agent Versions"
 msgstr "Versión de la CPU"
 
-msgid "Agent enrollment checks for an explicitly paired FOG server"
-msgstr ""
-
 #, fuzzy
 msgid "Agent enrollment tokens"
 msgstr "se ha actualizado correctamente"
@@ -2359,16 +2331,8 @@ msgstr ""
 msgid "All rights reserved."
 msgstr ""
 
-#, fuzzy
-msgid "All statuses"
-msgstr "Hospedadores"
-
 msgid "All task types, including types added later"
 msgstr ""
-
-#, fuzzy
-msgid "All types"
-msgstr "Tipo de módulo"
 
 msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
@@ -2519,9 +2483,6 @@ msgstr "%s se requiere"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
-msgid "An administrator must configure agent approval pairing."
-msgstr ""
-
 #, fuzzy
 msgid "An alias already uses this name."
 msgstr "Una imagen ya existe con este nombre!"
@@ -2534,9 +2495,6 @@ msgid "An alias has this name already."
 msgstr "Sesión con ese nombre ya existe"
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
-msgstr ""
-
-msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
@@ -3059,14 +3017,6 @@ msgstr "Ninguna seleccionada o artículo está protegido"
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
 
-#, php-format
-msgid "Assignment #%d (%s) was restored without the default printer flag."
-msgstr ""
-
-#, fuzzy, php-format
-msgid "Assignment #%d was not restored."
-msgstr "La imagen no está habilitada"
-
 #, fuzzy
 msgid "Associated"
 msgstr "No nodo asociado"
@@ -3160,10 +3110,6 @@ msgstr "actualización Valoración falló"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
-#, fuzzy
-msgid "Automatic"
-msgstr "Acción"
-
 #, php-format
 msgid "Automatic (now: %s)"
 msgstr ""
@@ -3183,9 +3129,6 @@ msgid "Available downloads"
 msgstr "Ningún archivo fue subido"
 
 msgid "Awaiting reboot"
-msgstr ""
-
-msgid "Awaiting retention cleanup"
 msgstr ""
 
 msgid "BCD store (bcd)"
@@ -3446,18 +3389,6 @@ msgstr ""
 msgid "Bulk load failed"
 msgstr "Carga ha fallado: %s"
 
-#, php-format
-msgid "Bundle #%d was not restored: it already holds this printer."
-msgstr ""
-
-#, php-format
-msgid "Bundle #%d was not restored: it is outside your sites."
-msgstr ""
-
-#, fuzzy, php-format
-msgid "Bundle #%d was not restored: it no longer exists."
-msgstr "Impresora ya existe"
-
 #, fuzzy
 msgid "Bundle Create Fail"
 msgstr "actualización de la impresora ha fallado!"
@@ -3523,9 +3454,6 @@ msgid "Bypass Bitlocker Detection"
 msgstr ""
 
 msgid "Bytes"
-msgstr ""
-
-msgid "Bytes a second."
 msgstr ""
 
 #, fuzzy
@@ -3980,9 +3908,6 @@ msgstr ""
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
 
-msgid "Check a current agent approval for a paired server"
-msgstr ""
-
 msgid "Check before you apply:"
 msgstr ""
 
@@ -4105,14 +4030,6 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
-msgid "Chunk Index Fix Fail"
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
-msgid "Chunk Index Fix Success"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
 msgid "Chunk index cannot create the folder"
 msgstr "No se pudo leer el archivo tmp."
 
@@ -4152,26 +4069,11 @@ msgid "Chunk index found no file"
 msgstr ""
 
 #, fuzzy
-msgid "Chunk index is on already."
-msgstr "tipo de tarea no es válida"
-
-msgid "Chunk index is on, so a new generation reuses the chunks this server holds."
-msgstr ""
-
-#, fuzzy
-msgid "Chunk index is on."
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
 msgid "Chunk index line is not valid"
 msgstr "tipo de tarea no es válida"
 
 msgid "Chunk index needs 64-bit PHP"
 msgstr ""
-
-#, fuzzy
-msgid "Chunk index needs 64-bit PHP."
-msgstr "tipo de tarea no es válida"
 
 msgid "Chunk index path refused"
 msgstr ""
@@ -4495,9 +4397,6 @@ msgstr ""
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr ""
 
-msgid "Confirm the paired server key before enabling agent approval."
-msgstr ""
-
 msgid "Confirm the pin and save a token first."
 msgstr ""
 
@@ -4587,9 +4486,6 @@ msgid "Copy this secret now"
 msgstr "No hay grupos en este servidor."
 
 msgid "Copy this token now"
-msgstr ""
-
-msgid "Copy this token now. It is shown only once and is not kept."
 msgstr ""
 
 #, fuzzy
@@ -5039,9 +4935,6 @@ msgstr "Crear nuevo snapin"
 msgid "Create an OAuth client"
 msgstr "No nodo asociado"
 
-msgid "Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. Paste it on the Remote FOG Servers page of the other server."
-msgstr ""
-
 #, fuzzy
 msgid "Create host"
 msgstr "Crear nuevo anfitrión"
@@ -5053,10 +4946,6 @@ msgstr "Crear nuevo grupo"
 #, fuzzy
 msgid "Create new tasking"
 msgstr "Crear nuevo grupo"
-
-#, fuzzy
-msgid "Create replication token"
-msgstr "replicador de imagen"
 
 #, fuzzy
 msgid "Create rule"
@@ -6816,9 +6705,6 @@ msgstr "Núcleo"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
-msgid "FOS imaging progress"
-msgstr ""
-
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -7304,9 +7190,6 @@ msgstr ""
 msgid "First seen"
 msgstr "Creado"
 
-msgid "Fix"
-msgstr ""
-
 msgid "Flash any offered release"
 msgstr ""
 
@@ -7662,18 +7545,6 @@ msgstr "habilitado"
 
 msgid "Group"
 msgstr "Grupo"
-
-#, php-format
-msgid "Group #%d (%s) was restored without the default printer flag."
-msgstr ""
-
-#, php-format
-msgid "Group #%d was not restored: it is outside your sites."
-msgstr ""
-
-#, fuzzy, php-format
-msgid "Group #%d was not restored: it no longer exists."
-msgstr "Impresora ya existe"
 
 #, php-format
 msgid "Group %s holds the newest copy"
@@ -8071,18 +7942,6 @@ msgstr "nombre de host"
 
 msgid "Host"
 msgstr "Anfitrión"
-
-#, php-format
-msgid "Host #%d (%s) was restored without the default printer flag."
-msgstr ""
-
-#, php-format
-msgid "Host #%d was not restored: it is outside your sites."
-msgstr ""
-
-#, fuzzy, php-format
-msgid "Host #%d was not restored: it no longer exists."
-msgstr "Impresora ya existe"
 
 #, fuzzy, php-format
 msgid "Host %1$s failed imaging %2$s: %3$s"
@@ -8506,9 +8365,6 @@ msgstr ""
 msgid "ID"
 msgstr "CARNÉ DE IDENTIDAD"
 
-msgid "IMAGECHUNKINDEX is missing. Run the database schema update."
-msgstr ""
-
 msgid "IP"
 msgstr "IP"
 
@@ -8895,10 +8751,6 @@ msgid "Image created. It is pulled at the next pass."
 msgstr ""
 
 #, fuzzy
-msgid "Image deleted"
-msgstr "imagen actualizada"
-
-#, fuzzy
 msgid "Image generation"
 msgstr "Descripción de la imagen"
 
@@ -8949,14 +8801,7 @@ msgstr ""
 msgid "Image replication is off: %s. Nothing is pulled."
 msgstr "snapin replicador"
 
-#, fuzzy
-msgid "Image replication is on already."
-msgstr "snapin replicador"
-
 msgid "Image replication is on, so FOGSyncReplicator pulls."
-msgstr ""
-
-msgid "Image replication is on. FOGSyncReplicator pulls on its next pass."
 msgstr ""
 
 #, fuzzy
@@ -9439,9 +9284,6 @@ msgstr ""
 #, fuzzy
 msgid "Internal error"
 msgstr "Error"
-
-msgid "Interruption or wait recorded"
-msgstr ""
 
 #, fuzzy
 msgid "Invalid"
@@ -10112,10 +9954,6 @@ msgstr "replicador de imagen"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
-#, fuzzy
-msgid "Last pull completed"
-msgstr "Deben estar cifrados"
-
 #, fuzzy, php-format
 msgid "Last read: %s"
 msgstr "Creado"
@@ -10215,13 +10053,6 @@ msgstr "FOG descarga del cliente"
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
 msgstr ""
-
-msgid "Less than one day"
-msgstr ""
-
-#, fuzzy
-msgid "Let another FOG server pull from this one"
-msgstr "No hay grupos en este servidor."
 
 msgid "Let's Encrypt with FOG"
 msgstr ""
@@ -10512,16 +10343,6 @@ msgstr "Carga ha fallado: %s"
 #, fuzzy
 msgid "Loading data to field"
 msgstr "La carga de datos de campo de %s"
-
-msgid "Loading remote image synchronization status…"
-msgstr ""
-
-msgid "Local API token ID issued to this server for agent approval checks"
-msgstr ""
-
-#, fuzzy
-msgid "Local Generation"
-msgstr "Lista de host"
 
 #, fuzzy
 msgid "Loading..."
@@ -11255,9 +11076,6 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
-msgid "Move recorded, activity unconfirmed"
-msgstr ""
-
 msgid "Move up"
 msgstr ""
 
@@ -11342,10 +11160,6 @@ msgstr "Actualizar impresora"
 
 msgid "Name of the new script"
 msgstr ""
-
-#, fuzzy
-msgid "Name of the other server"
-msgstr "No hay grupos en este servidor."
 
 #, fuzzy
 msgid "Name. Must be unique."
@@ -11515,10 +11329,6 @@ msgid "New key must be a string"
 msgstr "Evento debe ser una cadena"
 
 #, fuzzy
-msgid "New link"
-msgstr "Remoto"
-
-#, fuzzy
 msgid "New node key"
 msgstr "Remoto"
 
@@ -11645,9 +11455,6 @@ msgid "No agent has reported a version yet."
 msgstr "No hay snapins asociados con este anfitrión"
 
 msgid "No aliases"
-msgstr ""
-
-msgid "No applicable peer approval."
 msgstr ""
 
 #, fuzzy
@@ -11883,10 +11690,6 @@ msgstr ""
 msgid "No link established to the database"
 msgstr "Haga clic en el botón para exportar la base de datos."
 
-#, fuzzy
-msgid "No linked images"
-msgstr "Imagen"
-
 msgid "No mac addresses to be removed"
 msgstr ""
 
@@ -11998,14 +11801,7 @@ msgstr "No hay grupos en este servidor."
 msgid "No release was selected"
 msgstr "Anfitriones en tareas"
 
-#, fuzzy
-msgid "No remote FOG servers are visible."
-msgstr "No hay grupos en este servidor."
-
 msgid "No remote server is set up."
-msgstr ""
-
-msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -12830,10 +12626,6 @@ msgstr ""
 msgid "Object"
 msgstr "Objeto"
 
-#, fuzzy
-msgid "Object type"
-msgstr "Objeto"
-
 msgid "Observed OU"
 msgstr ""
 
@@ -13481,10 +13273,6 @@ msgid "Permission denied"
 msgstr "Nombre de sesión"
 
 #, fuzzy
-msgid "Permission denied."
-msgstr "Nombre de sesión"
-
-#, fuzzy
 msgid "Permissions"
 msgstr "Versión"
 
@@ -13498,12 +13286,6 @@ msgid "Pick an access mode."
 msgstr ""
 
 msgid "Pick at least one permission."
-msgstr ""
-
-msgid "Pick at least one site for the user."
-msgstr ""
-
-msgid "Pick sites from the list. The all-sites site cannot be picked."
 msgstr ""
 
 #, fuzzy
@@ -13876,9 +13658,6 @@ msgstr ""
 msgid "Post-init"
 msgstr ""
 
-msgid "Posted by FOS while it images a disk. No token or session applies: the body carries the MAC of a registered host and the report token that hostinfo.php issued for its task. The values are numbers; the server formats the text the task list shows. On a capture, partition_bytes is added to the image size. A hostless task has no report token and posts to service/progress.php instead."
-msgstr ""
-
 msgid "Postfix requires an action of login"
 msgstr ""
 
@@ -14006,9 +13785,6 @@ msgstr "Grupo de almacenamiento"
 msgid "Primary User"
 msgstr "usuario principal"
 
-msgid "Printer"
-msgstr "Impresora"
-
 #, fuzzy
 msgid "Printer Associations"
 msgstr "Descripción de la impresora"
@@ -14077,14 +13853,6 @@ msgstr "Impresora actualiza!"
 #, fuzzy
 msgid "Printer added!"
 msgstr "Nombre de la impresora"
-
-#, fuzzy
-msgid "Printer permanently deleted."
-msgstr "Eliminar los datos del archivo"
-
-#, fuzzy
-msgid "Printer restored."
-msgstr "Modelo de impresora"
 
 msgid "Printer update failed!"
 msgstr "actualización de la impresora ha fallado!"
@@ -14278,9 +14046,6 @@ msgid "Pull into storage group"
 msgstr "Grupo de almacenamiento primaria"
 
 msgid "Pull now"
-msgstr ""
-
-msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -14492,10 +14257,6 @@ msgid "Recent requests"
 msgstr "%s se requiere"
 
 #, fuzzy
-msgid "Recently Deleted"
-msgstr "Eliminar seleccionado"
-
-#, fuzzy
 msgid "Recommended line:"
 msgstr "Registro no encontrado, error: %s"
 
@@ -14505,10 +14266,6 @@ msgstr "Registro no encontrado, error: %s"
 
 msgid "Recorded By"
 msgstr ""
-
-#, fuzzy
-msgid "Recorded Source Generation"
-msgstr "Lista de host"
 
 #, fuzzy
 msgid "Recorded in range"
@@ -14695,15 +14452,8 @@ msgstr "No hay grupos en este servidor."
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
 msgstr ""
 
-msgid "Remote Image Synchronization"
-msgstr ""
-
 msgid "Remote address attempting to login"
 msgstr ""
-
-#, fuzzy, php-format
-msgid "Remote pull: %s"
-msgstr "retirar"
 
 #, fuzzy
 msgid "Removal requested"
@@ -14920,29 +14670,10 @@ msgstr "¿Reproducir exactamente?"
 msgid "Replication Bandwidth"
 msgstr ""
 
-#, fuzzy
-msgid "Replication Fix Fail"
-msgstr "¿Reproducir exactamente?"
-
-#, fuzzy
-msgid "Replication Fix Success"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Replication Token Created"
-msgstr "actualización de la impresora ha fallado!"
-
-#, fuzzy
-msgid "Replication Token Fail"
-msgstr "Nombre snapin"
-
 msgid "Replication already running with PID"
 msgstr ""
 
 msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
-msgstr ""
-
-msgid "Replication token created. Copy it now: it is shown only once."
 msgstr ""
 
 #, fuzzy
@@ -15004,9 +14735,6 @@ msgstr ""
 msgid "Requested By"
 msgstr "Creado"
 
-msgid "Requested, awaiting a pull"
-msgstr ""
-
 #, fuzzy
 msgid "Requested."
 msgstr "Creado"
@@ -15045,9 +14773,6 @@ msgid "Required for v4."
 msgstr "ID de inventario"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
-msgstr ""
-
-msgid "Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies."
 msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified and bound to its host principal. A valid ready plan is durably claimed before its existing directory credential and rejoin plan are returned. A repeated start does not return the credential again."
@@ -15143,10 +14868,6 @@ msgstr "Versión de la CPU"
 msgid "Restore Requests"
 msgstr "%s se requiere"
 
-#, fuzzy
-msgid "Restore Success"
-msgstr "Impresora ya existe"
-
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -15166,10 +14887,6 @@ msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
-
-#, fuzzy
-msgid "Restore notes"
-msgstr "Registrado"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
@@ -15226,10 +14943,6 @@ msgstr "Nombre de la impresora"
 
 msgid "Retention refused, audit row would not store"
 msgstr ""
-
-#, fuzzy
-msgid "Retention remaining"
-msgstr "Nombre de la impresora"
 
 msgid "Retention removed rows from"
 msgstr ""
@@ -15306,9 +15019,6 @@ msgstr ""
 #, fuzzy
 msgid "Revoke an agent enrollment token"
 msgstr "anfitriones pendientes"
-
-msgid "Revoke it on the API Tokens tab of this user:"
-msgstr ""
 
 #, fuzzy
 msgid "Revoke selected"
@@ -15640,9 +15350,6 @@ msgstr ""
 msgid "Save order"
 msgstr ""
 
-msgid "Save the pairing token before using this source for agent approval."
-msgstr ""
-
 msgid "Save the site before setting catch-all"
 msgstr ""
 
@@ -15869,10 +15576,6 @@ msgstr "Buscar"
 msgid "Search Scope"
 msgstr "Buscar"
 
-#, fuzzy
-msgid "Search by source, image or storage group"
-msgstr "Grupo de almacenamiento"
-
 msgid "Search every class at once"
 msgstr ""
 
@@ -16051,9 +15754,6 @@ msgstr "Seleccione un tipo de cron"
 msgid "Select a group to see its summary."
 msgstr ""
 
-msgid "Select a local token with the explicit agent peer approval scope."
-msgstr ""
-
 #, fuzzy
 msgid "Select a snapin to see its summary."
 msgstr "Seleccionar una imagen válida"
@@ -16093,10 +15793,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Select one client to rotate."
-msgstr "Camino snapin"
-
-#, fuzzy
-msgid "Select one deleted printer."
 msgstr "Camino snapin"
 
 msgid "Select the secret and copy it by hand."
@@ -16159,14 +15855,6 @@ msgstr "sistema de serie"
 
 msgid "Serial Number"
 msgstr ""
-
-#, fuzzy
-msgid "Serve Over HTTPS Fix Fail"
-msgstr "Eliminar los datos del archivo"
-
-#, fuzzy
-msgid "Serve Over HTTPS Fix Success"
-msgstr "creado por el usuario"
 
 msgid "Serve boot files from site nodes"
 msgstr ""
@@ -16736,10 +16424,6 @@ msgid "Sites This Role Grants"
 msgstr ""
 
 #, fuzzy
-msgid "Sites of the user"
-msgstr "Nombre de sesión"
-
-#, fuzzy
 msgid "Size"
 msgstr "Tamaño máximo:"
 
@@ -17144,10 +16828,6 @@ msgstr "Carga ha fallado: %s"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "Carga ha fallado: %s"
-
-#, fuzzy
-msgid "Source Server"
-msgstr "Servidor web"
 
 msgid "Space variable must be boolean"
 msgstr ""
@@ -18232,10 +17912,6 @@ msgid "That name is too long"
 msgstr ""
 
 #, fuzzy
-msgid "That printer is no longer in Recently Deleted."
-msgstr "No hay grupos en este servidor."
-
-#, fuzzy
 msgid "That script type is not valid."
 msgstr "tipo de tarea no es válida"
 
@@ -18853,10 +18529,6 @@ msgid "The created object."
 msgstr ""
 
 #, fuzzy
-msgid "The current local approval, bound to this query."
-msgstr "No se encontró Clase FOGPage para este nodo"
-
-#, fuzzy
 msgid "The current user is invalid."
 msgstr "tipo de tarea no es válida"
 
@@ -18995,9 +18667,6 @@ msgid "The examples need the address of this server, which the installer did not
 msgstr "No hay grupos en este servidor."
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
-msgstr ""
-
-msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD."
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
@@ -19583,9 +19252,6 @@ msgstr ""
 msgid "The manufacturer does not exist."
 msgstr "Método no existe"
 
-msgid "The master node does not serve images over HTTPS, so pulled images deploy to hosts here over NFS."
-msgstr ""
-
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -19601,14 +19267,6 @@ msgstr "Grupo de almacenamiento primaria"
 #, fuzzy
 msgid "The master node of this storage group is not on this machine."
 msgstr "Grupo de almacenamiento primaria"
-
-#, fuzzy
-msgid "The master node serves images over HTTPS already."
-msgstr "Reiniciar"
-
-#, fuzzy
-msgid "The master node serves images over HTTPS."
-msgstr "Reiniciar"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -19656,18 +19314,12 @@ msgstr "tipo de tarea no es válida"
 msgid "The name is longer than 250 characters."
 msgstr "no ha logrado ahorrar"
 
-msgid "The name is not allowed for a user name."
-msgstr ""
-
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
 msgstr "no ha logrado ahorrar"
-
-msgid "The name must be 1 to 38 characters: lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
-msgstr ""
 
 msgid "The name must be text of 255 characters or fewer."
 msgstr ""
@@ -19825,14 +19477,6 @@ msgstr ""
 
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
-
-#, fuzzy
-msgid "The original printer ID is already in use."
-msgstr "No hay grupos en este servidor."
-
-#, fuzzy
-msgid "The original printer name is already in use."
-msgstr "No hay grupos en este servidor."
 
 msgid "The os key is missing or is not a string."
 msgstr ""
@@ -20027,33 +19671,8 @@ msgstr "Error, es una imagen asociada con este anfitrión"
 msgid "The primary storage group must be one of the listed groups."
 msgstr "Nombre del grupo de almacenamiento"
 
-msgid "The printer is outside your object scope."
-msgstr ""
-
-#, fuzzy
-msgid "The printer no longer exists."
-msgstr "Impresora ya existe"
-
-#, fuzzy
-msgid "The printer recycle bin operation failed."
-msgstr "No hay grupos en este servidor."
-
-msgid "The printer snapshot contains an invalid assignment."
-msgstr ""
-
-#, fuzzy
-msgid "The printer snapshot is incomplete or invalid."
-msgstr "tipo de tarea no es válida"
-
-msgid "The printer snapshot is missing assignment data."
-msgstr ""
-
 msgid "The profile was saved. Its menu entry was not."
 msgstr ""
-
-#, fuzzy
-msgid "The progress was stored."
-msgstr "Ningún archivo fue subido"
 
 #, php-format
 msgid "The provider published no https %s"
@@ -20097,9 +19716,6 @@ msgstr "Crear nuevo grupo"
 #, fuzzy
 msgid "The report key is approved."
 msgstr "tipo de tarea no es válida"
-
-msgid "The report token of the host's task: 64 lowercase hex characters."
-msgstr ""
 
 msgid "The reported software list is larger than the server accepts."
 msgstr ""
@@ -20179,13 +19795,6 @@ msgstr ""
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
-
-msgid "The role Remote Image Replication is missing or does not hold exactly imagetransfer.pull, group.view and host.view, so no token can be made here."
-msgstr ""
-
-#, fuzzy
-msgid "The role could not be granted."
-msgstr "No se pudo leer el archivo temporal"
 
 msgid "The root CA has been imported and this server now trusts it."
 msgstr ""
@@ -20326,9 +19935,6 @@ msgstr "se ha actualizado correctamente"
 msgid "The secret was rotated. The old one works for 24 hours."
 msgstr ""
 
-msgid "The selected item will be deleted permanently."
-msgstr ""
-
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "No se pudo leer el archivo temporal"
@@ -20424,9 +20030,6 @@ msgstr "No se pudo leer el archivo temporal"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "No hay grupos en este servidor."
-
-msgid "The size of the partition a capture reads."
-msgstr ""
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -20626,10 +20229,6 @@ msgstr ""
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
-#, fuzzy
-msgid "The task is not an imaging task, or its image is not valid."
-msgstr "La imagen no está habilitada"
-
 msgid "The task type ids that need an init image."
 msgstr ""
 
@@ -20678,9 +20277,6 @@ msgstr "tipo de tarea no es válida"
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "no ha logrado ahorrar"
-
-msgid "The token owner lacks permission to check peer approvals."
-msgstr ""
 
 #, php-format
 msgid "The token sees %d group on the source for Pull group."
@@ -21680,10 +21276,6 @@ msgid "Toggle navigation"
 msgstr "Asociación para la imagen"
 
 #, fuzzy
-msgid "Token"
-msgstr "Nombre de usuario"
-
-#, fuzzy
 msgid "Token Create Fail"
 msgstr "actualización de la impresora ha fallado!"
 
@@ -21816,16 +21408,6 @@ msgstr ""
 msgid "Trying image verification for"
 msgstr "replicador de imagen"
 
-msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file."
-msgstr ""
-
-msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP."
-msgstr ""
-
-#, fuzzy
-msgid "Turn on Serve images over HTTPS on the master node."
-msgstr "Reiniciar"
-
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
 
@@ -21926,11 +21508,7 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
-<<<<<<< HEAD
 msgid "Unable to load group members."
-=======
-msgid "Unable to load remote image synchronization status."
->>>>>>> origin/working-1.9
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -21981,15 +21559,7 @@ msgid "Unable to prune the imaging rates"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
-msgid "Unable to read Recently Deleted."
-msgstr "Eliminar seleccionado"
-
-#, fuzzy
 msgid "Unable to record the imaging rate"
-msgstr "No se puede abrir archivo para lectura"
-
-#, fuzzy
-msgid "Unable to record the printer recycle bin operation."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -22068,10 +21638,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Unavailable"
-msgstr "No se dispone de hash"
-
-#, fuzzy
-msgid "Unavailable at source"
 msgstr "No se dispone de hash"
 
 msgid "Uncategorized"
@@ -22178,9 +21744,6 @@ msgstr ""
 msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
 msgstr ""
 
-msgid "Unknown host, no active task, or a missing or wrong report token."
-msgstr ""
-
 msgid "Unknown identity provider"
 msgstr ""
 
@@ -22274,10 +21837,6 @@ msgstr ""
 msgid "Unprotect"
 msgstr "Protegido"
 
-#, fuzzy, php-format
-msgid "Unreachable since %s"
-msgstr "No disponible"
-
 #, fuzzy
 msgid "Unreachable since:"
 msgstr "No disponible"
@@ -22318,10 +21877,6 @@ msgstr "Reiniciar"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
-
-#, fuzzy
-msgid "Until permanently deleted"
-msgstr "Eliminar seleccionado"
 
 msgid "Unversioned (frozen) contract"
 msgstr ""
@@ -22500,9 +22055,6 @@ msgid "Use the server default (now: %s)"
 msgstr "Información general"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
-msgstr ""
-
-msgid "Use this server for agent enrollment approval"
 msgstr ""
 
 msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
@@ -23265,9 +22817,6 @@ msgid "Within 30 days"
 msgstr ""
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
-msgstr ""
-
-msgid "Worked out from the bytes when absent."
 msgstr ""
 
 #, fuzzy
@@ -24062,10 +23611,6 @@ msgstr "actualización de la impresora ha fallado!"
 #, fuzzy
 msgid "iPXE Menu Create Success"
 msgstr "Impresora ya existe"
-
-#, fuzzy
-msgid "iPXE Menu Item"
-msgstr "Menú iPXE"
 
 #, fuzzy
 msgid "iPXE Menu Item Settings"
@@ -25713,12 +25258,19 @@ msgstr[1] "No un número"
 #~ msgid "Primary Group"
 #~ msgstr "Actualización de Grupo Primario"
 
+#~ msgid "Printer"
+#~ msgstr "Impresora"
+
 #~ msgid "Printer Alias"
 #~ msgstr "impresora Alias"
 
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "Clave del producto Grupo"
+
+#, fuzzy
+#~ msgid "Recently Deleted"
+#~ msgstr "Eliminar seleccionado"
 
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
@@ -25735,6 +25287,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "Remoto"
+
+#, fuzzy
+#~ msgid "Replicating"
+#~ msgstr "¿Reproducir exactamente?"
 
 #, fuzzy
 #~ msgid "Report"

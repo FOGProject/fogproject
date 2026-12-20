@@ -294,16 +294,6 @@ class Authorization extends FOGBase
             'accept' => 'remoteserver.edit',
             'unlink' => 'remoteserver.edit',
             'pick' => 'remoteserver.edit',
-            // The Test Fix buttons (#3043). Each handler also refuses
-            // without the permission of its own write: settings.edit or
-            // storagenode.edit.
-            'fixreplication' => 'remoteserver.edit',
-            'fixservehttps' => 'remoteserver.edit',
-            'fixchunkindex' => 'remoteserver.edit',
-            // The replication token card (#3043). The page needs
-            // remoteserver.view. The handler also refuses without
-            // user.create, imagetransfer.pull, group.view and host.view.
-            'replicationtoken' => 'remoteserver.view',
             'deleteserver' => 'remoteserver.delete'
         ],
         // The Hardware Models page (#2651, ADR 0056 D9). Every sub the page
@@ -704,9 +694,6 @@ class Authorization extends FOGBase
         'agentrenew' => null,                // fog-agent: same gate
         'agentresult' => null,               // fog-agent: same gate
         'agentpayload' => null,              // fog-agent: same gate
-        // FOS imaging progress: public in the router, gated by the report
-        // token of the host's task in the handler (#2549).
-        'fostaskprogress' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
@@ -727,7 +714,6 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
-        'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
@@ -1071,7 +1057,6 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
-            'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
             'task' => _('Tasks'),
@@ -1280,7 +1265,6 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
-            'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
             // No schema step seeds it: only a holder of '*' has it until an
@@ -1929,15 +1913,6 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
-        // The shared grid can be opened with either supported view grant.
-        if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
-            return self::can('printer.view') ? 'printer.view' : 'ipxe.view';
-        }
-        if ('recyclebin' === $node
-            && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)
-        ) {
-            return self::_recycleBinPermission('recyclebinrestore' === $sub);
-        }
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];
@@ -2040,51 +2015,6 @@ class Authorization extends FOGBase
         $map = self::REPORT_NODES;
 
         return $map[$name] ?? 'report';
-    }
-    /**
-     * The permission a Recently Deleted restore or purge needs, from the
-     * type of the selected deletedObjects row.
-     *
-     * Restore creates an object, so it needs `<type>.create`. A purge needs
-     * `<type>.delete`. The type comes from the row itself, never from the
-     * request, and only a type in RecycleBin::types() resolves. A missing
-     * row, a bad ID or an unknown type resolves to a permission no role can
-     * hold, as an unregistered page node does.
-     *
-     * @param bool $restore true for a restore, false for a purge
-     *
-     * @return string
-     */
-    private static function _recycleBinPermission($restore)
-    {
-        $deny = 'unmapped.recyclebin';
-        $ids = filter_input(
-            INPUT_POST,
-            'remitems',
-            FILTER_VALIDATE_INT,
-            FILTER_REQUIRE_ARRAY
-        );
-        if (!is_array($ids) || 1 !== count($ids) || (int)reset($ids) < 1) {
-            return $deny;
-        }
-        try {
-            $res = self::$DB->query(
-                'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
-                [],
-                [':id' => (int)reset($ids)]
-            );
-            $row = false === $res->error
-                ? $res->fetch(\PDO::FETCH_ASSOC)->get()
-                : null;
-        } catch (\Exception $e) {
-            return $deny;
-        }
-        $type = is_array($row) ? (string)($row['doType'] ?? '') : '';
-        $types = \FOG\Items\RecycleBin::types();
-        if (!isset($types[$type])) {
-            return $deny;
-        }
-        return $types[$type]['node'] . ($restore ? '.create' : '.delete');
     }
     /**
      * Map a base sub name to an action by naming convention.

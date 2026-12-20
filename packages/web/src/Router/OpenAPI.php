@@ -4162,7 +4162,6 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
-            'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
             'webhooklist' => 'List',
@@ -4232,7 +4231,6 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
-            'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
             'webhookcreate' => 'Webhook',
@@ -6677,54 +6675,6 @@ class OpenAPI extends FOGBase
                     ]
                 )
             ],
-            '/fos/v1/task/progress' => [
-                'post' => self::_op(
-                    '',
-                    'fostaskprogress',
-                    _('FOS imaging progress'),
-                    _('Posted by FOS while it images a disk. No token or '
-                        . 'session applies: the body carries the MAC of a '
-                        . 'registered host and the report token that '
-                        . 'hostinfo.php issued for its task. The values are '
-                        . 'numbers; the server formats the text the task list '
-                        . 'shows. On a capture, partition_bytes is added to '
-                        . 'the image size. A hostless task has no report '
-                        . 'token and posts to service/progress.php instead.'),
-                    [
-                        '200' => [
-                            'description' => _('The progress was stored.'),
-                            'content' => ['application/json' => ['schema' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'status' => ['type' => 'string', 'enum' => ['ok']]
-                                ]
-                            ]]]
-                        ],
-                        '401' => ['description' => _('Unknown host, no active task, or a missing or wrong report token.')],
-                        '409' => ['description' => _('The task is not an imaging task, or its image is not valid.')],
-                        '422' => ['description' => _('A field is missing or out of range. The reason names it.')]
-                    ],
-                    [],
-                    [
-                        'content' => ['application/json' => ['schema' => [
-                            'type' => 'object',
-                            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
-                            'properties' => [
-                                'mac' => ['type' => 'string'],
-                                'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
-                                'bytes_done' => ['type' => 'integer', 'minimum' => 0],
-                                'bytes_total' => ['type' => 'integer', 'minimum' => 0],
-                                'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
-                                'elapsed_s' => ['type' => 'integer', 'minimum' => 0],
-                                'remaining_s' => ['type' => 'integer', 'minimum' => 0],
-                                'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
-                                'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
-                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')]
-                            ]
-                        ]]]
-                    ]
-                ) + ['security' => []]
-            ],
             '/agent/enrollments' => [
                 'get' => self::_op(
                     '',
@@ -8259,39 +8209,7 @@ class OpenAPI extends FOGBase
         ];
         $listPage = self::_listEnvelopeSchema();
         $listPage['properties']['data']['items'] = $listItem;
-        $peerFields = [
-            'key' => ['type' => 'string', 'pattern' => '^[0-9a-f]{64}$'],
-            'nonce' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
-            'os' => ['type' => 'string', 'enum' => ['windows', 'linux', 'darwin']]
-        ];
-        $peer = self::_op(
-            '',
-            'agentpeerapproval',
-            _('Check a current agent approval for a paired server'),
-            _('Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies.'),
-            [
-                '200' => [
-                    'description' => _('The current local approval, bound to this query.'),
-                    'content' => ['application/json' => ['schema' => [
-                        'type' => 'object',
-                        'required' => ['key', 'nonce', 'os', 'approved'],
-                        'properties' => $peerFields + ['approved' => ['type' => 'boolean', 'enum' => [true]]]
-                    ]]]
-                ]
-            ] + self::_errorResponse('401', $bearer)
-                + self::_errorResponse('403', _('The token owner lacks permission to check peer approvals.'))
-                + self::_errorResponse('404', _('No applicable peer approval.'))
-        );
-        $peer['requestBody'] = ['required' => true, 'content' => ['application/json' => [
-            'schema' => [
-                'type' => 'object',
-                'required' => ['key', 'nonce', 'os'],
-                'properties' => $peerFields
-            ],
-            'example' => ['key' => str_repeat('0', 64), 'nonce' => str_repeat('0', 32), 'os' => 'linux']
-        ]]];
         return [
-            '/agent-peer-approval' => ['post' => $peer],
             '/imagetransfer' => [
                 'get' => self::_op(
                     '',

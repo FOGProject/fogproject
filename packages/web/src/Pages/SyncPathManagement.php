@@ -22,7 +22,6 @@ use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
-use FOG\Util\RemoteSyncOverview;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1160,20 +1159,6 @@ class SyncPathManagement extends FOGPage
             $seen[$n['group']] = true;
             $groupOptions[] = [$n['group'], $n['groupName']];
         }
-        $showRemote = RemoteSyncOverview::allowed();
-        if ($showRemote) {
-            echo '<div class="nav nav-tabs mb-3" role="tablist">'
-                . '<button class="nav-link active" id="syncpath-storage-tab" type="button"'
-                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-storage-pane"'
-                . ' aria-controls="syncpath-storage-pane" aria-selected="true">'
-                . \Initiator::e(_('Sync Items and Snapins')) . '</button>'
-                . '<button class="nav-link" id="syncpath-remote-tab" type="button"'
-                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-remote-pane"'
-                . ' aria-controls="syncpath-remote-pane" aria-selected="false">'
-                . \Initiator::e(_('Remote Image Synchronization')) . '</button></div>'
-                . '<div class="tab-content"><div class="tab-pane active" id="syncpath-storage-pane"'
-                . ' role="tabpanel" aria-labelledby="syncpath-storage-tab">';
-        }
         echo self::renderOverviewShell(
             [
                 'slug' => 'syncpath',
@@ -1208,82 +1193,6 @@ class SyncPathManagement extends FOGPage
                 ]
             ]
         );
-        if ($showRemote) {
-            echo '</div>';
-            $this->_remoteOverviewPane();
-            echo '</div>';
-        }
-    }
-
-    /**
-     * The remote pull snapshot, read only by the remote overview tab.
-     *
-     * @return never
-     */
-    public function getOverviewRemoteImages()
-    {
-        header('Content-Type: application/json');
-        header('Cache-Control: no-store');
-        if (!RemoteSyncOverview::allowed()) {
-            $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, '{}');
-        }
-        $rows = RemoteSyncOverview::rows();
-        if (null === $rows) {
-            $this->jsonSend(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, '{}');
-        }
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_OK,
-            json_encode(['rows' => $rows], JSON_INVALID_UTF8_SUBSTITUTE)
-        );
-    }
-
-    /**
-     * Render the remote tab with the native overview page controls.
-     *
-     * @return void
-     */
-    private function _remoteOverviewPane()
-    {
-        $states = RemoteSyncOverview::states();
-        $i18n = [
-            'states' => $states,
-            'yes' => _('Yes'),
-            'no' => _('No'),
-            'disabled' => _('Disabled'),
-            'unreachable' => _('Unreachable since %s'),
-            'loading' => _('Loading remote image synchronization status…'),
-            'loadFail' => _('Unable to load remote image synchronization status.'),
-            'empty' => _('No remote FOG servers are visible.'),
-            'noMatches' => _('No remote synchronization entries match.')
-        ];
-        echo '<div class="tab-pane" id="syncpath-remote-pane" role="tabpanel"'
-            . ' aria-labelledby="syncpath-remote-tab" data-i18n="'
-            . \Initiator::e((string)json_encode($i18n)) . '">'
-            . '<div class="card"><div class="card-body">'
-            . '<div class="row g-2 mb-3"><div class="col-md-5">'
-            . '<label for="syncpath-remote-search" class="form-label">'
-            . \Initiator::e(_('Search by source, image or storage group')) . '</label>'
-            . '<input type="search" class="form-control" id="syncpath-remote-search">'
-            . '</div><div class="col-md-4">'
-            . '<label for="syncpath-remote-status" class="form-label">'
-            . \Initiator::e(_('Status')) . '</label>'
-            . '<select class="form-select" id="syncpath-remote-status"><option value="">'
-            . \Initiator::e(_('All statuses')) . '</option>';
-        foreach ($states as $state => $label) {
-            echo '<option value="' . \Initiator::e($state) . '">'
-                . \Initiator::e($label) . '</option>';
-        }
-        echo '</select></div></div><p class="small text-muted" role="status"></p>'
-            . '<div class="table-responsive"><table class="table table-sm table-striped mb-0">'
-            . '<thead><tr>';
-        foreach ([
-            _('Source Server'), _('Storage Group'), _('Image'),
-            _('Recorded Source Generation'), _('Local Generation'), _('Status'),
-            _('Requested'), _('Automatic'), _('Last Attempt'), _('Last Success'), _('Details')
-        ] as $label) {
-            echo '<th scope="col">' . \Initiator::e($label) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table></div></div></div></div>';
     }
 
     /**

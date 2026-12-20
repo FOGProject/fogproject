@@ -16,7 +16,6 @@ namespace FOG\Boot;
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
@@ -168,7 +167,7 @@ class Registration extends FOGBase
         $mode = strtolower(
             trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
         );
-        $smbios = self::smbiosFromRequest();
+        $smbios = $this->_smbiosFromRequest();
         $smbiosID = 0;
         if (in_array($mode, SmbiosIdentity::MODES, true)
             && strlen(implode('', $smbios))
@@ -229,12 +228,9 @@ class Registration extends FOGBase
      * compare. An older FOS sends only the UUID, and a value that is not
      * base64 at all is kept as sent; SmbiosIdentity drops what is empty.
      *
-     * Public and static so the replace-host endpoint (#3049) reads the same
-     * fields the same way.
-     *
      * @return array field => canonicalized value, every field present
      */
-    public static function smbiosFromRequest()
+    private function _smbiosFromRequest()
     {
         $smbios = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
@@ -675,29 +671,14 @@ class Registration extends FOGBase
     /**
      * The once-per-request answer to "is the posted FOG login valid".
      *
-     * Throttled with the same LoginRateLimit as checkcredentials.php and
-     * replacehost.php, so full registration is not a third endpoint that
-     * answers unlimited password guesses. No username is no guess: quick
-     * registration sends none and must not count toward the lockout.
-     *
      * @return bool
      */
     private static function _registrantLoginValid()
     {
         if (null === self::$_loginValid) {
             list($username, $password) = self::_postedCredentials();
-            $remoteIP = LoginRateLimit::remoteIP();
-            if ('' === $username || LoginRateLimit::locked($remoteIP)) {
-                self::$_loginValid = false;
-            } else {
-                self::$_loginValid = (bool)(new User())
-                    ->passwordValidate($username, $password);
-                if (self::$_loginValid) {
-                    LoginRateLimit::clear($remoteIP);
-                } else {
-                    LoginRateLimit::recordBad($remoteIP);
-                }
-            }
+            self::$_loginValid = (bool)(new User())
+                ->passwordValidate($username, $password);
         }
         return self::$_loginValid;
     }
@@ -733,37 +714,17 @@ class Registration extends FOGBase
                 );
             }
         }
-        // Quick registration has no account, so the task's creator is the
-        // server itself -- the machine actor, not the `fog` admin account.
-        $username = ($username ?: Audit::MACHINE_ACTOR);
-        self::queueDeploy(self::$Host, $username);
-    }
-    /**
-     * Queue the deploy task of a host that was just registered or replaced.
-     *
-     * Not a trust check: it authorizes nothing. The caller has already
-     * proved the login and the Deploy task type permission.
-     *
-     * @param Host   $Host     the host to image
-     * @param string $username the task's creator
-     * @param string $taskName the task's name, before the host and the time
-     *
-     * @throws \Exception always; the message is the outcome
-     * @return void
-     */
-    public static function queueDeploy(
-        Host $Host,
-        $username,
-        $taskName = 'AutoRegTask'
-    ) {
-        if (!$Host->get('token')) {
-            $Host->getManager()->update(
-                ['id' => $Host->get('id')],
+        if (!self::$Host->get('token')) {
+            self::$Host->getManager()->update(
+                ['id' => self::$Host->get('id')],
                 '',
                 ['token' => self::createSecToken()]
             );
         }
-        $Image = $Host->getImage();
+        // Quick registration has no account, so the task's creator is the
+        // server itself -- the machine actor, not the `fog` admin account.
+        $username = ($username ?: Audit::MACHINE_ACTOR);
+        $Image = self::$Host->getImage();
         if (!$Image->isValid()) {
             throw new \Exception(
                 _('Done, without imaging! No image assigned.')
@@ -791,9 +752,9 @@ class Registration extends FOGBase
                 )
             );
         }
-        $task = $Host->createImagePackage(
+        $task = self::$Host->createImagePackage(
             $tasktype,
-            $taskName,
+            'AutoRegTask',
             false,
             false,
             true,

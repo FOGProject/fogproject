@@ -24,7 +24,6 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
-use FOG\Service\RemotePull;
 
 /**
  * fog-agent enrollment: decides whether a key may act as a host.
@@ -215,8 +214,7 @@ class Enrollment extends FOGBase
                     if ($via) {
                         return self::_issueNow($Row, $via, $remoteIP);
                     }
-                    return self::_issueFromPeer($Row, $fingerprint, (string)($body['os'] ?? ''))
-                        ?? [202, self::_pendingPayload($Row)];
+                    return [202, self::_pendingPayload($Row)];
             }
         }
 
@@ -277,10 +275,6 @@ class Enrollment extends FOGBase
         if ($via) {
             return self::_issueNow($Row, $via, $remoteIP);
         }
-        $peer = self::_issueFromPeer($Row, $fingerprint, (string)($body['os'] ?? ''));
-        if ($peer !== null) {
-            return $peer;
-        }
         self::_audit($Row, 'waiting: ' . $Row->get('reason'));
         return [202, self::_pendingPayload($Row)];
     }
@@ -298,14 +292,19 @@ class Enrollment extends FOGBase
      */
     public static function approve($id, $by)
     {
-        return self::_decidePending((int)$id, static function (AgentEnrollment $Row) use ($by) {
-            if ((int)$Row->get('hostID') < 1) {
-                throw new \RuntimeException('enrollment is not bound to a host', 409);
-            }
-            $cert = self::_issue($Row, self::VIA_ADMIN, (string)$by);
-            $Row->set('cert', $cert)->save();
-            return $Row;
-        });
+        $Row = new AgentEnrollment((int)$id);
+        if (!$Row->isValid()) {
+            throw new \RuntimeException('no such enrollment', 404);
+        }
+        if (AgentEnrollment::STATE_PENDING !== $Row->get('state')) {
+            throw new \RuntimeException('enrollment is not pending', 409);
+        }
+        if ((int)$Row->get('hostID') < 1) {
+            throw new \RuntimeException('enrollment is not bound to a host', 409);
+        }
+        $cert = self::_issue($Row, self::VIA_ADMIN, (string)$by);
+        $Row->set('cert', $cert)->save();
+        return $Row;
     }
 
     /**
@@ -321,40 +320,21 @@ class Enrollment extends FOGBase
      */
     public static function deny($id, $by)
     {
-        return self::_decidePending((int)$id, static function (AgentEnrollment $Row) use ($by) {
-            $Row->set('state', AgentEnrollment::STATE_DENIED)
-                ->set('decided', self::niceDate()->format('Y-m-d H:i:s'))
-                ->set('decidedBy', (string)$by)
-                ->set('decidedVia', self::VIA_ADMIN)
-                ->set('cert', '')
-                ->save();
-            self::_audit($Row, 'denied by ' . $by, (string)$by);
-            return $Row;
-        });
-    }
-
-    /**
-     * Shares the enrollment row lock with the peer decision. A manual
-     * denial committed first is never overwritten by a peer response.
-     *
-     * @param int      $id   The pending enrollment.
-     * @param callable $work The local enrollment procedure.
-     *
-     * @return mixed
-     */
-    private static function _decidePending(int $id, callable $work)
-    {
-        return self::$DB->transaction(static function () use ($id, $work) {
-            RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
-            $row = new AgentEnrollment($id);
-            if (!$row->isValid()) {
-                throw new \RuntimeException('no such enrollment', 404);
-            }
-            if ($row->get('state') !== AgentEnrollment::STATE_PENDING) {
-                throw new \RuntimeException('enrollment is not pending', 409);
-            }
-            return $work($row);
-        });
+        $Row = new AgentEnrollment((int)$id);
+        if (!$Row->isValid()) {
+            throw new \RuntimeException('no such enrollment', 404);
+        }
+        if (AgentEnrollment::STATE_PENDING !== $Row->get('state')) {
+            throw new \RuntimeException('enrollment is not pending', 409);
+        }
+        $Row->set('state', AgentEnrollment::STATE_DENIED)
+            ->set('decided', self::niceDate()->format('Y-m-d H:i:s'))
+            ->set('decidedBy', (string)$by)
+            ->set('decidedVia', self::VIA_ADMIN)
+            ->set('cert', '')
+            ->save();
+        self::_audit($Row, 'denied by ' . $by, (string)$by);
+        return $Row;
     }
 
     /**
@@ -842,11 +822,7 @@ class Enrollment extends FOGBase
     private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP)
     {
         try {
-            return self::_decidePending((int)$Row->get('id'), static function (AgentEnrollment $row) use ($via) {
-                $cert = self::_issue($row, $via, '');
-                $row->set('cert', '')->save();
-                return [200, self::_issuedPayload($row, $cert)];
-            });
+            $cert = self::_issue($Row, $via, '');
         } catch (\RuntimeException $e) {
             error_log(
                 sprintf(
@@ -858,92 +834,9 @@ class Enrollment extends FOGBase
             );
             return [503, ['status' => 'error', 'reason' => 'signing']];
         }
-    }
-
-    /**
-     * Issues once from an online approval. Network I/O is outside the
-     * local transaction. No authorization survives a local refusal.
-     *
-     * @param AgentEnrollment $candidate The native pending enrollment.
-     * @param string          $key       The verified request fingerprint.
-     * @param string          $os       The platform in this request.
-     *
-     * @return array|null
-     */
-    private static function _issueFromPeer(AgentEnrollment $candidate, string $key, string $os): ?array
-    {
-        if ($candidate->get('os') !== $os || !self::_peerEligible($candidate, $key)) {
-            return null;
-        }
-        try {
-            $peer = PeerApproval::request($key, (string)$candidate->get('os'));
-            if ($peer === null) {
-                return null;
-            }
-            if (self::$DB->link()->inTransaction()) {
-                return null;
-            }
-            return self::$DB->transaction(static function () use ($candidate, $key, $peer) {
-                $hostID = (int)$candidate->get('hostID');
-                $hosts = RemotePull::rows(
-                    'SELECT hostPending FROM hosts WHERE hostID = :id FOR UPDATE',
-                    ['id' => $hostID]
-                );
-                $seats = RemotePull::rows(
-                    "SELECT haID FROM hostAgents WHERE haHostID = :id AND haOS IN ('', :os) FOR UPDATE",
-                    ['id' => $hostID, 'os' => $candidate->get('os')]
-                );
-                $id = (int)$candidate->get('id');
-                $denials = RemotePull::rows(
-                    "SELECT aeID FROM agentEnrollment WHERE aeHostID = :host AND aeOS IN ('', :os)"
-                    . ' AND (aeState = :denied OR aeReason = :removed) FOR UPDATE',
-                    [
-                        'host' => $hostID, 'os' => $candidate->get('os'),
-                        'denied' => AgentEnrollment::STATE_DENIED, 'removed' => self::REASON_REMOVED
-                    ]
-                );
-                RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
-                $row = new AgentEnrollment($id);
-                if (!$hosts || (int)$hosts[0]['hostPending'] !== 0 || $seats || $denials
-                    || !self::_peerEligible($row, $key)
-                    || (int)$row->get('hostID') !== $hostID
-                    || (string)$row->get('os') !== (string)$candidate->get('os')
-                    || !PeerApproval::stillEnabled($peer)
-                ) {
-                    return null;
-                }
-                $identity = json_decode((string)$row->get('identity'), true) ?: [];
-                if (empty($identity['_directoryIdentity']['required'])) {
-                    [$resolved, $reason] = self::_resolve($identity, self::_macs($identity['macs'] ?? []), $row->get('os'));
-                    if ($resolved !== $hostID || !in_array($reason, [self::REASON_KNOWN, self::REASON_NEW_SEAT], true)) {
-                        return null;
-                    }
-                }
-                $cert = self::_issue($row, 'peer', '', $peer);
-                if (!PeerApproval::isFresh($peer)) {
-                    throw new \RuntimeException('peer approval expired during issuance', 409);
-                }
-                return [200, self::_issuedPayload($row, $cert)];
-            });
-        } catch (\Exception $e) {
-            // An unavailable or incompatible peer is not a local refusal.
-            // Never disclose the peer address, token or response to the agent.
-            return null;
-        }
-    }
-
-    private static function _peerEligible(AgentEnrollment $row, string $key): bool
-    {
-        if (!$row->isValid()
-            || $row->get('state') !== AgentEnrollment::STATE_PENDING
-            || !in_array($row->get('reason'), [self::REASON_KNOWN, self::REASON_NEW_SEAT], true)
-            || (int)$row->get('hostID') < 1
-            || !hash_equals((string)$row->get('fingerprint'), $key)
-        ) {
-            return false;
-        }
-        $identity = json_decode((string)$row->get('identity'), true) ?: [];
-        return $row->get('os') !== 'windows' || !empty($identity['_directoryIdentity']['required']);
+        // Collected in this response; nothing left in the row to hand out.
+        $Row->set('cert', '')->save();
+        return [200, self::_issuedPayload($Row, $cert)];
     }
 
     /**
@@ -962,7 +855,7 @@ class Enrollment extends FOGBase
      *
      * @return string
      */
-    private static function _issue(AgentEnrollment $Row, $via, $by, ?array $peer = null)
+    private static function _issue(AgentEnrollment $Row, $via, $by)
     {
         self::guardDirectoryIdentity($Row);
         $hostID = (int)$Row->get('hostID');
@@ -1002,20 +895,11 @@ class Enrollment extends FOGBase
             );
         }
 
-        $saved = $Row->set('state', AgentEnrollment::STATE_ISSUED)
+        $Row->set('state', AgentEnrollment::STATE_ISSUED)
             ->set('decided', $now)
             ->set('decidedBy', (string)$by)
             ->set('decidedVia', $via)
             ->save();
-        if ($peer !== null) {
-            if (!$saved || !self::_audit(
-                $Row,
-                sprintf('issued via peer %s (remote server %d, enrollment %d)', $peer['rsName'], $peer['rsID'], $Row->get('id'))
-            )) {
-                throw new \RuntimeException('peer approval could not be recorded', 503);
-            }
-            return $leaf . $chain;
-        }
         self::_audit(
             $Row,
             sprintf('issued via %s, key %s', $via, substr((string)$Row->get('fingerprint'), 0, 16)),
@@ -1130,7 +1014,7 @@ class Enrollment extends FOGBase
      * @param string          $text what happened
      * @param string          $by   the admin, or '' for the agent itself
      *
-     * @return object|false
+     * @return void
      */
     private static function _audit(AgentEnrollment $Row, $text, $by = '')
     {
@@ -1147,6 +1031,6 @@ class Enrollment extends FOGBase
         if ('' === $by) {
             $row['authSource'] = Audit::SOURCE_ANONYMOUS;
         }
-        return Audit::record($row);
+        Audit::record($row);
     }
 }

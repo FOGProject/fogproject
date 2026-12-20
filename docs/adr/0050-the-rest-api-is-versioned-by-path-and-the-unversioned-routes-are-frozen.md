@@ -11,14 +11,6 @@ in 1.7.2. v1 is frozen from 1.7.2 on.
 Amended 2026-12-14: v1 also types the values of names, ids, unisearch and
 saved filters (scorecard row 13). See the amendment below.
 
-Amended 2026-12-18 (#3043): the documented `default` of `serveHttps` on
-`Storagenode` and `StoragenodeUpdate` changes from 0 to 1 in both documents.
-The named step `gh3043-serve-https-default` moved the column default, so a
-create that omits `serveHttps` now gets 1 on every route. The document states
-what the route does; keeping 0 would make the frozen document false. No key,
-type, status code or required field changed. Existing nodes keep their value.
-The fixture was captured again with `--capture`.
-
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in

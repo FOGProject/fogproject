@@ -2438,7 +2438,6 @@ class FOGConfigurationPage extends FOGPage
             'FOG_DISABLE_CHKDSK' => true,
             'FOG_HOST_LOOKUP' => true,
             'FOG_CAPTUREIGNOREPAGEHIBER' => true,
-            'FOG_CAPTURE_AUTO_REPAIR' => true,
             'FOG_USE_ANIMATION_EFFECTS' => true,
             'FOG_USE_LEGACY_TASKLIST' => true,
             'FOG_USE_SLOPPY_NAME_LOOKUPS' => true,
@@ -3092,7 +3091,6 @@ class FOGConfigurationPage extends FOGPage
                 $input = ob_get_clean();
                 break;
             case 'FOG_COMPANY_COLOR':
-            case 'FOG_SERVER_COLOR': // #3044: same color picker
                 $input = self::makeInput(
                     'jscolor {required:false} {refine: false} form-control',
                     $row['settingID'],
@@ -4433,27 +4431,6 @@ class FOGConfigurationPage extends FOGPage
     {
         echo $this->_renderSettings();
         exit;
-    }
-    /**
-     * AJAX: the server identity the page shell renders (#3135).
-     *
-     * The settings JS reads it after FOG_SERVER_LABEL or FOG_SERVER_COLOR
-     * is saved, so the header follows without a page reload. The contrast
-     * color comes from the same helper the shell uses.
-     *
-     * @return void
-     */
-    public function serverIdentityJson()
-    {
-        $id = FOGPage::serverIdentity();
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode([
-                'label' => $id['label'],
-                'color' => $id['color'],
-                'textColor' => $id['textColor'],
-            ])
-        );
     }
     /**
      * Log Viewer, which now lives at its own node.
