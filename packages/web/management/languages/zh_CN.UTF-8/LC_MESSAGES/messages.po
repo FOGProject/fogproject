@@ -10465,10 +10465,6 @@ msgid "Local Generation"
 msgstr "主机注册"
 
 #, fuzzy
-msgid "Loading..."
-msgstr "待..."
-
-#, fuzzy
 msgid "Local copy"
 msgstr "位置"
 
@@ -21833,11 +21829,7 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
-<<<<<<< HEAD
-msgid "Unable to load group members."
-=======
 msgid "Unable to load remote image synchronization status."
->>>>>>> origin/working-1.9
 msgstr "无法打开文件进行读取"
 
 #, fuzzy

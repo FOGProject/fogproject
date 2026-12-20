@@ -9680,10 +9680,6 @@ msgid "Local Generation"
 msgstr "Enregistrement de l'hôte"
 
 #, fuzzy
-msgid "Loading..."
-msgstr "En attente…"
-
-#, fuzzy
 msgid "Local copy"
 msgstr "domaine"
 
@@ -20412,11 +20408,7 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Le compte rendu n'a pas pu être établi."
 
 #, fuzzy
-<<<<<<< HEAD
-msgid "Unable to load group members."
-=======
 msgid "Unable to load remote image synchronization status."
->>>>>>> origin/working-1.9
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy

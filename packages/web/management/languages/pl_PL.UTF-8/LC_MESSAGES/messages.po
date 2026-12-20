@@ -9652,10 +9652,6 @@ msgid "Local Generation"
 msgstr "Rejestracja komputera"
 
 #, fuzzy
-msgid "Loading..."
-msgstr "Oczekiwanie..."
-
-#, fuzzy
 msgid "Local copy"
 msgstr "domena"
 
@@ -20325,11 +20321,7 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
-<<<<<<< HEAD
-msgid "Unable to load group members."
-=======
 msgid "Unable to load remote image synchronization status."
->>>>>>> origin/working-1.9
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy

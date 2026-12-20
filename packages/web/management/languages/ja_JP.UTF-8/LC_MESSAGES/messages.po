@@ -9676,10 +9676,6 @@ msgid "Local Generation"
 msgstr "生成"
 
 #, fuzzy
-msgid "Loading..."
-msgstr "保留中..."
-
-#, fuzzy
 msgid "Local copy"
 msgstr "ドメイン"
 
@@ -20426,11 +20422,7 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
-<<<<<<< HEAD
-msgid "Unable to load group members."
-=======
 msgid "Unable to load remote image synchronization status."
->>>>>>> origin/working-1.9
 msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
