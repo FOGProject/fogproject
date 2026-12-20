@@ -8968,6 +8968,9 @@ msgstr ""
 msgid "Loading data to field"
 msgstr ""
 
+msgid "Loading..."
+msgstr ""
+
 msgid "Local copy"
 msgstr ""
 
@@ -18643,6 +18646,9 @@ msgid "Unable to find the capture folder of the host"
 msgstr ""
 
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr ""
+
+msgid "Unable to load group members."
 msgstr ""
 
 msgid "Unable to load the generations of this image."

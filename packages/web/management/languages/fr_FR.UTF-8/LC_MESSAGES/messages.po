@@ -9498,6 +9498,10 @@ msgid "Loading data to field"
 msgstr "Chargement des données dans le champ"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "En attente…"
+
+#, fuzzy
 msgid "Local copy"
 msgstr "domaine"
 
@@ -19983,6 +19987,10 @@ msgstr "Impossible de déterminer le véritable hôte présumé"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Le compte rendu n'a pas pu être établi."
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
 msgid "Unable to load the generations of this image."

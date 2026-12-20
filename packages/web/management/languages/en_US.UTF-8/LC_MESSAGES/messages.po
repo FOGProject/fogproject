@@ -10298,6 +10298,10 @@ msgid "Loading data to field"
 msgstr "Loading data to field %s"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "Pending..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "Locations"
 
@@ -21421,6 +21425,10 @@ msgstr "Failed to update task"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "Unable to open file for reading"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
