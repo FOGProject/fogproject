@@ -18507,6 +18507,14 @@ msgstr "No hay grupos en este servidor."
 msgid "The calling user's preferences."
 msgstr ""
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "Nombre del grupo de almacenamiento"
@@ -21683,6 +21691,10 @@ msgstr "No se pudo crear la tarea"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "No se pudo crear Complemento de empleo"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Unassigned"

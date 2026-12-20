@@ -18421,6 +18421,14 @@ msgstr "There are no snapins on this server."
 msgid "The calling user's preferences."
 msgstr ""
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "Storage Group Updated"
@@ -21602,6 +21610,10 @@ msgstr "Failed to update task"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "Failed to create Snapin Job"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "Failed to update task"
 
 #, fuzzy
 msgid "Unassigned"

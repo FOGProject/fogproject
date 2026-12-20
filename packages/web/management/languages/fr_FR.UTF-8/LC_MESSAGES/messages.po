@@ -17019,6 +17019,14 @@ msgstr "qu’occupe cette image sur le serveur."
 msgid "The calling user's preferences."
 msgstr "Préférences de l'utilisateur appelant."
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "Le groupe ne possède aucun nœud maître activé."
@@ -20156,6 +20164,10 @@ msgstr "Impossible de mettre à jour la tâche"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "Impossible de créer le site par défaut"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
 
 msgid "Unassigned"
 msgstr "Non attribué"

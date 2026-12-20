@@ -16938,6 +16938,14 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr "Preferencje wywołującego użytkownika."
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "grupa nie ma włączonego węzła głównego"
@@ -20069,6 +20077,10 @@ msgstr "Nie można zaktualizować zadania"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
 
 msgid "Unassigned"
 msgstr "Nieprzypisany"

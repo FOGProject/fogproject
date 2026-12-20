@@ -17036,6 +17036,14 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 msgid "The calling user's preferences."
 msgstr "呼び出し元ユーザーの個人設定。"
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "グループに有効なマスターノードがありません"
@@ -20171,6 +20179,10 @@ msgstr "タスクを更新できません"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "キャプチャしたイメージを所定の場所へ移動できません"
 
 msgid "Unassigned"
 msgstr "未割り当て"
