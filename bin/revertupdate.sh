@@ -178,8 +178,16 @@ schemaOfCommit() {
     schema=$(repoGit "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
         | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}')
     [[ -z $schema ]] && return 0
-    ids=$(repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null \
-        | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
+    # The frozen file, then each file of the steps directory (#3193).
+    ids=$({
+        repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null
+        repoGit "$gitpath" ls-tree --name-only "$1" packages/web/commons/schema-named/ 2>/dev/null \
+            | while IFS= read -r stepfile; do
+                if [[ $stepfile == *.php ]]; then
+                    repoGit "$gitpath" show "$1:$stepfile" 2>/dev/null
+                fi
+            done
+    } | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
     echo "${schema}${ids:+"+$ids"}"
 }
 # The schemaVersion row a dump would put back. mysqldump-php wrote it as

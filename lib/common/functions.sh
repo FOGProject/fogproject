@@ -2497,7 +2497,16 @@ schemaNamedIdFilter() {
 # file cannot be read.
 schemaNamedIds() {
     [[ -r $webdirdest/commons/schema-named.php ]] || return 0
-    schemaNamedIdsFromText < $webdirdest/commons/schema-named.php
+    # The frozen file, then the steps directory, one file per step (#3193).
+    {
+        cat "$webdirdest/commons/schema-named.php"
+        local stepfile
+        for stepfile in "$webdirdest"/commons/schema-named/*.php; do
+            if [[ -r $stepfile ]]; then
+                cat "$stepfile"
+            fi
+        done
+    } | schemaNamedIdsFromText
 }
 # The named step IDs the database has recorded, one on each line. Returns 1
 # when the probe cannot run (external database mode, credentials we do not
@@ -19204,6 +19213,10 @@ configureHttpd() {
             dots "Copying back old web folder as is";
             cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
             errorStat $?
+            # The new tree is laid over this one, and a step file the new
+            # tree does not carry would stay and run (#3193). The steps come
+            # from the new tree only.
+            rm -rf "$webdirdest/commons/schema-named"
             # GH-1136: this runs on the tree just restored from the backup,
             # and the new tree is laid over it below -- so anything left
             # CamelCase here reappears beside its own lowercased copy, and
