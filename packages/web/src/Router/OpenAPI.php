@@ -3064,6 +3064,23 @@ class OpenAPI extends FOGBase
                         . 'write is refused with a 403.'
                 ]
             ],
+            // The imaging engine of an image (#3029). The column is a plain
+            // varchar, so the enum is the only place the document can name
+            // the values the model accepts. Not readOnly: create takes it.
+            'image' => [
+                'engine' => [
+                    'enum' => ['partclone', 'wim'],
+                    'default' => 'partclone',
+                    'description' => 'The imaging engine of the image: '
+                        . 'partclone or wim. It is set when the image is '
+                        . 'created and cannot change afterwards: a PUT that '
+                        . 'names a different engine is refused with a 400. '
+                        . 'Any other value is refused with a 400. An image '
+                        . 'created without it uses partclone. The server '
+                        . 'refuses every task for a wim image until WIM '
+                        . 'imaging is available.'
+                ]
+            ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
