@@ -1,15 +1,17 @@
 /**
- * The Hardware Model edit page (#2651): General, Rules and Hosts tabs.
+ * The Hardware Model edit page (#2651): General, Rules, Bundles (#3178) and
+ * Hosts tabs.
  *
- * The rules and the hosts are client-side grids over one JSON list each. A
- * rule is added and removed through its own sub: the server refuses a short
- * wildcard pattern, an unknown source and a rule that exists, and the
- * refusal shows as the toast message. Every value from the server is
- * escaped before it goes into markup.
+ * The rules, the bundles and the hosts are client-side grids over one JSON
+ * list each. A rule is added and removed through its own sub: the server
+ * refuses a short wildcard pattern, an unknown source and a rule that
+ * exists, and the refusal shows as the toast message. Every value from the
+ * server is escaped before it goes into markup.
  */
 $(function() {
   var base = '../management/index.php?node=' + Common.node + '&sub=',
     rulesRoot = $('#hardwaremodel-rules'),
+    bundlesRoot = $('#hardwaremodel-bundles'),
     hostsRoot = $('#hardwaremodel-hosts');
 
   // ---------------------------------------------------------------
@@ -103,6 +105,82 @@ $(function() {
             return;
           }
           rulesTable.ajax.reload(null, false);
+        });
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // BUNDLES TAB (#3178)
+  if (bundlesRoot.length) {
+    var bundleModelID = bundlesRoot.attr('data-model'),
+      // The server draws the form and refuses a write the same way: this
+      // only decides whether Remove shows.
+      canChange = bundlesRoot.attr('data-can-change') === '1',
+      bundleAddBtn = $('#hardwaremodel-bundle-add'),
+      bundlesTable = $('#hardwaremodel-bundles-table').registerTable(null, {
+        columns: [
+          {data: 'bundle', render: function(d) { return e(d); }},
+          {
+            data: 'os',
+            render: function(d, type, row) {
+              return e(row.osID === null ? text(bundlesRoot, 'any-os') : d);
+            }
+          },
+          {
+            data: 'id',
+            orderable: false,
+            visible: canChange,
+            responsivePriority: 1,
+            render: function(d) {
+              return '<button type="button" class="btn btn-sm btn-danger '
+                + 'hardwaremodel-bundle-remove" data-id="' + (parseInt(d, 10) || 0)
+                + '">' + e(text(bundlesRoot, 'remove')) + '</button>';
+            }
+          }
+        ],
+        order: [[0, 'asc']],
+        rowId: 'id',
+        select: false,
+        processing: true,
+        serverSide: false,
+        ajax: {
+          url: base + 'getbundlelist&id=' + encodeURIComponent(bundleModelID),
+          type: 'get'
+        }
+      });
+
+    bundleAddBtn.on('click', function(ev) {
+      ev.preventDefault();
+      bundleAddBtn.prop('disabled', true);
+      $.apiCall('post', base + 'addbundle', {
+        modelID: bundleModelID,
+        bundleID: $('#hwm-bundle-bundle').val(),
+        osID: $('#hwm-bundle-os').val()
+      }, function(err) {
+        bundleAddBtn.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        $('#hwm-bundle-bundle').val('');
+        bundlesTable.ajax.reload(null, false);
+      });
+    });
+
+    $('#hardwaremodel-bundles-table').on('click', '.hardwaremodel-bundle-remove', function() {
+      var btn = $(this),
+        grantID = btn.attr('data-id');
+      bootbox.confirm(text(bundlesRoot, 'confirm-remove-bundle'), function(ok) {
+        if (!ok) {
+          return;
+        }
+        btn.prop('disabled', true);
+        $.apiCall('post', base + 'deletebundle', {grantID: grantID}, function(err) {
+          if (err) {
+            btn.prop('disabled', false);
+            return;
+          }
+          bundlesTable.ajax.reload(null, false);
         });
       });
     });
