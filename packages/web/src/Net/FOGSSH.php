@@ -511,7 +511,8 @@ class FOGSSH
      *
      * The check is best effort. A node whose SFTP cannot read a Linux mount
      * table (a FreeBSD NAS, or a chrooted SFTP user) skips it with a log
-     * line, and the capture goes on as it did before the check existed: a
+     * line and a PARTIAL outcome on the capture's audit row, and the
+     * capture goes on as it did before the check existed: a
      * rename of a mount point then fails, and the checkout restores the old
      * image. Refusing there would stop every capture to such a node.
      *
@@ -534,7 +535,11 @@ class FOGSSH
             Audit::markOutcome(
                 Audit::PARTIAL,
                 // Untranslated, like every other alText (Audit::markOutcome).
-                sprintf('The storage node mount table could not be read, so mount points under %s were not checked.', $base)
+                sprintf(
+                    'The storage node mount table could not be read,'
+                    . ' so mount points under %s were not checked.',
+                    $base
+                )
             );
             return;
         }
