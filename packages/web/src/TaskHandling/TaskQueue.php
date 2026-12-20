@@ -15,6 +15,7 @@ namespace FOG\TaskHandling;
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
+use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
@@ -449,6 +450,27 @@ class TaskQueue extends TaskingElement
             // HOST_CHECKIN listeners are about a host. A hostless task has
             // none, and the empty Host would hand them nothing to read.
             if (self::$Host->isValid()) {
+                // The Secure Boot state FOS read before it checked in
+                // (#3176). Here, where the task starts, for the reason the
+                // audit row above is here: a host waiting in the queue polls
+                // this method and would write on every poll. Every FOS
+                // check-in (Pre_Stage1.php, mc_checkin.php) ends here, so one
+                // write covers every task type. An older FOS sends none, and
+                // the last observation stays.
+                // Advisory only (ADR 0029).
+                $sbState = SecureBootState::fromFosReport(
+                    filter_input(INPUT_POST, 'sbstate')
+                );
+                if (SecureBootState::UNKNOWN !== $sbState) {
+                    (new HostManager())->update(
+                        ['id' => (int)self::$Host->get('id')],
+                        '',
+                        [
+                            'sbstate' => $sbState,
+                            'sbstatetime' => self::niceDate()->format('Y-m-d H:i:s'),
+                        ]
+                    );
+                }
                 self::$EventManager->notify(
                     'HOST_CHECKIN',
                     ['Host' => &self::$Host]

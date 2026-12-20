@@ -634,6 +634,7 @@ PKI_san_ip_addresses="10.0.0.1 2001:db8:0:1::5 fd00:f06:0:1::1"
 configureDefaultiPXEfile >/dev/null 2>&1
 d6=$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)
 has "$d6" ':bootme
+isset ${ntp} && ntp ${ntp} ||
 isset ${netX.dhcpv6/filename} && goto bootv6 ||
 isset ${netX.dhcpv6/ip6} && goto bootv6 ||
 isset ${netX.ndp/ip6} && goto bootv6 ||
@@ -645,6 +646,7 @@ chain http://[2001:db8:0:1::5]/fog/service/ipxe/boot.php##params || chain http:/
 DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
 configureDefaultiPXEfile >/dev/null 2>&1
 has "$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)" ':bootme
+isset ${ntp} && ntp ${ntp} ||
 isset ${netX.dhcpv6/filename} && goto bootv6 ||
 isset ${netX.dhcpv6/ip6} && goto bootv6 ||
 isset ${netX.ndp/ip6} && goto bootv6 ||
@@ -671,6 +673,12 @@ d6=$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)
 has "$d6" "
 chain https://fog.example.org/fog/service/ipxe/boot.php##params" "HTTPS netboot chains once, by name"
 hasnt "$d6" 'isset ${ip}' "HTTPS netboot gets no IPv4/IPv6 split"
+# #3179: the clock is set from DHCP option 42 before the HTTPS chain, or a
+# machine with a wrong clock fails certificate checks (#3177, 0216eb8f).
+has "$d6" ':bootme
+isset ${ntp} && ntp ${ntp} ||
+chain https://fog.example.org/fog/service/ipxe/boot.php##params' \
+    "HTTPS netboot sets the clock from option 42 before the chain"
 BOOT_url_proto="http"; sBOOT_url_proto="http"
 
 echo "== Kea DHCPv6 (--dhcp6-range) =="
