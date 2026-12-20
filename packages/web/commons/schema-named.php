@@ -1444,5 +1444,29 @@ return [
                 ];
             },
         ],
+        [
+            // The install default for how dates and times are written (#3154).
+            // A user can choose their own in Preferences. INSERT IGNORE
+            // leaves a value an administrator already set. The description
+            // holds no apostrophe: the SQL is a single-quoted literal.
+            'id' => 'gh3154-time-format',
+            'run' => function (): array {
+                return [
+                    "INSERT IGNORE INTO `globalSettings` "
+                    . "(`settingKey`, `settingDesc`, `settingValue`, "
+                    . "`settingCategory`) VALUES "
+                    . "('FOG_TIME_FORMAT','How dates and times are written. "
+                    . "Keys: auto picks 12-hour for English and 24-hour for "
+                    . "other languages, for example 2026-12-19 5:44:16 PM CST "
+                    . "or 2026-12-19 17:44:16 CST; iso is 2026-12-19 17:44:16 "
+                    . "CST; iso12 is 2026-12-19 5:44:16 PM CST; dmy is "
+                    . "19/12/2026 17:44:16 CST; dmy-dot is 19.12.2026 "
+                    . "17:44:16 CST; mdy12 is 12/19/2026 5:44:16 PM CST. "
+                    . "Each user can choose their own in Preferences. "
+                    . "(Default auto)',"
+                    . "'auto','General Settings')",
+                ];
+            },
+        ],
     ],
 ];

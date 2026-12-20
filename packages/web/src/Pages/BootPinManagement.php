@@ -272,6 +272,16 @@ class BootPinManagement extends FOGPage
                     'Y-m-d H:i:s'
                 ),
                 'expires' => self::formatTime($pin['expires'], 'Y-m-d H:i:s'),
+                // The viewer's date and time format (#3154); the values
+                // above stay the sortable machine strings.
+                'createdTime__display' => self::formatTime(
+                    $pin['createdTime'],
+                    self::displayFormat('datetime')
+                ),
+                'expires__display' => self::formatTime(
+                    $pin['expires'],
+                    self::displayFormat('datetime')
+                ),
                 'state' => $states[$pin['state']],
                 'mode' => $isImage
                     ? ($pin['unattended'] ? _('Unattended') : _('Interactive'))

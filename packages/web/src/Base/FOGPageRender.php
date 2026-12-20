@@ -803,7 +803,7 @@ trait FOGPageRender
 
         $isDatetime = 0 !== strpos($type, 'timestamp');
         $out = self::toDisplayStored($value, $isDatetime)
-            ->format('Y-m-d H:i:s');
+            ->format(self::displayFormat('datetime'));
 
         // A pre-boundary value is real and usually means exactly what the
         // reader thinks; what it is NOT is UTC, and nothing else on the page
@@ -2174,7 +2174,10 @@ trait FOGPageRender
                     ) => self::makeInput(
                         'form-control',
                         'scheduleSingleTime',
-                        self::niceDate()->format('Y-m-d H:i:s'),
+                        // The POST reads this with viewerDate(), so seed it in
+                        // the viewer's zone, not the storage zone. Machine
+                        // format: the picker and the server both parse it.
+                        self::toDisplay('now')->format('Y-m-d H:i:s'),
                         'text',
                         'delayedinput',
                         ''

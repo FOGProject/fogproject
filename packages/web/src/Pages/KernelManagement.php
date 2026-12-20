@@ -603,7 +603,7 @@ class KernelManagement extends FOGPage
                 . '</td>';
             $out .= '<td>'
                 . \Initiator::e(
-                    self::formatTime('@' . $row['mtime'], 'Y-m-d H:i')
+                    self::formatTime('@' . $row['mtime'], self::displayFormat('datetime-short'))
                 )
                 . '</td>';
             $out .= '<td>'

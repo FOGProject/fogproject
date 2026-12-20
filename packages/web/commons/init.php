@@ -368,10 +368,19 @@ class Initiator
      */
     public const LANGUAGES = ['de' => 'DE', 'en' => 'US', 'es' => 'ES', 'eu' => 'ES', 'fr' => 'FR', 'it' => 'IT', 'pt' => 'BR', 'zh' => 'CN', 'ja' => 'JP', 'pl' => 'PL'];
 
+    /**
+     * The language code language() applies for a code: itself when FOG
+     * offers it, else English.
+     */
+    public static function languageCode(string $lang): string
+    {
+        return array_key_exists($lang, self::LANGUAGES) ? $lang : 'en';
+    }
+
     public static function language(string $lang = 'en'): void
     {
         $validLangs = self::LANGUAGES;
-        $lang = array_key_exists($lang, $validLangs) ? $lang : 'en';
+        $lang = self::languageCode($lang);
         if (session_status() === PHP_SESSION_ACTIVE) {
             $_SESSION['FOG_LANG'] = $lang;
         }

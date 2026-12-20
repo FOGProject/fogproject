@@ -68,7 +68,7 @@ ob_start();
 // Render the HTML page
 ?>
 <!DOCTYPE html>
-<html lang="<?= $ulang; ?>"<?= $bsTheme ? ' data-bs-theme="' . $bsTheme . '"' : ''; ?>>
+<html lang="<?= $ulang; ?>"<?= $bsTheme ? ' data-bs-theme="' . $bsTheme . '"' : ''; ?> data-fog-hour-cycle="<?= in_array(FOGPage::displayTimeFormat(), ['iso12', 'mdy12'], true) ? 'h12' : 'h23'; ?>" data-fog-date-format="<?= FOGPage::displayDateMomentFormat(); ?>">
 <head>
     <script nonce="<?= htmlspecialchars(FOG_CSP_NONCE, ENT_QUOTES, 'UTF-8'); ?>">
     // Native dark mode, no flash: when the user has no explicit light/dark
@@ -316,7 +316,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <li><hr class="dropdown-divider"></li>
                             <li>
                                 <span class="dropdown-item-text small text-body-secondary">
-                                    <i class="far fa-clock fa-fw me-1"></i><?= Initiator::e(FOGPage::formatTime('now', 'M j, Y g:i A T')); ?>
+                                    <i class="far fa-clock fa-fw me-1"></i><?= Initiator::e(FOGPage::formatTime('now', FOGPage::displayFormat('datetime-short'))); ?>
                                 </span>
                             </li>
                             <?php
@@ -584,6 +584,17 @@ $tzList = \DateTimeZone::listIdentifiers();
                                     <option value=""><?= sprintf(_('Server default (%s)'), Initiator::e($tzDefault)); ?></option>
                                     <?php foreach ($tzList as $tzName): ?>
                                     <option value="<?= Initiator::e($tzName); ?>"><?= Initiator::e($tzName); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <h6 class="mb-1 mt-4"><?= _('Date and time format'); ?></h6>
+                                <p class="text-body-secondary small">
+                                    <?= _('Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else.'); ?>
+                                </p>
+                                <select class="form-select" id="timeFormatSelect" aria-label="<?= _('Date and time format'); ?>">
+                                    <option value=""><?= sprintf(_('Server default (%s)'), Initiator::e(FOGPage::timeFormatExample(FOGPage::defaultTimeFormat()))); ?></option>
+                                    <option value="<?= Initiator::e(FOGPage::TIME_FORMAT_AUTO); ?>"><?= sprintf(_('Automatic, by language (%s)'), Initiator::e(FOGPage::timeFormatExample(FOGPage::TIME_FORMAT_AUTO))); ?></option>
+                                    <?php foreach (array_keys(FOGPage::TIME_FORMATS) as $tfKey): ?>
+                                    <option value="<?= Initiator::e($tfKey); ?>"><?= Initiator::e(FOGPage::timeFormatExample($tfKey)); ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>

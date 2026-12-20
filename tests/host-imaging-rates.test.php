@@ -381,6 +381,17 @@ function hostCard($row)
     return (array)$notes->getValue($page);
 }
 
+/**
+ * Does the note start with $prefix and then the 14:37 recording time, in
+ * either hour cycle? The format follows the language (#3154).
+ */
+function hirStarts($note, $prefix)
+{
+    return 1 === preg_match(
+        '/^' . preg_quote($prefix, '/') . '2026-12-04 (14:37|2:37 PM)/',
+        (string)$note
+    );
+}
 $card = hostCard([
     'hirRateBytes' => '13110000000',
     'hirLinkMbps' => 1000,
@@ -389,10 +400,7 @@ $card = hostCard([
 $t->check(
     'the host tab shows the last imaging rate, link and time',
     isset($card['Last imaging rate'])
-    && 0 === strpos(
-        $card['Last imaging rate'],
-        '13.11 GB/min, link 1000 Mb/s, 2026-12-04 14:37'
-    )
+    && hirStarts($card['Last imaging rate'], '13.11 GB/min, link 1000 Mb/s, ')
 );
 $card = hostCard([
     'hirRateBytes' => '3200000000',
@@ -404,10 +412,10 @@ $card = hostCard([
 $t->check(
     'the host tab marks a multicast rate as shared by the session',
     isset($card['Last imaging rate'])
-    && 0 === strpos(
+    && hirStarts(
         $card['Last imaging rate'],
         '3.20 GB/min (multicast: shared by every host in the session), '
-        . 'link 1000 Mb/s, 2026-12-04 14:37'
+        . 'link 1000 Mb/s, '
     )
 );
 $card = hostCard([
@@ -418,10 +426,7 @@ $card = hostCard([
 $t->check(
     'the host tab says the link speed is unknown when it is NULL',
     isset($card['Last imaging rate'])
-    && 0 === strpos(
-        $card['Last imaging rate'],
-        '750.00 MB/min, link speed unknown, 2026-12-04 14:37'
-    )
+    && hirStarts($card['Last imaging rate'], '750.00 MB/min, link speed unknown, ')
 );
 $card = hostCard([
     'hirRateBytes' => '750000000',
@@ -433,10 +438,10 @@ $card = hostCard([
 $t->check(
     'the multicast line says the link speed is unknown when it is NULL',
     isset($card['Last imaging rate'])
-    && 0 === strpos(
+    && hirStarts(
         $card['Last imaging rate'],
         '750.00 MB/min (multicast: shared by every host in the session), '
-        . 'link speed unknown, 2026-12-04 14:37'
+        . 'link speed unknown, '
     )
 );
 $card = hostCard(null);

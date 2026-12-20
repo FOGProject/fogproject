@@ -316,6 +316,14 @@ abstract class FOGManagerController extends FOGBase
      * @var string
      */
     const UNADJUSTED_SUFFIX = '__unadjusted';
+    /**
+     * Appended to a date column's output key for the string shown to the
+     * viewer in their chosen date and time format (#3154). Same namespace
+     * rule as UNADJUSTED_SUFFIX.
+     *
+     * @var string
+     */
+    const DISPLAY_SUFFIX = '__display';
     public static function displayDates($rows, $table, $columns)
     {
         if (class_exists('\\FOG\\Router\\Route')
@@ -385,6 +393,13 @@ abstract class FOGManagerController extends FOGBase
                     (string)$row[$key],
                     $isDatetime
                 )->format('Y-m-d H:i:s');
+                // The cell DATA stays the sortable machine string above; the
+                // viewer's chosen format rides in a sibling key that
+                // fog.common.js paints over the cell text (#3154). The value
+                // is already in the display zone, so it is read back there.
+                $row[$key . self::DISPLAY_SUFFIX] = (
+                    new \DateTime($row[$key], self::displayTimeZone())
+                )->format(self::displayFormat('datetime'));
             }
         }
         unset($row);

@@ -6139,6 +6139,20 @@ class Route extends FOGBase
 
             return;
         }
+        // Same stance for the date and time format: an unknown key would be
+        // stored and then quietly ignored.
+        if (self::TIME_FORMAT_PREF === $key
+            && '' !== $value
+            && self::TIME_FORMAT_AUTO !== $value
+            && !isset(self::TIME_FORMATS[$value])
+        ) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Unknown date and time format')])
+            );
+
+            return;
+        }
         if (!(new UserPrefManager())->store($userID, $key, $value)) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -9712,45 +9726,64 @@ class Route extends FOGBase
                         }
                     }
                 ];
+                // One closure for the value and for its viewer-format sibling,
+                // so the two cannot disagree on the time (#3154).
+                $startTime = function ($d, $row, $display) {
+                    $type = strtolower($row['stType']);
+                    switch ($type) {
+                        case 'c':
+                            $cronstr = sprintf(
+                                '%s %s %s %s %s',
+                                $row['stMinute'],
+                                $row['stHour'],
+                                $row['stDOM'],
+                                $row['stMonth'],
+                                $row['stDOW']
+                            );
+                            try {
+                                $date = FOGCron::parse($cronstr);
+                            } catch (\InvalidArgumentException $e) {
+                                // One bad stored row must not break the grid.
+                                return _('Invalid schedule');
+                            }
+                            break;
+                        default:
+                            $date = $row['stDateTime'];
+                    }
+                    $date = self::niceDate()->setTimestamp((int)$date);
+                    // The grid shows the viewer's zone, as every other
+                    // grid does through displayDates(). That pass skips
+                    // this column: its db key is the integer stID. A
+                    // delayed time is entered in the viewer's zone, so
+                    // it now reads back as entered. REST stays in the
+                    // storage zone (UTC past the boundary), like every
+                    // other API date.
+                    if (!self::$apiRequest) {
+                        $date = self::toDisplay($date);
+                    }
+                    return $date->format(
+                        $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
+                    );
+                };
                 $columns[] = [
                     'db' => 'stID',
                     'dt' => 'starttime',
-                    'formatter' => function ($d, $row) {
-                        $type = strtolower($row['stType']);
-                        switch ($type) {
-                            case 'c':
-                                $cronstr = sprintf(
-                                    '%s %s %s %s %s',
-                                    $row['stMinute'],
-                                    $row['stHour'],
-                                    $row['stDOM'],
-                                    $row['stMonth'],
-                                    $row['stDOW']
-                                );
-                                try {
-                                    $date = FOGCron::parse($cronstr);
-                                } catch (\InvalidArgumentException $e) {
-                                    // One bad stored row must not break the grid.
-                                    return _('Invalid schedule');
-                                }
-                                break;
-                            default:
-                                $date = $row['stDateTime'];
-                        }
-                        $date = self::niceDate()->setTimestamp((int)$date);
-                        // The grid shows the viewer's zone, as every other
-                        // grid does through displayDates(). That pass skips
-                        // this column: its db key is the integer stID. A
-                        // delayed time is entered in the viewer's zone, so
-                        // it now reads back as entered. REST stays in the
-                        // storage zone (UTC past the boundary), like every
-                        // other API date.
-                        if (!self::$apiRequest) {
-                            $date = self::toDisplay($date);
-                        }
-                        return $date->format('Y-m-d H:i:s');
+                    'formatter' => function ($d, $row) use ($startTime) {
+                        return $startTime($d, $row, false);
                     }
                 ];
+                if (!self::$apiRequest) {
+                    // Painted over the cell text by fog.common.js; the cell
+                    // data stays the sortable machine string.
+                    $columns[] = [
+                        'do' => 'stID',
+                        'dt' => 'starttime__display',
+                        'removeFromQuery' => true,
+                        'formatter' => function ($d, $row) use ($startTime) {
+                            return $startTime($d, $row, true);
+                        }
+                    ];
+                }
                 $columns[] = self::relColumn(
                     'stTaskTypeID',
                     'taskTypeName',

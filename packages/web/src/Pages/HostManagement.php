@@ -651,7 +651,9 @@ class HostManagement extends FOGPage
                     'ip' => (string)$row['ip'],
                     // The host list's own formatter for this column.
                     'lastseen' => self::validDate($row['lastseen'])
-                        ? self::niceDate($row['lastseen'])->format('Y-m-d H:i:s')
+                        ? self::toDisplayStored($row['lastseen'])->format(
+                            self::displayFormat('datetime')
+                        )
                         : ''
                 ];
             }
@@ -7185,7 +7187,7 @@ class HostManagement extends FOGPage
                 // new, so it never predates the UTC boundary and needs none
                 // of dateOrNever()'s marker.
                 self::toDisplayStored($lastRate['recordedAt'])
-                    ->format('Y-m-d H:i')
+                    ->format(self::displayFormat('datetime-short'))
             );
         }
         // Info-card notes that mirror a General-tab control, so the card

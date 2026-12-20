@@ -73,7 +73,7 @@ function convertServiceLogTimestamps($output)
                 return $matches[0];
             }
             $stamp->setTimezone(FOGCore::displayTimeZone());
-            return '['.$stamp->format('m-d-y g:i:s a').']';
+            return '['.$stamp->format(FOGCore::displayFormat('datetime')).']';
         },
         $output
     );

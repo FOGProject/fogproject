@@ -3127,6 +3127,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, php-format
+msgid "Automatic, by language (%s)"
+msgstr ""
+
 msgid "Automatic:"
 msgstr ""
 
@@ -4007,6 +4011,9 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "接口"
+
+msgid "Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr ""
 
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
@@ -5225,6 +5232,9 @@ msgstr "数据库更新失败"
 
 msgid "Date"
 msgstr "日期"
+
+msgid "Date and time format"
+msgstr ""
 
 #, fuzzy
 msgid "Day of Month field is invalid"
@@ -18330,7 +18340,7 @@ msgstr ""
 msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE. The key display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
 
 #, php-format
@@ -19786,7 +19796,7 @@ msgstr ""
 msgid "The rule does not exist."
 msgstr "方法不存在"
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -21686,6 +21696,10 @@ msgstr "发生未知上传错误。返回代码："
 
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
+
+#, fuzzy
+msgid "Unknown date and time format"
+msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
 msgid "Unknown field"
@@ -23809,6 +23823,9 @@ msgid "multiple places to get your image"
 msgstr ""
 
 msgid "must be 0, 1 or 2"
+msgstr ""
+
+msgid "must be a known date and time format"
 msgstr ""
 
 msgid "must be a whole number from 0 to 100"

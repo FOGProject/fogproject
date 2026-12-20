@@ -1314,7 +1314,7 @@ class NetworkManagement extends FOGPage
                     $this->_netDnsActionLabel($active['action']),
                     $active['name'],
                     $this->_netStateLabel($active['state']),
-                    self::formatTime($active['requestedAt'], 'Y-m-d H:i:s')
+                    self::formatTime($active['requestedAt'], self::displayFormat('datetime'))
                 )
             ) . '</div>';
         }
@@ -1322,7 +1322,7 @@ class NetworkManagement extends FOGPage
         foreach ($manager->history() as $r) {
             $rows .= '<tr>'
                 . '<td>' . $e(
-                    self::formatTime($r['requestedAt'], 'Y-m-d H:i:s')
+                    self::formatTime($r['requestedAt'], self::displayFormat('datetime'))
                 ) . '</td>'
                 . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
                 . '</td>'
@@ -1332,7 +1332,7 @@ class NetworkManagement extends FOGPage
                 . '<td>' . $e($r['message']) . '</td>'
                 . '<td>' . (null === $r['doneAt']
                     ? '&mdash;'
-                    : $e(self::formatTime($r['doneAt'], 'Y-m-d H:i:s')))
+                    : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))))
                 . '</td></tr>';
         }
         $out .= $this->_box(
@@ -1582,7 +1582,7 @@ class NetworkManagement extends FOGPage
                     _('Last read: %s'),
                     '' === $seen
                         ? _('never')
-                        : self::formatTime($seen, 'Y-m-d H:i:s')
+                        : self::formatTime($seen, self::displayFormat('datetime'))
                 )
             )
             . '</p>'
@@ -3818,7 +3818,7 @@ class NetworkManagement extends FOGPage
                 $leaseCell .= '<br><small>' . $e(
                     sprintf(
                         _('Newest: %s'),
-                        self::formatTime($stats['newest'], 'Y-m-d H:i:s')
+                        self::formatTime($stats['newest'], self::displayFormat('datetime'))
                     )
                 ) . '</small>';
             }
@@ -5452,6 +5452,14 @@ class NetworkManagement extends FOGPage
                 'expires' => null === $lease['expires']
                     ? _('Never')
                     : self::formatTime($lease['expires'], 'Y-m-d H:i:s'),
+                // The viewer's date and time format (#3154); empty for
+                // "Never", which has nothing to format.
+                'expires__display' => null === $lease['expires']
+                    ? ''
+                    : self::formatTime(
+                        $lease['expires'],
+                        self::displayFormat('datetime')
+                    ),
                 'hostID' => $lease['hostID'],
                 'hostName' => $lease['hostName'],
                 // 'import' for a lease an external DHCP server pushed: the
@@ -6785,7 +6793,7 @@ class NetworkManagement extends FOGPage
                     _('Request %d is %s. It was made %s.'),
                     $active['id'],
                     $this->_netStateLabel($active['state']),
-                    self::formatTime($active['requestedAt'], 'Y-m-d H:i:s')
+                    self::formatTime($active['requestedAt'], self::displayFormat('datetime'))
                 )
             ) . '</div>';
         }
@@ -6793,7 +6801,7 @@ class NetworkManagement extends FOGPage
         foreach ($manager->history() as $r) {
             $rows .= '<tr>'
                 . '<td>' . $e(
-                    self::formatTime($r['requestedAt'], 'Y-m-d H:i:s')
+                    self::formatTime($r['requestedAt'], self::displayFormat('datetime'))
                 ) . '</td>'
                 . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
                 . '</td>'
@@ -6801,7 +6809,7 @@ class NetworkManagement extends FOGPage
                 . '<td>' . $e($r['message']) . '</td>'
                 . '<td>' . (null === $r['doneAt']
                     ? '&mdash;'
-                    : $e(self::formatTime($r['doneAt'], 'Y-m-d H:i:s')))
+                    : $e(self::formatTime($r['doneAt'], self::displayFormat('datetime'))))
                 . '</td></tr>';
         }
         $out .= $this->_box(

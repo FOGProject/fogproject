@@ -128,7 +128,7 @@ class Registration extends FOGBase
             $this->description = sprintf(
                 '%s %s',
                 _('Created by FOG Reg on'),
-                self::formatTime('now', 'F j, Y, g:i a')
+                self::formatTime('now', self::displayFormat('datetime-short'))
             );
             // The header goes in BEFORE the host is created, so the
             // create's own auditChange rows have something to attach to --
