@@ -51,6 +51,10 @@ msgstr " | To nie jest główny węzeł"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "%s nie jest prawidłowym adresem IP ani zakresem CIDR."
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1625,6 +1629,9 @@ msgstr "Wartość „Nieobecny” usuwa pakiet, jeśli jest zainstalowany."
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Błąd usuwania"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4025,6 +4032,9 @@ msgstr "Lista rozdzielonych przecinkami relacji do rozwinięcia albo all. Dostę
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr "Znaczniki funkcji protokołu rozdzielane przecinkami, ogłaszane przez GET /agent/v1/enroll: directory-join-target-v1 (tożsamość) i directory-task-operations-v1 (operacje na celu)."
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
 
 msgid "Command"
 msgstr "Polecenie"
@@ -8831,6 +8841,21 @@ msgstr "Utrzymuje jedną pozycję w menu rozruchowym iPXE dla tego profilu. Odzn
 
 msgid "Kept"
 msgstr "Zachowano"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "Jądro"
@@ -14935,6 +14960,10 @@ msgstr "Zaloguj się, aby rozpocząć sesję"
 msgid "Sign in with %s"
 msgstr "Zaloguj się przez %s"
 
+#, fuzzy
+msgid "Sign in with Kerberos"
+msgstr "Zaloguj się przez %s"
+
 msgid "Sign-in failed"
 msgstr "Logowanie nie powiodło się"
 
@@ -16563,6 +16592,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -18743,6 +18776,10 @@ msgstr "Przesłany plik przekracza upload_max_filesize"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Przesłano tylko część pliku"
+
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""

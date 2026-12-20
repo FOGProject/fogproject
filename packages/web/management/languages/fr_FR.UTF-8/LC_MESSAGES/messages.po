@@ -58,6 +58,10 @@ msgstr " | Ce n’est pas le nœud maître"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "%s n'est pas une adresse IP ou une plage CIDR valide."
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1617,6 +1621,9 @@ msgstr "Absent supprime le paquet s'il est installé."
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Échec de la suppression"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4036,6 +4043,9 @@ msgstr "Relations à inclure dans la réponse, séparées par des virgules, ou �
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr "Jetons de fonctionnalités de protocole séparés par des virgules annoncés par GET /agent/v1/enroll : directory-join-target-v1 (identité) et directory-task-operations-v1 (opérations cibles)."
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
 
 msgid "Command"
 msgstr "Commande"
@@ -8857,6 +8867,21 @@ msgstr ""
 
 msgid "Kept"
 msgstr "Gardé"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "Noyau"
@@ -15009,6 +15034,10 @@ msgstr "Connectez-vous pour démarrer votre session"
 msgid "Sign in with %s"
 msgstr "Connectez-vous avec %s"
 
+#, fuzzy
+msgid "Sign in with Kerberos"
+msgstr "Connectez-vous avec %s"
+
 msgid "Sign-in failed"
 msgstr "Échec de la connexion"
 
@@ -16643,6 +16672,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -18835,6 +18868,10 @@ msgstr "Le fichier téléversé dépasse la taille maximale autorisée (upload_m
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Le fichier n'a été téléversé que partiellement."
+
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "L'archive doit contenir exactement un répertoire de plugin."
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
