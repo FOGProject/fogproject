@@ -1535,7 +1535,9 @@ class Schema extends FOGController
                     : [];
                 $waiting = false;
                 foreach ($needs as $need) {
-                    if (isset($pending[$need])) {
+                    // A requires that is not a string is left for
+                    // namedFileProblems() to name, as in the frozen file.
+                    if (is_string($need) && isset($pending[$need])) {
                         $waiting = true;
                         break;
                     }

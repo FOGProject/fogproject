@@ -183,7 +183,9 @@ schemaOfCommit() {
         repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null
         repoGit "$gitpath" ls-tree --name-only "$1" packages/web/commons/schema-named/ 2>/dev/null \
             | while IFS= read -r stepfile; do
-                [[ $stepfile == *.php ]] && repoGit "$gitpath" show "$1:$stepfile" 2>/dev/null
+                if [[ $stepfile == *.php ]]; then
+                    repoGit "$gitpath" show "$1:$stepfile" 2>/dev/null
+                fi
             done
     } | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
     echo "${schema}${ids:+"+$ids"}"

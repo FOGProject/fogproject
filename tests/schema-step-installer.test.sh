@@ -140,6 +140,12 @@ mkdir -p "$webdirdest/commons"
 is "$(schemaNamedIds)" "" "named ids: no file, no IDs"
 printf "<?php\nreturn ['steps' => [\n    [\n        'id' => 'gh1-a',\n    ],\n    [\n        'id' => 'gh2-b',\n    ],\n]];\n" > "$webdirdest/commons/schema-named.php"
 is "$(schemaNamedIds)" "gh1-a"$'\n'"gh2-b" "named ids: read from schema-named.php"
+# The steps directory, one file per step (#3193), after the frozen file.
+mkdir -p "$webdirdest/commons/schema-named"
+printf "<?php\nreturn [\n    'id' => 'gh3-c',\n];\n" > "$webdirdest/commons/schema-named/gh3-c.php"
+printf "not a step\n" > "$webdirdest/commons/schema-named/README.md"
+is "$(schemaNamedIds)" "gh1-a"$'\n'"gh2-b"$'\n'"gh3-c" "named ids: the frozen file, then the steps directory"
+rm -rf "$webdirdest/commons/schema-named"
 
 # The probe and the checks, with a stub sql client.
 sqloptionsuser="--user=x"

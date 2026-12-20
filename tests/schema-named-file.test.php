@@ -145,6 +145,51 @@ $t->check('namedIds() is in file order and skips a bad ID', ['gh2-b', 'gh1-a'] =
 unlink($file);
 Schema::$namedFile = null;
 
+// The frozen file (#3193): every ID in commons/schema-named.php is one of
+// these, the IDs it held on dev-branch and working-1.9 when it was frozen. A
+// new step goes in commons/schema-named/<id>.php. Never add to this list.
+$frozenIds = [
+    'gh2651-hardware-models',
+    'gh2651-model-firmware-policy',
+    'gh283-capture-auto-repair-setting',
+    'gh2892-multicast-site-node',
+    'gh2892-site-boot-files',
+    'gh2914-pxemenu-winpe',
+    'gh2914-winpe-media',
+    'gh2959-host-site-scope',
+    'gh2960-scope-storage-group',
+    'gh2961-image-newest-copy',
+    'gh2961-image-newest-since',
+    'gh2974-node-identities',
+    'gh3028-capture-upload',
+    'gh3029-image-engine',
+    'gh3034-recyclebin-desc-recently-deleted',
+    'gh3040-recyclebin-desc-deleted-menu-items',
+    'gh3043-remote-replication-role',
+    'gh3043-serve-https-default',
+    'gh3044-server-identity',
+    'gh3049-host-replaced-time',
+    'gh3049-replace-host-menu',
+    'gh3052-keyreg-into-tools',
+    'gh3052-menu-submenus',
+    'gh3053-registration-pending-type',
+    'gh3053-registration-secure-boot',
+    'gh3089-peer-enrollment-approval',
+    'gh3104-winpe-submenu',
+    'gh3154-time-format',
+    'gh3168-drop-node-secret',
+    'gh3169-hash-api-tokens',
+    'gh3178-model-bundle-grants',
+];
+$frozenText = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema-named.php');
+preg_match_all("/^[ \\t]*'id' => '([^']+)'/m", $frozenText, $frozenFound);
+$added = array_values(array_diff($frozenFound[1], $frozenIds));
+$t->check(
+    'schema-named.php is frozen: a new step is commons/schema-named/<id>.php'
+    . ($added ? ' (added to the file: ' . implode(', ', $added) . ')' : ''),
+    [] === $added
+);
+
 // The steps directory (#3193): commons/schema-named/<id>.php beside the
 // frozen file. Each case gets its own directory (mktemp), so parallel tests
 // never share one.
