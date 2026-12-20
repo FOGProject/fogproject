@@ -17629,6 +17629,9 @@ msgstr "Imprimante existe déjà"
 msgid "The item is not a live row of this host."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
+msgid "The item was saved, but part of the save failed"
+msgstr ""
+
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 

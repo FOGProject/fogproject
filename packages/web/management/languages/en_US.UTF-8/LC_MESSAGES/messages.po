@@ -19039,6 +19039,9 @@ msgstr "Printer already exists"
 msgid "The item is not a live row of this host."
 msgstr "No Active Task found for Host"
 
+msgid "The item was saved, but part of the save failed"
+msgstr ""
+
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
