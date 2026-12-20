@@ -3073,7 +3073,7 @@ class OpenAPI extends FOGBase
                     'default' => 'partclone',
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
-                        . 'created and cannot change afterwards: a PUT that '
+                        . 'created and cannot change later: a PUT that '
                         . 'names a different engine is refused with a 400. '
                         . 'Any other value is refused with a 400. An image '
                         . 'created without it uses partclone. The server '
