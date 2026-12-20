@@ -25,6 +25,20 @@
         el.html(href && value > 0 ? '<a href="' + $.escapeHtml(href) + '">' + text + '</a>' : text);
     }
 
+    // A tile whose count opens the list of hosts it counts. Not setTile():
+    // that rewrites the cell with .html() on every poll and would destroy
+    // the button. The text is grouped as setTile() writes it; a dash stays
+    // plain text.
+    function listTile(key, value, url) {
+        $.overviewListCount('#host-overview-tile-' + key, typeof value === 'number' ? value : 0, {
+            url: '../management/index.php?node=host&sub=' + url,
+            href: function(row) {
+                return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+            },
+            text: typeof value === 'number' ? value.toLocaleString('en-US') : String(value)
+        });
+    }
+
     function renderOffline(data, t) {
         var body = $('#host-overview-offline tbody'),
             more = $('#host-overview-offline-more'),
@@ -60,12 +74,12 @@
         var t = i18n();
         data = data || {};
         setTile('hosts', data.hosts || 0);
-        setTile('online', data.pingActive ? data.online : '—');
-        setTile('offline', data.pingActive ? data.offline : '—');
+        listTile('online', data.pingActive ? data.online : '—', 'getOverviewPingHosts&state=online');
+        listTile('offline', data.pingActive ? data.offline : '—', 'getOverviewPingHosts&state=offline');
         setTile('disk', data.diskIssues || 0);
         setTile('pending', data.pending || 0);
         setTile('tasks', data.tasks || 0);
-        setTile('agents', (data.agents && data.agents.total) || 0);
+        listTile('agents', (data.agents && data.agents.total) || 0, 'getOverviewAgentHosts');
         $('#host-overview-ping-off').toggleClass('d-none', !!data.pingActive);
         renderOffline(data, t);
         $.fogAgentHeadline(

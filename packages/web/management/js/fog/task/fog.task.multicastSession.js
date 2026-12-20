@@ -171,6 +171,11 @@
             if (key === 'linkSpeed' && type !== 'display') {
               return row.linkSpeedMbps || 0;
             }
+            // The discovery date shows in the viewer's date and time format;
+            // sorting keeps the machine string (#3154).
+            if (type === 'display' && row[key + '__display']) {
+              return $.escapeHtml(row[key + '__display']);
+            }
             return type === 'display' ? $.escapeHtml(data) : data;
           },
           targets: target
@@ -428,7 +433,7 @@
     e.preventDefault();
     var row = table.row($(this).closest('tr')).data() || {};
     $('#multicast-session-fail-host').text(row.hostname || '');
-    $('#multicast-session-fail-time').text(row.failTime || '');
+    $('#multicast-session-fail-time').text(row.failTime__display || row.failTime || '');
     failText.text(row.failText || i18n.failNone);
     failModal.modal('show');
   });

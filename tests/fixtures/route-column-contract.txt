@@ -592,9 +592,10 @@ scheduledtask	24	stImageID	imageLink	f:classname	image
 scheduledtask	25	stCancelSnapins	cancelSnapins	-	-
 scheduledtask	26	stGroupHostID	hostLink	f	group+host
 scheduledtask	27	stType	type	f	-
-scheduledtask	28	stID	starttime	f	-
-scheduledtask	29	stTaskTypeID	taskTypeName	f	tasktype
-scheduledtask	30	stActive	isActive	f	-
+scheduledtask	28	stID	starttime	f:startTime	-
+scheduledtask	29	-	starttime__display	f:startTime	-
+scheduledtask	30	stTaskTypeID	taskTypeName	f	tasktype
+scheduledtask	31	stActive	isActive	f	-
 setting	0	settingID	id	-	-
 setting	1	settingID	DT_RowId	f	-
 setting	2	settingKey	name	-	-

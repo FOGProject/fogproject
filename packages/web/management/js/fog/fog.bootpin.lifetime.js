@@ -114,12 +114,28 @@
     }
 
     /**
-     * A Date as local "YYYY-MM-DD HH:MM".
+     * A Date as local date and short time, in the viewer's date and time
+     * format. This is display text in a preview sentence, never an input, so
+     * it follows the page shell's date format and hour cycle (#3154).
      */
     function formatLocal(d) {
-        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-'
-            + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':'
-            + pad(d.getMinutes());
+        // No document under the node test that loads this file: the plain
+        // 24-hour ISO form is the fallback.
+        var root = 'undefined' !== typeof document ? document.documentElement : null,
+            dateFormat = (root && root.getAttribute('data-fog-date-format')) || 'YYYY-MM-DD',
+            twelve = !!root && 'h12' === root.getAttribute('data-fog-hour-cycle'),
+            hours = d.getHours(),
+            time;
+        if (twelve) {
+            time = (hours % 12 || 12) + ':' + pad(d.getMinutes())
+                + (hours < 12 ? ' AM' : ' PM');
+        } else {
+            time = pad(hours) + ':' + pad(d.getMinutes());
+        }
+        return dateFormat
+            .replace('YYYY', d.getFullYear())
+            .replace('MM', pad(d.getMonth() + 1))
+            .replace('DD', pad(d.getDate())) + ' ' + time;
     }
 
     /**

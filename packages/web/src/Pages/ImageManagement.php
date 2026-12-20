@@ -3552,6 +3552,9 @@ class ImageManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Hosts Assigned count opens.
+        echo self::overviewListModal(['host']);
     }
     /**
      * One image's summary, as an HTML fragment for the Overview page.
@@ -3756,6 +3759,65 @@ class ImageManagement extends FOGPage
         )->fetch()->get('n');
     }
     /**
+     * The hosts the Hosts Assigned tile counts, as JSON.
+     *
+     * The get prefix maps to image.view. The names are host names, so the
+     * user also needs host.view, the permission of the host list.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAssignedHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The hosts overviewAssigned() counts, by name: every host with this
+     * image assigned, pending ones included. No LIMIT.
+     *
+     * @param int         $imageID The image. A non-positive id has no hosts.
+     * @param string|null $where   The host scope fragment, or null for none.
+     *
+     * @return array[] id, name
+     */
+    public static function overviewAssignedHosts($imageID, $where = null)
+    {
+        if ((int)$imageID < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `hostID` AS `id`, `hostName` AS `name` FROM `hosts` '
+            . 'WHERE `hosts`.`hostImage` = :image'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hostName` ASC',
+            [],
+            [':image' => (int)$imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        return $out;
+    }
+    /**
      * The image's storage groups and their nodes.
      *
      * Named columns only: `nfsGroupMembers` carries the node's credentials
@@ -3853,7 +3915,7 @@ class ImageManagement extends FOGPage
         foreach ($last as $kind => $when) {
             $last[$kind] = null === $when
                 ? ''
-                : self::formatTime($when, 'Y-m-d H:i');
+                : self::formatTime($when, self::displayFormat('datetime-short'));
         }
         return ['kinds' => $kinds, 'last' => $last];
     }

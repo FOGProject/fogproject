@@ -312,7 +312,7 @@ $t->check(
 );
 $t->check(
     'the list for that role holds no value',
-    array_keys($data[0] ?? []) === ['name', 'variable', 'user', 'date']
+    array_keys($data[0] ?? []) === ['name', 'variable', 'user', 'date', 'date__display']
     && 1 !== preg_match('/[0-9a-f]{32}\|[0-9a-f]{32}/', $run['body'])
 );
 // One permission for one sub.

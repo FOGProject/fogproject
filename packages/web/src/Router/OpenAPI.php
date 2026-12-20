@@ -7499,7 +7499,10 @@ class OpenAPI extends FOGBase
                         . 'FOG offers (for example fr or pl) and answers 400 '
                         . 'for any other; storing it also switches the '
                         . 'calling session to that language, and clearing '
-                        . 'it switches back to FOG_DEFAULT_LOCALE.'),
+                        . 'it switches back to FOG_DEFAULT_LOCALE. The key '
+                        . 'display.timeformat takes auto or a preset key '
+                        . '(iso, iso12, dmy, dmy-dot, mdy12) and answers 400 '
+                        . 'for any other.'),
                     $json(
                         [
                             'type' => 'object',
@@ -7536,7 +7539,9 @@ class OpenAPI extends FOGBase
                         . 'empty value clears the preference, a request '
                         . 'with no value at all answers 400, and '
                         . 'display.language takes only a language code FOG '
-                        . 'offers.'),
+                        . 'offers, and display.timeformat takes auto or a '
+                        . 'preset key (iso, iso12, dmy, dmy-dot, mdy12) and '
+                        . 'answers 400 for any other.'),
                     $json(
                         [
                             'type' => 'object',

@@ -486,7 +486,7 @@ class ImageIntegrity extends FOGBase
                 (string)$row['failures']
             );
         }
-        return [
+        $shaped = [
             'nodeID' => (int)$row['nid'],
             'node' => (string)$row['nname'],
             'groupID' => (int)$row['gid'],
@@ -513,6 +513,21 @@ class ImageIntegrity extends FOGBase
             'failures' => $failures,
             'message' => $hasRow ? (string)$row['message'] : ''
         ];
+        // The viewer's date and time format (#3154), for the page and the
+        // report. The values above stay 'Y-m-d H:i:s'; REST carries only
+        // those, as the OpenAPI document says.
+        if (!\FOG\Router\Route::$apiRequest) {
+            $shaped['lastAttempt__display'] = $hasRow
+                ? self::_timeDisplay($row['attempt'])
+                : '';
+            $shaped['lastSuccess__display'] = $hasRow
+                ? self::_timeDisplay($row['success'])
+                : '';
+            $shaped['readAt__display'] = $hasRow
+                ? self::_timeDisplay($row['readat'])
+                : '';
+        }
+        return $shaped;
     }
     /**
      * The text stored in ivFailures: the true count, and the first
@@ -572,6 +587,21 @@ class ImageIntegrity extends FOGBase
             return '';
         }
         return self::formatTime($value, 'Y-m-d H:i:s');
+    }
+    /**
+     * _time() in the viewer's date and time format, for the page and the
+     * report. REST never carries it (see rows()).
+     *
+     * @param mixed $value A DATETIME column value.
+     *
+     * @return string
+     */
+    private static function _timeDisplay($value)
+    {
+        if (null === $value || !self::validDate((string)$value)) {
+            return '';
+        }
+        return self::formatTime($value, self::displayFormat('datetime'));
     }
     /**
      * Does an image have a capture queued or running?

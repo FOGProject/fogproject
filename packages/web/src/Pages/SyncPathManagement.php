@@ -1213,6 +1213,9 @@ class SyncPathManagement extends FOGPage
             $this->_remoteOverviewPane();
             echo '</div>';
         }
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Nodes in Sync and Problems counts open.
+        echo self::overviewListModal(['storagenode']);
     }
 
     /**
@@ -1867,7 +1870,7 @@ class SyncPathManagement extends FOGPage
             return '';
         }
 
-        return (string)self::formatTime($date, 'Y-m-d H:i:s');
+        return (string)self::formatTime($date, self::displayFormat('datetime'));
     }
 
     /**

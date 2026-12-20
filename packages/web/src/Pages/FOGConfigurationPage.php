@@ -2719,6 +2719,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,
             'FOG_PLUGINSYS_ENABLED' => true,
+            'FOG_TIME_FORMAT' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSPAGEREFRESH',
@@ -3040,6 +3041,26 @@ class FOGConfigurationPage extends FOGPage
                     _('Warn') => 'warn',
                     _('Require Verified') => 'require'
                 ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
+            case 'FOG_TIME_FORMAT':
+                // The install default for every user's date and time format
+                // (#3154). Each label is a live example; 'auto' shows what
+                // it resolves to for the person looking at this page.
+                $vals = [
+                    sprintf(
+                        _('Automatic, by language (%s)'),
+                        self::timeFormatExample(self::TIME_FORMAT_AUTO)
+                    ) => self::TIME_FORMAT_AUTO
+                ];
+                foreach (array_keys(self::TIME_FORMATS) as $tfKey) {
+                    $vals[self::timeFormatExample($tfKey)] = $tfKey;
+                }
                 $input = self::_selectInput(
                     $row['settingID'],
                     $row['settingKey'],
@@ -3687,6 +3708,16 @@ class FOGConfigurationPage extends FOGPage
                         if (!in_array($set ?? '', \FOG\Agent\Update::MODES, true)) {
                             throw new \Exception(
                                 $name . ' ' . _('must be off, pinned or latest')
+                            );
+                        }
+                        break;
+                    case 'FOG_TIME_FORMAT':
+                        // $set is unset when the key came as a file upload.
+                        if (self::TIME_FORMAT_AUTO !== ($set ?? '')
+                            && !isset(self::TIME_FORMATS[$set ?? ''])
+                        ) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be a known date and time format')
                             );
                         }
                         break;
@@ -4458,7 +4489,7 @@ class FOGConfigurationPage extends FOGPage
                 (string)self::$FOGUser->get('name'),
                 // Display zone, named, for the person reading the email.
                 // Nothing stores this value.
-                self::formatTime('now', 'Y-m-d H:i:s T')
+                self::formatTime('now', self::displayFormat('datetime'))
             ),
             $from
         );

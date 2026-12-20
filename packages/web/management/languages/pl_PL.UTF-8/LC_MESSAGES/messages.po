@@ -2271,6 +2271,10 @@ msgstr "Pozwala edytować i tworzyć typy zadań istniejące w FOG."
 msgid "Already created"
 msgstr "Już utworzono"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "Czas już istnieje"
+
 msgid "Already impersonating; end the current session first."
 msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bieżącą sesję."
 
@@ -3008,6 +3012,10 @@ msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Automatyczna rejestracja (tryb instalacji / niestandardowy)"
+
+#, fuzzy, php-format
+msgid "Automatic, by language (%s)"
+msgstr "automatycznie"
 
 #, fuzzy
 msgid "Automatic:"
@@ -3834,6 +3842,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Wybierz użytkownika"
+
+#, fuzzy
+msgid "Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr "Wybierz strefę czasową, w której chcesz wyświetlać daty i godziny. Zmiana dotyczy wyłącznie Twojego widoku — nie zmienia zapisanych danych ani ustawień innych użytkowników."
 
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
@@ -4992,6 +5004,9 @@ msgstr "Wymagana aktualizacja bazy danych."
 
 msgid "Date"
 msgstr "Data"
+
+msgid "Date and time format"
+msgstr ""
 
 msgid "Day of Month field is invalid"
 msgstr "Nieprawidłowa wartość pola dzień miesiąca"
@@ -6416,6 +6431,10 @@ msgstr "Niepowodzenie"
 
 msgid "Failed"
 msgstr "Niepowodzenie"
+
+#, fuzzy
+msgid "Failed rows"
+msgstr "Nie udało się"
 
 msgid "Failed to"
 msgstr "Nie udało się"
@@ -8510,6 +8529,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 msgid "In"
@@ -17125,7 +17148,8 @@ msgstr "Treść żądania nie jest prawidłowym dokumentem JSON, wartość minut
 msgid "The body is over %d MiB, or there are more than %s leases. Nothing is stored."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
+#, fuzzy
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE. The key display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr "Treść żądania ma postać {\"value\": \"...\"}; akceptowane jest także pole formularza o tej nazwie. PUSTA wartość usuwa preferencję, zamiast zapisywać pusty wpis. Reset nie pozostawia więc wiersza oznaczającego „brak preferencji”. Wartości mają limit 64 KB i są odrzucane, a nie obcinane — przy ponownym odczycie nie można odróżnić obciętego zapisu od uszkodzonych danych. Klucz display.language przyjmuje kod języka obsługiwanego przez FOG (np. fr lub pl), a dla innych kodów zwracany jest status 400. Zapisanie tej preferencji przełącza również bieżącą sesję na wybrany język, a jej usunięcie przywraca język FOG_DEFAULT_LOCALE."
 
 #, php-format
@@ -17860,6 +17884,9 @@ msgstr "Rola o tej nazwie już istnieje!"
 
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
+
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
+msgstr ""
 
 msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
@@ -18611,6 +18638,10 @@ msgstr "Zaimportowano główny certyfikat CA, ale nie udało się zaktualizować
 msgid "The router address is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "Nie udało się zapisać zatwierdzenia."
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "Wiersz zostaje usunięty, więc token nie będzie już pasować. Operacja zapisana w audycie jako agent.token."
 
@@ -18628,7 +18659,8 @@ msgstr "Wiersz, którego dotyczy raport; przy wyniku ponownego dołączenia do d
 msgid "The rule does not exist."
 msgstr "Obraz nie istnieje."
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
+#, fuzzy
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr "Te same zasady co dla POST: treść żądania ma postać {\"value\": \"...\"}, pusta wartość usuwa preferencję, żądanie bez wartości zwraca status 400, a klucz display.language przyjmuje wyłącznie kod języka obsługiwanego przez FOG."
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -20517,6 +20549,10 @@ msgstr "Nieznana akcja dotycząca adresu"
 
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr "Nieznana możliwość lub status albo element bez raportów dla danej możliwości. Dla wyniku ponownego dołączenia do domeny (element zawiera attempt_id) oznacza również stan inny niż awaiting_reboot, verified, failed lub unknown."
+
+#, fuzzy
+msgid "Unknown date and time format"
+msgstr "Nieznany dostawca tożsamości"
 
 #, fuzzy
 msgid "Unknown field"
@@ -22493,6 +22529,9 @@ msgstr "wiele miejsc pobierania obrazu"
 msgid "must be 0, 1 or 2"
 msgstr "musi wynosić 0, 1 lub 2"
 
+msgid "must be a known date and time format"
+msgstr ""
+
 msgid "must be a whole number from 0 to 100"
 msgstr "musi być liczbą całkowitą od 0 do 100"
 
@@ -23546,9 +23585,6 @@ msgstr[2] "Problem"
 
 #~ msgid "This setting limits the bandwidth for replication between nodes"
 #~ msgstr "To ustawienie ogranicza przepustowość replikacji między węzłami"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Czas już istnieje"
 
 #~ msgid "Too many MACs"
 #~ msgstr "Za dużo adresów MAC"

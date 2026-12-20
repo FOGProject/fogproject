@@ -64,7 +64,15 @@
 
     function renderSnapinOverview(d) {
         var i18n = $('#snapin-overview-card').data('i18n') || {};
-        $.fogOverview.setTile('snapin-overview-tile-hosts', d.hosts);
+        // The count opens the list of those hosts (needs host.view).
+        $.overviewListCount('#snapin-overview-tile-hosts', d.hosts, {
+            url: '../management/index.php?node=snapin&sub=getOverviewHosts&id='
+                + encodeURIComponent($('#snapin-overview-card').data('snapin-id')),
+            href: function(row) {
+                return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+            },
+            perm: 'host'
+        });
         // The look-back is a year, so say so: a dash would read as "never".
         $.fogOverview.setTile(
             'snapin-overview-tile-last',
