@@ -162,8 +162,8 @@ class HardwareModel extends FOGController
         $q->closeCursor();
     }
     /**
-     * Removes the model. Its rules go with it, and the hosts that held it
-     * return to automatic once the delete has landed.
+     * Removes the model. Its rules and bundle grants go with it, and the
+     * hosts that held it return to automatic once the delete has landed.
      *
      * @param string $key the key to match on
      *
@@ -171,6 +171,9 @@ class HardwareModel extends FOGController
      */
     public function destroy($key = 'id')
     {
+        HardwareModelBundleAssociation::assertModelsDeletable(
+            [(int)$this->get('id')]
+        );
         $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
         $result = parent::destroy($key);
         // FOGController::destroy() answers false for a delete that failed.
@@ -181,10 +184,10 @@ class HardwareModel extends FOGController
         return $result;
     }
     /**
-     * Removes the rules whose model is gone.
+     * Removes the rules and bundle grants whose model is gone.
      *
-     * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
-     * in the same statement as the model. The reconciler logs and goes on
+     * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
+     * a model's rules and bundle grants in the same statement as the model. The reconciler logs and goes on
      * when it cannot add a key, so a server can lack it; there this sweep
      * removes them once the model delete has landed. With the key it finds
      * nothing.
@@ -196,6 +199,12 @@ class HardwareModel extends FOGController
         self::$DB->link()->exec(
             'DELETE `r` FROM `hardwareModelRules` `r` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
+            . 'WHERE `m`.`hwmID` IS NULL'
+        );
+        // The bundle grants of a deleted model (#3178), likewise.
+        self::$DB->link()->exec(
+            'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
             . 'WHERE `m`.`hwmID` IS NULL'
         );
     }

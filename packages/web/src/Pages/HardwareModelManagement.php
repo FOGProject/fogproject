@@ -19,9 +19,11 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareManufacturerAlias;
 use FOG\Items\HardwareModel;
+use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
@@ -232,6 +234,15 @@ class HardwareModelManagement extends FOGPage
         if ($e instanceof DuplicateKey) {
             $code = HTTPResponseCodes::HTTP_CONFLICT;
             $text = $e->sentence();
+        } elseif (in_array(
+            (int)$e->getCode(),
+            [HTTPResponseCodes::HTTP_FORBIDDEN, HTTPResponseCodes::HTTP_BAD_REQUEST],
+            true
+        )) {
+            // A refusal of who asked (assertChangeable(), a permission) or
+            // of an id that is not a whole number (assertWholeIds()).
+            $code = (int)$e->getCode();
+            $text = $e->getMessage();
         } elseif ($e instanceof \InvalidArgumentException) {
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {
@@ -405,6 +416,8 @@ class HardwareModelManagement extends FOGPage
             'by-person' => _('A person'),
             'remove' => _('Remove'),
             'confirm-remove-rule' => _('Remove this rule? Hosts keep their model until the rules run again.'),
+            'confirm-remove-bundle' => _('Remove this bundle grant? Hosts of this model lose the bundle.'),
+            'any-os' => _('Any'),
             'confirm-remove-alias' => _('Remove this alias?'),
             'confirm-remove-maker' => _('Delete this manufacturer and its aliases?'),
             'confirm-apply' => _('Run the rules now over every host that is set to Automatic?'),
@@ -850,6 +863,253 @@ class HardwareModelManagement extends FOGPage
         $this->_sendList($data);
     }
     /**
+     * Displays the Bundles tab: the bundles the model grants, and the form
+     * that grants one (#3178).
+     *
+     * Every host of the model gets a granted bundle. An Image OS narrows a
+     * grant to the hosts whose image has that OS. The form and the Remove
+     * buttons show only to a caller who may change a grant
+     * (HardwareModelBundleAssociation::canChange()).
+     *
+     * @return void
+     */
+    public function hardwaremodelBundles()
+    {
+        $canChange = HardwareModelBundleAssociation::canChange();
+        echo '<div id="hardwaremodel-bundles" data-model="'
+            . (int)$this->obj->get('id') . '" data-can-change="'
+            . ($canChange ? '1' : '0') . '"'
+            . self::_scriptTexts() . '>';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Bundles') . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'Every host of this model gets the bundles listed here. '
+                    . 'An Image OS limits a grant to the hosts whose image '
+                    . 'has that OS. A host with no image gets only the '
+                    . 'grants for any OS. A bundle that the host or its '
+                    . 'groups already grant keeps its place.'
+                )
+            )
+            . '</p>';
+        echo '<table id="hardwaremodel-bundles-table" class="display table '
+            . 'table-bordered table-striped"><thead><tr>';
+        foreach ([_('Bundle'), _('Image OS'), ''] as $title) {
+            echo '<th>' . \Initiator::e($title) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        if ($canChange) {
+            $bundles = [
+                '' => '- ' . _('Please select an option') . ' -'
+            ];
+            foreach (
+                self::_rows(
+                    'SELECT `bID`, `bName` FROM `bundles` ORDER BY `bName`'
+                ) as $row
+            ) {
+                $bundles[(int)$row['bID']] = (string)$row['bName'];
+            }
+            $systems = ['' => _('Any')];
+            foreach (
+                self::_rows(
+                    'SELECT `osID`, `osName` FROM `os` ORDER BY `osName`'
+                ) as $row
+            ) {
+                $systems[(int)$row['osID']] = (string)$row['osName'];
+            }
+            $labelClass = 'col-sm-3 col-form-label';
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . _('Grant a bundle') . '</h4></div>';
+            echo '<div class="card-body" id="hardwaremodel-bundle-form">';
+            echo self::formFields(
+                [
+                    self::makeLabel(
+                        $labelClass,
+                        'hwm-bundle-bundle',
+                        _('Bundle')
+                    ) => self::_select('hwm-bundle-bundle', $bundles),
+                    self::makeLabel(
+                        $labelClass,
+                        'hwm-bundle-os',
+                        _('Image OS')
+                    ) => self::_select('hwm-bundle-os', $systems)
+                ]
+            );
+            echo '</div>';
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'hardwaremodel-bundle-add',
+                _('Grant bundle'),
+                'btn btn-primary float-end'
+            );
+            echo '</div>';
+            echo '</div>';
+        }
+        echo '</div>';
+    }
+    /**
+     * Serves the bundles the model grants as one JSON list.
+     *
+     * @return void
+     */
+    public function getBundleList()
+    {
+        $data = [];
+        foreach (
+            self::_rows(
+                'SELECT `hmbaID`, `hmbaBundleID`, `bName`, `hmbaOSID`, '
+                . '`osName` FROM `hardwareModelBundleAssoc` '
+                . 'INNER JOIN `bundles` ON `bID` = `hmbaBundleID` '
+                . 'LEFT JOIN `os` ON `osID` = `hmbaOSID` '
+                . 'WHERE `hmbaModelID` = ? ORDER BY `hmbaID`',
+                [(int)$this->obj->get('id')]
+            ) as $row
+        ) {
+            $data[] = [
+                'id' => (int)$row['hmbaID'],
+                'bundleID' => (int)$row['hmbaBundleID'],
+                'bundle' => (string)$row['bName'],
+                'osID' => null === $row['hmbaOSID']
+                    ? null
+                    : (int)$row['hmbaOSID'],
+                'os' => (string)($row['osName'] ?? '')
+            ];
+        }
+        $this->_sendList($data);
+    }
+    /**
+     * Dispatch anchor for sub=addbundle. A GET never does the work.
+     *
+     * @return void
+     */
+    public function addbundle()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Grants a bundle to a model.
+     *
+     * The caller must be allowed to change a grant
+     * (HardwareModelBundleAssociation::assertChangeable()). The model, the
+     * bundle and a named OS must exist (404). An id that is not a whole
+     * number is a 400. An empty or zero OS is Any. A model and bundle that
+     * are already granted give a 409.
+     *
+     * @return void
+     */
+    public function addbundlePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelBundleAssociation::assertChangeable();
+            $raw = [
+                'modelID' => filter_input(INPUT_POST, 'modelID'),
+                'bundleID' => filter_input(INPUT_POST, 'bundleID'),
+                'osID' => filter_input(INPUT_POST, 'osID')
+            ];
+            HardwareModelBundleAssociation::assertWholeIds(array_values($raw));
+            $model = new HardwareModel((int)$raw['modelID']);
+            if (!$model->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The hardware model does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $bundle = new Bundle((int)$raw['bundleID']);
+            if (!$bundle->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The bundle does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $osID = (int)$raw['osID'];
+            if ($osID > 0
+                && count(
+                    self::_rows(
+                        'SELECT `osID` FROM `os` WHERE `osID` = ?',
+                        [$osID]
+                    )
+                ) < 1
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The image OS does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $grant = (new HardwareModelBundleAssociation())
+                ->plainInsert()
+                ->set('modelID', (int)$model->get('id'))
+                ->set('bundleID', (int)$bundle->get('id'))
+                ->set('osID', $osID > 0 ? $osID : null);
+            try {
+                $saved = $grant->save();
+            } catch (DuplicateKey $e) {
+                // The unique key is the model and bundle, whatever the OS.
+                // Say that in words: DuplicateKey::sentence() names columns.
+                throw new \InvalidArgumentException(
+                    _('This bundle is already granted to this model. To change its image OS, remove the grant and add it again.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
+                throw new \Exception(_('Grant bundle failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->_sendFail($e, _('Hardware Model Bundle Grant Fail'));
+        }
+        $this->_sendDone(
+            _('Bundle granted!'),
+            _('Hardware Model Bundle Grant Success'),
+            [],
+            HTTPResponseCodes::HTTP_CREATED
+        );
+    }
+    /**
+     * Dispatch anchor for sub=deletebundle. A GET never does the work.
+     *
+     * @return void
+     */
+    public function deletebundle()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Removes one bundle grant. The caller must be allowed to change a grant.
+     *
+     * @return void
+     */
+    public function deletebundlePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelBundleAssociation::assertChangeable();
+            $raw = filter_input(INPUT_POST, 'grantID');
+            HardwareModelBundleAssociation::assertWholeIds([$raw]);
+            $grant = new HardwareModelBundleAssociation((int)$raw);
+            if (!$grant->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The bundle grant does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            if (false === $grant->destroy()) {
+                throw new \Exception(_('Remove bundle grant failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->_sendFail($e, _('Hardware Model Bundle Grant Delete Fail'));
+        }
+        $this->_sendDone(
+            _('Bundle grant removed!'),
+            _('Hardware Model Bundle Grant Delete Success')
+        );
+    }
+    /**
      * Displays the Hosts tab: the hosts that hold the model.
      *
      * @return void
@@ -926,6 +1186,16 @@ class HardwareModelManagement extends FOGPage
                 }
             ]
         ];
+        // The Bundles tab (#3178) lists bundles, so it needs bundle.view.
+        if (Authorization::can('bundle.view')) {
+            $tabData[] = [
+                'name' => _('Bundles'),
+                'id' => 'hardwaremodel-bundles-tab',
+                'generator' => function () {
+                    $this->hardwaremodelBundles();
+                }
+            ];
+        }
         // The Hosts tab lists hosts, so it also needs host.view.
         if (self::canSeeHosts()) {
             $tabData[] = [

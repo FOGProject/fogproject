@@ -103,6 +103,11 @@ hardwaremodel	4	hwmDescription	description	-	-
 hardwaremodel	5	hwmCreatedTime	createdTime	f	-
 hardwaremodel	6	hwmCreatedBy	createdBy	-	-
 hardwaremodel	7	hwmFirmwarePolicy	firmwarePolicy	-	-
+hardwaremodelbundleassociation	0	hmbaID	id	-	-
+hardwaremodelbundleassociation	1	hmbaID	DT_RowId	f	-
+hardwaremodelbundleassociation	2	hmbaModelID	modelID	-	-
+hardwaremodelbundleassociation	3	hmbaBundleID	bundleID	-	-
+hardwaremodelbundleassociation	4	hmbaOSID	osID	-	-
 hardwaremodelrule	0	hwrID	id	-	-
 hardwaremodelrule	1	hwrID	DT_RowId	f	-
 hardwaremodelrule	2	hwrModelID	modelID	-	-
