@@ -1865,15 +1865,28 @@ class Group extends FOGController
                 $Image = new Image($chosenImageID);
             } else {
                 $find = ['id' => $hostids];
-                $lowestImageID = self::minId(
-                    Route::getIds('host', $find, 'imageID')
-                );
+                $hostImageIDs = (array)Route::getIds('host', $find, 'imageID');
+                $lowestImageID = self::minId($hostImageIDs);
                 $Image = new Image($lowestImageID);
             }
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
             }
             ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+            // With no image picked, every task row gets its own host's image
+            // and insertBatch() skips Task::save(), so the lowest image above
+            // is not the only one the rows carry. Judge each distinct image
+            // now, before anything is canceled or written.
+            if ($chosenImageID <= 0) {
+                foreach (array_unique(array_map('intval', $hostImageIDs)) as $hostImageID) {
+                    if ($hostImageID > 0 && $hostImageID !== (int)$lowestImageID) {
+                        ImagingEngine::assertAllowed(
+                            new Image($hostImageID),
+                            (bool)$TaskType->isMulticast
+                        );
+                    }
+                }
+            }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }

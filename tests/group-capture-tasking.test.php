@@ -306,6 +306,34 @@ $GLOBALS['otherCapture'] = [];
 list($rows, $error) = taskSelection([1], $capture);
 check('control: the same capture with no other capture is created', '' === $error && 1 === count($rows), $fails, $checks);
 
+// A group whose hosts hold different images, no image picked: each task row
+// carries its own host's image, and insertBatch() skips Task::save(), so the
+// engine rule has to judge every distinct image, not the lowest one alone.
+$partcloneHost2 = $fixture['hosts'][1];
+$wimImage = $fixture['images'][0];
+$wimImage['imageID'] = 8;
+$wimImage['imageName'] = 'wimimg';
+$wimImage['imagePath'] = 'wimimg';
+$wimImage['imageEngine'] = 'wim';
+$fixture['images'][] = $wimImage;
+$fixture['imageGroupAssoc'][] = ['igaID' => 2, 'igaImageID' => 8,
+    'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null];
+$fixture['hosts'][1]['hostImage'] = 8;
+list($rows, $error) = taskSelection([1, 2], $deploy);
+check(
+    'a group of a partclone-image host and a wim-image host is refused (got: ' . $error . ')',
+    false !== strpos($error, 'WIM imaging through WinPE is not available yet.'),
+    $fails,
+    $checks
+);
+check('the mixed-image group writes no task row (got ' . count($rows) . ')', 0 === count($rows), $fails, $checks);
+check('the mixed-image group writes nothing to any table', [] === insertedTables(), $fails, $checks);
+$fixture['hosts'][1] = $partcloneHost2;
+list($rows, $error) = taskSelection([1, 2], $deploy);
+check('control: the same group with both hosts on partclone is tasked (got: ' . $error . ')', '' === $error && 2 === count($rows), $fails, $checks);
+array_pop($fixture['images']);
+array_pop($fixture['imageGroupAssoc']);
+
 $fixture['images'][0]['imageEngine'] = 'wim';
 $multicast = taskTypeObject(8);
 foreach ([$capture, $deploy, $multicast] as $type) {
