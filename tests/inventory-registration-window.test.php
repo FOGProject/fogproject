@@ -125,7 +125,7 @@ if ('cli' !== PHP_SAPI) {
         $client = new class([]) extends NodeReportClient {
             public $forwarded = [];
 
-            public function send(array $ops, array $ok = []): ?array
+            public function send(array $ops, array $ok = []): array
             {
                 array_push($this->forwarded, ...$ops);
                 return array_fill(0, count($ops), ['ok' => true]);
@@ -221,7 +221,7 @@ function irwRun(array $case, array $post)
     $pipes = [];
     $proc = proc_open(
         [$bin, '-q'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
         $env
