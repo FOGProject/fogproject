@@ -1964,5 +1964,17 @@ return [
                 ];
             },
         ],
+        [
+            // The Wake-on-LAN relay checks the node signature now (#3168).
+            // Nothing reads FOG_NODE_SECRET any more, so the plain shared
+            // secret leaves the database. A second run deletes nothing.
+            'id' => 'gh3168-drop-node-secret',
+            'run' => function (): array {
+                return [
+                    "DELETE FROM `globalSettings` "
+                    . "WHERE `settingKey` = 'FOG_NODE_SECRET'",
+                ];
+            },
+        ],
     ],
 ];
