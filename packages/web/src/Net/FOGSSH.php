@@ -511,7 +511,7 @@ class FOGSSH
      *
      * The check is best effort. A node whose SFTP cannot read a Linux mount
      * table (a FreeBSD NAS, or a chrooted SFTP user) skips it with a log
-     * line and a PARTIAL outcome on the capture's audit row, and the
+     * line and a PARTIAL side audit row, and the
      * capture goes on as it did before the check existed: a
      * rename of a mount point then fails, and the checkout restores the old
      * image. Refusing there would stop every capture to such a node.
@@ -531,15 +531,23 @@ class FOGSSH
                 $dest
             ));
             // The log line is not seen by the admin. Record the skipped
-            // check on the capture's audit row as well.
-            Audit::markOutcome(
-                Audit::PARTIAL,
-                // Untranslated, like every other alText (Audit::markOutcome).
-                sprintf(
-                    'The storage node mount table could not be read,'
-                    . ' so mount points under %s were not checked.',
-                    $base
-                )
+            // check as its own audit row. A side row, not markOutcome() on
+            // the checkout's row: that row keeps its own outcome and its
+            // own text if the move fails after this point.
+            Audit::recordAside(
+                [
+                    'type' => 'capture.mountcheck',
+                    'subjectType' => 'storagenode',
+                    'subjectLabel' => $base,
+                    'outcome' => Audit::PARTIAL,
+                    'renderable' => 1,
+                    // Untranslated, like every other alText.
+                    'text' => sprintf(
+                        'The storage node mount table could not be read,'
+                        . ' so mount points under %s were not checked.',
+                        $base
+                    )
+                ]
             );
             return;
         }

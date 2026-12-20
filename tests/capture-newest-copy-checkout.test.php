@@ -569,6 +569,24 @@ function newestAudit($value)
     return false;
 }
 
+/**
+ * Whether one audit row of this request carries every given column value.
+ *
+ * @param array $want auditLog column (alType, alOutcome, ...) => value
+ *
+ * @return bool
+ */
+function newestAuditRow(array $want)
+{
+    global $seen;
+    foreach (newestWrites($seen, 'auditLog') as $row) {
+        if ($want === array_intersect_key($row, $want)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 $t = new FogChecks();
 $progress = TaskState::getProgressState();
 $complete = TaskState::getCompleteState();
@@ -854,8 +872,22 @@ $out = newestCheckout();
 $t->check(
     "an unreadable mount table: the capture lands and the audit row is PARTIAL (got: $out)",
     '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null)
-        && newestAudit(Audit::PARTIAL)
-        && newestAudit('The storage node mount table could not be read, so mount points under /images were not checked.')
+        && newestAuditRow(['alType' => 'capture.mountcheck', 'alOutcome' => Audit::PARTIAL, 'alText' => 'The storage node mount table could not be read, so mount points under /images were not checked.'])
+);
+// The skipped check is a side row, so a move that fails afterward still
+// marks the checkout FAILED with its own reason, not the mount-check text.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img'], true);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = '';
+$out = newestCheckout();
+$t->check(
+    "an unreadable mount table, then a failed move: FAILED keeps its own reason (got: $out)",
+    'old image' === ($fs->tree[$dest] ?? null)
+        && newestAudit(Audit::FAILED)
+        && newestAuditRow(['alType' => 'capture.mountcheck', 'alOutcome' => Audit::PARTIAL])
+        && !newestAuditRow(['alOutcome' => Audit::FAILED, 'alText' => 'The storage node mount table could not be read, so mount points under /images were not checked.'])
 );
 
 // A mount at the storage root itself is allowed, even when the node's
