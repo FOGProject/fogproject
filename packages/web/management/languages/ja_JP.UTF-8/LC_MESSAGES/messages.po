@@ -17644,7 +17644,7 @@ msgstr "このプリンター名は既に存在します"
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
-msgid "The item was saved, but part of the save failed"
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
 msgstr ""
 
 msgid "The kernel list could not be loaded. Only the initrd will download."

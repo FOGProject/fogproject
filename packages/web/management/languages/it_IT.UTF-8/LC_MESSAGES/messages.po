@@ -18777,7 +18777,7 @@ msgstr "Questo host esiste già"
 msgid "The item is not a live row of this host."
 msgstr "Nessun compito attivo trovato per Host"
 
-msgid "The item was saved, but part of the save failed"
+msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
 msgstr ""
 
 msgid "The kernel list could not be loaded. Only the initrd will download."
