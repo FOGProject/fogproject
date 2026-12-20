@@ -6713,7 +6713,19 @@ abstract class FOGPage extends FOGBase
                         // a host's sec_tok and sec_vouched from a CSV vouched
                         // for a key with no approval (GHSA-97vv-f7hc-rp5m).
                         if (in_array($field, $importServerOwned, true)) {
-                            if ('' !== trim((string)$rowVals[$lc])) {
+                            // Warn only when a value was really dropped. The
+                            // export writes these columns, so FOG's own file
+                            // carries "0" for every host's authFailCount: the
+                            // value the server stores for a new row anyway,
+                            // which is not an ignored value (#3165).
+                            $ownedRaw = trim((string)$rowVals[$lc]);
+                            $ownedEmpty = self::emptyValueFor(
+                                $ItemMan->getTable(),
+                                (string)($this->databaseFields[$field] ?? '')
+                            );
+                            if ('' !== $ownedRaw
+                                && $ownedRaw !== (string)$ownedEmpty
+                            ) {
                                 $rowWarnings[] = sprintf(
                                     _('%s is set by the server; the imported value was ignored'),
                                     $field
