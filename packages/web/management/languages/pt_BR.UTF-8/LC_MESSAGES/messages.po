@@ -10286,6 +10286,10 @@ msgid "Loading data to field"
 msgstr "Carregamento de dados para o campo %s"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "Pendente..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "localizações"
 
@@ -21409,6 +21413,10 @@ msgstr "Falha ao atualizar tarefa"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."

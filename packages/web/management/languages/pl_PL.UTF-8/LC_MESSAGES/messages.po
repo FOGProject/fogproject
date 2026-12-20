@@ -9469,6 +9469,10 @@ msgid "Loading data to field"
 msgstr "Ładowanie danych do pola"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "Oczekiwanie..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "domena"
 
@@ -19894,6 +19898,10 @@ msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
 msgid "Unable to load the generations of this image."

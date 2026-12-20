@@ -10345,6 +10345,10 @@ msgid "Loading data to field"
 msgstr "La carga de datos de campo de %s"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "macs pendientes"
+
+#, fuzzy
 msgid "Local copy"
 msgstr "Acción"
 
@@ -21502,6 +21506,10 @@ msgstr "No se pudo crear la tarea"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."

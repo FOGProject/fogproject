@@ -9495,6 +9495,10 @@ msgid "Loading data to field"
 msgstr "フィールドにデータを読み込んでいます"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "保留中..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "ドメイン"
 
@@ -19998,6 +20002,10 @@ msgstr "実際のホストと推定される対象を特定できません"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."

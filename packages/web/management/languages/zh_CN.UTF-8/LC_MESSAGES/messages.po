@@ -10286,6 +10286,10 @@ msgid "Loading data to field"
 msgstr "加载数据到现场%s"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "待..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "位置"
 
@@ -21409,6 +21413,10 @@ msgstr "无法更新任务"
 #, fuzzy
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "Unable to load group members."
+msgstr "无法打开文件进行读取"
 
 #, fuzzy
 msgid "Unable to load the generations of this image."
