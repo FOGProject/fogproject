@@ -31,4 +31,5 @@ isset ${net5/mac} && param mac5 ${net5/mac} || goto bootme
 isset ${net6/mac} && param mac6 ${net6/mac} || goto bootme
 isset ${net7/mac} && param mac7 ${net7/mac} || goto bootme
 :bootme
+isset ${ntp} && ntp ${ntp} ||
 chain http://10.0.0.1/fog/service/ipxe/boot.php##params
