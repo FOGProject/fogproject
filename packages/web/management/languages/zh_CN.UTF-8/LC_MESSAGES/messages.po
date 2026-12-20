@@ -18877,6 +18877,14 @@ msgstr "有此服务器上没有snapins。"
 msgid "The calling user's preferences."
 msgstr ""
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
 msgstr "存储组更新"
@@ -22169,6 +22177,10 @@ msgstr "无法更新任务"
 #, fuzzy
 msgid "Unable to update the catch-all site"
 msgstr "无法创建管理单元工作"
+
+#, fuzzy, php-format
+msgid "Unable to verify the capture destination: %s"
+msgstr "无法更新任务"
 
 #, fuzzy
 msgid "Unassigned"
