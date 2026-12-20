@@ -5,6 +5,8 @@
 
 use FOG\Auth\Authorization;
 use FOG\Pages\SyncPathManagement;
+use FOG\Util\BackgroundOperationOverview;
+use FOG\Util\ImageIntegrity;
 use FOG\Util\RemoteSyncOverview;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -105,14 +107,14 @@ $page = new class extends SyncPathManagement {
 };
 $get = function () use ($page) {
     try {
-        $page->getOverviewRemoteImages();
+        $page->getOverviewBackgroundOperations();
     } catch (\RuntimeException $e) {
         return [$e->getCode(), json_decode($e->getMessage(), true)];
     }
 };
 $t->check('GET dispatch needs Storage Sync view', 'syncpath.view' === Authorization::resolvePagePermission(
     'syncpath',
-    'getOverviewRemoteImages',
+    'getOverviewBackgroundOperations',
     false
 ));
 foreach ($permissions as $missing) {
@@ -120,7 +122,59 @@ foreach ($permissions as $missing) {
     $t->check("Direct refresh denies a user missing $missing", [403, []] === $get());
 }
 
-FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
+$verificationPermissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
+$bothPermissions = array_merge($permissions, ['storagenode.view']);
+$setPermissions = function (array $grants) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
+};
+$db->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath,"
+    . " ngmFTPPath, ngmHostname, ngmUser, ngmPass) VALUES"
+    . " (1, 'Verify Node A', 1, '/images', '/images', 'verify-a.example.test', 'fixture', 'fixture-node-secret'),"
+    . " (2, 'Verify Node B', 1, '/images', '/images', 'verify-b.example.test', 'fixture', 'fixture-node-secret'),"
+    . " (3, 'Verify Node C', 2, '/images', '/images', 'verify-c.example.test', 'fixture', 'fixture-node-secret')"
+);
+$db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (1, 1, 1), (2, 1, 1), (7, 2, 1)');
+$db->exec(
+    "INSERT INTO imageVerifications (ivImageID, ivNodeID, ivState, ivGeneration, ivRequested, ivMessage) VALUES"
+    . " (1, 1, 'pending', 0, 1, 'fixture-private-diagnostic'),"
+    . " (7, 3, 'verified', 5, 0, '')"
+);
+
+$setPermissions($permissions);
+[$code, $data] = $get();
+$t->check('Remote-only viewers see only remote metadata and rows', 200 === $code
+    && ['remote-image-sync'] === array_keys(BackgroundOperationOverview::operations())
+    && ['remote-image-sync'] === array_values(array_unique(array_column($data['rows'], 'operation'))));
+
+$setPermissions($verificationPermissions);
+[$code, $data] = $get();
+$t->check('Verification-only viewers see only verification metadata and rows', 200 === $code
+    && ['image-verification'] === array_keys(BackgroundOperationOverview::operations())
+    && ['image-verification'] === array_values(array_unique(array_column($data['rows'], 'operation'))));
+$nodeA = array_values(array_filter($data['rows'], function ($row) {
+    return 'Verify Node A' === $row['destination'];
+}));
+$byImage = array_column($nodeA, null, 'image');
+$pending = $byImage['Queued workstation'];
+$unverified = $byImage['Waiting workstation'];
+$t->check('Verification shows requested and unverified copies without a liveness or progress claim',
+    ImageIntegrity::PENDING === $pending['status'] && true === $pending['requested']
+    && 0 === $pending['sourceGeneration'] && null === $pending['progress']
+    && null === $pending['source'] && null === $pending['nextRun']
+    && ImageIntegrity::NOT_VERIFIED === $unverified['status'] && null === $unverified['sourceGeneration']);
+$t->check('Native generation comparison detects stale verification',
+    ImageIntegrity::STALE === array_column($data['rows'], 'status', 'destination')['Verify Node C']);
+$payload = json_encode($data);
+$t->check('Verification rows omit credentials and file diagnostics',
+    false === strpos($payload, 'fixture-node-secret') && false === strpos($payload, 'fixture-private-diagnostic')
+    && false === strpos($payload, '.example.test'));
+foreach ($verificationPermissions as $missing) {
+    $setPermissions(array_diff($verificationPermissions, [$missing]));
+    $t->check("Verification refresh denies a user missing $missing", [403, []] === $get());
+}
+
+$setPermissions($bothPermissions);
 $hooks = new class {
     public function processEvent($event, $args = [])
     {
@@ -128,7 +182,7 @@ $hooks = new class {
         if ('API_SCOPE_WHERE' !== $event) {
             return;
         }
-        $excluded = ['storagegroup' => 2, 'image' => 2, 'remoteserver' => 3];
+        $excluded = ['storagegroup' => 2, 'image' => 2, 'remoteserver' => 3, 'storagenode' => 2];
         if (isset($excluded[$args['classname']])) {
             $args['where'] = $args['idExpr'] . ' <> ' . $excluded[$args['classname']];
         }
@@ -136,8 +190,22 @@ $hooks = new class {
 };
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
 [$code, $data] = $get();
+$byOperation = [];
+foreach ($data['rows'] as $row) {
+    $byOperation[$row['operation']][] = $row;
+}
 $t->check('The endpoint excludes out-of-scope groups, sources and images', 200 === $code && [
     'Image deleted', 'Interrupted workstation', 'Queued workstation', 'Staged move',
     'Translated pause workstation', 'Unconfirmed workstation'
-] === array_column($data['rows'], 'image'));
+] === array_column($byOperation['remote-image-sync'], 'image'));
+$t->check('The endpoint excludes verification outside node, group and image scopes', 200 === $code
+    && ['Queued workstation'] === array_column($byOperation['image-verification'], 'image')
+    && ['Verify Node A'] === array_column($byOperation['image-verification'], 'destination'));
+$t->check('Both operations use the same normalized keys',
+    array_keys($byOperation['remote-image-sync'][0]) === array_keys($byOperation['image-verification'][0]));
+
+FogTestHarness::setStatic('FOGBase', 'HookManager', new \FOG\Base\HookManager());
+$capped = ImageIntegrity::overviewRows(1);
+$t->check('An over-limit verification snapshot reports truncation', true === $capped['truncated']
+    && 1 === count($capped['rows']));
 $t->finish();
