@@ -12,6 +12,7 @@
  */
 
 use FOG\Audit\Audit;
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGCore;
 use FOG\Items\User;
 
@@ -35,47 +36,7 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 
-$remoteIP = filter_input(INPUT_SERVER, 'REMOTE_ADDR');
-$remoteIP = filter_var($remoteIP, FILTER_VALIDATE_IP) ? $remoteIP : '0.0.0.0';
-
-$lockoutFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fog_auth_ratelimit_' . md5($remoteIP);
-$maxAttempts = 5;
-$lockoutDuration = 300; // 5 minutes in seconds
-
-$getAttemptData = function () use ($lockoutFile) {
-    if (!file_exists($lockoutFile)) {
-        return ['attempts' => 0, 'timestamp' => time()];
-    }
-    $data = json_decode(@file_get_contents($lockoutFile), true);
-    return is_array($data) ? $data : ['attempts' => 0, 'timestamp' => time()];
-};
-
-$recordBadAttempt = function () use ($lockoutFile, $lockoutDuration) {
-    $data = ['attempts' => 0, 'timestamp' => time()];
-    if (file_exists($lockoutFile)) {
-        $data = json_decode(@file_get_contents($lockoutFile), true);
-        $data = is_array($data) ? $data : ['attempts' => 0, 'timestamp' => time()];
-        $timeDiff = time() - ($data['timestamp'] ?? time());
-        if ($timeDiff < $lockoutDuration) {
-            $data['attempts'] = ($data['attempts'] ?? 0) + 1;
-        } else {
-            $data = ['attempts' => 1, 'timestamp' => time()];
-        }
-    } else {
-        $data['attempts'] = 1;
-        $data['timestamp'] = time();
-    }
-    @file_put_contents($lockoutFile, json_encode($data), LOCK_EX);
-};
-
-$clearAttempts = function () use ($lockoutFile) {
-    @unlink($lockoutFile);
-};
-
-$attemptData = $getAttemptData();
-$timeDiff = time() - ($attemptData['timestamp'] ?? time());
-$isLocked = ($attemptData['attempts'] ?? 0) >= $maxAttempts
-    && $timeDiff < $lockoutDuration;
+$remoteIP = LoginRateLimit::remoteIP();
 
 /**
  * 200 with the '#!rl' body, not a 429.
@@ -91,7 +52,7 @@ $isLocked = ($attemptData['attempts'] ?? 0) >= $maxAttempts
  *
  * Refs https://github.com/FOGProject/fogproject/issues/890
  */
-if ($isLocked) {
+if (LoginRateLimit::locked($remoteIP)) {
     echo '#!rl';
     exit;
 }
@@ -112,7 +73,7 @@ try {
      * Forums topic 18228.
      *
      * The false-is-not-base64 arm is kept exactly as it was, throwing before
-     * $recordBadAttempt(), so a malformed field still does not count toward
+     * LoginRateLimit::recordBad(), so invalid base64 does not count toward
      * the lockout.
      */
     $username = FOGCore::decodeCredential(
@@ -130,10 +91,10 @@ try {
     $userTest = (new User())
         ->passwordValidate($username, $password);
     if (!$userTest) {
-        $recordBadAttempt();
+        LoginRateLimit::recordBad($remoteIP);
         throw new \Exception('#!il');
     }
-    $clearAttempts();
+    LoginRateLimit::clear($remoteIP);
     // A credential proved with no session behind it. passwordValidate()
     // records the refusals, including this endpoint's, but it cannot record
     // the acceptances: it is also the funnel for the web login form, where
@@ -156,7 +117,7 @@ try {
     echo '#!ok';
 } catch (\Exception $e) {
     if ($e->getMessage() !== '#!il') {
-        $recordBadAttempt();
+        LoginRateLimit::recordBad($remoteIP);
     }
     echo $e->getMessage();
 }

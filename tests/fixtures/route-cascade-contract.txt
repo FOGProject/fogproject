@@ -62,6 +62,7 @@ oui	(nothing)
 plugin	(nothing)	
 powermanagement	(nothing)	
 printer	bundleitem	itemID,type
+printer	groupprinterassociation	printerID
 printer	printerassociation	printerID
 printerassociation	(nothing)	
 pxemenuoptions	(nothing)	

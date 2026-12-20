@@ -46,6 +46,7 @@ use FOG\TaskHandling\BootToken;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\WinpeStore;
+use FOG\Util\ImagingEngine;
 
 /**
  * iPXE boot menu for the FOG PXE system
@@ -2849,6 +2850,11 @@ class IpxeBootMenu extends BootMenuBase
             $Image = $mc->getImage();
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
+        }
+        $reason = ImagingEngine::refusal($Image, (bool)$mc);
+        if ('' !== $reason) {
+            $this->_printDeployRefused($reason);
+            return;
         }
         $serviceNames = [
             'FOG_DISABLE_CHKDSK',

@@ -33,6 +33,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * The host object (main item FOG deals with
@@ -1997,6 +1998,7 @@ class Host extends FOGController
                 if (!$Image->isValid()) {
                     throw new \Exception(_('Image is not valid'));
                 }
+                ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
@@ -2142,6 +2144,7 @@ class Host extends FOGController
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
                     $MulticastSession = new MulticastSession($MulticastSession->id);
+                    ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
                     // Joining a session that is already transmitting hands
                     // this host a partial image while still counting it as
                     // part of the session.

@@ -76,12 +76,16 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
+use FOG\Net\ReportToken;
+use FOG\TaskHandling\FosProgress;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UpdateInformation;
 use FOG\Webhook\Endpoints;
+use FOG\Util\ImagingEngine;
 
 class Route extends FOGBase
 {
@@ -164,6 +168,13 @@ class Route extends FOGBase
      * @var string
      */
     const AGENT_ROUTE_SEGMENT = 'agent/v1/';
+    /**
+     * The path segment of FOS's own channel, after the webroot. It has its
+     * own version. It answers under api/v1 too, so both documents list it.
+     *
+     * @var string
+     */
+    const FOS_ROUTE_SEGMENT = 'fos/v1/';
     /**
      * The path segment of the versioned REST API (ADR 0050), after the
      * webroot. <webroot>api/v1/host/list is <webroot>host/list.
@@ -782,6 +793,7 @@ class Route extends FOGBase
         // credential column.
         'remoteserver' => [
             'tokenCipher',
+            'peerApprovalTokenID',
         ],
         // A webhook endpoint's signing secret, as a hash and as ciphertext
         // (ADR 0051 section 6). webhookendpoint is not in $validClasses
@@ -1699,10 +1711,18 @@ class Route extends FOGBase
             $requripath,
             $webrootbase . self::AGENT_ROUTE_SEGMENT
         );
+        // FOS's channel (/fos/v1/), like the agent's: FOG_API_ENABLED and
+        // the HTTPS rule are for people and API tokens. FOS reaches the
+        // server over whatever web= names, HTTP on an HTTP netboot, as it
+        // reaches service/*.php. Each route checks its own credential.
+        $isFosRoute = 0 === strpos(
+            $requripath,
+            $webrootbase . self::FOS_ROUTE_SEGMENT
+        );
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
+        if (!self::$ajax && !self::$_enabled && !$isAgentRoute && !$isFosRoute) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -1736,6 +1756,7 @@ class Route extends FOGBase
          *   here so it is on every response including an error.
          */
         if (!$isAgentRoute
+            && !$isFosRoute
             && !HttpsOnly::requestIsHttps($_SERVER, (string)$trustedProxies)
         ) {
             if ($apiVersion) {
@@ -1800,7 +1821,10 @@ class Route extends FOGBase
             // is what it is asking for -- so it cannot authenticate. The
             // handler issues nothing on its own authority: see
             // FOG\Agent\Enrollment for the three approvals.
-            $webrootbase . 'agent/v1/enroll'
+            $webrootbase . 'agent/v1/enroll',
+            // FOS imaging progress. FOS has no API credential; the handler
+            // takes the report token of the host's task (#2549) instead.
+            $webrootbase . self::FOS_ROUTE_SEGMENT . 'task/progress'
         ];
         /**
          * A plugin may declare one of its /ext/ routes reachable without API
@@ -4273,6 +4297,9 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/agent/v1/renew', [__CLASS__, 'agentRenew'], 'agentrenew');
         self::_registerRoute($r, 'POST', '/agent/v1/result', [__CLASS__, 'agentResult'], 'agentresult');
         self::_registerRoute($r, 'GET', '/agent/v1/payload/[a:capability]/[i:id]', [__CLASS__, 'agentPayload'], 'agentpayload');
+        // FOS imaging progress as numbers. Public in the router, gated by
+        // the report token in the handler (FosProgress).
+        self::_registerRoute($r, 'POST', '/fos/v1/task/progress', [__CLASS__, 'fosTaskProgress'], 'fostaskprogress');
         self::_registerRoute($r, 'GET', '/agent/enrollments', [__CLASS__, 'agentEnrollments'], 'agentenrollments');
         self::_registerRoute($r, 'POST', '/agent/enrollment/[i:id]/[*:action]', [__CLASS__, 'agentEnrollmentDecide'], 'agentenrollmentdecide');
         // Revokes one of a host's agent seats. The OS is in the JSON body,
@@ -4293,6 +4320,20 @@ class Route extends FOGBase
         // /api/v1, so the frozen unversioned answers do not change.
         self::_registerRoute($r, 'GET', '/imagetransfer', [__CLASS__, 'imageTransferList'], 'imagetransferlist');
         self::_registerRoute($r, 'POST', '/imagetransfer/[i:id]', [__CLASS__, 'imageTransferGrant'], 'imagetransfergrant');
+        self::_registerRoute(
+            $r,
+            'GET',
+            '/imagetransfer/versions',
+            [__CLASS__, 'peerVersionInformation'],
+            'peerversioninformation'
+        );
+        self::_registerRoute(
+            $r,
+            'POST',
+            '/agent-peer-approval',
+            [__CLASS__, 'agentPeerApproval'],
+            'agentpeerapproval'
+        );
         // Outbound webhooks (ADR 0051 section 6). A fixed set of routes on
         // one class, not generic CRUD, and `webhook` is not in
         // $validClasses: create and rotate return a signing secret once, and
@@ -6387,6 +6428,63 @@ class Route extends FOGBase
         return $Host;
     }
     /**
+     * POST /fos/v1/task/progress: imaging progress from FOS, as numbers.
+     *
+     * The body is JSON: mac, fogreporttoken and the fields
+     * FosProgress::parse() reads. The host is found by the MAC, and the
+     * post must carry the report token of its task (#2549), as the report
+     * endpoints do. Only a registered host has that token: a hostless task
+     * keeps posting to service/progress.php.
+     *
+     * Answers 200 {"status":"ok"}, or a Problem: 401 auth.unauthenticated
+     * (unknown host, no task, or a bad token), 409 request.conflict (the
+     * task is not an imaging task, or its image is not valid) or 422
+     * validation.failed (a bad field, named in the detail).
+     *
+     * @return void
+     */
+    public static function fosTaskProgress()
+    {
+        // A machine entry point, declared as service/progress.php declares
+        // it: the caller is FOS, which has no user.
+        if (!defined('FOG_MACHINE_REQUEST')) {
+            define('FOG_MACHINE_REQUEST', true);
+        }
+        $body = self::_jsonBody();
+        $refuse = function (int $status, string $code, string $reason) {
+            self::sendResponse($status, json_encode(['error' => $reason, 'code' => $code]));
+        };
+        $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
+        $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
+        try {
+            self::getHostItem(false, false, false, false, false, $mac);
+        } catch (\Exception $e) {
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
+            return;
+        }
+        $reason = ReportToken::refusal(self::$Host, $token);
+        if ('' !== $reason) {
+            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
+            return;
+        }
+        $Task = self::$Host->get('task');
+        if (!($Task->isDeploy() || $Task->isCapture())) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
+            return;
+        }
+        if (!$Task->getImage()->isValid()) {
+            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
+            return;
+        }
+        $report = FosProgress::parse($body);
+        if (is_string($report)) {
+            $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
+            return;
+        }
+        FosProgress::apply($Task, $report);
+        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_SUCCESS, json_encode(['status' => 'ok']));
+    }
+    /**
      * fog-agent's poll: "I am here, this version; anything for me?"
      *
      * The hard floor of protocol 1 (design 0001 5.1). Records the check-in
@@ -7331,12 +7429,12 @@ class Route extends FOGBase
      *
      * @return bool True when the handler must stop (the answer is sent).
      */
-    private static function _imageTransferRefused()
+    private static function _imageTransferRefused($node = 'imagetransfer')
     {
         if (!Problem::$strict) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound('imagetransfer')
+                Problem::notFound($node)
             );
             return true;
         }
@@ -7353,6 +7451,46 @@ class Route extends FOGBase
             return true;
         }
         return false;
+    }
+    /**
+     * Read-only version inventory for the existing server pairing credential.
+     *
+     * @return void
+     */
+    public static function peerVersionInformation()
+    {
+        if (self::_imageTransferRefused('peerversioninformation')) {
+            return;
+        }
+        $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
+        header('Cache-Control: no-store');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
+        );
+    }
+    /**
+     * Read-only approval evidence for an explicitly paired scoped Bearer.
+     *
+     * @return void
+     */
+    public static function agentPeerApproval()
+    {
+        if (self::_imageTransferRefused('agentpeerapproval')) {
+            return;
+        }
+        $request = self::_jsonBody();
+        $match = \FOG\Agent\PeerApproval::lookup(self::$_bearerTokenID, $request);
+        if ($match === null) {
+            self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
+            return;
+        }
+        \FOG\Agent\PeerApproval::auditAnswer($match);
+        header('Cache-Control: no-store');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['approved' => true, 'nonce' => $request['nonce'], 'key' => $request['key'], 'os' => $request['os']])
+        );
     }
     /**
      * Chooses the node that serves an image to a pull (ADR 0055, D3a).
@@ -11337,6 +11475,9 @@ class Route extends FOGBase
         // The bulk edit (_joiningUpdate()) reaches here too, so one call
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
@@ -13493,6 +13634,9 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
@@ -17386,6 +17530,7 @@ class Route extends FOGBase
                 $findWhere = ['printerID' => $itemIDs];
                 $removeItems = [
                     'printerassociation' => $findWhere,
+                    'groupprinterassociation' => $findWhere,
                     // Its items in bundles (#2707). The type filter keeps
                     // software 5 and snapin 5 apart: biItemID has no FK.
                     'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_PRINTER]
@@ -17873,6 +18018,8 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
+        // The printers a failed archive delete was about, for its History row.
+        $failedPrinters = [];
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -17883,13 +18030,16 @@ class Route extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
+            // The archive is for top-level object deletions. A dependent
+            // cleanup joins its caller's work and does not create its own entry.
+            $archivePrinters = 'printer' === $classname && self::$_deleteDepth === 0;
             $vars = self::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
             // envelope now, and decoding it whole leaves $itemIDs holding
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
-            $itemIDs = self::getIds($classname, $whereItems);
+            $itemIDs = $archivePrinters ? [] : self::getIds($classname, $whereItems);
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -17976,6 +18126,66 @@ class Route extends FOGBase
                 );
             }
             self::$_deleteDepth++;
+            if ($archivePrinters) {
+                $filters = $whereItems ?: self::getsearchbody($classname);
+                // DELETEMASS_API fires here, before the delete and outside the
+                // transaction, as it does for every other class: a listener
+                // runs no work under the row locks below.
+                $firedIDs = self::getIds($classname, $whereItems);
+                $failedPrinters = $firedIDs;
+                // A refused delete fires no hook: the same scope checks the
+                // transaction repeats under its locks run first, as a group
+                // delete's do.
+                RecycleBin::assertPrintersDeletable((array)$firedIDs);
+                $fired = self::_fireDeleteMassHook(
+                    'printer',
+                    $firedIDs,
+                    self::_removeItemsFor('printer', $firedIDs)
+                );
+                return self::$DB->transaction(
+                    static function () use ($classVars, $filters, $operator, $orderby, $firedIDs, $fired) {
+                        $selection = self::_buildSql(
+                            'SELECT * FROM `printers`',
+                            $classVars,
+                            $filters,
+                            false,
+                            $operator,
+                            'id'
+                        );
+                        $rows = self::$DB->query(
+                            $selection['sql'] . ' FOR UPDATE',
+                            [],
+                            $selection['params']
+                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                        $ids = array_column((array)$rows, 'pID');
+                        foreach ((array)$rows as $row) {
+                            RecycleBin::capturePrinter($row);
+                        }
+                        if ($ids) {
+                            // The listeners' map covers every locked printer that
+                            // was in the fired set, even when a concurrent delete
+                            // took some of the fired ones. Only a printer that
+                            // matched after the hook fired gets the built-in
+                            // cascade alone.
+                            $same = array_map('intval', (array)$firedIDs);
+                            $locked = array_map('intval', $ids);
+                            if (array_intersect($locked, $same)) {
+                                self::_removeDependents($fired);
+                            }
+                            $late = array_values(array_diff($locked, $same));
+                            if ($late) {
+                                self::_removeDependents(self::_removeItemsFor('printer', $late));
+                            }
+                        }
+                        // Use the locked IDs, not the original filter again.
+                        $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);
+                        if (count($ids) === 1) {
+                            Audit::identify('printer', (int)$ids[0], $rows[0]['pAlias']);
+                        }
+                        return $deleted;
+                    }
+                );
+            }
 
             // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
             // and _deleteRows() is a raw DELETE that never reaches
@@ -18005,21 +18215,7 @@ class Route extends FOGBase
                 $itemIDs
             );
 
-            self::$HookManager->processEvent(
-                'DELETEMASS_API',
-                [
-                    'classname' => &$classname,
-                    'itemIDs' => &$itemIDs,
-                    'removeItems' => &$removeItems
-                ]
-            );
-            foreach ((array)$removeItems as $item => &$vals) {
-                Route::deletemass(
-                    $item,
-                    $vals
-                );
-                unset($vals);
-            }
+            self::_runDeleteCascade($classname, $itemIDs, $removeItems);
 
             $deleted = self::_deleteRows(
                 $classVars,
@@ -18057,6 +18253,9 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // The delete did not finish, so the copies are not "deleted".
             RecycleBin::discard($binned);
+            // The transaction rolled back, so the printers and this row are
+            // still there to name.
+            RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.
@@ -18068,6 +18267,61 @@ class Route extends FOGBase
         // look like it returned nothing for years.
         return null;
     }
+    /**
+     * Lets listeners extend the association cleanup, then deletes those rows.
+     *
+     * @param string $classname  the parent class
+     * @param array  $itemIDs    the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _runDeleteCascade($classname, $itemIDs, $removeItems)
+    {
+        $removeItems = self::_fireDeleteMassHook($classname, $itemIDs, $removeItems);
+        self::_removeDependents($removeItems);
+    }
+
+    /**
+     * Fires DELETEMASS_API and returns the map the listeners left.
+     *
+     * @param string $classname   the parent class
+     * @param array  $itemIDs     the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return array
+     */
+    private static function _fireDeleteMassHook($classname, $itemIDs, $removeItems)
+    {
+        self::$HookManager->processEvent(
+            'DELETEMASS_API',
+            [
+                'classname' => &$classname,
+                'itemIDs' => &$itemIDs,
+                'removeItems' => &$removeItems
+            ]
+        );
+        return (array)$removeItems;
+    }
+
+    /**
+     * Deletes the dependent rows a cascade map names.
+     *
+     * @param array $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _removeDependents($removeItems)
+    {
+        foreach ((array)$removeItems as $item => &$vals) {
+            Route::deletemass(
+                $item,
+                $vals
+            );
+            unset($vals);
+        }
+    }
+
     /**
      * Builds the sql query with the where.
      *
@@ -19188,18 +19442,30 @@ class Route extends FOGBase
     }
     /**
      * Presents the kernel or initrd listing from github
-     * @param array $data The data from github to parse.
-     * @param string $type The type of data to parse, either kernel or initrd
+     * @param array  $data   The releases from GitHub
+     * @param string $type   Kernel or initrd
+     * @param bool   $pinned Require a download URL bound to its FOS release tag
      *
      * @return array The parsed data to present in the frontend
      */
-    public static function kernelOrInitJson($data, $type)
+    public static function kernelOrInitJson($data, $type, $pinned = false)
     {
         if ($type != 'kernel' && $type != 'initrd') {
             return [];
         }
+        $architectures = $type === 'kernel'
+            ? ['arm_Image' => 'arm64', 'bzImage' => '64', 'bzImage32' => '32']
+            : ['arm_init.cpio.gz' => 'arm64', 'init.xz' => '64', 'init_32.xz' => '32'];
         $jsonData = [];
-        foreach ($data as &$release) {
+        foreach ((array)$data as $release) {
+            if (!is_object($release)
+                || !is_string($release->body ?? null)
+                || !is_string($release->tag_name ?? null)
+                || !is_string($release->name ?? null)
+                || !is_array($release->assets ?? null)
+            ) {
+                continue;
+            }
             if ($type == 'kernel') {
                 $patt = '/Linux kernel (.*)?/';
             } elseif ($type == 'initrd') {
@@ -19211,159 +19477,237 @@ class Route extends FOGBase
                 $release_version,
                 PREG_OFFSET_CAPTURE
             );
-            if (!$found_match) {
+            if (!$found_match || !isset($release_version[1][0])) {
                 continue;
             }
             $rel_ver = $release->tag_name;
-            foreach ($release->assets as &$asset) {
-                if ($type == 'kernel' && !in_array($asset->name, ['arm_Image', 'bzImage', 'bzImage32'])) {
+            foreach ($release->assets as $asset) {
+                if (!is_object($asset) || !is_string($asset->name ?? null)
+                    || !is_string($asset->browser_download_url ?? null)
+                ) {
                     continue;
                 }
-                if ($type == 'initrd' && !in_array($asset->name, ['arm_init.cpio.gz', 'init.xz', 'init_32.xz'])) {
+                $arch_short = $architectures[$asset->name] ?? null;
+                if ($arch_short === null) {
+                    continue;
+                }
+                if ($pinned && (!preg_match('/\A[0-9A-Za-z._-]{1,64}\z/', $rel_ver)
+                    || $asset->browser_download_url !== 'https://github.com/FOGProject/fos/releases/download/'
+                        . $rel_ver . '/' . $asset->name)
+                ) {
                     continue;
                 }
                 $k_i_ver = $release_version[1][0];
-                $arch_short = '';
-                $arch = '';
-                switch ($asset->name) {
-                    case 'arm_Image':
-                    case 'arm_init.cpio.gz':
-                        $arch_short = 'arm64';
-                        $arch = _('ARM 64 Bit');
+                $arch = [
+                    'arm64' => _('ARM 64 Bit'),
+                    '64' => _('Intel 64 Bit'),
+                    '32' => _('Intel 32 Bit'),
+                ][$arch_short];
+                $download_url = base64_encode($asset->browser_download_url);
+                // Lowercased before matching. The feed carries a release
+                // named "EXPERIMENTAL test kernels for issue #108 (do not
+                // use in production)", and a case-sensitive 'Exp' test
+                // drops it into default -- so the one build that says in
+                // its own title not to use it is the one whose Type column
+                // comes out blank.
+                switch (strtolower(substr($release->name, 0, 3))) {
+                    case 'fog':
+                        $_fogParts = explode(' ', $release->name);
+                        $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
                         break;
-                    case 'bzImage':
-                    case 'init.xz':
-                        $arch_short = '64';
-                        $arch = _('Intel 64 Bit');
+                    case 'lat':
+                        $k_hint = ' (devel)';
                         break;
-                    case 'bzImage32':
-                    case 'init_32.xz':
-                        $arch_short = '32';
-                        $arch = _('Intel 32 Bit');
+                    case 'exp':
+                        $k_hint = ' (experimental)';
                         break;
-                }
-                if ($arch_short) {
-                    $download_url = base64_encode($asset->browser_download_url);
-                    // Lowercased before matching. The feed carries a release
-                    // named "EXPERIMENTAL test kernels for issue #108 (do not
-                    // use in production)", and a case-sensitive 'Exp' test
-                    // drops it into default -- so the one build that says in
-                    // its own title not to use it is the one whose Type column
-                    // comes out blank.
-                    switch (strtolower(substr($release->name, 0, 3))) {
-                        case 'fog':
-                            $_fogParts = explode(' ', $release->name);
-                            $k_hint = ' (FOG ' . ($_fogParts[1] ?? '?') . ')';
-                            break;
-                        case 'lat':
-                            $k_hint = ' (devel)';
-                            break;
-                        case 'exp':
-                            $k_hint = ' (experimental)';
-                            break;
-                        default:
-                            $k_hint = '';
-                            break;
+                    default:
+                        $k_hint = '';
+                        break;
 
-                    }
-                    $id = ucfirst($type)
-                        . '_'
-                        . str_replace(
-                            '.',
-                            '_',
-                            $k_i_ver
-                        )
-                        . '_'
-                        . $arch_short;
-                    // `date` is display text ("December 3, 2026") and sorts
-                    // alphabetically. `created` is the same instant as a Unix
-                    // timestamp, so the grid can sort by it chronologically.
-                    $created = (int)strtotime((string)$asset->created_at);
-                    $date = date('F j, Y', $created);
-                    $version = $k_i_ver;
-                    // $k_hint carries a leading space and parentheses from its
-                    // old use as an inline label appended to a title; in a
-                    // column of its own that is just noise.
-                    $k_i_type = trim($k_hint, ' ()');
-                    if ($k_i_type === '') {
-                        // The default arm of the switch above means "prefix not
-                        // recognized", which is an unknown, not a promise of
-                        // stability -- so show the release's own name rather
-                        // than an empty cell. It filters and sorts usefully too.
-                        $k_i_type = $release->name;
-                    }
-                    // Escaped because this is text straight out of the GitHub
-                    // feed and DataTables renders cell data as HTML.
-                    $k_i_type = \Initiator::e($k_i_type);
-                    if ($k_hint === ' (experimental)') {
-                        // The badge replaces the plain text rather than sitting
-                        // next to it -- appending one leaves the cell reading
-                        // "experimental experimental". Plain type text is easy
-                        // to skim past on a page whose whole purpose is picking
-                        // the build every client will boot from.
-                        $k_i_type = '<span class="badge text-bg-warning">'
-                            . $k_i_type
-                            . '</span>';
-                    }
-                    $download = "../management/index.php?node=kernels&sub=$type"
-                        . "&file=$download_url&arch=$arch_short";
-                    $jsonData[] = [
-                        'id' => $id,
-                        'date' => $date,
-                        'created' => $created,
-                        'version' => $version,
-                        'type' => $k_i_type,
-                        'arch' => $arch,
-                        'download' => $download,
-                        'tag_name' => $rel_ver
-                    ];
                 }
+                $id = ucfirst($type)
+                    . '_'
+                    . str_replace(
+                        '.',
+                        '_',
+                        $k_i_ver
+                    )
+                    . '_'
+                    . $arch_short;
+                // `date` is display text ("December 3, 2026") and sorts
+                // alphabetically. `created` is the same instant as a Unix
+                // timestamp, so the grid can sort by it chronologically.
+                $created = (int)strtotime((string)($asset->created_at ?? ''));
+                $date = date('F j, Y', $created);
+                $version = $k_i_ver;
+                // $k_hint carries a leading space and parentheses from its
+                // old use as an inline label appended to a title; in a
+                // column of its own that is just noise.
+                $k_i_type = trim($k_hint, ' ()');
+                if ($k_i_type === '') {
+                    // The default arm of the switch above means "prefix not
+                    // recognized", which is an unknown, not a promise of
+                    // stability -- so show the release's own name rather
+                    // than an empty cell. It filters and sorts usefully too.
+                    $k_i_type = $release->name;
+                }
+                // Escaped because this is text straight out of the GitHub
+                // feed and DataTables renders cell data as HTML.
+                $k_i_type = \Initiator::e($k_i_type);
+                if ($k_hint === ' (experimental)') {
+                    // The badge replaces the plain text rather than sitting
+                    // next to it -- appending one leaves the cell reading
+                    // "experimental experimental". Plain type text is easy
+                    // to skim past on a page whose whole purpose is picking
+                    // the build every client will boot from.
+                    $k_i_type = '<span class="badge text-bg-warning">'
+                        . $k_i_type
+                        . '</span>';
+                }
+                $download = "../management/index.php?node=kernels&sub=$type"
+                    . '&file=' . ($pinned ? rawurlencode($download_url) : $download_url)
+                    . "&arch=$arch_short";
+                $jsonData[] = [
+                    'id' => $id,
+                    'date' => $date,
+                    'created' => $created,
+                    'version' => $version,
+                    'type' => $k_i_type,
+                    'arch' => $arch,
+                    'download' => $download,
+                    'tag_name' => $rel_ver
+                ];
             }
         }
 
         return $jsonData;
     }
     /**
-     * Presents the kernel listing from fogproject.org
+     * Presents the kernel listing from the FOS releases.
+     *
+     * @param mixed $channel Optional web catalog selection
      *
      * @return void
      */
-    public static function availablekernels()
+    public static function availablekernels($channel = null)
     {
-        $assetsInfo = self::$FOGURLRequests->process(
-            //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
-        );
-
-        // Wrapped in `data`, like every list route already is. See
-        // OpenAPI::_rawArrayResponse().
-        self::$data = [
-            'data' => self::kernelOrInitJson(
-                json_decode($assetsInfo[0]),
-                'kernel'
-            )
-        ];
+        self::_availableFosFiles('kernel', $channel);
     }
     /**
-     * Presents the Initrd listing from github
+     * Presents the initrd listing from the FOS releases.
+     *
+     * @param mixed $channel Optional web catalog selection
      *
      * @return void
      */
-    public static function availableinitrds()
+    public static function availableinitrds($channel = null)
     {
-        $assetsInfo = self::$FOGURLRequests->process(
-            //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
-        );
+        self::_availableFosFiles('initrd', $channel);
+    }
 
-        // Wrapped in `data`, like every list route already is. See
-        // OpenAPI::_rawArrayResponse().
-        self::$data = [
-            'data' => self::kernelOrInitJson(
-                json_decode($assetsInfo[0]),
-                'initrd'
-            )
-        ];
+    /**
+     * Load both sides of the web catalog from the same upstream response.
+     *
+     * REST routes keep their historical list shape. The existing management
+     * subs opt into a channel and receive its status and both file roles.
+     *
+     * @param string $role    Kernel or initrd
+     * @param mixed  $channel Web catalog selection, or null for the REST list
+     *
+     * @return void
+     */
+    private static function _availableFosFiles($role, $channel)
+    {
+        $url = 'https://api.github.com/repos/FOGProject/fos/releases';
+        if ($channel === null) {
+            $response = self::$FOGURLRequests->process($url);
+            self::$data = ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
+            return;
+        }
+        self::$data = self::_fosCatalog($url, $role, $channel);
+    }
+
+    /**
+     * Resolve the web response before publishing it to the router.
+     *
+     * @param string $url     FOS GitHub releases endpoint
+     * @param string $role    Kernel or initrd
+     * @param mixed  $channel Web catalog selection
+     *
+     * @return array
+     */
+    private static function _fosCatalog($url, $role, $channel)
+    {
+        // The HTTP client's settings reads also use Route::getData().
+        $catalog = ['data' => [], 'companions' => [], 'tag' => '', 'status' => 'unavailable'];
+        if (!in_array($channel, ['release', 'latest', 'all'], true)) {
+            return $catalog;
+        }
+        $tag = '';
+        if ($channel === 'release') {
+            $tag = UpdateInformation::fosReleaseTag(FOG_VERSION);
+            if ($tag === '') {
+                return $catalog;
+            }
+            $url .= '/tags/' . rawurlencode($tag);
+        } elseif ($channel === 'latest') {
+            $url .= '/latest';
+        }
+        // The unauthenticated GitHub API allows 60 requests an hour per
+        // address. Keep a good body for a short time, never a failed one.
+        $fetched = UpdateInformation::cached(
+            'fos-releases|' . $url,
+            static function () use ($url) {
+                $status = 0;
+                $response = self::$FOGURLRequests->process(
+                    $url,
+                    'GET',
+                    null,
+                    false,
+                    false,
+                    function ($output, $info) use (&$status) {
+                        $status = (int)$info;
+                    },
+                    false,
+                    10
+                );
+                return ['status' => $status, 'body' => (string)($response[0] ?? '')];
+            },
+            static function ($result) {
+                return is_array($result)
+                    && ($result['status'] ?? null) === 200
+                    && is_string($result['body'] ?? null)
+                    && json_decode($result['body']) !== null;
+            }
+        );
+        $status = (int)($fetched['status'] ?? 0);
+        if ($status === 404 && $channel !== 'all') {
+            $catalog['status'] = 'missing';
+            return $catalog;
+        }
+        $releases = json_decode((string)($fetched['body'] ?? ''));
+        if ($status !== 200) {
+            return $catalog;
+        }
+        if ($channel !== 'all') {
+            $releasedTag = $releases->tag_name ?? '';
+            if (!is_string($releasedTag)
+                || !preg_match('/\A[0-9A-Za-z._-]{1,64}\z/', $releasedTag)
+                || ($tag !== '' && $releasedTag !== $tag)
+                || !is_array($releases->assets ?? null)
+            ) {
+                return $catalog;
+            }
+            $catalog['tag'] = $releasedTag;
+            $releases = [$releases];
+        } elseif (!is_array($releases)) {
+            return $catalog;
+        }
+        $catalog['data'] = self::kernelOrInitJson($releases, $role, true);
+        $catalog['companions'] = self::kernelOrInitJson($releases, $role === 'kernel' ? 'initrd' : 'kernel', true);
+        $catalog['status'] = $catalog['data'] ? 'ready' : 'empty';
+        return $catalog;
     }
     /**
      * Return node's log files.

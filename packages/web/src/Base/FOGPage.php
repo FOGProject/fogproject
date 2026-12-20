@@ -834,6 +834,10 @@ abstract class FOGPage extends FOGBase
             'client' => [
                 _('FOG Client'),
                 'fas fa-cloud-arrow-down'
+            ],
+            'recyclebin' => [
+                _('Recently Deleted'),
+                'fas fa-trash-restore'
             ]
         ];
         $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
@@ -1017,6 +1021,60 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * The server identity shown on every signed-in page (#3044).
+     *
+     * An admin with several FOG servers (production, test, backup, remote
+     * site) needs to tell them apart at a glance. The color goes into a
+     * style attribute, so it is validated here and an invalid one gives ''
+     * and is never echoed.
+     *
+     * @param string|null $label Label override; null reads FOG_SERVER_LABEL.
+     * @param string|null $color Color override; null reads FOG_SERVER_COLOR.
+     *
+     * @return array label, color ('#rrggbb' or ''), textColor, host, ip.
+     */
+    public static function serverIdentity(?string $label = null, ?string $color = null): array
+    {
+        if (null === $label) {
+            $label = (string)self::getSetting('FOG_SERVER_LABEL');
+        }
+        if (null === $color) {
+            $color = (string)self::getSetting('FOG_SERVER_COLOR');
+        }
+        $label = trim($label);
+        if (function_exists('mb_substr')) {
+            $label = mb_substr($label, 0, 32, 'UTF-8');
+        } else {
+            $label = substr($label, 0, 32);
+        }
+        $color = trim($color);
+        $textColor = '';
+        if (preg_match('/^#?([0-9A-Fa-f]{6})$/', $color, $m)) {
+            $hex = strtolower($m[1]);
+            $color = '#' . $hex;
+            // Relative luminance (WCAG): black text on a light color, white
+            // text on a dark one.
+            $lin = [];
+            foreach ([0, 2, 4] as $i) {
+                $c = hexdec(substr($hex, $i, 2)) / 255;
+                $lin[] = $c <= 0.03928
+                    ? $c / 12.92
+                    : pow(($c + 0.055) / 1.055, 2.4);
+            }
+            $lum = 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
+            $textColor = $lum > 0.179 ? '#000' : '#fff';
+        } else {
+            $color = '';
+        }
+        return [
+            'label' => $label,
+            'color' => $color,
+            'textColor' => $textColor,
+            'host' => (string)gethostname(),
+            'ip' => (string)($_SERVER['SERVER_ADDR'] ?? ''),
+        ];
+    }
+    /**
      * Splits an already permission-filtered menu into its sections.
      *
      * Public so a test can drive it with a node the core does not know.
@@ -1109,7 +1167,7 @@ abstract class FOGPage extends FOGBase
                 'label' => _('Administration'),
                 'nodes' => [
                     'about', 'apidocs', 'apitokens', 'webhooks', 'user',
-                    'usergroup', 'role', 'site', 'plugin',
+                    'usergroup', 'role', 'site', 'plugin', 'recyclebin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
@@ -1638,6 +1696,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'recyclebin':
                 $menu = [];
                 break;
                 // Kernel Update and Initrd Update, moved out of the 'about'
@@ -3638,96 +3697,11 @@ abstract class FOGPage extends FOGBase
                     if (preg_match('/\./', $destFilename)) {
                         throw new \Exception(_('Dot in Filename not allowed!'));
                     }
-                    $dlUrl = $_SESSION['dl-kernel-file'];
-                    if (!(0 === stripos($dlUrl, 'https://fogproject.org/') ||
-                        0 === stripos($dlUrl, 'https://github.com/FOGProject/'))
-                    ) {
-                        throw new \Exception(_('Specified download URL not allowed!'));
-                    }
-                    $fh = fopen(
-                        $_SESSION['tmp-kernel-file'],
-                        'wb'
-                    );
-                    if ($fh === false) {
-                        throw new \Exception(
-                            _('Error: Failed to open temp file')
-                        );
-                    }
-                    // The transfer's HTTP status was previously discarded, so a
-                    // 404, a rate-limit reply or a proxy's error page was
-                    // written to disk and treated as the kernel -- and an HTML
-                    // error page can easily clear the size floor below. The
-                    // status is only reachable through the callback argument;
-                    // process() hands it (output, http_code, request).
-                    // Redirects are followed (CURLOPT_FOLLOWLOCATION in
-                    // _getOptions), so this is the final code, not the 302 that
-                    // GitHub answers asset URLs with.
-                    $httpCode = 0;
-                    self::$FOGURLRequests->process(
+                    self::_downloadBootFile(
                         $_SESSION['dl-kernel-file'],
-                        'GET',
-                        false,
-                        false,
-                        false,
-                        function ($output, $info) use (&$httpCode) {
-                            $httpCode = (int)$info;
-                        },
-                        $fh
+                        $_SESSION['tmp-kernel-file'],
+                        true
                     );
-                    if ($httpCode < 200 || $httpCode > 299) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s (HTTP %d)',
-                                _('Error'),
-                                _('Download Failed'),
-                                $httpCode
-                            )
-                        );
-                    }
-                    if (!file_exists($_SESSION['tmp-kernel-file'])) {
-                        throw new \Exception(
-                            _('Error: Failed to download kernel')
-                        );
-                    }
-                    $filesize = self::getFilesize(
-                        $_SESSION['tmp-kernel-file']
-                    );
-                    // Parenthesised: `!$filesize > 1048576` parsed as
-                    // `(!$filesize) > 1048576`, i.e. a bool against an int,
-                    // which is always false -- so a truncated or failed
-                    // download sailed straight through to be signed and
-                    // shipped to the TFTP server. The sprintf was also one
-                    // argument long, swallowing the size it meant to report.
-                    if ($filesize < 1048576) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s: %s - %s',
-                                _('Error'),
-                                _('Download Failed'),
-                                _('filesize'),
-                                $filesize
-                            )
-                        );
-                    }
-                    // Shape, not just size. Every FOS kernel asset -- bzImage,
-                    // bzImage32 and arm_Image alike -- is built with
-                    // CONFIG_EFI_STUB and is therefore a PE/COFF image starting
-                    // "MZ"; on arm64 the boot header's first instruction is
-                    // deliberately encoded so that it reads as MZ, for exactly
-                    // this purpose. One check covers all three, and it is also
-                    // the precondition sbsign imposes, so it doubles as "can
-                    // this be signed at all" -- better to name the problem here
-                    // than to fail inside the signing helper, or to hand Secure
-                    // Boot clients something that was never a kernel.
-                    if (self::readMagic($_SESSION['tmp-kernel-file'], 2) !== 'MZ') {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s',
-                                _('Error'),
-                                _('Downloaded file is not a bootable kernel image')
-                            )
-                        );
-                    }
                     $code = HTTPResponseCodes::HTTP_SUCCESS;
                     $this->jsonSend($code, json_encode(
                         [
@@ -3738,6 +3712,9 @@ abstract class FOGPage extends FOGBase
                 } elseif ($msg == 'tftp') {
                     $destfile = $_SESSION['dest-kernel-file'];
                     $tmpfile = $_SESSION['tmp-kernel-file'];
+                    if (!is_file($tmpfile)) {
+                        throw new \Exception(_('The download has not completed.'));
+                    }
                     unset(
                         $_SESSION['dest-kernel-file'],
                         $_SESSION['tmp-kernel-file'],
@@ -3848,6 +3825,83 @@ abstract class FOGPage extends FOGBase
             ));
         }
     }
+    /**
+     * Download and validate a boot file before exposing it to the install step.
+     *
+     * @param string $url    The selected upstream download URL
+     * @param string $path   The unique staging path from the start step
+     * @param bool   $kernel Whether an EFI-stub kernel is expected
+     *
+     * @return void
+     */
+    private static function _downloadBootFile($url, $path, $kernel)
+    {
+        if (!(0 === stripos($url, 'https://fogproject.org/')
+            || 0 === stripos($url, 'https://github.com/FOGProject/'))
+        ) {
+            throw new \Exception(_('Specified download URL not allowed!'));
+        }
+        $partial = $path . '.part';
+        $file = @fopen($partial, 'xb');
+        if ($file === false) {
+            throw new \Exception(_('Error: Failed to open temp file'));
+        }
+        try {
+            if (is_file($path)) {
+                throw new \Exception(_('A completed download is already staged.'));
+            }
+            $httpCode = 0;
+            $complete = false;
+            self::$FOGURLRequests->process(
+                $url,
+                'GET',
+                false,
+                false,
+                false,
+                function ($output, $info) use (&$httpCode, &$complete) {
+                    $httpCode = (int)$info;
+                    $complete = false !== $output;
+                },
+                $file
+            );
+            $closed = fclose($file);
+            if (!$complete || !$closed || $httpCode !== 200) {
+                throw new \Exception(sprintf(
+                    '%s: %s (HTTP %d)',
+                    _('Error'),
+                    _('Download Failed'),
+                    $httpCode
+                ));
+            }
+            clearstatcache(true, $partial);
+            $filesize = self::getFilesize($partial);
+            if ($filesize < 1048576) {
+                throw new \Exception(sprintf(
+                    '%s: %s: %s - %s',
+                    _('Error'),
+                    _('Download Failed'),
+                    _('filesize'),
+                    $filesize
+                ));
+            }
+            // bzImage, bzImage32, and arm_Image all have an EFI stub.
+            if ($kernel && self::readMagic($partial, 2) !== 'MZ') {
+                throw new \Exception(_('Downloaded file is not a bootable kernel image'));
+            }
+            if (!rename($partial, $path)) {
+                throw new \Exception(_('Unable to stage the completed download.'));
+            }
+            $partial = null;
+        } finally {
+            if (is_resource($file)) {
+                fclose($file);
+            }
+            if ($partial !== null && is_file($partial)) {
+                unlink($partial);
+            }
+        }
+    }
+
     /**
      * Reads the first $len bytes of a file, for magic-number checks.
      *
@@ -4018,80 +4072,17 @@ abstract class FOGPage extends FOGBase
             $msg = filter_input(INPUT_POST, 'msg');
             $br_ver = filter_input(INPUT_POST, 'buildroot');
             $tg_ver = filter_input(INPUT_POST, 'tag_name');
-            if ($_SESSION['allow_ajax_idl']
-                && $_SESSION['dest-initrd-file']
-                && $_SESSION['tmp-initrd-file']
-                && $_SESSION['dl-initrd-file']
+            if (($_SESSION['allow_ajax_idl'] ?? false)
+                && ($_SESSION['dest-initrd-file'] ?? '')
+                && ($_SESSION['tmp-initrd-file'] ?? '')
+                && ($_SESSION['dl-initrd-file'] ?? '')
             ) {
                 if ($msg == 'dl') {
-                    $destFilename = $_SESSION['dest-initrd-file'];
-                    $dlUrl = $_SESSION['dl-initrd-file'];
-                    if (!(0 === stripos($dlUrl, 'https://fogproject.org/') ||
-                        0 === stripos($dlUrl, 'https://github.com/FOGProject/'))
-                    ) {
-                        throw new \Exception(_('Specified download URL not allowed!'));
-                    }
-                    $fh = fopen(
-                        $_SESSION['tmp-initrd-file'],
-                        'wb'
-                    );
-                    if ($fh === false) {
-                        throw new \Exception(
-                            _('Error: Failed to open temp file')
-                        );
-                    }
-                    // Same discarded-status problem as kernelfetch(); see the
-                    // note there. No magic-number check follows this one: an
-                    // initrd is a compressed cpio, not a PE image, and it is
-                    // never signed, so there is no equivalent single test that
-                    // would not just be guessing at compression formats.
-                    $httpCode = 0;
-                    self::$FOGURLRequests->process(
+                    self::_downloadBootFile(
                         $_SESSION['dl-initrd-file'],
-                        'GET',
-                        false,
-                        false,
-                        false,
-                        function ($output, $info) use (&$httpCode) {
-                            $httpCode = (int)$info;
-                        },
-                        $fh
+                        $_SESSION['tmp-initrd-file'],
+                        false
                     );
-                    if ($httpCode < 200 || $httpCode > 299) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s (HTTP %d)',
-                                _('Error'),
-                                _('Download Failed'),
-                                $httpCode
-                            )
-                        );
-                    }
-                    if (!file_exists($_SESSION['tmp-initrd-file'])) {
-                        throw new \Exception(
-                            _('Error: Failed to download initrd')
-                        );
-                    }
-                    $filesize = self::getFilesize(
-                        $_SESSION['tmp-initrd-file']
-                    );
-                    // Parenthesised: `!$filesize > 1048576` parsed as
-                    // `(!$filesize) > 1048576`, i.e. a bool against an int,
-                    // which is always false -- so a truncated or failed
-                    // download sailed straight through to be signed and
-                    // shipped to the TFTP server. The sprintf was also one
-                    // argument long, swallowing the size it meant to report.
-                    if ($filesize < 1048576) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s: %s - %s',
-                                _('Error'),
-                                _('Download Failed'),
-                                _('filesize'),
-                                $filesize
-                            )
-                        );
-                    }
                     $code = HTTPResponseCodes::HTTP_SUCCESS;
                     $this->jsonSend($code, json_encode(
                         [
@@ -4102,6 +4093,9 @@ abstract class FOGPage extends FOGBase
                 } elseif ($msg == 'tftp') {
                     $destfile = $_SESSION['dest-initrd-file'];
                     $tmpfile = $_SESSION['tmp-initrd-file'];
+                    if (!is_file($tmpfile)) {
+                        throw new \Exception(_('The download has not completed.'));
+                    }
                     unset(
                         $_SESSION['dest-initrd-file'],
                         $_SESSION['tmp-initrd-file'],
@@ -6876,6 +6870,15 @@ abstract class FOGPage extends FOGBase
                                 $field,
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
+                        } elseif ($Item instanceof Image
+                            && 'engine' === $field
+                            && '' === trim((string)$rowVals[$lc])
+                        ) {
+                            // A file from before the engine column, or a
+                            // blank cell: the image keeps the default
+                            // (partclone). Setting '' would fail the row in
+                            // Image::save().
+                            continue;
                         } else {
                             $Item->set($field, $rowVals[$lc]);
                         }
@@ -8194,15 +8197,16 @@ abstract class FOGPage extends FOGBase
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
      *
-     * @param string $path full path to the file
+     * @param string $path     full path to the file
+     * @param bool   $readOnly inspect the file and existing cache only
      *
      * @return array
      */
-    public static function bootFileInfo($path)
+    public static function bootFileInfo($path, $readOnly = false)
     {
         $name = basename($path);
         $stat = @stat($path);
-        if ($stat === false) {
+        if ($stat === false || ($readOnly && !is_readable($path))) {
             return [
                 'name' => $name,
                 'exists' => false,
@@ -8217,6 +8221,7 @@ abstract class FOGPage extends FOGBase
             ];
         }
         $size = (int)$stat['size'];
+        $notRecorded = _('not recorded in the boot file inventory');
         /**
          * mtime, not ctime. The old panel used ctime and reported every
          * file's "Installed Date" as the date of the last install, because
@@ -8235,7 +8240,9 @@ abstract class FOGPage extends FOGBase
         if ($fresh) {
             $tagValue = trim((string)$row->get('releaseTag'));
             $tagReason = '';
-            if ('' === $tagValue) {
+            if ('' === $tagValue && $readOnly) {
+                $tagReason = $notRecorded;
+            } elseif ('' === $tagValue) {
                 /**
                  * No stored tag, so ask again rather than reporting a
                  * remembered failure. Two reasons, and both matter:
@@ -8278,6 +8285,22 @@ abstract class FOGPage extends FOGBase
 
         $role = self::bootFileRole($path);
         $version = self::bootFileKernelVersion($path);
+        if ($readOnly) {
+            // Stale records cannot identify the current init or release, and
+            // the version overview must never run attr or update the cache.
+            return [
+                'name' => $name,
+                'exists' => true,
+                'role' => $role,
+                'size' => $size,
+                'mtime' => $mtime,
+                'checksum' => '',
+                'kernelVersion' => $version,
+                'releaseTag' => '',
+                'tagReason' => $notRecorded,
+                'pinned' => (bool)($row ? (int)$row->get('pinned') : 0)
+            ];
+        }
         $tag = self::bootFileXattr($path, 'tag_name');
         /**
          * An init records its Buildroot version under `version` where a
@@ -9049,7 +9072,7 @@ abstract class FOGPage extends FOGBase
     public function getKernels()
     {
         header('Content-type: application/json');
-        Route::availablekernels();
+        Route::availablekernels(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }
@@ -9061,7 +9084,7 @@ abstract class FOGPage extends FOGBase
     public function getInitrds()
     {
         header('Content-type: application/json');
-        Route::availableinitrds();
+        Route::availableinitrds(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }

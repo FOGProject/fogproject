@@ -145,6 +145,18 @@ $b = json_decode($r['body'], true);
 $t->check('v1 POST body is the new object, shaped as a v1 read', is_array($b) && 1 === ($b['id'] ?? null) && '2026-11-01T09:15:30Z' === ($b['createdTime'] ?? ''));
 $t->check('v1 POST is JSON', 0 === strpos($r['type'], 'application/json'));
 
+$r = $run('POST', '/fog/api/v1/image', $create + ['engine' => 'wim', 'isEnabled' => true]);
+$w = $imageWrite($r);
+$t->check('v1 POST creates WIM metadata', 201 === $r['status'] && 'wim' === ($w[':imageEngine_insert'] ?? null));
+foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+    foreach (['other', 'imageEng0', 'v1x'] as $engine) {
+        $r = $run('POST', $uri, $create + ['engine' => $engine, 'isEnabled' => true]);
+        $t->check("$uri rejects imaging engine $engine without writing", 400 === $r['status'] && null === $imageWrite($r));
+    }
+}
+$r = $run('PUT', '/fog/api/v1/image/1', ['engine' => 'wim', 'isEnabled' => true]);
+$t->check('an existing Partclone image cannot be relabeled through v1 PUT', 400 === $r['status'] && null === $imageWrite($r));
+
 $r = $run('POST', '/fog/api/v1/image', $create + ['deployed' => '2026-12-12 14:03:00']);
 $t->check("v1 POST with a naive datetime is 422 (got {$r['status']})", 422 === $r['status']);
 $t->check('... validation.invalid naming deployed', 'validation.invalid' === $code($r) && 'deployed' === $field($r));
