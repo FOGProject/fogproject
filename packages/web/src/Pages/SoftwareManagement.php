@@ -1280,6 +1280,10 @@ class SoftwareManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the tile counts open. It is uncapped, so it
+        // needs host.view as well.
+        echo self::overviewListModal(['host']);
     }
     /**
      * The status buckets of the Overview, in tile order.
@@ -1745,6 +1749,65 @@ class SoftwareManagement extends FOGPage
             'versions' => array_slice($list, 0, self::OVERVIEW_VERSION_ROWS),
             'rows' => $rows
         ];
+    }
+    /**
+     * Every targeted host with its bucket, as JSON, for the tile counts.
+     *
+     * The get prefix maps to software.view. This list is uncapped, so it
+     * names hosts past the pane's own capped list: it also needs host.view.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewTargetHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The rows of overviewSummary(), uncapped: the pane list stops at
+     * OVERVIEW_HOST_ROWS, the tile counts do not.
+     *
+     * @param int         $softwareID The entry. A non-positive id has none.
+     * @param string|null $hostWhere  The host scope fragment, or null.
+     *
+     * @return array[] id, name, bucket
+     */
+    public static function overviewTargetHosts($softwareID, $hostWhere = null)
+    {
+        $softwareID = (int)$softwareID;
+        if ($softwareID < 1) {
+            return [];
+        }
+        $hosts = self::overviewTargets($softwareID, $hostWhere);
+        $summary = self::overviewSummary(
+            $hosts,
+            self::overviewStatuses($softwareID, array_column($hosts, 'id'))
+        );
+        $out = [];
+        foreach ($summary['rows'] as $row) {
+            $out[] = [
+                'id' => $row['id'],
+                'name' => $row['name'],
+                'bucket' => $row['bucket']
+            ];
+        }
+        return $out;
     }
     /**
      * Sends the overview numbers as JSON.
