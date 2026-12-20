@@ -1952,5 +1952,17 @@ return [
                 ];
             },
         ],
+        [
+            'id' => 'gh3029-image-engine',
+            'run' => function (): array {
+                if (DatabaseManager::getColumns('images', 'imageEngine')) {
+                    return [];
+                }
+                return [
+                    "ALTER TABLE `images` ADD COLUMN `imageEngine` "
+                    . "varchar(16) NOT NULL DEFAULT 'partclone'",
+                ];
+            },
+        ],
     ],
 ];

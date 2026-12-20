@@ -39,6 +39,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -353,6 +354,13 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            // Every task path refuses a WIM image until WIM imaging through
+            // WinPE ships (#3029 phase 2), so the form
+            // offers only Partclone. The API still accepts wim.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control" disabled>'
+                . '<option value="partclone" selected>Partclone</option></select>'
+                . '<input type="hidden" name="engine" value="partclone"/>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -531,6 +539,11 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -828,6 +841,9 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                ImagingEngine::WIM === $this->obj->get('engine')
+                    ? _('WIM (WinPE imaging unavailable)') : 'Partclone',
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -3176,6 +3192,7 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        ImagingEngine::assertAllowed($Image, true);
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }

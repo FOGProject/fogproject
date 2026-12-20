@@ -85,6 +85,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\UpdateInformation;
 use FOG\Webhook\Endpoints;
+use FOG\Util\ImagingEngine;
 
 class Route extends FOGBase
 {
@@ -11474,6 +11475,9 @@ class Route extends FOGBase
         // The bulk edit (_joiningUpdate()) reaches here too, so one call
         // covers every body-to-fields path of the generic routes.
         self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
@@ -13630,6 +13634,9 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);

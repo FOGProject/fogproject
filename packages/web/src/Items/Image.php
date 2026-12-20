@@ -21,6 +21,7 @@ use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
+use FOG\Util\ImagingEngine;
 
 /**
  * The image object
@@ -94,7 +95,8 @@ class Image extends FOGController
         // step 565, #2331). NULL inherits IMAGEARCHIVEGENERATIONS, 0 turns
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
-        'archiveKeep' => 'imageArchiveKeep'
+        'archiveKeep' => 'imageArchiveKeep',
+        'engine' => 'imageEngine'
     ];
     /**
      * The required fields
@@ -238,6 +240,26 @@ class Image extends FOGController
      */
     public function save()
     {
+        if (array_key_exists('engine', $this->dirty)) {
+            $engine = $this->data['engine'];
+            ImagingEngine::assertValue($engine);
+            if ((int)$this->get('id') > 0
+                && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The imaging engine cannot change after an image is created.'),
+                    400
+                );
+            }
+        }
+        if (ImagingEngine::WIM === $this->get('engine')
+            && (int)$this->get('allowRemotePull') === 1
+        ) {
+            throw new \InvalidArgumentException(
+                _('WIM images cannot be offered for remote pull yet.'),
+                400
+            );
+        }
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
         // changed name may not have a control character.
