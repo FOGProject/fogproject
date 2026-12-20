@@ -403,10 +403,10 @@
                 + (r.message ? '<div class="small text-muted">'
                     + $.escapeHtml(r.message) + '</div>' : '')
                 + '</td><td>' + integrityGeneration(r) + '</td><td>'
-                + $.escapeHtml(r.lastAttempt || i18n.never || '') + '</td><td>'
-                + $.escapeHtml(r.lastSuccess || i18n.never || '') + '</td><td>'
+                + $.escapeHtml(r.lastAttempt__display || r.lastAttempt || i18n.never || '') + '</td><td>'
+                + $.escapeHtml(r.lastSuccess__display || r.lastSuccess || i18n.never || '') + '</td><td>'
                 // When the oldest file of the copy was last read in full.
-                + $.escapeHtml(r.readAt || i18n.never || '') + '</td><td>'
+                + $.escapeHtml(r.readAt__display || r.readAt || i18n.never || '') + '</td><td>'
                 // A pass under one second records 0. Show it; only a node
                 // never checked has no duration.
                 + (r.lastAttempt ? String(r.duration || 0) + ' ' + $.escapeHtml(i18n.seconds || '') : '')

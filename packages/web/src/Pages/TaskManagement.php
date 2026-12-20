@@ -2872,7 +2872,8 @@ class TaskManagement extends FOGPage
      *
      * @param int[] $taskIDs The failed tasks' ids.
      *
-     * @return array task id => ['failTime' => string, 'failText' => string].
+     * @return array task id => ['failTime' => string,
+     *               'failTime__display' => string, 'failText' => string].
      */
     private static function _failureReports(array $taskIDs): array
     {

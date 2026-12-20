@@ -2384,7 +2384,13 @@ abstract class FOGBase
      */
     public static function defaultTimeFormat()
     {
-        $key = trim((string)self::getSetting('FOG_TIME_FORMAT'));
+        try {
+            $key = trim((string)self::getSetting('FOG_TIME_FORMAT'));
+        } catch (\Exception $e) {
+            // A settings store that cannot be read is not a reason to stop
+            // rendering dates; auto is the documented default.
+            return self::TIME_FORMAT_AUTO;
+        }
         if (self::TIME_FORMAT_AUTO === $key
             || isset(self::TIME_FORMATS[$key])
         ) {
@@ -2417,7 +2423,12 @@ abstract class FOGBase
             $lang = (string)$_SESSION['FOG_LANG'];
         }
         if ('' === $lang) {
-            $lang = (string)self::getSetting('FOG_DEFAULT_LOCALE');
+            try {
+                $lang = (string)self::getSetting('FOG_DEFAULT_LOCALE');
+            } catch (\Exception $e) {
+                // Unreadable settings: English, as language() would apply.
+                $lang = '';
+            }
         }
         // The same mapping Initiator::language() applies, so an empty or
         // unknown FOG_DEFAULT_LOCALE is English here as it is in the UI.

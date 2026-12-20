@@ -183,6 +183,29 @@ $t->check(
     'a zero date is no date',
     '' === $rows[0]['lastAttempt'] && '' === $rows[0]['lastSuccess']
 );
+// A real time stays the machine string in the row (REST and the sortable
+// report), and the display sibling carries the viewer's format (#3154).
+$shape = new \ReflectionMethod(ImageIntegrity::class, '_shape');
+$shape->setAccessible(true);
+$shaped = $shape->invoke(
+    null,
+    [
+        'nid' => '10', 'nname' => 'a1', 'ivid' => '7', 'state' => 'verified',
+        'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
+        'enabled' => '1', 'imggen' => '3', 'gen' => '3', 'requested' => '0',
+        'attempt' => '2026-12-04 14:37:10', 'success' => '2026-12-04 14:37:10',
+        'readat' => '2026-12-04 14:37:10', 'successgen' => '3',
+        'duration' => '1', 'failures' => null, 'message' => ''
+    ],
+    null
+);
+$t->check(
+    'a non-empty integrity time stays Y-m-d H:i:s, with a __display sibling',
+    1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $shaped['lastSuccess'])
+        && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)$shaped['readAt'])
+        && 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $shaped['lastAttempt'])
+        && '' !== ($shaped['readAt__display'] ?? '')
+);
 $t->check(
     'a node with no row is Not Verified',
     'notverified' === $rows[1]['state'] && 'Not Verified' === $rows[1]['label']
