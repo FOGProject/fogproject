@@ -1994,6 +1994,18 @@ return [
             },
         ],
         [
+            // The Wake-on-LAN relay checks the node signature now (#3168).
+            // Nothing reads FOG_NODE_SECRET any more, so the plain shared
+            // secret leaves the database. A second run deletes nothing.
+            'id' => 'gh3168-drop-node-secret',
+            'run' => function (): array {
+                return [
+                    "DELETE FROM `globalSettings` "
+                    . "WHERE `settingKey` = 'FOG_NODE_SECRET'",
+                ];
+            },
+        ],
+        [
             // The user API token and FOG_API_TOKEN are stored as hashes
             // (#3169). FOGBase::apiTokenHash() writes 'sha256:' and the
             // lowercase hex SHA-256 of the token, the same as SHA2(x, 256).
