@@ -173,7 +173,7 @@ Both numbers are readable without touching the database -- the row from the
 dump, the constant from `git show <commit>:packages/web/src/Base/System.php` --
 so a mismatch is refused before anything is connected to, stopped or dropped.
 Since #2894 both sides also carry the named schema steps, as
-`570+gh1-a,gh2-b`: the IDs in that commit's `commons/schema-named.php`, and
+`570+gh1-a,gh2-b`: the IDs in that commit's `commons/schema-named.php` and `commons/schema-named/` (#3193), and
 the dump's `schemaNamedSteps` rows. A named step never moves the number, so
 the number alone would match a dump taken after another line's step ran.
 That is also the recovery for an update refused because the database holds a
