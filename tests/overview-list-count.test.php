@@ -159,7 +159,7 @@ foreach ($panes as $file => $spec) {
         basename($file) . ': overview() echoes the dialog once',
         1 === substr_count(
             $overviewBody,
-            'self::overviewListModal(' . ('()' === $spec[0] ? '' : $spec[0]) . ');'
+            'self::overviewListModal(' . $spec[0] . ');'
         )
             && 1 === substr_count($source, 'self::overviewListModal(')
     );
