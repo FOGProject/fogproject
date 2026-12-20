@@ -2297,7 +2297,14 @@ schemaNamedIdFilter() {
 # file cannot be read.
 schemaNamedIds() {
     [[ -r $webdirdest/commons/schema-named.php ]] || return 0
-    schemaNamedIdsFromText < $webdirdest/commons/schema-named.php
+    # The frozen file, then the steps directory, one file per step (#3193).
+    {
+        cat "$webdirdest/commons/schema-named.php"
+        local stepfile
+        for stepfile in "$webdirdest"/commons/schema-named/*.php; do
+            [[ -r $stepfile ]] && cat "$stepfile"
+        done
+    } | schemaNamedIdsFromText
 }
 # The named step IDs the database has recorded, one on each line. Returns 1
 # when the probe cannot run (external database mode, credentials we do not

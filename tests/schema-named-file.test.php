@@ -44,15 +44,25 @@ $t->check('every shipped ID matches the pattern', count(Schema::namedIds()) === 
 // (schemaNamedIdsFromText() in lib/common/functions.sh): an `'id' => '...'`
 // line of its own. A step written another way is one they do not see, so the
 // file must keep that shape and the text read must equal namedIds().
+// The steps directory (#3193) is read as text the same way. The text read
+// is in name order and namedIds() in run order, so the two are compared as
+// sets for the directory part.
 $text = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema-named.php');
+foreach (glob(dirname(__DIR__) . '/packages/web/commons/schema-named/*.php') ?: [] as $stepFile) {
+    $text .= "\n" . (string)file_get_contents($stepFile);
+}
 preg_match_all(
     "/^[ \\t]*'id' => '([a-z][a-z0-9]*(?:-[a-z0-9]+)*)',?[ \\t]*\$/m",
     $text,
     $found
 );
+$textIds = $found[1];
+$runIds = Schema::namedIds();
+sort($textIds);
+sort($runIds);
 $t->check(
-    'the installer text read of the shipped file equals namedIds()',
-    $found[1] === Schema::namedIds()
+    'the installer text read of the shipped steps equals namedIds()',
+    $textIds === $runIds
 );
 
 // isValidNamedId().
@@ -134,5 +144,62 @@ Schema::$namedFile = $file;
 $t->check('namedIds() is in file order and skips a bad ID', ['gh2-b', 'gh1-a'] === Schema::namedIds());
 unlink($file);
 Schema::$namedFile = null;
+
+// The steps directory (#3193): commons/schema-named/<id>.php beside the
+// frozen file. Each case gets its own directory (mktemp), so parallel tests
+// never share one.
+$dirCase = static function (string $frozen, array $files): string {
+    $root = sys_get_temp_dir() . '/named-dir-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    mkdir($root . '/schema-named', 0700, true);
+    file_put_contents($root . '/schema-named.php', "<?php\nreturn ['steps' => $frozen];\n");
+    foreach ($files as $name => $php) {
+        file_put_contents($root . "/schema-named/$name.php", "<?php\nreturn $php;\n");
+    }
+    Schema::$namedFile = $root . '/schema-named.php';
+    return $root;
+};
+$dirClean = static function (string $root): void {
+    array_map('unlink', glob($root . '/schema-named/*') ?: []);
+    rmdir($root . '/schema-named');
+    unlink($root . '/schema-named.php');
+    rmdir($root);
+    Schema::$namedFile = null;
+};
+
+// Run order: the frozen file, then the directory by requires, name as tiebreak.
+$root = $dirCase(
+    "[['id' => 'gh1-a', 'run' => $ok]]",
+    [
+        'gh2-b' => "['id' => 'gh2-b', 'requires' => ['gh3-c'], 'run' => $ok]",
+        'gh3-c' => "['id' => 'gh3-c', 'requires' => ['gh1-a'], 'run' => $ok]",
+        'gh4-d' => "['id' => 'gh4-d', 'run' => $ok]",
+    ]
+);
+$t->check(
+    'directory steps follow the file, a required step first: ' . implode(',', Schema::namedIds()),
+    ['gh1-a', 'gh3-c', 'gh2-b', 'gh4-d'] === Schema::namedIds()
+);
+$t->check('a good directory has no problem', [] === Schema::namedFileProblems());
+$dirClean($root);
+
+// A file whose step ID is not its name is refused.
+$root = $dirCase("[]", ['gh2-b' => "['id' => 'gh9-other', 'run' => $ok]"]);
+$got = Schema::namedFileProblems();
+$t->check('a directory file named for another ID is refused', 1 === count($got) && false !== strpos($got[0], 'gh2-b'));
+$dirClean($root);
+
+// One ID in both the frozen file and the directory is a duplicate.
+$root = $dirCase("[['id' => 'gh1-a', 'run' => $ok]]", ['gh1-a' => "['id' => 'gh1-a', 'run' => $ok]"]);
+$got = Schema::namedFileProblems();
+$t->check('an ID in the file and the directory is refused', 1 === count($got) && false !== strpos($got[0], 'duplicate'));
+$dirClean($root);
+
+// A cycle in the directory is refused, not looped on.
+$root = $dirCase("[]", [
+    'gh1-a' => "['id' => 'gh1-a', 'requires' => ['gh2-b'], 'run' => $ok]",
+    'gh2-b' => "['id' => 'gh2-b', 'requires' => ['gh1-a'], 'run' => $ok]",
+]);
+$t->check('a requires cycle in the directory is refused', [] !== Schema::namedFileProblems());
+$dirClean($root);
 
 $t->finish();

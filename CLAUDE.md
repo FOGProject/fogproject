@@ -588,11 +588,29 @@ All app config lives in the `globalSettings` MySQL table:
 step gave one number to two steps, and a database that ran one silently
 skipped the other (#2894).
 
-Every new step goes at the end of `commons/schema-named.php`:
+**Never add a step to `commons/schema-named.php` either.** It is frozen too
+(#3193): every branch appended at its end, so any two branches that each added
+a step conflicted. A new step is its own file,
+`commons/schema-named/<id>.php`, which returns one step array:
 
-- `id`: `gh<issue>-<slug>`, lowercase, 64 characters or fewer. Never rename,
-  reorder or remove a step: databases record the ID in `schemaNamedSteps`.
-- `requires`: the IDs it needs, each one earlier in the file. Never require a
+```php
+<?php
+return [
+    'id' => 'gh1234-short-slug',
+    'requires' => ['gh2651-hardware-models'],
+    'run' => function (): array {
+        return ["CREATE TABLE IF NOT EXISTS ..."];
+    },
+];
+```
+
+- `id`: `gh<issue>-<slug>`, lowercase, 64 characters or fewer, and the same
+  as the file name. Write it on a line of its own: the installer reads IDs as
+  text. Never rename or remove a step: databases record the ID in
+  `schemaNamedSteps`.
+- `requires`: the IDs it needs. The frozen file runs first, then the
+  directory, each step after the steps it requires, file name as the
+  tiebreak. `requires` is the only order a step can rely on. Never require a
   step from another unmerged branch.
 - `run`: a closure that returns the statements. The step must guard itself:
   read `information_schema` before an `ALTER`, use `CREATE TABLE IF NOT
