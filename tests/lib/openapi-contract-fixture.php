@@ -356,7 +356,7 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     foreach (
         [
             'FOG_API_ENABLED' => '1',
-            'FOG_API_TOKEN' => 'servertoken',
+            'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'servertoken'),
             'FOG_WEB_ROOT' => '/fog/',
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
             'FOG_API_RATE_LIMIT_PER_MINUTE' => '1200',
@@ -385,8 +385,8 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     $users = $pdo->prepare(
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
-    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'usertoken']);
-    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'usertoken2']);
+    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'sha256:' . hash('sha256', 'usertoken')]);
+    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'sha256:' . hash('sha256', 'usertoken2')]);
     $ids['users'] = [1, 2];
     // User 1 (the walk's principal) is an administrator by a role that holds
     // `*`. Without one, no account counts as an administrator, and every

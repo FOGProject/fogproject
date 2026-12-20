@@ -92,6 +92,18 @@ class Setting extends FOGController
                 }
             }
         }
+        // FOG_API_TOKEN is stored as its hash (#3169). The REST create and
+        // edit routes save through here, so a value they send is hashed
+        // too. A value that already has the prefix is the stored hash (the
+        // FOG Settings page hashes before it writes), so it is not hashed
+        // twice. Storing a hash string as sent is safe: the check hashes
+        // the presented token, so the hash itself never authenticates.
+        if ('FOG_API_TOKEN' === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if (0 !== strpos($value, 'sha256:')) {
+                $this->set('value', self::apiTokenHash($value));
+            }
+        }
         // The firmware approval mode (#2457, phase 3): FOG Settings checks
         // it, and so does this, the writer for the REST create and edit
         // routes. A value other than off or required is refused, so the API

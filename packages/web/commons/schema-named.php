@@ -2005,5 +2005,26 @@ return [
                 ];
             },
         ],
+        [
+            // The user API token and FOG_API_TOKEN are stored as hashes
+            // (#3169). FOGBase::apiTokenHash() writes 'sha256:' and the
+            // lowercase hex SHA-256 of the token, the same as SHA2(x, 256).
+            // Every existing token keeps working. A value that already has
+            // the prefix is skipped, so a second run changes nothing.
+            'id' => 'gh3169-hash-api-tokens',
+            'run' => function (): array {
+                return [
+                    "UPDATE `users` SET `uAPIToken` = "
+                    . "CONCAT('sha256:', SHA2(`uAPIToken`, 256)) "
+                    . "WHERE `uAPIToken` <> '' "
+                    . "AND `uAPIToken` NOT LIKE 'sha256:%'",
+                    "UPDATE `globalSettings` SET `settingValue` = "
+                    . "CONCAT('sha256:', SHA2(`settingValue`, 256)) "
+                    . "WHERE `settingKey` = 'FOG_API_TOKEN' "
+                    . "AND `settingValue` <> '' "
+                    . "AND `settingValue` NOT LIKE 'sha256:%'",
+                ];
+            },
+        ],
     ],
 ];
