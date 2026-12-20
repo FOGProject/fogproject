@@ -4468,6 +4468,20 @@ configureFTP() {
         echo " * $ftpv6note"
     fi
 }
+# Is $1 safe to write after "ntp" in default.ipxe (#3179)? Succeeds for an IPv4
+# address or a DNS host name of 253 characters or fewer. Anything else fails:
+# the value lands in an iPXE script, so no space, "$", quote or brace may pass.
+# A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
+# rather than passing as a host name. Never evaluates the value.
+_validIpxeNtpServer() {
+    local v="$1"
+    [[ -n $v && ${#v} -le 253 ]] || return 1
+    if [[ $v =~ ^[0-9.]+$ ]]; then
+        [[ $(validip "$v" 2>/dev/null) -eq 0 ]]
+    else
+        [[ $(validhostname "$v") -eq 0 ]]
+    fi
+}
 configureDefaultiPXEfile() {
     dots 'Configuring default iPXE file'
     [[ -z ${WEB_root} ]] && WEB_root='/fog/'   # see registerStorageNode, GH-529
@@ -4557,7 +4571,23 @@ configureDefaultiPXEfile() {
     # answer, iPXE retries for about 15 seconds (net/retry.c: 1+2+4+8), and the
     # trailing || lets the chain run with the clock it has. It sits after
     # :bootme so the IPv4 and the IPv6 paths both run it.
-    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\nisset \${ntp} && ntp \${ntp} ||\n${chainline}" > "$tftpdirdst/default.ipxe"
+    #
+    # ProxyDHCP sites cannot send option 42, because the site's own DHCP
+    # server answers the lease and FOG only answers the boot file. So
+    # --ipxe-ntp <server> (ipxeNtpServer) adds a fallback: when ${ntp} is not
+    # set, iPXE asks that server instead. The value goes into an iPXE script,
+    # so it is written only when _validIpxeNtpServer accepts it. A stale or
+    # hand-edited value that fails gets a warning and the line without a
+    # fallback. The value is never evaluated.
+    local ntpline='isset ${ntp} && ntp ${ntp} ||'
+    if [[ -n ${ipxeNtpServer} ]]; then
+        if _validIpxeNtpServer "${ipxeNtpServer}"; then
+            ntpline="isset \${ntp} && ntp \${ntp} || ntp ${ipxeNtpServer} ||"
+        else
+            echo " * Warning: ipxeNtpServer is not an IPv4 address or a host name; default.ipxe gets no fallback NTP server." >&2
+        fi
+    fi
+    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${ntpline}\n${chainline}" > "$tftpdirdst/default.ipxe"
     errorStat $?
 }
 prepareiPXEsource() {
@@ -12282,6 +12312,12 @@ writeUpdateFile() {
         # upgrade brings back the intermittent "no DHCP answer" boots it was set
         # to cure. 0 (the default) writes no sleep at all.
         BOOT_dhcp_delay_seconds
+        # The fallback NTP server default.ipxe asks when DHCP sent no option 42
+        # (--ipxe-ntp, #3179). A genuine preference: ProxyDHCP sites cannot
+        # send option 42, and losing the value on upgrade brings back the
+        # "No usable certificates" boots it cured. Empty (the default) writes
+        # no fallback. See configureDefaultiPXEfile.
+        ipxeNtpServer
         # The UEFI loader DHCP hands out: snponly or ipxe. A genuine preference,
         # set by --uefi-bootfile: it is the admin's answer to their own client
         # firmware, and configureDHCP rewrites the whole DHCP config every run,
