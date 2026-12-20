@@ -6599,22 +6599,29 @@ abstract class FOGPage extends FOGBase
             while ($data !== false) {
                 $rowNum++;
                 $importCount = count($data ?: []);
-                if ($importCount > 0
-                    && (
-                        $headerMode ?
-                        $importCount > $headerCols :
-                        $importCount > $maxCols
-                    )
-                ) {
-                    throw new \Exception(
-                        _('Invalid data being parsed')
-                    );
-                }
                 // Set just before a row is refused because the item is
                 // already here, so the result counts it apart from a
                 // failure (#3165).
                 $rowExists = false;
+                // Set once the row's item is saved: an exception after that
+                // still leaves it imported (#3165).
+                $rowSaved = false;
+                $rowError = null;
                 try {
+                    // Inside the row's try: a too-wide row fails that row
+                    // only. It used to abort the import with no counts,
+                    // after the rows before it were saved (#3165).
+                    if ($importCount > 0
+                        && (
+                            $headerMode ?
+                            $importCount > $headerCols :
+                            $importCount > $maxCols
+                        )
+                    ) {
+                        throw new \Exception(
+                            _('Invalid data being parsed')
+                        );
+                    }
                     // Start every row with a fresh object. Reusing one lets a
                     // failed row's fields reach the next row, and a row that
                     // saved but then threw would leave its id behind, so the
@@ -6680,7 +6687,14 @@ abstract class FOGPage extends FOGBase
                         (new HostManager())
                             ->getHostByMacAddresses($macs);
                         if (self::$Host->isValid()) {
-                            $rowExists = true;
+                            // The row is a host already here only when its
+                            // primary MAC is taken. An extra MAC another host
+                            // holds is a conflict, and fails the row.
+                            $taken = self::$Host;
+                            (new HostManager())
+                                ->getHostByMacAddresses(array_slice($macs, 0, 1));
+                            $rowExists = self::$Host->isValid();
+                            self::$Host = $taken;
                             throw new \Exception(
                                 _('One or more macs are associated with a host')
                             );
@@ -6867,6 +6881,7 @@ abstract class FOGPage extends FOGBase
                         $Item->assertMacsFree((array)$macs, 'macs');
                     }
                     if ($Item->save()) {
+                        $rowSaved = true;
                         $Item->load();
                         // Only after the save, for the same reason as every
                         // other addMAC() caller: it writes the hostMAC rows
@@ -6968,21 +6983,23 @@ abstract class FOGPage extends FOGBase
                     }
                 } catch (DuplicateKey $e) {
                     // Names the clashing fields, never the value (#2756).
-                    $numFailed++;
-                    $failLines .= sprintf(
-                        "%s #%s: %s\n",
-                        _('Row'),
-                        $rowNum,
-                        $e->sentence()
-                    );
+                    $rowError = $e->sentence();
                 } catch (\Exception $e) {
+                    $rowError = $e->getMessage();
+                }
+                if (null !== $rowError) {
                     $line = sprintf(
                         "%s #%s: %s\n",
                         _('Row'),
                         $rowNum,
-                        $e->getMessage()
+                        $rowError
                     );
-                    if ($rowExists) {
+                    if ($rowSaved) {
+                        // The item is in the database: count it as imported,
+                        // and report what went wrong after the save.
+                        $numSuccess++;
+                        $uploadErrors .= $line;
+                    } elseif ($rowExists) {
                         $numAlreadExist++;
                         $existLines .= $line;
                     } else {

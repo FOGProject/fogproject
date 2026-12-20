@@ -109,4 +109,65 @@ $hosts = (int)$pdo->query(
 )->fetchColumn();
 $t->check('two hosts in all: the clean one and the new mixed row, got ' . $hosts, 2 === $hosts);
 
+// A too-wide row fails that row only. It used to abort the import with no
+// counts, after the rows before it were saved.
+$body = $import(
+    "primac,name\n02:00:00:00:66:11,cnt3165w1\n02:00:00:00:66:12,cnt3165w2,extra\n"
+    . "02:00:00:00:66:13,cnt3165w3\n"
+);
+$text = (string)($body['warning'] ?? '');
+$t->check(
+    'a too-wide row is one failed row and the rows around it import, got ' . json_encode($body),
+    0 === strpos($text, 'Imported: 2. Already exist: 0. Failed: 1.')
+        && false !== strpos($text, "Failed rows:\nRow #3: Invalid data being parsed")
+);
+
+// An extra MAC that another host holds is a conflict, not a host that is
+// already here: the row's name and primary MAC are new.
+$pdo->exec(
+    "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`, `hmPending`)"
+    . " SELECT `hostID`, '02:00:00:00:66:21', 0, 0 FROM `hosts` WHERE `hostName` = 'cnt3165a'"
+);
+$body = $import("primac,name\n02:00:00:00:66:22|02:00:00:00:66:21,cnt3165x\n");
+$t->check(
+    'an owned extra MAC counts as failed, not already exist, got ' . json_encode($body),
+    0 === strpos((string)($body['warning'] ?? ''), 'Imported: 0. Already exist: 0. Failed: 1.')
+);
+
+/**
+ * Throws from the host import event, which runs after the row is saved.
+ */
+class ImportCountsThrowHook extends \FOG\Base\Hook
+{
+    public $name = 'ImportCountsThrowHook';
+    public $description = 'Throws after an import row is saved';
+    public $active = true;
+
+    public function __construct()
+    {
+        parent::__construct();
+        self::$HookManager->register('HOST_IMPORT', [$this, 'boom']);
+    }
+
+    /**
+     * @param array $arguments the event arguments
+     *
+     * @return void
+     */
+    public function boom($arguments)
+    {
+        throw new \Exception('after the save');
+    }
+}
+new ImportCountsThrowHook();
+$body = $import("primac,name\n02:00:00:00:66:31,cnt3165s\n");
+$text = (string)($body['warning'] ?? '');
+$saved = (int)$pdo->query("SELECT COUNT(*) FROM `hosts` WHERE `hostName` = 'cnt3165s'")->fetchColumn();
+$t->check(
+    'a row that saved and then threw counts as imported, with the error as a warning, got ' . json_encode($body),
+    1 === $saved
+        && 0 === strpos($text, 'Imported: 1. Already exist: 0. Failed: 0.')
+        && false !== strpos($text, "Warnings:\nRow #2: after the save")
+);
+
 $t->finish();

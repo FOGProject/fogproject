@@ -1384,7 +1384,10 @@ class RemoteServerManagement extends FOGPage
                                 $code
                             );
                         }
-                        $messages[] = (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                        // Each import's answer starts with its counts
+                        // (#3165), so say which import they belong to.
+                        $messages[] = ('group' === $class ? _('Groups') : _('Hosts'))
+                            . ': ' . (string)($answer['msg'] ?? $answer['warning'] ?? '');
                     }
                     return $messages;
                 }
@@ -1394,7 +1397,8 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_ACCEPTED,
                 (string)json_encode(
                     [
-                        'msg' => trim(implode(' ', array_filter($messages))),
+                        // One line block per import: each answer is lines.
+                        'msg' => trim(implode("\n", $messages)),
                         'title' => _('Pull Group Success')
                     ]
                 )
