@@ -298,3 +298,13 @@ Until fog-ipxe reads `SecureBoot` and `SetupMode` directly with the
 `EFI_GLOBAL_VARIABLE` GUID, FOS is the only writer of the observed half. A host
 that has not run the enrollment task reads as "never reported". The decision
 itself, and boot.php's handling of both params, is unchanged.
+
+## Amendment — default.ipxe reads the two variables again (fog-ipxe#17)
+
+fog-ipxe v2.0.0-fog.12 reads `SecureBoot`, `SetupMode`, `AuditMode` and
+`DeployedMode` with one direct `GetVariable()` under the `EFI_GLOBAL_VARIABLE`
+GUID. A miss returns "not set" and never falls back to the variable-store
+walk. The FOG pin moves to that release, and `default.ipxe` sends
+`secureboot` and `setupmode` again on every PXE boot. Test O2 now requires
+both params and refuses any other `${efi/` name, because any other name
+still walks.

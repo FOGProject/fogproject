@@ -4569,16 +4569,15 @@ configureDefaultiPXEfile() {
     # The enumeration used to stop at net2. Anything past three NICs was
     # invisible to the host lookup, so a machine registered under only its
     # fourth NIC could not be found at all.
-    # No ${efi/...} setting is read here. default.ipxe used to send
-    # ${efi/SecureBoot} and ${efi/SetupMode} for the Secure Boot ledger, and
-    # that hung some UEFI machines before the menu (forum topic 18271, a Dell
-    # Latitude E7240 with Secure Boot off). iPXE resolves an ${efi/<name>}
-    # setting by walking the whole variable store with GetNextVariableName()
-    # (interface/efi/efi_settings.c, efivars_find()), and that loop has no
-    # guard against firmware that never reports the end of the list. A hung
-    # PXE boot costs far more than a missing observation, so hosts read as
-    # "never reported" until the iPXE binaries read those two variables
-    # directly. boot.php still accepts both params for when they come back.
+    # secureboot/setupmode are ${efi/SecureBoot} and ${efi/SetupMode}, for the
+    # Secure Boot ledger (ADR 0029). They were dropped once because iPXE
+    # resolved an ${efi/<name>} setting by walking the whole variable store
+    # with GetNextVariableName(), and that hung a Dell Latitude E7240 before
+    # the menu (forum topic 18271). fog-ipxe v2.0.0-fog.12 (fog-ipxe#17) reads
+    # these two names with one direct GetVariable() under the EFI global GUID
+    # and never walks, even when the variable is absent. On a legacy BIOS
+    # build the efi scope does not exist, so both params arrive empty.
+    # Advisory only: boot.php is unauthenticated, see ADR 0029.
     #
     # The ntp line sets the clock iPXE checks certificates against (#3179).
     # A machine whose clock is more than 12.5 hours off fails the HTTPS chain
@@ -4603,7 +4602,7 @@ configureDefaultiPXEfile() {
             echo " * Warning: BOOT_ipxe_ntp_server is not an IPv4 address or a host name; default.ipxe gets no fallback NTP server." >&2
         fi
     fi
-    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${ntpline}\n${chainline}" > "$tftpdirdst/default.ipxe"
+    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nparam secureboot \${efi/SecureBoot}\nparam setupmode \${efi/SetupMode}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${ntpline}\n${chainline}" > "$tftpdirdst/default.ipxe"
     errorStat $?
 }
 prepareiPXEsource() {
