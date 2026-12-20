@@ -10524,6 +10524,10 @@ msgid "Local Generation"
 msgstr "Lista de host"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "macs pendientes"
+
+#, fuzzy
 msgid "Local copy"
 msgstr "Acción"
 
@@ -21922,7 +21926,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+<<<<<<< HEAD
+msgid "Unable to load group members."
+=======
 msgid "Unable to load remote image synchronization status."
+>>>>>>> origin/working-1.9
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy

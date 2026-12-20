@@ -10477,6 +10477,10 @@ msgid "Local Generation"
 msgstr "Host Registration"
 
 #, fuzzy
+msgid "Loading..."
+msgstr "Pending..."
+
+#, fuzzy
 msgid "Local copy"
 msgstr "Locations"
 
@@ -21841,7 +21845,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Could not read temp file"
 
 #, fuzzy
+<<<<<<< HEAD
+msgid "Unable to load group members."
+=======
 msgid "Unable to load remote image synchronization status."
+>>>>>>> origin/working-1.9
 msgstr "Unable to open file for reading"
 
 #, fuzzy

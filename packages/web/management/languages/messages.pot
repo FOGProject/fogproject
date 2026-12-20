@@ -9122,6 +9122,9 @@ msgstr ""
 msgid "Loading data to field"
 msgstr ""
 
+<<<<<<< HEAD
+msgid "Loading..."
+=======
 msgid "Loading remote image synchronization status…"
 msgstr ""
 
@@ -9129,6 +9132,7 @@ msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
 
 msgid "Local Generation"
+>>>>>>> origin/working-1.9
 msgstr ""
 
 msgid "Local copy"
@@ -19010,7 +19014,11 @@ msgstr ""
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
+<<<<<<< HEAD
+msgid "Unable to load group members."
+=======
 msgid "Unable to load remote image synchronization status."
+>>>>>>> origin/working-1.9
 msgstr ""
 
 msgid "Unable to load the generations of this image."
