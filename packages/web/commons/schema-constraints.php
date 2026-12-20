@@ -652,4 +652,7 @@ return [
     // its node list, or the nodes inside its network). The column is new and
     // NULL, so there is nothing to sweep.
     ['child' => 'networkScopes', 'column' => 'nsStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // Revoking the API token clears the inbound enrollment binding while
+    // keeping the peer's other Remote FOG Servers functions configured.
+    ['child' => 'remoteServers', 'column' => 'rsPeerApprovalTokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 24],
 ];

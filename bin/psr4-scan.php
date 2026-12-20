@@ -156,6 +156,8 @@ const TABLE = [
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
     'RemotePull' => 'Service',
+    // The overview reads a join across remote sync tables without a model table.
+    'RemoteSyncOverview' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -430,6 +432,14 @@ const TABLE = [
     // board's boot request can be answered, same subsystem as UbootBootMenu.
     'UbootTftpSync' => 'Boot',
     'Registration' => 'Boot',
+    // Extends FOGBase directly, like Registration. Boot: it is the PXE
+    // Replace Existing Host endpoint (#3049) and queues its deploy through
+    // Registration::queueDeploy().
+    'HostReplace' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Auth: it is the
+    // per-IP login lockout that service/checkcredentials.php and
+    // service/replacehost.php share (#3049).
+    'LoginRateLimit' => 'Auth',
     'WakeOnLan' => 'Boot',
     // Boot, not Util, for the same reason WakeOnLan is: it is the vocabulary
     // of what iPXE reports on a boot, and its only writers are the boot menu
@@ -454,6 +464,8 @@ const TABLE = [
     // deletedObjects with no ORM row of its own. Items: it keeps and restores
     // copies of deleted items, and the item page and the Route delete use it.
     'RecycleBin' => 'Items',
+    // Printer-specific persistence for the shared recycle bin.
+    'PrinterSnapshot' => 'Items',
     // Extends FOGBase directly, like RecycleBin: a static store over
     // hostImagingRates with no ORM row of its own. Items: the checkout
     // writes it, and the host page and the multicast session page read it.
@@ -494,6 +506,7 @@ const TABLE = [
     // The certificate-to-host identity check: its parent chain does not
     // select an Agent bucket, so it is placed here explicitly.
     'MachineIdentity' => 'Agent',
+    'PeerApproval' => 'Agent',
     // The writer for the links a host is on, and the class that asks an
     // awake agent to broadcast a wake for a sleeping neighbor (design
     // 0011). Network and Wake would both be far too general as Items
@@ -542,6 +555,9 @@ const TABLE = [
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.
     'BootToken' => 'TaskHandling',
+    // Checks and stores the progress FOS posts to /fos/v1/task/progress.
+    // Task machinery: it writes the task's progress columns.
+    'FosProgress' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',

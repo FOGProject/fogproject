@@ -834,6 +834,10 @@ abstract class FOGPage extends FOGBase
             'client' => [
                 _('FOG Client'),
                 'fas fa-cloud-arrow-down'
+            ],
+            'recyclebin' => [
+                _('Recently Deleted'),
+                'fas fa-trash-restore'
             ]
         ];
         $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
@@ -1017,6 +1021,60 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * The server identity shown on every signed-in page (#3044).
+     *
+     * An admin with several FOG servers (production, test, backup, remote
+     * site) needs to tell them apart at a glance. The color goes into a
+     * style attribute, so it is validated here and an invalid one gives ''
+     * and is never echoed.
+     *
+     * @param string|null $label Label override; null reads FOG_SERVER_LABEL.
+     * @param string|null $color Color override; null reads FOG_SERVER_COLOR.
+     *
+     * @return array label, color ('#rrggbb' or ''), textColor, host, ip.
+     */
+    public static function serverIdentity(?string $label = null, ?string $color = null): array
+    {
+        if (null === $label) {
+            $label = (string)self::getSetting('FOG_SERVER_LABEL');
+        }
+        if (null === $color) {
+            $color = (string)self::getSetting('FOG_SERVER_COLOR');
+        }
+        $label = trim($label);
+        if (function_exists('mb_substr')) {
+            $label = mb_substr($label, 0, 32, 'UTF-8');
+        } else {
+            $label = substr($label, 0, 32);
+        }
+        $color = trim($color);
+        $textColor = '';
+        if (preg_match('/^#?([0-9A-Fa-f]{6})$/', $color, $m)) {
+            $hex = strtolower($m[1]);
+            $color = '#' . $hex;
+            // Relative luminance (WCAG): black text on a light color, white
+            // text on a dark one.
+            $lin = [];
+            foreach ([0, 2, 4] as $i) {
+                $c = hexdec(substr($hex, $i, 2)) / 255;
+                $lin[] = $c <= 0.03928
+                    ? $c / 12.92
+                    : pow(($c + 0.055) / 1.055, 2.4);
+            }
+            $lum = 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
+            $textColor = $lum > 0.179 ? '#000' : '#fff';
+        } else {
+            $color = '';
+        }
+        return [
+            'label' => $label,
+            'color' => $color,
+            'textColor' => $textColor,
+            'host' => (string)gethostname(),
+            'ip' => (string)($_SERVER['SERVER_ADDR'] ?? ''),
+        ];
+    }
+    /**
      * Splits an already permission-filtered menu into its sections.
      *
      * Public so a test can drive it with a node the core does not know.
@@ -1109,7 +1167,7 @@ abstract class FOGPage extends FOGBase
                 'label' => _('Administration'),
                 'nodes' => [
                     'about', 'apidocs', 'apitokens', 'webhooks', 'user',
-                    'usergroup', 'role', 'site', 'plugin',
+                    'usergroup', 'role', 'site', 'plugin', 'recyclebin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
@@ -1638,6 +1696,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'recyclebin':
                 $menu = [];
                 break;
                 // Kernel Update and Initrd Update, moved out of the 'about'

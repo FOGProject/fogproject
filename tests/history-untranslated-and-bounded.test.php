@@ -94,7 +94,7 @@ function methodBody($file, $sig)
  * 1. The writers pass untranslated outcome clauses.
  */
 $controller = $web . '/src/Base/FOGController.php';
-$helper = methodBody($controller, 'private function _historyText(');
+$helper = methodBody($controller, 'protected function _historyText(');
 $t->check(
     'FOGController::_historyText() exists',
     '' !== $helper

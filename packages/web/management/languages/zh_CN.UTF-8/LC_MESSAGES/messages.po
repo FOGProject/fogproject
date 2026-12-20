@@ -365,6 +365,12 @@ msgstr[0] "1小时"
 msgstr[1] "1小时"
 
 #, php-format
+msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d item(s) deleted permanently."
 msgstr ""
 
@@ -563,6 +569,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "%s could not be removed."
+msgstr "已成功更新"
+
+#, fuzzy, php-format
+msgid "%s could not be saved."
 msgstr "已成功更新"
 
 #, fuzzy, php-format
@@ -992,6 +1002,9 @@ msgstr "事件必须是字符串"
 msgid "A domain already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+msgid "A field is missing or out of range. The reason names it."
+msgstr ""
+
 #, fuzzy
 msgid "A field value is not valid"
 msgstr "一个月值无效"
@@ -1263,11 +1276,19 @@ msgstr ""
 msgid "A printer already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+#, fuzzy
+msgid "A printer assignment is outside your sites."
+msgstr "没有找到主机定义图片"
+
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
 
 msgid "A printer in this bundle is added to every host that gets the bundle. A bundle never sets the default printer."
 msgstr ""
+
+#, fuzzy
+msgid "A printer or assignment conflicts with this snapshot."
+msgstr "没有找到主机定义图片"
 
 #, fuzzy
 msgid "A profile already uses this slug."
@@ -1546,6 +1567,10 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A user group with this name already exists!"
 msgstr "使用此名称的主机名已经存在。"
+
+#, php-format
+msgid "A user named %s exists. Pick another name, or issue a token for that user on its API tab."
+msgstr ""
 
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
@@ -2201,6 +2226,9 @@ msgstr "CPU版本"
 msgid "Agent Versions"
 msgstr "CPU版本"
 
+msgid "Agent enrollment checks for an explicitly paired FOG server"
+msgstr ""
+
 #, fuzzy
 msgid "Agent enrollment tokens"
 msgstr "已成功更新"
@@ -2323,8 +2351,16 @@ msgstr "带宽应该是数字和大于0"
 msgid "All rights reserved."
 msgstr ""
 
+#, fuzzy
+msgid "All statuses"
+msgstr "所有主机"
+
 msgid "All task types, including types added later"
 msgstr ""
+
+#, fuzzy
+msgid "All types"
+msgstr "模块类型"
 
 msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
@@ -2475,6 +2511,9 @@ msgstr "%s是必需的"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
+msgid "An administrator must configure agent approval pairing."
+msgstr ""
+
 #, fuzzy
 msgid "An alias already uses this name."
 msgstr "图像已经存在具有此名称！"
@@ -2487,6 +2526,9 @@ msgid "An alias has this name already."
 msgstr "使用此名称的主机名已经存在。"
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
 msgid "An edit that changes ip, user, sshport or ftpport and carries no new non-empty pass is refused, as on the edit page. The stored password never goes to a changed target."
@@ -3009,6 +3051,14 @@ msgstr "未选择或项目被保护"
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
 
+#, php-format
+msgid "Assignment #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Assignment #%d was not restored."
+msgstr "图片未启用"
+
 #, fuzzy
 msgid "Associated"
 msgstr "无关联的节点"
@@ -3102,6 +3152,10 @@ msgstr "安装/升级成功！"
 msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
+#, fuzzy
+msgid "Automatic"
+msgstr "汽车"
+
 #, php-format
 msgid "Automatic (now: %s)"
 msgstr ""
@@ -3121,6 +3175,9 @@ msgid "Available downloads"
 msgstr "没有文件被上传"
 
 msgid "Awaiting reboot"
+msgstr ""
+
+msgid "Awaiting retention cleanup"
 msgstr ""
 
 msgid "BCD store (bcd)"
@@ -3378,6 +3435,18 @@ msgstr ""
 msgid "Bulk load failed"
 msgstr "加载失败： %s"
 
+#, php-format
+msgid "Bundle #%d was not restored: it already holds this printer."
+msgstr ""
+
+#, php-format
+msgid "Bundle #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Bundle #%d was not restored: it no longer exists."
+msgstr "不复存在"
+
 #, fuzzy
 msgid "Bundle Create Fail"
 msgstr "打印机更新失败！"
@@ -3443,6 +3512,9 @@ msgid "Bypass Bitlocker Detection"
 msgstr ""
 
 msgid "Bytes"
+msgstr ""
+
+msgid "Bytes a second."
 msgstr ""
 
 #, fuzzy
@@ -3896,6 +3968,9 @@ msgstr ""
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
 
+msgid "Check a current agent approval for a paired server"
+msgstr ""
+
 msgid "Check before you apply:"
 msgstr ""
 
@@ -4019,6 +4094,14 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk Index Fix Fail"
+msgstr "分钟值无效"
+
+#, fuzzy
+msgid "Chunk Index Fix Success"
+msgstr "链接松弛账户"
+
+#, fuzzy
 msgid "Chunk index cannot create the folder"
 msgstr "无法读取tmp文件。"
 
@@ -4058,11 +4141,26 @@ msgid "Chunk index found no file"
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index is on already."
+msgstr "分钟值无效"
+
+msgid "Chunk index is on, so a new generation reuses the chunks this server holds."
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index is on."
+msgstr "分钟值无效"
+
+#, fuzzy
 msgid "Chunk index line is not valid"
 msgstr "分钟值无效"
 
 msgid "Chunk index needs 64-bit PHP"
 msgstr ""
+
+#, fuzzy
+msgid "Chunk index needs 64-bit PHP."
+msgstr "分钟值无效"
 
 msgid "Chunk index path refused"
 msgstr ""
@@ -4384,6 +4482,9 @@ msgstr ""
 msgid "Confirm that you would like to update the MAC vendor listing"
 msgstr ""
 
+msgid "Confirm the paired server key before enabling agent approval."
+msgstr ""
+
 msgid "Confirm the pin and save a token first."
 msgstr ""
 
@@ -4474,6 +4575,9 @@ msgid "Copy this secret now"
 msgstr "有此服务器上没有组。"
 
 msgid "Copy this token now"
+msgstr ""
+
+msgid "Copy this token now. It is shown only once and is not kept."
 msgstr ""
 
 #, fuzzy
@@ -4925,6 +5029,9 @@ msgstr "新建管理单元"
 msgid "Create an OAuth client"
 msgstr "无关联的节点"
 
+msgid "Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. Paste it on the Remote FOG Servers page of the other server."
+msgstr ""
+
 #, fuzzy
 msgid "Create host"
 msgstr "新建主办"
@@ -4936,6 +5043,10 @@ msgstr "新建%s"
 #, fuzzy
 msgid "Create new tasking"
 msgstr "新建%s"
+
+#, fuzzy
+msgid "Create replication token"
+msgstr "图像复制"
 
 #, fuzzy
 msgid "Create rule"
@@ -6685,6 +6796,9 @@ msgstr "核心"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+msgid "FOS imaging progress"
+msgstr ""
+
 msgid "FOS init (32-bit)"
 msgstr ""
 
@@ -7165,6 +7279,9 @@ msgstr ""
 msgid "First seen"
 msgstr "主机创建"
 
+msgid "Fix"
+msgstr ""
+
 msgid "Flash any offered release"
 msgstr ""
 
@@ -7520,6 +7637,18 @@ msgstr "图启用"
 
 msgid "Group"
 msgstr "组"
+
+#, php-format
+msgid "Group #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Group #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Group #%d was not restored: it no longer exists."
+msgstr "不复存在"
 
 #, php-format
 msgid "Group %s holds the newest copy"
@@ -7914,6 +8043,18 @@ msgstr "家"
 
 msgid "Host"
 msgstr "主办"
+
+#, php-format
+msgid "Host #%d (%s) was restored without the default printer flag."
+msgstr ""
+
+#, php-format
+msgid "Host #%d was not restored: it is outside your sites."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Host #%d was not restored: it no longer exists."
+msgstr "不复存在"
 
 #, fuzzy, php-format
 msgid "Host %1$s failed imaging %2$s: %3$s"
@@ -8327,6 +8468,9 @@ msgstr ""
 msgid "ID"
 msgstr "ID"
 
+msgid "IMAGECHUNKINDEX is missing. Run the database schema update."
+msgstr ""
+
 msgid "IP"
 msgstr "IP"
 
@@ -8711,6 +8855,10 @@ msgid "Image created. It is pulled at the next pass."
 msgstr ""
 
 #, fuzzy
+msgid "Image deleted"
+msgstr "图片更新"
+
+#, fuzzy
 msgid "Image generation"
 msgstr "图片说明"
 
@@ -8759,7 +8907,14 @@ msgstr ""
 msgid "Image replication is off: %s. Nothing is pulled."
 msgstr "管理单元复制"
 
+#, fuzzy
+msgid "Image replication is on already."
+msgstr "管理单元复制"
+
 msgid "Image replication is on, so FOGSyncReplicator pulls."
+msgstr ""
+
+msgid "Image replication is on. FOGSyncReplicator pulls on its next pass."
 msgstr ""
 
 #, fuzzy
@@ -9242,6 +9397,9 @@ msgstr ""
 #, fuzzy
 msgid "Internal error"
 msgstr "错误"
+
+msgid "Interruption or wait recorded"
+msgstr ""
 
 #, fuzzy
 msgid "Invalid"
@@ -9896,6 +10054,10 @@ msgstr "历史形象"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy
+msgid "Last pull completed"
+msgstr "已被破坏"
+
 #, fuzzy, php-format
 msgid "Last read: %s"
 msgstr "主机创建"
@@ -9995,6 +10157,13 @@ msgstr "FOG客户端下载"
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
 msgstr ""
+
+msgid "Less than one day"
+msgstr ""
+
+#, fuzzy
+msgid "Let another FOG server pull from this one"
+msgstr "有此服务器上没有snapins。"
 
 msgid "Let's Encrypt with FOG"
 msgstr ""
@@ -10284,6 +10453,16 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Loading data to field"
 msgstr "加载数据到现场%s"
+
+msgid "Loading remote image synchronization status…"
+msgstr ""
+
+msgid "Local API token ID issued to this server for agent approval checks"
+msgstr ""
+
+#, fuzzy
+msgid "Local Generation"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Loading..."
@@ -11006,6 +11185,9 @@ msgstr ""
 msgid "Move out of this submenu"
 msgstr ""
 
+msgid "Move recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Move up"
 msgstr ""
 
@@ -11090,6 +11272,10 @@ msgstr "更新打印机"
 
 msgid "Name of the new script"
 msgstr ""
+
+#, fuzzy
+msgid "Name of the other server"
+msgstr "我不是雾Web服务器"
 
 #, fuzzy
 msgid "Name. Must be unique."
@@ -11258,6 +11444,10 @@ msgid "New key must be a string"
 msgstr "事件必须是字符串"
 
 #, fuzzy
+msgid "New link"
+msgstr "去除"
+
+#, fuzzy
 msgid "New node key"
 msgstr "去除"
 
@@ -11384,6 +11574,9 @@ msgid "No agent has reported a version yet."
 msgstr "没有与此主机关联snapins"
 
 msgid "No aliases"
+msgstr ""
+
+msgid "No applicable peer approval."
 msgstr ""
 
 #, fuzzy
@@ -11616,6 +11809,10 @@ msgstr ""
 msgid "No link established to the database"
 msgstr "没有连接到数据库"
 
+#, fuzzy
+msgid "No linked images"
+msgstr "图片"
+
 msgid "No mac addresses to be removed"
 msgstr ""
 
@@ -11727,7 +11924,14 @@ msgstr "有此服务器上没有组。"
 msgid "No release was selected"
 msgstr "在任务主机"
 
+#, fuzzy
+msgid "No remote FOG servers are visible."
+msgstr "有此服务器上没有snapins。"
+
 msgid "No remote server is set up."
+msgstr ""
+
+msgid "No remote synchronization entries match."
 msgstr ""
 
 msgid "No report text supplied"
@@ -12553,6 +12757,10 @@ msgstr ""
 msgid "Object"
 msgstr "目的"
 
+#, fuzzy
+msgid "Object type"
+msgstr "目的"
+
 msgid "Observed OU"
 msgstr ""
 
@@ -13198,6 +13406,10 @@ msgid "Permission denied"
 msgstr "会话名称"
 
 #, fuzzy
+msgid "Permission denied."
+msgstr "会话名称"
+
+#, fuzzy
 msgid "Permissions"
 msgstr "版"
 
@@ -13211,6 +13423,12 @@ msgid "Pick an access mode."
 msgstr ""
 
 msgid "Pick at least one permission."
+msgstr ""
+
+msgid "Pick at least one site for the user."
+msgstr ""
+
+msgid "Pick sites from the list. The all-sites site cannot be picked."
 msgstr ""
 
 #, fuzzy
@@ -13581,6 +13799,9 @@ msgstr ""
 msgid "Post-init"
 msgstr ""
 
+msgid "Posted by FOS while it images a disk. No token or session applies: the body carries the MAC of a registered host and the report token that hostinfo.php issued for its task. The values are numbers; the server formats the text the task list shows. On a capture, partition_bytes is added to the image size. A hostless task has no report token and posts to service/progress.php instead."
+msgstr ""
+
 #, fuzzy
 msgid "Postfix requires an action of login"
 msgstr "Postfix的需要登录的一个动作，注销，或开始工作"
@@ -13708,6 +13929,9 @@ msgstr "存储组"
 msgid "Primary User"
 msgstr "主要用户"
 
+msgid "Printer"
+msgstr "打印机"
+
 #, fuzzy
 msgid "Printer Associations"
 msgstr "打印机说明"
@@ -13775,6 +13999,14 @@ msgstr "打印机更新！"
 #, fuzzy
 msgid "Printer added!"
 msgstr "打印机名称"
+
+#, fuzzy
+msgid "Printer permanently deleted."
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Printer restored."
+msgstr "打印机型号"
 
 msgid "Printer update failed!"
 msgstr "打印机更新失败！"
@@ -13967,6 +14199,9 @@ msgid "Pull into storage group"
 msgstr "管理单元存储组"
 
 msgid "Pull now"
+msgstr ""
+
+msgid "Pull recorded, activity unconfirmed"
 msgstr ""
 
 msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
@@ -14176,6 +14411,10 @@ msgid "Recent requests"
 msgstr "%s是必需的"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Recommended line:"
 msgstr "未发现记录，错误： %s"
 
@@ -14185,6 +14424,10 @@ msgstr "未发现记录，错误： %s"
 
 msgid "Recorded By"
 msgstr ""
+
+#, fuzzy
+msgid "Recorded Source Generation"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Recorded in range"
@@ -14370,8 +14613,15 @@ msgstr "有此服务器上没有snapins。"
 msgid "Remote FOG Servers (pull image bytes from another FOG server)"
 msgstr ""
 
+msgid "Remote Image Synchronization"
+msgstr ""
+
 msgid "Remote address attempting to login"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Remote pull: %s"
+msgstr "去除"
 
 #, fuzzy
 msgid "Removal requested"
@@ -14588,10 +14838,29 @@ msgid "Replication Bandwidth"
 msgstr "复制带宽"
 
 #, fuzzy
+msgid "Replication Fix Fail"
+msgstr "复制带宽"
+
+#, fuzzy
+msgid "Replication Fix Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Replication Token Created"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Replication Token Fail"
+msgstr "复制带宽"
+
+#, fuzzy
 msgid "Replication already running with PID"
 msgstr "复制带宽"
 
 msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
+msgid "Replication token created. Copy it now: it is shown only once."
 msgstr ""
 
 #, fuzzy
@@ -14651,6 +14920,9 @@ msgstr ""
 msgid "Requested By"
 msgstr "由...制作"
 
+msgid "Requested, awaiting a pull"
+msgstr ""
+
 #, fuzzy
 msgid "Requested."
 msgstr "由...制作"
@@ -14689,6 +14961,9 @@ msgid "Required for v4."
 msgstr "库存"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
+msgstr ""
+
+msgid "Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies."
 msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified and bound to its host principal. A valid ready plan is durably claimed before its existing directory credential and rejoin plan are returned. A repeated start does not return the credential again."
@@ -14785,6 +15060,10 @@ msgstr "CPU版本"
 msgid "Restore Requests"
 msgstr "%s是必需的"
 
+#, fuzzy
+msgid "Restore Success"
+msgstr "打印机已经存在"
+
 msgid "Restore an archived generation as a new image"
 msgstr ""
 
@@ -14804,6 +15083,10 @@ msgstr ""
 
 msgid "Restore makes a new, disabled image from a generation."
 msgstr ""
+
+#, fuzzy
+msgid "Restore notes"
+msgstr "注册主机"
 
 #, php-format
 msgid "Restore of generation %1$d of image ID %2$d failed: %3$s"
@@ -14860,6 +15143,10 @@ msgstr "管理单元与该名称已经存在"
 
 msgid "Retention refused, audit row would not store"
 msgstr ""
+
+#, fuzzy
+msgid "Retention remaining"
+msgstr "插件名称"
 
 msgid "Retention removed rows from"
 msgstr ""
@@ -14935,6 +15222,9 @@ msgstr ""
 #, fuzzy
 msgid "Revoke an agent enrollment token"
 msgstr "待注册主机"
+
+msgid "Revoke it on the API Tokens tab of this user:"
+msgstr ""
 
 #, fuzzy
 msgid "Revoke selected"
@@ -15267,6 +15557,9 @@ msgstr ""
 msgid "Save order"
 msgstr ""
 
+msgid "Save the pairing token before using this source for agent approval."
+msgstr ""
+
 msgid "Save the site before setting catch-all"
 msgstr ""
 
@@ -15492,6 +15785,10 @@ msgstr "搜索"
 msgid "Search Scope"
 msgstr "搜索"
 
+#, fuzzy
+msgid "Search by source, image or storage group"
+msgstr "存储组"
+
 msgid "Search every class at once"
 msgstr ""
 
@@ -15671,6 +15968,9 @@ msgstr "选择一个cron类型"
 msgid "Select a group to see its summary."
 msgstr ""
 
+msgid "Select a local token with the explicit agent peer approval scope."
+msgstr ""
+
 #, fuzzy
 msgid "Select a snapin to see its summary."
 msgstr "选择一个有效的图像"
@@ -15710,6 +16010,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select one client to rotate."
+msgstr "历史管理单元"
+
+#, fuzzy
+msgid "Select one deleted printer."
 msgstr "历史管理单元"
 
 msgid "Select the secret and copy it by hand."
@@ -15772,6 +16076,14 @@ msgstr "系统序列"
 
 msgid "Serial Number"
 msgstr "序列号"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Serve Over HTTPS Fix Success"
+msgstr "用户创建"
 
 msgid "Serve boot files from site nodes"
 msgstr ""
@@ -16340,6 +16652,10 @@ msgid "Sites This Role Grants"
 msgstr ""
 
 #, fuzzy
+msgid "Sites of the user"
+msgstr "会话名称"
+
+#, fuzzy
 msgid "Size"
 msgstr "最大尺寸"
 
@@ -16737,6 +17053,10 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "Source Server"
+msgstr "网络服务器"
 
 msgid "Space variable must be boolean"
 msgstr ""
@@ -17813,6 +18133,10 @@ msgid "That name is too long"
 msgstr ""
 
 #, fuzzy
+msgid "That printer is no longer in Recently Deleted."
+msgstr "有此服务器上没有图像。"
+
+#, fuzzy
 msgid "That script type is not valid."
 msgstr "任务类型是无效"
 
@@ -18431,6 +18755,10 @@ msgid "The created object."
 msgstr ""
 
 #, fuzzy
+msgid "The current local approval, bound to this query."
+msgstr "发现主机没有活动任务"
+
+#, fuzzy
 msgid "The current user is invalid."
 msgstr "任务类型无效"
 
@@ -18571,6 +18899,9 @@ msgid "The examples need the address of this server, which the installer did not
 msgstr "有此服务器上没有snapins。"
 
 msgid "The expiry date is not valid, or is later than FOG_API_TOKEN_MAX_DAYS allows."
+msgstr ""
+
+msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD."
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
@@ -19155,6 +19486,9 @@ msgstr ""
 msgid "The manufacturer does not exist."
 msgstr "方法不存在"
 
+msgid "The master node does not serve images over HTTPS, so pulled images deploy to hosts here over NFS."
+msgstr ""
+
 #, php-format
 msgid "The master node is on this machine, with %1$s free in %2$s. A pull needs about the size of the largest image."
 msgstr ""
@@ -19170,6 +19504,14 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #, fuzzy
 msgid "The master node of this storage group is not on this machine."
 msgstr "找不到存储节点是否有什么这个存储组中启用"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS already."
+msgstr "重启"
+
+#, fuzzy
+msgid "The master node serves images over HTTPS."
+msgstr "重启"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -19217,12 +19559,18 @@ msgstr "任务类型无效"
 msgid "The name is longer than 250 characters."
 msgstr "未能保存"
 
+msgid "The name is not allowed for a user name."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
 #, fuzzy
 msgid "The name must be 1 to 255 characters."
 msgstr "未能保存"
+
+msgid "The name must be 1 to 38 characters: lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
+msgstr ""
 
 msgid "The name must be text of 255 characters or fewer."
 msgstr ""
@@ -19380,6 +19728,14 @@ msgstr ""
 
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr ""
+
+#, fuzzy
+msgid "The original printer ID is already in use."
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The original printer name is already in use."
+msgstr "有此服务器上没有组。"
 
 msgid "The os key is missing or is not a string."
 msgstr ""
@@ -19573,8 +19929,33 @@ msgstr ""
 msgid "The primary storage group must be one of the listed groups."
 msgstr "存储组中删除"
 
+msgid "The printer is outside your object scope."
+msgstr ""
+
+#, fuzzy
+msgid "The printer no longer exists."
+msgstr "不复存在"
+
+#, fuzzy
+msgid "The printer recycle bin operation failed."
+msgstr "有此服务器上没有snapins。"
+
+msgid "The printer snapshot contains an invalid assignment."
+msgstr ""
+
+#, fuzzy
+msgid "The printer snapshot is incomplete or invalid."
+msgstr "任务类型无效"
+
+msgid "The printer snapshot is missing assignment data."
+msgstr ""
+
 msgid "The profile was saved. Its menu entry was not."
 msgstr ""
+
+#, fuzzy
+msgid "The progress was stored."
+msgstr "没有文件被上传"
 
 #, php-format
 msgid "The provider published no https %s"
@@ -19618,6 +19999,9 @@ msgstr "新建%s"
 #, fuzzy
 msgid "The report key is approved."
 msgstr "任务类型无效"
+
+msgid "The report token of the host's task: 64 lowercase hex characters."
+msgstr ""
 
 msgid "The reported software list is larger than the server accepts."
 msgstr ""
@@ -19697,6 +20081,13 @@ msgstr ""
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
+
+msgid "The role Remote Image Replication is missing or does not hold exactly imagetransfer.pull, group.view and host.view, so no token can be made here."
+msgstr ""
+
+#, fuzzy
+msgid "The role could not be granted."
+msgstr "无法读取临时文件"
 
 msgid "The root CA has been imported and this server now trusts it."
 msgstr ""
@@ -19837,6 +20228,9 @@ msgstr "已成功更新"
 msgid "The secret was rotated. The old one works for 24 hours."
 msgstr ""
 
+msgid "The selected item will be deleted permanently."
+msgstr ""
+
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "无法读取临时文件"
@@ -19933,6 +20327,9 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "有此服务器上没有组。"
+
+msgid "The size of the partition a capture reads."
+msgstr ""
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -20132,6 +20529,10 @@ msgstr ""
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
+#, fuzzy
+msgid "The task is not an imaging task, or its image is not valid."
+msgstr "图片未启用"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 
@@ -20180,6 +20581,9 @@ msgstr "任务类型无效"
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "未能保存"
+
+msgid "The token owner lacks permission to check peer approvals."
+msgstr ""
 
 #, php-format
 msgid "The token sees %d group on the source for Pull group."
@@ -21182,6 +21586,10 @@ msgid "Toggle navigation"
 msgstr "图像协会"
 
 #, fuzzy
+msgid "Token"
+msgstr "访问令牌"
+
+#, fuzzy
 msgid "Token Create Fail"
 msgstr "打印机更新失败！"
 
@@ -21315,6 +21723,16 @@ msgstr "管理单元路径"
 msgid "Trying image verification for"
 msgstr "管理单元路径"
 
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file."
+msgstr ""
+
+msgid "Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+#, fuzzy
+msgid "Turn on Serve images over HTTPS on the master node."
+msgstr "重启"
+
 msgid "Turn these settings on in FOG Settings."
 msgstr ""
 
@@ -21415,7 +21833,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
+<<<<<<< HEAD
 msgid "Unable to load group members."
+=======
+msgid "Unable to load remote image synchronization status."
+>>>>>>> origin/working-1.9
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -21466,7 +21888,15 @@ msgid "Unable to prune the imaging rates"
 msgstr "无法删除图像文件"
 
 #, fuzzy
+msgid "Unable to read Recently Deleted."
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Unable to record the imaging rate"
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
+msgid "Unable to record the printer recycle bin operation."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -21545,6 +21975,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Unavailable"
+msgstr "不可用"
+
+#, fuzzy
+msgid "Unavailable at source"
 msgstr "不可用"
 
 msgid "Uncategorized"
@@ -21650,6 +22084,9 @@ msgstr ""
 msgid "Unknown filter operator %s on %s. Use gt, gte, lt, lte, ne or like."
 msgstr ""
 
+msgid "Unknown host, no active task, or a missing or wrong report token."
+msgstr ""
+
 msgid "Unknown identity provider"
 msgstr ""
 
@@ -21743,6 +22180,10 @@ msgstr ""
 msgid "Unprotect"
 msgstr "受保护"
 
+#, fuzzy, php-format
+msgid "Unreachable since %s"
+msgstr "不可用"
+
 #, fuzzy
 msgid "Unreachable since:"
 msgstr "不可用"
@@ -21783,6 +22224,10 @@ msgstr "报告"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
+
+#, fuzzy
+msgid "Until permanently deleted"
+msgstr "删除所选"
 
 msgid "Unversioned (frozen) contract"
 msgstr ""
@@ -21961,6 +22406,9 @@ msgid "Use the server default (now: %s)"
 msgstr "一般信息"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
+msgstr ""
+
+msgid "Use this server for agent enrollment approval"
 msgstr ""
 
 msgid "Use this when a TLS proxy sits in front of FOG and forwards plain HTTP."
@@ -22722,6 +23170,9 @@ msgid "Within 30 days"
 msgstr ""
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
+msgstr ""
+
+msgid "Worked out from the bytes when absent."
 msgstr ""
 
 #, fuzzy
@@ -23516,6 +23967,10 @@ msgstr "打印机更新失败！"
 #, fuzzy
 msgid "iPXE Menu Create Success"
 msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "iPXE Menu Item"
+msgstr "iPXE新的菜单项"
 
 #, fuzzy
 msgid "iPXE Menu Item Settings"
@@ -25164,19 +25619,12 @@ msgstr[1] "不是一个数字"
 #~ msgid "Primary Group"
 #~ msgstr "主要组"
 
-#~ msgid "Printer"
-#~ msgstr "打印机"
-
 #~ msgid "Printer Alias"
 #~ msgstr "打印机别名"
 
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "主机产品密钥"
-
-#, fuzzy
-#~ msgid "Recently Deleted"
-#~ msgstr "删除所选"
 
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
