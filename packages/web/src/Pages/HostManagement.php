@@ -583,7 +583,9 @@ class HostManagement extends FOGPage
                     'ip' => (string)$row['ip'],
                     // The host list's own formatter for this column.
                     'lastseen' => self::validDate($row['lastseen'])
-                        ? self::niceDate($row['lastseen'])->format('Y-m-d H:i:s')
+                        ? self::toDisplayStored($row['lastseen'])->format(
+                            self::displayFormat('datetime')
+                        )
                         : ''
                 ];
             }

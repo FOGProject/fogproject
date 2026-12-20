@@ -2633,6 +2633,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,
             'FOG_PLUGINSYS_ENABLED' => true,
+            'FOG_TIME_FORMAT' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSPAGEREFRESH',

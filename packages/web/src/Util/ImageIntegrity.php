@@ -571,7 +571,7 @@ class ImageIntegrity extends FOGBase
         if (null === $value || !self::validDate((string)$value)) {
             return '';
         }
-        return self::formatTime($value, 'Y-m-d H:i:s');
+        return self::formatTime($value, self::displayFormat('datetime'));
     }
     /**
      * Does an image have a capture queued or running?

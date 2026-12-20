@@ -68,7 +68,7 @@ ob_start();
 // Render the HTML page
 ?>
 <!DOCTYPE html>
-<html lang="<?= $ulang; ?>"<?= $bsTheme ? ' data-bs-theme="' . $bsTheme . '"' : ''; ?> data-fog-hour-cycle="<?= in_array(FOGPage::displayTimeFormat(), ['iso12', 'mdy12'], true) ? 'h12' : 'h23'; ?>">
+<html lang="<?= $ulang; ?>"<?= $bsTheme ? ' data-bs-theme="' . $bsTheme . '"' : ''; ?> data-fog-hour-cycle="<?= in_array(FOGPage::displayTimeFormat(), ['iso12', 'mdy12'], true) ? 'h12' : 'h23'; ?>" data-fog-date-format="<?= FOGPage::displayDateMomentFormat(); ?>">
 <head>
     <script nonce="<?= htmlspecialchars(FOG_CSP_NONCE, ENT_QUOTES, 'UTF-8'); ?>">
     // Native dark mode, no flash: when the user has no explicit light/dark
@@ -591,10 +591,10 @@ $tzList = \DateTimeZone::listIdentifiers();
                                     <?= _('Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else.'); ?>
                                 </p>
                                 <select class="form-select" id="timeFormatSelect" aria-label="<?= _('Date and time format'); ?>">
-                                    <option value=""><?= sprintf(_('Server default (%s)'), Initiator::e(self::timeFormatExample(self::defaultTimeFormat()))); ?></option>
-                                    <option value="<?= Initiator::e(self::TIME_FORMAT_AUTO); ?>"><?= sprintf(_('Automatic, by language (%s)'), Initiator::e(self::timeFormatExample(self::TIME_FORMAT_AUTO))); ?></option>
-                                    <?php foreach (array_keys(self::TIME_FORMATS) as $tfKey): ?>
-                                    <option value="<?= Initiator::e($tfKey); ?>"><?= Initiator::e(self::timeFormatExample($tfKey)); ?></option>
+                                    <option value=""><?= sprintf(_('Server default (%s)'), Initiator::e(FOGPage::timeFormatExample(FOGPage::defaultTimeFormat()))); ?></option>
+                                    <option value="<?= Initiator::e(FOGPage::TIME_FORMAT_AUTO); ?>"><?= sprintf(_('Automatic, by language (%s)'), Initiator::e(FOGPage::timeFormatExample(FOGPage::TIME_FORMAT_AUTO))); ?></option>
+                                    <?php foreach (array_keys(FOGPage::TIME_FORMATS) as $tfKey): ?>
+                                    <option value="<?= Initiator::e($tfKey); ?>"><?= Initiator::e(FOGPage::timeFormatExample($tfKey)); ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>

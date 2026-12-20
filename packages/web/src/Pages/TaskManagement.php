@@ -2746,6 +2746,7 @@ class TaskManagement extends FOGPage
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
+                'failTime__display' => $failReports[(int)$task->id]['failTime__display'] ?? '',
                 'failText' => $failReports[(int)$task->id]['failText'] ?? '',
                 // Same fields, same names, as the Active Tasks progress cell.
                 'percent' => (string)$task->percent,

@@ -269,7 +269,8 @@ abstract class FOGBase
      */
     const TIME_FORMAT_AUTO = 'auto';
     /**
-     * Resolved once per request, same as $_displayTimeZone.
+     * The format KEY the viewer chose, or the install default; 'auto' is
+     * resolved later, by resolveTimeFormat(). Memoized like the zone.
      *
      * @var string|null
      */
@@ -2418,7 +2419,22 @@ abstract class FOGBase
         if ('' === $lang) {
             $lang = (string)self::getSetting('FOG_DEFAULT_LOCALE');
         }
-        return 0 === stripos($lang, 'en') ? 'iso12' : 'iso';
+        // The same mapping Initiator::language() applies, so an empty or
+        // unknown FOG_DEFAULT_LOCALE is English here as it is in the UI.
+        return 'en' === \Initiator::languageCode($lang) ? 'iso12' : 'iso';
+    }
+    /**
+     * True when there is no signed-in user to hold a display preference.
+     *
+     * Unset before LoadGlobals has run, and invalid for anyone not signed
+     * in. The same guard displayTheme() uses.
+     *
+     * @return bool
+     */
+    private static function _noDisplayUser()
+    {
+        $user = self::$FOGUser;
+        return !($user instanceof User) || !$user->isValid();
     }
     /**
      * The format key the viewer sees, before 'auto' is resolved.
@@ -2437,7 +2453,7 @@ abstract class FOGBase
         }
         $default = self::defaultTimeFormat();
         $user = self::$FOGUser;
-        if (!$user || !$user->isValid()) {
+        if (self::_noDisplayUser()) {
             return $default;
         }
         self::$_displayTimeFormat = $default;
@@ -2465,6 +2481,19 @@ abstract class FOGBase
     public static function displayTimeFormat()
     {
         return self::resolveTimeFormat(self::displayTimeFormatKey());
+    }
+    /**
+     * The DATE part of the viewer's format in moment tokens, for the JS that
+     * groups or labels by day (the page shell exposes it on <html>).
+     *
+     * @return string for example YYYY-MM-DD
+     */
+    public static function displayDateMomentFormat()
+    {
+        return strtr(
+            self::displayFormat('date'),
+            ['Y' => 'YYYY', 'm' => 'MM', 'd' => 'DD']
+        );
     }
     /**
      * What "now" looks like in one format key, in the viewer's zone.

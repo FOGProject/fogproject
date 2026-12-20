@@ -5452,6 +5452,14 @@ class NetworkManagement extends FOGPage
                 'expires' => null === $lease['expires']
                     ? _('Never')
                     : self::formatTime($lease['expires'], 'Y-m-d H:i:s'),
+                // The viewer's date and time format (#3154); empty for
+                // "Never", which has nothing to format.
+                'expires__display' => null === $lease['expires']
+                    ? ''
+                    : self::formatTime(
+                        $lease['expires'],
+                        self::displayFormat('datetime')
+                    ),
                 'hostID' => $lease['hostID'],
                 'hostName' => $lease['hostName'],
                 // 'import' for a lease an external DHCP server pushed: the

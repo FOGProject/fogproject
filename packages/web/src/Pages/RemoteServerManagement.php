@@ -348,8 +348,20 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
-                'lastContact' => (string)$row['rsLastContact'],
-                'unreachableSince' => (string)$row['rsUnreachableSince'],
+                // Shown to the person, so in their zone and date and time
+                // format (#3154); empty stays empty.
+                'lastContact' => self::validDate((string)$row['rsLastContact'])
+                    ? self::formatTime(
+                        $row['rsLastContact'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
+                'unreachableSince' => self::validDate((string)$row['rsUnreachableSince'])
+                    ? self::formatTime(
+                        $row['rsUnreachableSince'],
+                        self::displayFormat('datetime')
+                    )
+                    : '',
                 'lastError' => (string)$row['rsLastError']
             ];
         }

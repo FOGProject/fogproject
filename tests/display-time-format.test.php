@@ -17,6 +17,14 @@ $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 $fails = [];
 
+/**
+ * A source file with its comments removed, so a needle can only be satisfied
+ * by code: PHP through the tokenizer, JS by a plain comment strip.
+ *
+ * @param string $path the file
+ *
+ * @return string
+ */
 function tfRead($path)
 {
     $src = file_get_contents($path);
@@ -24,8 +32,53 @@ function tfRead($path)
         fwrite(STDERR, "cannot read $path\n");
         exit(1);
     }
+    if ('php' === pathinfo($path, PATHINFO_EXTENSION)) {
+        $out = '';
+        foreach (token_get_all($src) as $tok) {
+            if (is_array($tok)) {
+                if (T_COMMENT === $tok[0] || T_DOC_COMMENT === $tok[0]) {
+                    continue;
+                }
+                $out .= $tok[1];
+            } else {
+                $out .= $tok;
+            }
+        }
 
-    return $src;
+        return $out;
+    }
+
+    return preg_replace(
+        ['#/\*.*?\*/#s', '#(?<![:\'"])//[^\n]*#'],
+        '',
+        $src
+    );
+}
+
+/**
+ * Every PHP file under a directory.
+ *
+ * @param string $dir the directory
+ *
+ * @return array paths
+ */
+function tfPhpFiles($dir)
+{
+    $out = [];
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+    );
+    foreach ($it as $f) {
+        if ('php' === $f->getExtension()
+            && false === strpos($f->getPathname(), '/languages/')
+            && false === strpos($f->getPathname(), '/lib/plugins/')
+        ) {
+            $out[] = $f->getPathname();
+        }
+    }
+    sort($out);
+
+    return $out;
 }
 
 $base = tfRead($web . '/src/Base/FOGBase.php');
@@ -79,21 +132,23 @@ if (!preg_match(
     $fails[] = 'resolveTimeFormat() not found';
 } else {
     $body = $m[1];
-    if (false === strpos($body, "0 === stripos(\$lang, 'en') ? 'iso12' : 'iso'")) {
-        $fails[] = 'resolveTimeFormat() must map en* to iso12 and the rest to iso';
+    // The language goes through Initiator::language()'s own mapping, so an
+    // empty or unknown FOG_DEFAULT_LOCALE is English here as in the UI.
+    if (false === strpos($body, "'en' === \\Initiator::languageCode(\$lang) ? 'iso12' : 'iso'")) {
+        $fails[] = 'resolveTimeFormat() must map English to iso12 and the rest to iso';
     }
     if (false === strpos($body, "\$_SESSION['FOG_LANG']")
         || false === strpos($body, "getSetting('FOG_DEFAULT_LOCALE')")
     ) {
         $fails[] = 'resolveTimeFormat() must follow FOG_LANG, then FOG_DEFAULT_LOCALE';
     }
-    // Run the same rule on two languages.
-    $resolve = function ($lang) {
-        return 0 === stripos($lang, 'en') ? 'iso12' : 'iso';
-    };
-    if ('iso12' !== $resolve('en') || 'iso' !== $resolve('es')) {
-        $fails[] = 'auto must resolve en to 12-hour and es to 24-hour';
-    }
+}
+// languageCode() is the mapping language() applies: itself when offered, else en.
+$init = tfRead($web . '/commons/init.php');
+if (!preg_match('#function languageCode\(string \$lang\): string\s*\{\s*return array_key_exists\(\$lang, self::LANGUAGES\) \? \$lang : \'en\';#', $init)
+    || false === strpos($init, '$lang = self::languageCode($lang);')
+) {
+    $fails[] = 'Initiator::language() must apply languageCode()';
 }
 if (!preg_match("#function defaultTimeFormat\(\)(.*?)\n    \}\n#s", $base, $m)
     || false === strpos($m[1], "return self::TIME_FORMAT_AUTO;")
@@ -122,16 +177,22 @@ if (!preg_match("#'id' => 'gh3154-time-format'#", $schema)) {
     }
 }
 $config = tfRead($web . '/src/Pages/FOGConfigurationPage.php');
-if (!preg_match("#case 'FOG_TIME_FORMAT':\n\s+// \\\$set is unset(.*?)break;#s", $config, $m)
+if (!preg_match("#case 'FOG_TIME_FORMAT':\s+if \((.*?)break;#s", $config, $m)
     || false === strpos($m[1], 'self::TIME_FORMAT_AUTO !==')
     || false === strpos($m[1], 'self::TIME_FORMATS[')
 ) {
     $fails[] = 'FOGConfigurationPage save check must accept only TIME_FORMATS keys and auto';
 }
-if (!preg_match("#case 'FOG_TIME_FORMAT':\n\s+//.*?foreach \(array_keys\(self::TIME_FORMATS\)#s", $config)) {
+if (!preg_match("#case 'FOG_TIME_FORMAT':\s+\\\$vals = .*?foreach \(array_keys\(self::TIME_FORMATS\)#s", $config)) {
     $fails[] = 'FOGConfigurationPage select must list every TIME_FORMATS key';
 }
+if (false === strpos($config, "'FOG_TIME_FORMAT' => true")) {
+    $fails[] = 'FOG_TIME_FORMAT must be in the page-refresh map of FOGConfigurationPage';
+}
 $route = tfRead($web . '/src/Router/Route.php');
+if (false === strpos($route, "'dt' => 'starttime__display'")) {
+    $fails[] = 'the scheduled tasks grid must emit starttime__display';
+}
 if (false === strpos($route, 'self::TIME_FORMAT_PREF === $key')
     || false === strpos($route, 'self::TIME_FORMAT_AUTO !== $value')
 ) {
@@ -161,22 +222,29 @@ foreach ($sites as $file => $needles) {
 // The scheduled-task seed is read back by viewerDate(), so it must be built in
 // the viewer's zone, not the storage zone.
 $render = tfRead($web . '/src/Base/FOGPageRender.php');
-if (preg_match("#'scheduleSingleTime',\s*(?://[^\n]*\n\s*)*self::niceDate\(\)#", $render)) {
+if (preg_match("#'scheduleSingleTime',\s*self::niceDate\(\)#", $render)) {
     $fails[] = 'scheduleSingleTime is seeded in the storage zone but read in the viewer zone';
 }
 
 // No 12-hour token literal is left in a display site: the 12-hour pieces live
 // in TIME_FORMATS only. The log viewer's PARSE of the log file keeps its own.
-$twelve = '#[\'"][^\'"\n]*\b[gh]:i(:s)? ?[aA][^\'"\n]*[\'"]#';
-foreach ([
-    'src/Boot/Registration.php',
-    'management/other/index.php',
-    'src/Pages/FOGConfigurationPage.php',
-    'src/Pages/NetworkManagement.php',
-    'src/Pages/TaskManagement.php',
-] as $file) {
-    if (preg_match($twelve, tfRead($web . '/' . $file), $mm)) {
-        $fails[] = "$file holds a 12-hour format literal: " . $mm[0];
+$twelve = '#[\'"][^\'"\n]*\b[gGhH]:i(:s)? ?[aA][^\'"\n]*[\'"]#';
+// The three files that may name one: the preset table, the service log file's
+// own line format (a file, not a display), and the log viewer's parse of it.
+$twelveAllowed = [
+    'src/Base/FOGBase.php',
+    'src/Service/FOGService.php',
+    'status/logtoview.php',
+];
+foreach (['src', 'status', 'management'] as $dir) {
+    foreach (tfPhpFiles($web . '/' . $dir) as $path) {
+        $rel = substr($path, strlen($web) + 1);
+        if (in_array($rel, $twelveAllowed, true)) {
+            continue;
+        }
+        if (preg_match($twelve, tfRead($path), $mm)) {
+            $fails[] = "$rel holds a 12-hour format literal: " . $mm[0];
+        }
     }
 }
 $logview = tfRead($web . '/status/logtoview.php');
