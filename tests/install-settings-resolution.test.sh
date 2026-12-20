@@ -423,7 +423,7 @@ done
 # has no effect on what gets checked out, so having the installer overwrite an
 # admin's value is correct rather than a loss.
 modelKeys="
-    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_fos_channel BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
+    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_fos_channel BOOT_ipxe_ntp_server BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
     BOOT_tftp_options BOOT_uefi_bootfile BOOT_url_proto BOOT_url_proto_forced DB_backup_path
     DB_external DB_host DB_name DB_password
     DB_user
@@ -441,7 +441,6 @@ modelKeys="
     PKI_web_external_root_cert PKI_web_trust_chain PKI_web_vhost_cert PKI_web_vhost_key
     STORAGE_group_id STORAGE_image_share_path STORAGE_rebuild_nfs_exports SVC_firewall_control SVC_password
     SVC_user WEB_docroot WEB_https_redirect WEB_php_version
-    BOOT_ipxe_ntp_server
     WEB_root WEB_server_engine WEB_url_primary WEB_url_proto"
 missing=""
 for key in $modelKeys; do

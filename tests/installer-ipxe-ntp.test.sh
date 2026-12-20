@@ -104,6 +104,22 @@ for v in "" "a b" '$(id)' '${x}' 'x;y' '-bad.example' 'bad-.example' 'a..b' 'a.b
     _validIpxeNtpServer "$v" && bad "should be refused: ${v:0:40}" || ok "refused: $(printf '%q' "${v:0:40}")"
 done
 
+_validIpxeNtpServer "Pool.NTP.org" && bad "should be refused: uppercase host name" || ok "refused: an uppercase host name"
+
+echo "== non-ASCII values =="
+
+# [a-zA-Z] ranges match letters like a-umlaut under a UTF-8 locale, so the
+# caller's locale is set here. The checks must refuse these whatever it is.
+LOC=C
+if locale -a 2>/dev/null | grep -qix 'en_US.utf-\?8'; then LOC=en_US.UTF-8
+elif locale -a 2>/dev/null | grep -qix 'C.utf-\?8'; then LOC=C.UTF-8; fi
+echo "  locale for the non-ASCII cases: $LOC"
+for v in 'äbc' 'ß' 'é.org' 'ｐool'; do
+    ( export LC_ALL="$LOC"; _validIpxeNtpServer "$v" ) && bad "_validIpxeNtpServer should refuse: $v" || ok "_validIpxeNtpServer refuses: $v"
+    r="$( export LC_ALL="$LOC"; validhostname "$v" )"
+    is "$r" "1" "validhostname refuses: $v"
+done
+
 echo "== default.ipxe: a bad .fogsettings value writes no fallback =="
 
 for v in 'a b' '$(id)' '${x}' 'x;y' '-bad.example' "$name254"; do
@@ -142,6 +158,8 @@ esac"
 is "$(parse 192.168.1.1 | tr '\n' '|')" "s=192.168.1.1|rc=0|" "an IPv4 address is collected"
 is "$(parse pool.ntp.org | tr '\n' '|')" "s=pool.ntp.org|rc=0|" "a host name is collected"
 is "$(parse "" | tr '\n' '|')" "s=no|rc=0|" "an empty value is collected as the clear marker"
+is "$(parse no | tr '\n' '|')" "s=no|rc=0|" "the value no is collected as the clear marker"
+has "$(parse Pool.NTP.org | tr '\n' '|')" "rc=3" "an uppercase host name is refused by the parser"
 for v in 'a b' '$(id)' '${x}' 'x;y' '-bad.example' "$name254"; do
     r="$(parse "$v" | tr '\n' '|')"
     has "$r" "requires an IPv4 address or a host name" "'${v:0:30}' is refused with a message"

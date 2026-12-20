@@ -3268,6 +3268,10 @@ validip6() {
 # validated what an admin types, but a CLI flag's value reaches a vhost config
 # and an OpenSSL CSR config file unchecked, so it must be checked before either.
 validhostname() {
+    # The C locale keeps [a-zA-Z] to ASCII. Under en_US.UTF-8 the ranges match
+    # letters such as a-umlaut, sharp s and fullwidth p, which DNS names and
+    # the config files these names reach do not take.
+    local LC_ALL=C
     local h=$1
     [[ $h =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$ ]]
     echo $?
@@ -4469,17 +4473,20 @@ configureFTP() {
     fi
 }
 # Is $1 safe to write after "ntp" in default.ipxe (#3179)? Succeeds for an IPv4
-# address or a DNS host name of 253 characters or fewer. Anything else fails:
-# the value lands in an iPXE script, so no space, "$", quote or brace may pass.
+# address (_ip4Item) or a lowercase ASCII DNS host name of 253 characters or
+# fewer (_domainItem). Anything else fails: the value lands in an iPXE script,
+# so no space, "$", quote, brace, uppercase or non-ASCII letter may pass.
 # A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
 # rather than passing as a host name. Never evaluates the value.
 _validIpxeNtpServer() {
+    # The C locale keeps every range and class below to ASCII.
+    local LC_ALL=C
     local v="$1"
-    [[ -n $v && ${#v} -le 253 ]] || return 1
+    [[ -n $v ]] || return 1
     if [[ $v =~ ^[0-9.]+$ ]]; then
-        [[ $(validip "$v" 2>/dev/null) -eq 0 ]]
+        _ip4Item "$v"
     else
-        [[ $(validhostname "$v") -eq 0 ]]
+        _domainItem "$v"
     fi
 }
 configureDefaultiPXEfile() {
