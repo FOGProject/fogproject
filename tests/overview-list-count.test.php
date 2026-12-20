@@ -173,6 +173,11 @@ foreach ($panes as $file => $spec) {
     $t->check(basename($spec[1]) . ' fills its counts through the shared script ' . implode(' | ', $missing), [] === $missing
         && false !== strpos($script, '$.overviewListCount('));
 }
+// Software has two count calls (targeted and each status): both need the gate.
+$t->check(
+    'every Software count call passes perm: host',
+    2 === substr_count($read('management/js/fog/software/fog.software.overview.js'), "perm: 'host'")
+);
 $t->check(
     'host overview does not redraw a list tile with setTile',
     false === strpos($hosts, "setTile('online'") && false === strpos($hosts, "setTile('offline'")

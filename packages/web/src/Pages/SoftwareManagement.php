@@ -1247,7 +1247,8 @@ class SoftwareManagement extends FOGPage
      * Authorization::_subToAction() maps a GET of 'overview',
      * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
      * with entry N selected. Software entries are not site-scoped; the host
-     * counts and the host rows are.
+     * counts and the host rows are. The lists the host counts open also need
+     * host.view (getOverviewHosts()).
      *
      * @return void
      */
@@ -1281,8 +1282,9 @@ class SoftwareManagement extends FOGPage
             ]
         );
         // Once, here, not in the pane: the pane is replaced on every
-        // selection. The list the tile counts open. It is uncapped, so it
-        // needs host.view as well.
+        // selection. This is the dialog the tile counts open. Its list is
+        // uncapped, so a count gets a button only with host.view, and
+        // getOverviewHosts() refuses without it.
         echo self::overviewListModal(['host']);
     }
     /**
