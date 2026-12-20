@@ -2372,6 +2372,10 @@ msgstr ""
 msgid "Already created"
 msgstr "creado por el usuario"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "nombre de usuario ya existe"
+
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
@@ -6771,6 +6775,10 @@ msgid "Failed"
 msgstr "Ha fallado"
 
 #, fuzzy
+msgid "Failed rows"
+msgstr "Ha fallado"
+
+#, fuzzy
 msgid "Failed to"
 msgstr "Ha fallado"
 
@@ -9091,6 +9099,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 #, fuzzy
@@ -19805,6 +19817,10 @@ msgstr ""
 msgid "The router address is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr ""
 
@@ -25474,10 +25490,6 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "anfitrión"
-
-#, fuzzy
-#~ msgid "Time Already Exists"
-#~ msgstr "nombre de usuario ya existe"
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"

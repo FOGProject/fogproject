@@ -2364,6 +2364,10 @@ msgstr ""
 msgid "Already created"
 msgstr "Já está registado como"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "Tempo já existe"
+
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
@@ -6750,6 +6754,10 @@ msgstr "fracassado"
 msgid "Failed"
 msgstr "fracassado"
 
+#, fuzzy
+msgid "Failed rows"
+msgstr "Falhei em"
+
 msgid "Failed to"
 msgstr "Falhei em"
 
@@ -9047,6 +9055,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 #, fuzzy
@@ -19707,6 +19719,10 @@ msgstr ""
 msgid "The router address is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr ""
 
@@ -25393,9 +25409,6 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group. A snapin is checked when every host in the group has it."
 #~ msgstr " | Este não é o grupo primário"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Tempo já existe"
 
 #, fuzzy
 #~ msgid "Too many MACs"

@@ -2232,6 +2232,10 @@ msgstr "Permet de modifier ou de créer les types de tâche actuellement disponi
 msgid "Already created"
 msgstr "Déjà créé"
 
+#, fuzzy
+msgid "Already exist"
+msgstr "Cette heure existe déjà"
+
 msgid "Already impersonating; end the current session first."
 msgstr "Vous utilisez déjà le compte d'un autre utilisateur ; terminez d'abord cette session."
 
@@ -6315,6 +6319,10 @@ msgstr "Échec"
 msgid "Failed"
 msgstr "Échec"
 
+#, fuzzy
+msgid "Failed rows"
+msgstr "Échec de"
+
 msgid "Failed to"
 msgstr "Échec de"
 
@@ -8376,6 +8384,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 msgid "In"
@@ -18311,6 +18323,10 @@ msgstr "L'autorité de certification racine a été importée, mais le magasin d
 msgid "The router address is inside the DHCP range."
 msgstr ""
 
+#, fuzzy
+msgid "The row could not be saved"
+msgstr "L’approbation n’a pas pu être enregistrée."
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "La ligne est supprimée, le jeton ne pourra donc plus jamais correspondre. Audité sous le nom agent.token."
 
@@ -23838,9 +23854,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group. A snapin is checked when every host in the group has it."
 #~ msgstr " | Cela ne veut pas le groupe principal"
-
-#~ msgid "Time Already Exists"
-#~ msgstr "Cette heure existe déjà"
 
 #~ msgid "Too many MACs"
 #~ msgstr "Trop d’adresses MAC"

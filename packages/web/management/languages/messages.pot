@@ -2141,6 +2141,9 @@ msgstr ""
 msgid "Already created"
 msgstr ""
 
+msgid "Already exist"
+msgstr ""
+
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
@@ -5949,6 +5952,9 @@ msgstr ""
 msgid "Failed"
 msgstr ""
 
+msgid "Failed rows"
+msgstr ""
+
 msgid "Failed to"
 msgstr ""
 
@@ -7899,6 +7905,10 @@ msgstr ""
 
 #, php-format
 msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
+#, php-format
+msgid "Imported: %d. Already exist: %d. Failed: %d."
 msgstr ""
 
 msgid "In"
@@ -17103,6 +17113,9 @@ msgid "The root CA has been imported, but this host's system trust store could n
 msgstr ""
 
 msgid "The router address is inside the DHCP range."
+msgstr ""
+
+msgid "The row could not be saved"
 msgstr ""
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
