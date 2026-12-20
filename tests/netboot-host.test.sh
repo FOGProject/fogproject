@@ -205,13 +205,19 @@ written=$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)
 has "$written" "http://10.0.0.1/fog/service/ipxe/boot.php" \
     "O: HTTP netboot still uses the address"
 
-# O2. No ${efi/...} setting may be read here. iPXE resolves one by walking the
-#     whole EFI variable store with GetNextVariableName(), with no guard
-#     against firmware that never ends the list, and that hung a Dell
-#     Latitude E7240 before the menu (forum topic 18271). This gate stays
-#     until the iPXE binaries read those variables directly.
-hasnt "$written" '${efi/' \
-    "O2: default.ipxe reads no EFI variable, so firmware cannot hang the walk"
+# O2. The Secure Boot ledger's PXE-boot report (ADR 0029). Asserted on the
+#     written file with iPXE's exact, case-sensitive spelling:
+#     ${efi/secureboot} resolves to nothing and fails open into "never
+#     reported". These names are safe only because fog-ipxe v2.0.0-fog.12
+#     reads them without the variable-store walk that hung forum topic 18271;
+#     no other ${efi/...} name may appear, since any other name still walks.
+has "$written" 'param secureboot ${efi/SecureBoot}' \
+    "O2: default.ipxe reports the Secure Boot variable"
+has "$written" 'param setupmode ${efi/SetupMode}' \
+    "O2b: ...and Setup Mode"
+efi_other=$(printf '%s\n' "$written" | grep -o '\${efi/[^}]*}' | grep -v -x -e '${efi/SecureBoot}' -e '${efi/SetupMode}')
+hasnt "$efi_other" '${efi/' \
+    "O2c: no other EFI variable is read, since any other name walks the store"
 
 # O4 checks its params against the first short-circuit of the NIC chain.
 bootme_line=$(printf '%s\n' "$written" | grep -n 'goto bootme' | head -1 | cut -d: -f1)
@@ -228,7 +234,9 @@ bootme_line=$(printf '%s\n' "$written" | grep -n 'goto bootme' | head -1 | cut -
 for p in 'param sysuuid ${uuid}' 'param sysserial ${serial}' \
          'param mbserial ${board-serial}' 'param caseasset ${asset}' \
          'param memserial0 ${smbios/0.17.24.0}' \
-         'param memserial7 ${smbios/7.17.24.0}'; do
+         'param memserial7 ${smbios/7.17.24.0}' \
+         'param secureboot ${efi/SecureBoot}' \
+         'param setupmode ${efi/SetupMode}'; do
     has "$written" "$p" "O4: default.ipxe sends $p"
     p_line=$(printf '%s\n' "$written" | grep -nF "$p" | cut -d: -f1)
     if [[ -n $p_line && -n $bootme_line && $p_line -lt $bootme_line ]]; then
