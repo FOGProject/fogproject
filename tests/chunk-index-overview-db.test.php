@@ -45,8 +45,8 @@ $settings = static function (bool $enabled) {
 $settings(true);
 $db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (10, 'Local group'), (20, 'Hidden group')");
 $node = $db->prepare(
-    'INSERT INTO nfsGroupMembers (ngmID, ngmGroupID, ngmMemberName, ngmRootPath, ngmFTPPath, ngmHostname, ngmUser, ngmPass)'
-    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO nfsGroupMembers (ngmID, ngmGroupID, ngmMemberName, ngmRootPath, ngmFTPPath, ngmHostname, ngmUser, ngmPass, ngmIsEnabled)'
+    . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, '1')"
 );
 foreach ([[1, 10, 'Local node', '127.0.0.1'], [2, 10, 'Other node', 'remote.invalid'], [3, 20, 'Hidden node', '127.0.0.1']] as $n) {
     [$id, $group, $name, $host] = $n;
