@@ -6843,6 +6843,15 @@ abstract class FOGPage extends FOGBase
                                 $field,
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
+                        } elseif ($Item instanceof Image
+                            && 'engine' === $field
+                            && '' === trim((string)$rowVals[$lc])
+                        ) {
+                            // A file from before the engine column, or a
+                            // blank cell: the image keeps the default
+                            // (partclone). Setting '' would fail the row in
+                            // Image::save().
+                            continue;
                         } else {
                             $Item->set($field, $rowVals[$lc]);
                         }
