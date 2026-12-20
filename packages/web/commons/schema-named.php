@@ -1928,5 +1928,34 @@ return [
                 ];
             },
         ],
+        [
+            // #3178: a hardware model grants bundles. A grant is one row for
+            // one model and one bundle. hmbaOSID is the OS the host's image
+            // must have; NULL is any host of the model. hmbaOSID is
+            // mediumint(9) because os.osID is, and a foreign key needs the
+            // same type. Grants of one model resolve in hmbaID order. The
+            // foreign keys are declared in commons/schema-constraints.php
+            // (group 25). CREATE TABLE IF NOT EXISTS makes a second run
+            // change nothing.
+            'id' => 'gh3178-model-bundle-grants',
+            'requires' => ['gh2651-hardware-models'],
+            'run' => function (): array {
+                return [
+                    "CREATE TABLE IF NOT EXISTS `hardwareModelBundleAssoc` ( "
+                    . "`hmbaID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hmbaModelID` int(11) NOT NULL, "
+                    . "`hmbaBundleID` int(11) NOT NULL, "
+                    . "`hmbaOSID` mediumint(9) NULL DEFAULT NULL, "
+                    . "PRIMARY KEY (`hmbaID`), "
+                    . "UNIQUE KEY `hmbaModelBundle` (`hmbaModelID`,`hmbaBundleID`), "
+                    . "KEY `hmbaBundleID` (`hmbaBundleID`), "
+                    . "KEY `hmbaOSID` (`hmbaOSID`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    static function () {
+                        return SchemaReconciler::applyConstraints(25);
+                    },
+                ];
+            },
+        ],
     ],
 ];

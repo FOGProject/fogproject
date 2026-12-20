@@ -171,6 +171,9 @@ class HardwareModel extends FOGController
      */
     public function destroy($key = 'id')
     {
+        HardwareModelBundleAssociation::assertModelsDeletable(
+            [(int)$this->get('id')]
+        );
         $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
         $result = parent::destroy($key);
         // FOGController::destroy() answers false for a delete that failed.
@@ -181,7 +184,7 @@ class HardwareModel extends FOGController
         return $result;
     }
     /**
-     * Removes the rules whose model is gone.
+     * Removes the rules and bundle grants whose model is gone.
      *
      * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
      * in the same statement as the model. The reconciler logs and goes on

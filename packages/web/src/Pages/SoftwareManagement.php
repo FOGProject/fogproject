@@ -1496,7 +1496,21 @@ class SoftwareManagement extends FOGPage
             . 'WHERE `gmGroupID` IN (SELECT `gbaGroupID` FROM '
             . '`groupBundleAssoc` WHERE `gbaBundleID` IN (SELECT '
             . '`biBundleID` FROM `bundleItems` WHERE `biType` = \'software\' '
-            . 'AND `biItemID` = ' . $softwareExpr . '))))';
+            . 'AND `biItemID` = ' . $softwareExpr . '))) '
+            // The same bundle granted by the host's hardware model (#3178).
+            // A grant that names an OS reaches only a host whose image has
+            // that OS: a host with no image has no OS, so the subquery gives
+            // NULL and the comparison is not true. The image is read in a
+            // subquery, not a join: an outer column in the ON clause of a
+            // join inside this subquery is an unknown column on MySQL.
+            . 'OR EXISTS (SELECT 1 FROM `hardwareModelBundleAssoc` `hma` '
+            . 'WHERE `hma`.`hmbaModelID` = `hosts`.`hostHardwareModelID` '
+            . 'AND (`hma`.`hmbaOSID` IS NULL '
+            . 'OR `hma`.`hmbaOSID` = (SELECT `hmi`.`imageOSID` FROM `images` '
+            . '`hmi` WHERE `hmi`.`imageID` = `hosts`.`hostImage`)) '
+            . 'AND `hma`.`hmbaBundleID` IN (SELECT `biBundleID` FROM '
+            . '`bundleItems` WHERE `biType` = \'software\' '
+            . 'AND `biItemID` = ' . $softwareExpr . ')))';
     }
     /**
      * Whether another enabled entry has this entry's backend and package.

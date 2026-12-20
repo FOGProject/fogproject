@@ -322,6 +322,11 @@ class Authorization extends FOGBase
             'getmodellist' => 'hardwaremodel.view',
             'getrulelist' => 'hardwaremodel.view',
             'getmodelhosts' => 'hardwaremodel.view',
+            // The Bundles tab (#3178). Each write sub also calls
+            // HardwareModelBundleAssociation::assertChangeable().
+            'getbundlelist' => 'hardwaremodel.view',
+            'addbundle' => 'hardwaremodel.edit',
+            'deletebundle' => 'hardwaremodel.edit',
             'manufacturers' => 'hardwaremodel.view',
             'getmanufacturerlist' => 'hardwaremodel.view',
             'unassigned' => 'hardwaremodel.view',
@@ -947,6 +952,10 @@ class Authorization extends FOGBase
         'bundleitem' => 'bundle',
         'groupbundleassociation' => 'bundle',
         'bundleassociation' => 'bundle',
+        // A hardware model's grant (#3178): gated on bundle.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelBundleAssociation::assertChangeable()).
+        'hardwaremodelbundleassociation' => 'bundle',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The

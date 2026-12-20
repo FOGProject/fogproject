@@ -67,6 +67,8 @@ use FOG\Items\Software;
  *      by `biSequence`, then `biID`.
  *   4. each group's bundles, groups in the order of tier 2; within a group
  *      by `gbaSequence`, then `gbaID`; within a bundle as in tier 3.
+ *   5. the bundles the host's hardware model grants (#3178), by `hmbaID`;
+ *      within a bundle as in tier 3.
  *
  * A bundle printer joins the list but never sets the default printer.
  *
@@ -930,7 +932,9 @@ class Resolver extends FOGBase
      *
      * The host's own grants first (`bundleAssoc`, by sequence then id), then
      * each of its groups' (`groupBundleAssoc`, by sequence then id), groups
-     * in $ordered order. One query per table for the whole host set. A bundle
+     * in $ordered order, then the grants of the host's hardware model
+     * (`hardwareModelBundleAssoc`, by id; #3178), with groupID 0 as for a
+     * host grant. One query per table for the whole host set. A bundle
      * granted twice to one host keeps its first position.
      *
      * @param array $hostIDs     the hosts, already sanitized
@@ -967,6 +971,22 @@ class Resolver extends FOGBase
                 $byGroup[(int)$row['gbaGroupID']][] = (int)$row['gbaBundleID'];
             }
         }
+        // A model's grants (#3178): the hosts of the model, whose image has
+        // the OS a grant names (NULL names any). A host with no image has no
+        // OS, so it never matches a grant that names one.
+        $byModel = [];
+        $rows = self::_rows(
+            'SELECT h.`hostID`, a.`hmbaBundleID` FROM `hosts` h '
+            . 'INNER JOIN `hardwareModelBundleAssoc` a '
+            . 'ON a.`hmbaModelID` = h.`hostHardwareModelID` '
+            . 'LEFT JOIN `images` i ON i.`imageID` = h.`hostImage` '
+            . 'WHERE h.`hostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'AND (a.`hmbaOSID` IS NULL OR a.`hmbaOSID` = i.`imageOSID`) '
+            . 'ORDER BY h.`hostID`, a.`hmbaID`'
+        );
+        foreach ($rows as $row) {
+            $byModel[(int)$row['hostID']][] = (int)$row['hmbaBundleID'];
+        }
         $grants = [];
         foreach ($hostIDs as $hostID) {
             $seen = [];
@@ -992,6 +1012,13 @@ class Resolver extends FOGBase
                         'groupID' => $groupID
                     ];
                 }
+            }
+            foreach ($byModel[$hostID] ?? [] as $bundleID) {
+                if (isset($seen[$bundleID])) {
+                    continue;
+                }
+                $seen[$bundleID] = true;
+                $list[] = ['bundleID' => $bundleID, 'groupID' => 0];
             }
             if (count($list) > 0) {
                 $grants[$hostID] = $list;

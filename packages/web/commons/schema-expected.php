@@ -602,6 +602,15 @@ return [
                 'hwfCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'hardwareModelBundleAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelBundleAssoc` ( `hmbaID` int(11) NOT NULL AUTO_INCREMENT, `hmbaModelID` int(11) NOT NULL, `hmbaBundleID` int(11) NOT NULL, `hmbaOSID` mediumint(9) DEFAULT NULL, PRIMARY KEY (`hmbaID`), UNIQUE KEY `hmbaModelBundle` (`hmbaModelID`,`hmbaBundleID`), KEY `hmbaBundleID` (`hmbaBundleID`), KEY `hmbaOSID` (`hmbaOSID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hmbaID' => 'int(11) NOT NULL',
+                'hmbaModelID' => 'int(11) NOT NULL',
+                'hmbaBundleID' => 'int(11) NOT NULL',
+                'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
+            ],
+        ],
         'hardwareModelRules' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
