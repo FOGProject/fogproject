@@ -6981,13 +6981,21 @@ abstract class FOGPage extends FOGBase
                         // save failed: Host::save() writes the host, then
                         // returns false when its primary MAC write fails. The
                         // item is here, so it counts as imported (#3165).
+                        // The steps after a full save (associations, the
+                        // default site) did not run, so say what to do.
                         $numSuccess++;
-                        $uploadErrors .= sprintf(
-                            "%s #%s: %s\n",
-                            _('Row'),
-                            $rowNum,
-                            _('The item was saved, but part of the save failed')
+                        $rowWarnings[] = _(
+                            'The item was saved, but not completely (for a host, '
+                            . 'its primary MAC). Delete it and import the row again.'
                         );
+                        foreach ($rowWarnings as $rowWarning) {
+                            $uploadErrors .= sprintf(
+                                "%s #%s: %s\n",
+                                _('Row'),
+                                $rowNum,
+                                $rowWarning
+                            );
+                        }
                     } else {
                         // Counted and named: a failed row with no line left
                         // the count and the list out of step (#3165).
