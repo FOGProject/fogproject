@@ -42,6 +42,7 @@ use FOG\Items\BundleItem;
 use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
+use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -1187,6 +1188,7 @@ class Route extends FOGBase
         'bundleitem',
         'groupbundleassociation',
         'bundleassociation',
+        'hardwaremodelbundleassociation',
         'storagegroup',
         'storagenode',
         'syncpath',
@@ -12724,10 +12726,18 @@ class Route extends FOGBase
                 'bundle',
                 'bundleitem',
                 'groupbundleassociation',
-                'bundleassociation'
+                'bundleassociation',
+                'hardwaremodelbundleassociation'
             ],
             true
         )) {
+            return;
+        }
+        // A model grant reaches every host of the model, so deleting one is
+        // refused to a bounded caller and to one without both edit rights
+        // (#3178). The rows are not judged one by one.
+        if ('hardwaremodelbundleassociation' === $classname) {
+            HardwareModelBundleAssociation::assertChangeable();
             return;
         }
         if (count($whereItems ?: []) < 1) {
@@ -12800,6 +12810,20 @@ class Route extends FOGBase
         $classname,
         array $before = []
     ) {
+        // Any write to a model grant, a create, an edit or a mass edit, is
+        // refused to a bounded caller and to one without both edit rights
+        // (#3178). The ids are whole numbers or the request is a 400.
+        if ('hardwaremodelbundleassociation' === $classname) {
+            HardwareModelBundleAssociation::assertChangeable();
+            HardwareModelBundleAssociation::assertWholeIds(
+                [
+                    $class->get('modelID'),
+                    $class->get('bundleID'),
+                    $class->get('osID')
+                ]
+            );
+            return;
+        }
         if ('groupbundleassociation' === $classname) {
             // The raw id, before the key casts it: see
             // Bundle::assertWholeIds().
@@ -14705,7 +14729,12 @@ class Route extends FOGBase
             // deletemass(), for the same reason.
             if (in_array(
                 $classname,
-                ['bundleitem', 'groupbundleassociation', 'bundleassociation'],
+                [
+                    'bundleitem',
+                    'groupbundleassociation',
+                    'bundleassociation',
+                    'hardwaremodelbundleassociation'
+                ],
                 true
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
@@ -17562,7 +17591,9 @@ class Route extends FOGBase
                 $removeItems = [
                     'bundleitem' => $findWhere,
                     'groupbundleassociation' => $findWhere,
-                    'bundleassociation' => $findWhere
+                    'bundleassociation' => $findWhere,
+                    // The hardware models that grant it (#3178).
+                    'hardwaremodelbundleassociation' => $findWhere
                 ];
                 break;
             case 'regprofile':
@@ -18063,6 +18094,13 @@ class Route extends FOGBase
                         $classname,
                         $whereItems,
                         $operator
+                    );
+                }
+                // A bounded caller cannot delete a model that grants bundles
+                // (#3178): the grants go with it.
+                if ('hardwaremodel' === $classname) {
+                    HardwareModelBundleAssociation::assertModelsDeletable(
+                        (array)$itemIDs
                     );
                 }
                 if ('group' === $classname) {
@@ -19044,7 +19082,8 @@ class Route extends FOGBase
                 'scheduledtask',
                 'group',
                 'bundleitem',
-                'groupbundleassociation'
+                'groupbundleassociation',
+                'hardwaremodelbundleassociation'
             ],
             true
         )
