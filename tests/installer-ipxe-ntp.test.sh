@@ -61,7 +61,7 @@ PKI_san_ip_addresses=""
 NET_fog_server_ip="10.0.0.1"
 DHCP6_range_start=""; DHCP6_range_end=""
 
-# Write default.ipxe with $ipxeNtpServer as set by the caller; print the file.
+# Write default.ipxe with $BOOT_ipxe_ntp_server as set by the caller; print the file.
 render() {
     configureDefaultiPXEfile >/dev/null 2>"$WORK/stderr"
     cat "$tftpdirdst/default.ipxe" 2>/dev/null
@@ -70,9 +70,9 @@ ntpline() { printf '%s\n' "$1" | awk '/^isset \$\{ntp\}/'; }
 
 echo "== default.ipxe: no value, no change =="
 
-unset ipxeNtpServer
+unset BOOT_ipxe_ntp_server
 base="$(render)"
-ipxeNtpServer=""
+BOOT_ipxe_ntp_server=""
 empty="$(render)"
 is "$empty" "$base" "an empty value gives the same file as no value at all"
 is "$(ntpline "$empty")" 'isset ${ntp} && ntp ${ntp} ||' "an empty value keeps the line exactly as it was"
@@ -80,14 +80,14 @@ is "$(sed -n '/^:bootme$/{n;p}' <<<"$empty")" 'isset ${ntp} && ntp ${ntp} ||' "t
 
 echo "== default.ipxe: a valid value adds the fallback =="
 
-ipxeNtpServer="192.168.1.1"
+BOOT_ipxe_ntp_server="192.168.1.1"
 out="$(render)"
 is "$(ntpline "$out")" 'isset ${ntp} && ntp ${ntp} || ntp 192.168.1.1 ||' "an IPv4 address is the fallback"
 is "$(diff <(printf '%s\n' "$base") <(printf '%s\n' "$out") | grep -c '^[<>]')" "2" "only the ntp line differs from the file without a value"
-ipxeNtpServer="pool.ntp.org"
+BOOT_ipxe_ntp_server="pool.ntp.org"
 out="$(render)"
 is "$(ntpline "$out")" 'isset ${ntp} && ntp ${ntp} || ntp pool.ntp.org ||' "a host name is the fallback"
-ipxeNtpServer="ntp"
+BOOT_ipxe_ntp_server="ntp"
 is "$(ntpline "$(render)")" 'isset ${ntp} && ntp ${ntp} || ntp ntp ||' "a single-label host name is the fallback"
 
 echo "== the validator =="
@@ -107,13 +107,13 @@ done
 echo "== default.ipxe: a bad .fogsettings value writes no fallback =="
 
 for v in 'a b' '$(id)' '${x}' 'x;y' '-bad.example' "$name254"; do
-    ipxeNtpServer="$v"
+    BOOT_ipxe_ntp_server="$v"
     out="$(render)"
     is "$(ntpline "$out")" 'isset ${ntp} && ntp ${ntp} ||' "a stale value '${v:0:30}' writes the no-fallback line"
     is "$out" "$base" "a stale value '${v:0:30}' leaves the whole file unchanged"
-    has "$(cat "$WORK/stderr")" "ipxeNtpServer is not an IPv4 address or a host name" "a stale value '${v:0:30}' warns"
+    has "$(cat "$WORK/stderr")" "BOOT_ipxe_ntp_server is not an IPv4 address or a host name" "a stale value '${v:0:30}' warns"
 done
-ipxeNtpServer="x;touch $WORK/injected"
+BOOT_ipxe_ntp_server="x;touch $WORK/injected"
 render >/dev/null
 [[ -e $WORK/injected ]] && bad "the value was evaluated" || ok "the value is never evaluated"
 
@@ -130,12 +130,12 @@ arm=$(sed -n '/^        --ipxe-ntp)$/,/^            ;;$/p' "$INSTALLER")
 parse() {
     (
         usage() { :; }
-        sipxeNtpServer=""
+        sBOOT_ipxe_ntp_server=""
         set -- --ipxe-ntp "$1" x
         eval "case \$1 in
 $arm
 esac"
-        echo "s=${sipxeNtpServer}"
+        echo "s=${sBOOT_ipxe_ntp_server}"
     ) 2>&1
     echo "rc=$?"
 }
@@ -153,17 +153,17 @@ has "$usagetext" "--ipxe-ntp" "usage names --ipxe-ntp"
 echo "== persistence =="
 
 # The line that turns the flag into the persisted key, read from the installer.
-apply=$(grep -E '^(\[\[ -n \$\{sipxeNtpServer\}|\[\[ \$\{sipxeNtpServer\} == no)' "$INSTALLER")
+apply=$(grep -E '^(\[\[ -n \$\{sBOOT_ipxe_ntp_server\}|\[\[ \$\{sBOOT_ipxe_ntp_server\} == no)' "$INSTALLER")
 is "$(printf '%s\n' "$apply" | wc -l)" "2" "the installer has the two apply lines"
-sipxeNtpServer="pool.ntp.org"; ipxeNtpServer="10.9.9.9"
+sBOOT_ipxe_ntp_server="pool.ntp.org"; BOOT_ipxe_ntp_server="10.9.9.9"
 eval "$apply"
-is "$ipxeNtpServer" "pool.ntp.org" "the flag given on a run replaces the saved value"
-sipxeNtpServer=""; ipxeNtpServer="10.9.9.9"
+is "$BOOT_ipxe_ntp_server" "pool.ntp.org" "the flag given on a run replaces the saved value"
+sBOOT_ipxe_ntp_server=""; BOOT_ipxe_ntp_server="10.9.9.9"
 eval "$apply"
-is "$ipxeNtpServer" "10.9.9.9" "no flag keeps the saved value"
-sipxeNtpServer="no"; ipxeNtpServer="10.9.9.9"
+is "$BOOT_ipxe_ntp_server" "10.9.9.9" "no flag keeps the saved value"
+sBOOT_ipxe_ntp_server="no"; BOOT_ipxe_ntp_server="10.9.9.9"
 eval "$apply"
-is "$ipxeNtpServer" "" "an explicit empty value clears the saved value"
+is "$BOOT_ipxe_ntp_server" "" "an explicit empty value clears the saved value"
 
 # The real writer, then a fresh run that reads the file the way installfog.sh
 # does. fogprogramdir is a scratch directory.
@@ -171,30 +171,30 @@ fogprogramdir="$WORK/opt/fog"
 mkdir -p "$fogprogramdir"
 version="1.6.0-test"
 (
-    sipxeNtpServer="pool.ntp.org"; ipxeNtpServer=""
+    sBOOT_ipxe_ntp_server="pool.ntp.org"; BOOT_ipxe_ntp_server=""
     eval "$apply"
     writeUpdateFile
 ) >/dev/null 2>&1
 FS="$fogprogramdir/.fogsettings"
-has "$(cat "$FS" 2>/dev/null)" "ipxeNtpServer='pool.ntp.org'" "writeUpdateFile persists the key"
+has "$(cat "$FS" 2>/dev/null)" "BOOT_ipxe_ntp_server='pool.ntp.org'" "writeUpdateFile persists the key"
 out=$(
-    unset ipxeNtpServer
+    unset BOOT_ipxe_ntp_server
     # shellcheck source=/dev/null
     . "$FS" >/dev/null 2>&1
-    sipxeNtpServer=""
+    sBOOT_ipxe_ntp_server=""
     eval "$apply"
-    echo "$ipxeNtpServer"
+    echo "$BOOT_ipxe_ntp_server"
 )
 is "$out" "pool.ntp.org" "a plain re-run keeps the saved value"
 (
-    unset ipxeNtpServer
+    unset BOOT_ipxe_ntp_server
     # shellcheck source=/dev/null
     . "$FS" >/dev/null 2>&1
-    sipxeNtpServer="no"
+    sBOOT_ipxe_ntp_server="no"
     eval "$apply"
     writeUpdateFile
 ) >/dev/null 2>&1
-has "$(cat "$FS" 2>/dev/null)" "ipxeNtpServer=''" "clearing on a later run writes the empty value"
+has "$(cat "$FS" 2>/dev/null)" "BOOT_ipxe_ntp_server=''" "clearing on a later run writes the empty value"
 
 echo
 echo "installer-ipxe-ntp: $PASS passed, $FAIL failed"

@@ -441,7 +441,7 @@ modelKeys="
     PKI_web_external_root_cert PKI_web_trust_chain PKI_web_vhost_cert PKI_web_vhost_key
     STORAGE_group_id STORAGE_image_share_path STORAGE_rebuild_nfs_exports SVC_firewall_control SVC_password
     SVC_user WEB_docroot WEB_https_redirect WEB_php_version
-    ipxeNtpServer
+    BOOT_ipxe_ntp_server
     WEB_root WEB_server_engine WEB_url_primary WEB_url_proto"
 missing=""
 for key in $modelKeys; do

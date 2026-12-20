@@ -793,13 +793,13 @@ while :; do
             # script. An empty value is the clear, held as "no" so it can be
             # told from "flag not given" (as --no-dnsmasq-domain does).
             if [[ -z $2 ]]; then
-                sipxeNtpServer="no"
+                sBOOT_ipxe_ntp_server="no"
             elif ! _validIpxeNtpServer "$2"; then
                 echo "$1 requires an IPv4 address or a host name after, like 192.168.1.1 or pool.ntp.org"
                 usage
                 exit 3
             else
-                sipxeNtpServer="$2"
+                sBOOT_ipxe_ntp_server="$2"
             fi
             shift 2
             ;;
@@ -1497,8 +1497,8 @@ fi
 [[ -n ${sBOOT_url_proto} ]] && BOOT_url_proto=${sBOOT_url_proto}
 [[ -n ${sBOOT_dhcp_delay_seconds} ]] && BOOT_dhcp_delay_seconds=${sBOOT_dhcp_delay_seconds}
 # An explicit empty --ipxe-ntp arrives as "no" and clears the saved value.
-[[ -n ${sipxeNtpServer} && ${sipxeNtpServer} != no ]] && ipxeNtpServer=${sipxeNtpServer}
-[[ ${sipxeNtpServer} == no ]] && ipxeNtpServer=""
+[[ -n ${sBOOT_ipxe_ntp_server} && ${sBOOT_ipxe_ntp_server} != no ]] && BOOT_ipxe_ntp_server=${sBOOT_ipxe_ntp_server}
+[[ ${sBOOT_ipxe_ntp_server} == no ]] && BOOT_ipxe_ntp_server=""
 [[ -n ${sBOOT_uefi_bootfile} ]] && BOOT_uefi_bootfile=${sBOOT_uefi_bootfile}
 # Record the shape, AFTER the discrete flags above have had their say.
 #
