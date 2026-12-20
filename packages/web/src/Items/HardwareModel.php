@@ -162,8 +162,8 @@ class HardwareModel extends FOGController
         $q->closeCursor();
     }
     /**
-     * Removes the model. Its rules go with it, and the hosts that held it
-     * return to automatic once the delete has landed.
+     * Removes the model. Its rules and bundle grants go with it, and the
+     * hosts that held it return to automatic once the delete has landed.
      *
      * @param string $key the key to match on
      *
@@ -186,8 +186,8 @@ class HardwareModel extends FOGController
     /**
      * Removes the rules and bundle grants whose model is gone.
      *
-     * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
-     * in the same statement as the model. The reconciler logs and goes on
+     * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
+     * a model's rules and bundle grants in the same statement as the model. The reconciler logs and goes on
      * when it cannot add a key, so a server can lack it; there this sweep
      * removes them once the model delete has landed. With the key it finds
      * nothing.

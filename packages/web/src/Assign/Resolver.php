@@ -975,6 +975,7 @@ class Resolver extends FOGBase
         }
         return $out;
     }
+
     /**
      * Reads the bundles each host gets, in resolved order (#2707).
      *

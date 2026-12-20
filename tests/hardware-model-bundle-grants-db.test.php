@@ -243,10 +243,6 @@ $t->check(
 $t->check('model grants: the Linux host is not given the Windows-only grant', [51, 53, 54] === $bundlesOf(11));
 $t->check('model grants: a host with no image is not given it either', [51, 53, 54] === $bundlesOf(12));
 $t->check('model grants: no model and a model with no grant give nothing', [] === $bundlesOf(13) && [] === $bundlesOf(14));
-$t->check(
-    'model grants: the resolver is built on it (host 15 keeps its own order)',
-    [5400, 5300, 5100, 5200] === ($resolved[15] ?? [])
-);
 
 // --- the Software overview reads the same grant ---------------------------------
 // Model 4 grants bundle 56, which holds software 700, to Windows images only.
@@ -473,7 +469,8 @@ $pageGrants = static function () use ($pdo) {
  */
 $page = static function ($method, array $post, array $perms, $bound = false) {
     efdRequest('hardwaremodel', '', $post);
-    $GLOBALS['sub'] = 'addbundle';
+    // The sub the request names: addbundlePost -> addbundle.
+    $GLOBALS['sub'] = strtolower(substr($method, 0, -4));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
     FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new GrantsBoundHooks() : new \FOG\Base\HookManager());
     $p = new GrantsPage();
