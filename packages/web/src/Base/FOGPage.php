@@ -6372,7 +6372,11 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $Item = new $childClass();
             $numSuccess = $numFailed = $numAlreadExist = 0;
+            // Warnings on rows that imported. A refused row goes to
+            // $failLines or $existLines instead (#3165).
             $uploadErrors = '';
+            $failLines = '';
+            $existLines = '';
             $jsonRows = [];
             $jsonErrors = [];
             $jsonHeader = [];
@@ -6606,6 +6610,10 @@ abstract class FOGPage extends FOGBase
                         _('Invalid data being parsed')
                     );
                 }
+                // Set just before a row is refused because the item is
+                // already here, so the result counts it apart from a
+                // failure (#3165).
+                $rowExists = false;
                 try {
                     // Start every row with a fresh object. Reusing one lets a
                     // failed row's fields reach the next row, and a row that
@@ -6672,6 +6680,7 @@ abstract class FOGPage extends FOGBase
                         (new HostManager())
                             ->getHostByMacAddresses($macs);
                         if (self::$Host->isValid()) {
+                            $rowExists = true;
                             throw new \Exception(
                                 _('One or more macs are associated with a host')
                             );
@@ -6689,6 +6698,7 @@ abstract class FOGPage extends FOGBase
                     if ($ItemMan->exists($rowVals['name'])) {
                         // Names the class: every importer shares this check,
                         // and it used to say "host" for users and images too.
+                        $rowExists = true;
                         throw new \Exception(
                             sprintf(
                                 _('%s "%s" already exists'),
@@ -6946,43 +6956,76 @@ abstract class FOGPage extends FOGBase
                         );
                         $numSuccess++;
                     } else {
+                        // Counted and named: a failed row with no line left
+                        // the count and the list out of step (#3165).
                         $numFailed++;
+                        $failLines .= sprintf(
+                            "%s #%s: %s\n",
+                            _('Row'),
+                            $rowNum,
+                            _('The row could not be saved')
+                        );
                     }
                 } catch (DuplicateKey $e) {
                     // Names the clashing fields, never the value (#2756).
                     $numFailed++;
-                    $uploadErrors .= sprintf(
+                    $failLines .= sprintf(
                         "%s #%s: %s\n",
                         _('Row'),
                         $rowNum,
                         $e->sentence()
                     );
                 } catch (\Exception $e) {
-                    $numFailed++;
-                    $uploadErrors .= sprintf(
+                    $line = sprintf(
                         "%s #%s: %s\n",
                         _('Row'),
                         $rowNum,
                         $e->getMessage()
                     );
+                    if ($rowExists) {
+                        $numAlreadExist++;
+                        $existLines .= $line;
+                    } else {
+                        $numFailed++;
+                        $failLines .= $line;
+                    }
                 }
                 $data = $nextRow();
             }
             fclose($fh);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'IMPORT_SUCCESS';
-            // Rows can succeed while still carrying association warnings, so
-            // surface $uploadErrors whenever it has content, not just when a
-            // whole row failed.
-            $hasWarnings = trim($uploadErrors) !== '';
+            // The counts first, then the rows that were not imported, then
+            // the warnings on rows that were (#3165). Rows can succeed while
+            // still carrying warnings, so the answer is a warning whenever
+            // any section has content, not just when a whole row failed.
+            $summary = sprintf(
+                _('Imported: %d. Already exist: %d. Failed: %d.'),
+                $numSuccess,
+                $numAlreadExist,
+                $numFailed
+            ) . "\n";
+            $sections = [
+                _('Failed rows') => $failLines,
+                _('Already exist') => $existLines,
+                _('Warnings') => $uploadErrors,
+            ];
+            $details = '';
+            foreach ($sections as $heading => $lines) {
+                if ('' !== trim($lines)) {
+                    $details .= "\n" . $heading . ":\n" . $lines;
+                }
+            }
+            $hasWarnings = '' !== $details;
+            $notImported = $numFailed + $numAlreadExist;
             $body = [
                 $hasWarnings ? 'warning' : 'msg' => (
                     $hasWarnings ?
-                    $uploadErrors :
-                    _('All items imported successfully')
+                    $summary . $details :
+                    _('All items imported successfully') . "\n" . $summary
                 ),
                 'title' => (
-                    $numFailed > 0 ?
+                    $notImported > 0 ?
                     _('Import Partially Succeeded') :
                     (
                         $hasWarnings ?
