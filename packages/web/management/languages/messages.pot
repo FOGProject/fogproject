@@ -55,6 +55,10 @@ msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
 #, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr ""
+
+#, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
@@ -937,6 +941,9 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A completed download is already staged."
+msgstr ""
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -1069,6 +1076,9 @@ msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
+msgstr ""
+
+msgid "A host outside your sites"
 msgstr ""
 
 msgid "A host record has this name already."
@@ -1588,6 +1598,9 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 msgid "Accept Fail"
+msgstr ""
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
 msgstr ""
 
 msgid "Accept Success"
@@ -2874,7 +2887,16 @@ msgstr ""
 msgid "Automatic:"
 msgstr ""
 
+msgid "Available FOG updates"
+msgstr ""
+
+msgid "Available FOG version"
+msgstr ""
+
 msgid "Available downloads"
+msgstr ""
+
+msgid "Available versions could not be loaded."
 msgstr ""
 
 msgid "Awaiting reboot"
@@ -2932,6 +2954,9 @@ msgid "Bearer API Tokens"
 msgstr ""
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Beta"
 msgstr ""
 
 msgid "Bind DN"
@@ -3587,6 +3612,9 @@ msgstr ""
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
 
+msgid "Checking available versions…"
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr ""
 
@@ -3594,6 +3622,9 @@ msgid "Checking for tasks that can never run..."
 msgstr ""
 
 msgid "Checking if I am the group manager"
+msgstr ""
+
+msgid "Checking…"
 msgstr ""
 
 msgid "Checksum differs"
@@ -3912,6 +3943,9 @@ msgstr ""
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr ""
 
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
+
 msgid "Command"
 msgstr ""
 
@@ -4179,6 +4213,9 @@ msgid "Could not open file"
 msgstr ""
 
 msgid "Could not open local file"
+msgstr ""
+
+msgid "Could not query the paired server"
 msgstr ""
 
 #, php-format
@@ -5468,7 +5505,7 @@ msgstr ""
 msgid "Enrolled Via"
 msgstr ""
 
-msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, manual"
+msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, registration, manual"
 msgstr ""
 
 msgid "Enrolled certificate must be a SHA-256 fingerprint (64 hex characters)"
@@ -5533,12 +5570,6 @@ msgid "Error: Could not lock the Secure Boot staging directory"
 msgstr ""
 
 msgid "Error: Could not stage the kernel for signing"
-msgstr ""
-
-msgid "Error: Failed to download initrd"
-msgstr ""
-
-msgid "Error: Failed to download kernel"
 msgstr ""
 
 msgid "Error: Failed to open temp file"
@@ -6005,6 +6036,9 @@ msgstr ""
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+msgid "FOS channel"
+msgstr ""
+
 msgid "FOS imaging progress"
 msgstr ""
 
@@ -6037,6 +6071,9 @@ msgstr ""
 
 #, php-format
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
+msgstr ""
+
+msgid "FOS release information could not be loaded."
 msgstr ""
 
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
@@ -8188,6 +8225,12 @@ msgstr ""
 msgid "Installed Date"
 msgstr ""
 
+msgid "Installed FOG version"
+msgstr ""
+
+msgid "Installed FOS boot files"
+msgstr ""
+
 msgid "Installed Plugins"
 msgstr ""
 
@@ -8195,6 +8238,9 @@ msgid "Installed Software"
 msgstr ""
 
 msgid "Installed Versions"
+msgstr ""
+
+msgid "Installed version information."
 msgstr ""
 
 msgid "Integrity"
@@ -8362,6 +8408,9 @@ msgstr ""
 msgid "Invalid product key supplied"
 msgstr ""
 
+msgid "Invalid request."
+msgstr ""
+
 msgid "Invalid retention identifier"
 msgstr ""
 
@@ -8369,6 +8418,9 @@ msgid "Invalid schedule"
 msgstr ""
 
 msgid "Invalid scheduling type"
+msgstr ""
+
+msgid "Invalid server identifier."
 msgstr ""
 
 msgid "Invalid snapin filename"
@@ -8530,6 +8582,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -8804,7 +8871,13 @@ msgstr ""
 msgid "Last service cycle: %s"
 msgstr ""
 
+msgid "Last successful version check"
+msgstr ""
+
 msgid "Last verified"
+msgstr ""
+
+msgid "Latest"
 msgstr ""
 
 msgid "Latest (upgrade at each check)"
@@ -9139,10 +9212,16 @@ msgstr ""
 msgid "Load failed"
 msgstr ""
 
+msgid "Loading FOS versions…"
+msgstr ""
+
 msgid "Loading data to field"
 msgstr ""
 
 msgid "Loading remote image synchronization status…"
+msgstr ""
+
+msgid "Loading..."
 msgstr ""
 
 msgid "Local API token ID issued to this server for agent approval checks"
@@ -10043,6 +10122,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOS release is published for this selection."
+msgstr ""
+
 msgid "No Image specified"
 msgstr ""
 
@@ -10137,6 +10219,9 @@ msgid "No database to work off"
 msgstr ""
 
 msgid "No disk health has been reported for this host."
+msgstr ""
+
+msgid "No downloads are available for this selection."
 msgstr ""
 
 msgid "No enabled storage node record is on this machine"
@@ -10318,6 +10403,9 @@ msgstr ""
 msgid "No new tasks found"
 msgstr ""
 
+msgid "No newer comparable version"
+msgstr ""
+
 msgid "No node associated"
 msgstr ""
 
@@ -10325,6 +10413,9 @@ msgid "No nodes available"
 msgstr ""
 
 msgid "No open slots"
+msgstr ""
+
+msgid "No paired FOG servers."
 msgstr ""
 
 msgid "No password imported; set one before this user can sign in"
@@ -10373,6 +10464,9 @@ msgid "No query passed"
 msgstr ""
 
 msgid "No query result, use query() first"
+msgstr ""
+
+msgid "No readable FOS boot files found in the configured boot directory."
 msgstr ""
 
 msgid "No registration profile on this server has this name."
@@ -10828,6 +10922,9 @@ msgstr ""
 msgid "Not present"
 msgstr ""
 
+msgid "Not published"
+msgstr ""
+
 msgid "Not recorded"
 msgstr ""
 
@@ -10986,6 +11083,9 @@ msgid "Nothing to check against"
 msgstr ""
 
 msgid "Nothing to do on Storage Node Named"
+msgstr ""
+
+msgid "Nothing to list."
 msgstr ""
 
 msgid "Nothing to save."
@@ -11507,6 +11607,15 @@ msgstr ""
 msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"deprecation\" with the migration page when the response carries a Deprecation header. One header line each; read them all."
 msgstr ""
 
+msgid "Paired FOG Servers"
+msgstr ""
+
+msgid "Pairing disabled"
+msgstr ""
+
+msgid "Pairing is missing a confirmed pin or a usable token"
+msgstr ""
+
 msgid "Parent"
 msgstr ""
 
@@ -11570,6 +11679,9 @@ msgid "Password reset requires a user account"
 msgstr ""
 
 msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
+msgid "Patches"
 msgstr ""
 
 msgid "Path"
@@ -12461,7 +12573,13 @@ msgstr ""
 msgid "Re-run the installer, which restricts them to root. If this persists, check that nothing else is widening permissions on the snapins directory afterward."
 msgstr ""
 
+msgid "Reachable"
+msgstr ""
+
 msgid "Read a server log"
+msgstr ""
+
+msgid "Read installed versions for a paired server"
 msgstr ""
 
 msgid "Read one of your preferences"
@@ -12483,6 +12601,9 @@ msgid "Read-only context for the directory-task-operations-v1 observation. Prese
 msgstr ""
 
 msgid "Reading the DHCP leases failed"
+msgstr ""
+
+msgid "Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1."
 msgstr ""
 
 msgid "Ready"
@@ -12698,6 +12819,12 @@ msgstr ""
 
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
+
+msgid "Release history"
+msgstr ""
+
+msgid "Release tag"
 msgstr ""
 
 #, php-format
@@ -13850,6 +13977,9 @@ msgstr ""
 msgid "Secure Boot enrollment material is switched off for this install, or no signing key is configured -- so no platform keys were minted."
 msgstr ""
 
+msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
+msgstr ""
+
 msgid "Secure Boot kernel signing is not configured on this server"
 msgstr ""
 
@@ -13988,6 +14118,9 @@ msgstr ""
 msgid "Server"
 msgstr ""
 
+msgid "Server API does not provide version information"
+msgstr ""
+
 msgid "Server Add Fail"
 msgstr ""
 
@@ -14047,13 +14180,31 @@ msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Server key does not match the confirmed pin"
+msgstr ""
+
 msgid "Server name"
 msgstr ""
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr ""
 
+msgid "Server rejected the pairing token or its permission"
+msgstr ""
+
+msgid "Server request timed out"
+msgstr ""
+
+msgid "Server returned an unsuccessful version response"
+msgstr ""
+
+msgid "Server returned invalid version information"
+msgstr ""
+
 msgid "Server status, export and metadata."
+msgstr ""
+
+msgid "Server unreachable"
 msgstr ""
 
 msgid "Server updated!"
@@ -14344,6 +14495,9 @@ msgstr ""
 
 #, php-format
 msgid "Sign in with %s"
+msgstr ""
+
+msgid "Sign in with Kerberos"
 msgstr ""
 
 msgid "Sign-in failed"
@@ -14812,6 +14966,9 @@ msgid "Split slow hosts automatically"
 msgstr ""
 
 msgid "Spooler"
+msgstr ""
+
+msgid "Stable"
 msgstr ""
 
 msgid "Stale"
@@ -15897,6 +16054,9 @@ msgstr ""
 msgid "The JSON file has no rows to import."
 msgstr ""
 
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -16327,6 +16487,9 @@ msgstr ""
 msgid "The download does not match the main server's SHA-256"
 msgstr ""
 
+msgid "The download has not completed."
+msgstr ""
+
 msgid "The effective software could not be loaded."
 msgstr ""
 
@@ -16744,9 +16907,6 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr ""
 
-msgid "The initrd list could not be loaded. Only the kernel will download."
-msgstr ""
-
 msgid "The installed file does not match the main server's SHA-256"
 msgstr ""
 
@@ -16781,9 +16941,6 @@ msgid "The item is not a live row of this host."
 msgstr ""
 
 msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
-msgstr ""
-
-msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
 msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
@@ -17900,6 +18057,9 @@ msgstr ""
 msgid "The token is not valid"
 msgstr ""
 
+msgid "The token lacks the pairing permission."
+msgstr ""
+
 #, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr ""
@@ -17955,6 +18115,9 @@ msgid "The uploaded file exceeds the upload_max_filesize"
 msgstr ""
 
 msgid "The uploaded file was only partially uploaded"
+msgstr ""
+
+msgid "The user search did not match exactly one entry"
 msgstr ""
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
@@ -19042,6 +19205,9 @@ msgstr ""
 msgid "Unable to load the generations of this image."
 msgstr ""
 
+msgid "Unable to load the list."
+msgstr ""
+
 msgid "Unable to load this group."
 msgstr ""
 
@@ -19100,6 +19266,9 @@ msgid "Unable to set ldap ports."
 msgstr ""
 
 msgid "Unable to set nested group depth."
+msgstr ""
+
+msgid "Unable to stage the completed download."
 msgstr ""
 
 msgid "Unable to uninstall, no method exists for "
@@ -19166,6 +19335,9 @@ msgid "Under https, the netboot URL has to address this server by a name the ser
 msgstr ""
 
 msgid "Undo"
+msgstr ""
+
+msgid "Unexpected Secure Boot registration pending column type"
 msgstr ""
 
 msgid "Unicast"
@@ -19411,6 +19583,9 @@ msgstr ""
 
 #, php-format
 msgid "Update a %s"
+msgstr ""
+
+msgid "Update available"
 msgstr ""
 
 msgid "Update firmware first"
@@ -19768,6 +19943,9 @@ msgstr ""
 
 #, php-format
 msgid "Version %s"
+msgstr ""
+
+msgid "Version comparison unavailable"
 msgstr ""
 
 msgid "Version information and paging bounds."
@@ -20327,6 +20505,12 @@ msgid "You do not have permission to import this section."
 msgstr ""
 
 msgid "You do not have permission to issue API tokens."
+msgstr ""
+
+msgid "You do not have permission to list hosts."
+msgstr ""
+
+msgid "You do not have permission to list this."
 msgstr ""
 
 msgid "You do not have permission to manage VLANs."
@@ -21194,6 +21378,9 @@ msgid "not reachable"
 msgstr ""
 
 msgid "not readable"
+msgstr ""
+
+msgid "not recorded in the boot file inventory"
 msgstr ""
 
 msgid "not recorded on this file"

@@ -60,6 +60,10 @@ msgstr "|这不是主节点"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "主机是无效的"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -956,6 +960,9 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A completed download is already staged."
+msgstr ""
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -1106,6 +1113,10 @@ msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
+
+#, fuzzy
+msgid "A host outside your sites"
+msgstr "没有找到主机定义图片"
 
 #, fuzzy
 msgid "A host record has this name already."
@@ -1692,6 +1703,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "删除的文件数据"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -3179,8 +3193,20 @@ msgid "Automatic:"
 msgstr ""
 
 #, fuzzy
+msgid "Available FOG updates"
+msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "Available FOG version"
+msgstr "版"
+
+#, fuzzy
 msgid "Available downloads"
 msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "Available versions could not be loaded."
+msgstr "已成功更新"
 
 msgid "Awaiting reboot"
 msgstr ""
@@ -3241,6 +3267,9 @@ msgid "Bearer API Tokens"
 msgstr "访问令牌"
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Beta"
 msgstr ""
 
 msgid "Bind DN"
@@ -4011,6 +4040,9 @@ msgstr "存储节点名称"
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
 
+msgid "Checking available versions…"
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr ""
 
@@ -4018,6 +4050,9 @@ msgid "Checking for tasks that can never run..."
 msgstr ""
 
 msgid "Checking if I am the group manager"
+msgstr ""
+
+msgid "Checking…"
 msgstr ""
 
 msgid "Checksum differs"
@@ -4380,6 +4415,9 @@ msgstr ""
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr ""
 
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
+
 #, fuzzy
 msgid "Command"
 msgstr "管理单元命令"
@@ -4697,6 +4735,10 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "Could not open local file"
 msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "Could not query the paired server"
+msgstr "无法读取tmp文件。"
 
 #, php-format
 msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
@@ -6200,7 +6242,7 @@ msgstr ""
 msgid "Enrolled Via"
 msgstr ""
 
-msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, manual"
+msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, registration, manual"
 msgstr ""
 
 msgid "Enrolled certificate must be a SHA-256 fingerprint (64 hex characters)"
@@ -6269,13 +6311,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Error: Could not stage the kernel for signing"
-msgstr "错误：无法下载内核"
-
-#, fuzzy
-msgid "Error: Failed to download initrd"
-msgstr "错误：无法下载内核"
-
-msgid "Error: Failed to download kernel"
 msgstr "错误：无法下载内核"
 
 msgid "Error: Failed to open temp file"
@@ -6810,6 +6845,10 @@ msgstr "核心"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+#, fuzzy
+msgid "FOS channel"
+msgstr "核心"
+
 msgid "FOS imaging progress"
 msgstr ""
 
@@ -6848,6 +6887,10 @@ msgstr ""
 #, php-format
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
+
+#, fuzzy
+msgid "FOS release information could not be loaded."
+msgstr "已成功更新"
 
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
@@ -9371,6 +9414,14 @@ msgstr "已安装的插件"
 msgid "Installed Date"
 msgstr "已安装的插件"
 
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "已安装的插件"
+
+#, fuzzy
+msgid "Installed FOS boot files"
+msgstr "启动选项："
+
 msgid "Installed Plugins"
 msgstr "已安装的插件"
 
@@ -9381,6 +9432,10 @@ msgstr "已安装的插件"
 #, fuzzy
 msgid "Installed Versions"
 msgstr "已安装的插件"
+
+#, fuzzy
+msgid "Installed version information."
+msgstr "无效的服务器信息！"
 
 msgid "Integrity"
 msgstr ""
@@ -9572,6 +9627,10 @@ msgid "Invalid product key supplied"
 msgstr "无效的令牌传递"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "%s是必需的"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "无效的管理单元任务处理"
 
@@ -9582,6 +9641,10 @@ msgstr "无效的对象类型传递"
 #, fuzzy
 msgid "Invalid scheduling type"
 msgstr "无效的对象类型传递"
+
+#, fuzzy
+msgid "Invalid server identifier."
+msgstr "无效的管理单元任务处理"
 
 #, fuzzy
 msgid "Invalid snapin filename"
@@ -9764,6 +9827,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -10101,8 +10179,16 @@ msgid "Last service cycle: %s"
 msgstr "主机创建"
 
 #, fuzzy
+msgid "Last successful version check"
+msgstr "成功"
+
+#, fuzzy
 msgid "Last verified"
 msgstr "库存"
+
+#, fuzzy
+msgid "Latest"
+msgstr "复制？"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -10472,12 +10558,19 @@ msgstr "平均负载"
 msgid "Load failed"
 msgstr "加载失败： %s"
 
+msgid "Loading FOS versions…"
+msgstr ""
+
 #, fuzzy
 msgid "Loading data to field"
 msgstr "加载数据到现场%s"
 
 msgid "Loading remote image synchronization status…"
 msgstr ""
+
+#, fuzzy
+msgid "Loading..."
+msgstr "待..."
 
 msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
@@ -11542,6 +11635,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOS release is published for this selection."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "没有指定的Image"
 
@@ -11651,6 +11747,9 @@ msgstr "没有数据库工作关闭"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "是开放的，但最近没有这个主机"
+
+msgid "No downloads are available for this selection."
+msgstr ""
 
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
@@ -11865,6 +11964,9 @@ msgstr ""
 msgid "No new tasks found"
 msgstr "发送无有效类"
 
+msgid "No newer comparable version"
+msgstr ""
+
 msgid "No node associated"
 msgstr "无关联的节点"
 
@@ -11874,6 +11976,10 @@ msgstr "没有可用的散列"
 
 msgid "No open slots"
 msgstr "没有开口槽"
+
+#, fuzzy
+msgid "No paired FOG servers."
+msgstr "有此服务器上没有snapins。"
 
 msgid "No password imported; set one before this user can sign in"
 msgstr ""
@@ -11933,6 +12039,10 @@ msgstr "没有查询发送"
 
 msgid "No query result, use query() first"
 msgstr "没有查询结果，使用query（）首先"
+
+#, fuzzy
+msgid "No readable FOS boot files found in the configured boot directory."
+msgstr "无法创建管理单元工作"
 
 #, fuzzy
 msgid "No registration profile on this server has this name."
@@ -12465,6 +12575,10 @@ msgstr "已安装的插件"
 msgid "Not present"
 msgstr "库存"
 
+#, fuzzy
+msgid "Not published"
+msgstr "已安装的插件"
+
 msgid "Not recorded"
 msgstr ""
 
@@ -12639,6 +12753,10 @@ msgstr "存储节点名称"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "存储节点名称"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "存储节点名称"
 
 #, fuzzy
@@ -13219,6 +13337,17 @@ msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"depre
 msgstr ""
 
 #, fuzzy
+msgid "Paired FOG Servers"
+msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "Pairing disabled"
+msgstr "启用"
+
+msgid "Pairing is missing a confirmed pin or a usable token"
+msgstr ""
+
+#, fuzzy
 msgid "Parent"
 msgstr "模块名称"
 
@@ -13290,6 +13419,9 @@ msgid "Password reset requires a user account"
 msgstr ""
 
 msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
+msgid "Patches"
 msgstr ""
 
 msgid "Path"
@@ -14337,7 +14469,14 @@ msgstr ""
 msgid "Re-run the installer, which restricts them to root. If this persists, check that nothing else is widening permissions on the snapins directory afterward."
 msgstr ""
 
+#, fuzzy
+msgid "Reachable"
+msgstr "不可用"
+
 msgid "Read a server log"
+msgstr ""
+
+msgid "Read installed versions for a paired server"
 msgstr ""
 
 msgid "Read one of your preferences"
@@ -14363,6 +14502,9 @@ msgstr ""
 #, fuzzy
 msgid "Reading the DHCP leases failed"
 msgstr "打印机更新失败！"
+
+msgid "Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1."
+msgstr ""
 
 msgid "Ready"
 msgstr ""
@@ -14616,6 +14758,14 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release history"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Release tag"
+msgstr "最新版本"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -15955,6 +16105,10 @@ msgid "Secure Boot enrollment material is switched off for this install, or no s
 msgstr ""
 
 #, fuzzy
+msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
+msgstr "有此服务器上没有图像。"
+
+#, fuzzy
 msgid "Secure Boot kernel signing is not configured on this server"
 msgstr "有此服务器上没有图像。"
 
@@ -16115,6 +16269,10 @@ msgid "Server"
 msgstr "服务"
 
 #, fuzzy
+msgid "Server API does not provide version information"
+msgstr "|这不是主节点"
+
+#, fuzzy
 msgid "Server Add Fail"
 msgstr "LDAP服务器名称"
 
@@ -16186,14 +16344,36 @@ msgstr[0] "服务配置"
 msgstr[1] "服务配置"
 
 #, fuzzy
+msgid "Server key does not match the confirmed pin"
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "Server name"
 msgstr "LDAP服务器名称"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr ""
 
+msgid "Server rejected the pairing token or its permission"
+msgstr ""
+
+#, fuzzy
+msgid "Server request timed out"
+msgstr "打印机更新！"
+
+msgid "Server returned an unsuccessful version response"
+msgstr ""
+
+#, fuzzy
+msgid "Server returned invalid version information"
+msgstr "无效的服务器信息！"
+
 msgid "Server status, export and metadata."
 msgstr ""
+
+#, fuzzy
+msgid "Server unreachable"
+msgstr "没有可用的散列"
 
 #, fuzzy
 msgid "Server updated!"
@@ -16529,6 +16709,9 @@ msgstr ""
 
 #, php-format
 msgid "Sign in with %s"
+msgstr ""
+
+msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
@@ -17097,6 +17280,10 @@ msgstr ""
 
 msgid "Spooler"
 msgstr ""
+
+#, fuzzy
+msgid "Stable"
+msgstr "启用"
 
 msgid "Stale"
 msgstr ""
@@ -18380,6 +18567,10 @@ msgstr ""
 msgid "The JSON file has no rows to import."
 msgstr ""
 
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "未能保存"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -18863,6 +19054,10 @@ msgid "The download does not match the main server's SHA-256"
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The download has not completed."
+msgstr "不复存在"
+
+#, fuzzy
 msgid "The effective software could not be loaded."
 msgstr "无法读取临时文件"
 
@@ -19324,9 +19519,6 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr ""
 
-msgid "The initrd list could not be loaded. Only the kernel will download."
-msgstr ""
-
 #, fuzzy
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "方法不存在"
@@ -19365,9 +19557,6 @@ msgid "The item is not a live row of this host."
 msgstr "发现主机没有活动任务"
 
 msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
-msgstr ""
-
-msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
 msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
@@ -20603,6 +20792,9 @@ msgstr "FTP连接失败"
 msgid "The token is not valid"
 msgstr "任务类型无效"
 
+msgid "The token lacks the pairing permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "未能保存"
@@ -20665,6 +20857,9 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
+
+msgid "The user search did not match exactly one entry"
+msgstr ""
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
@@ -21866,6 +22061,10 @@ msgid "Unable to load the generations of this image."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
+msgid "Unable to load the list."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "无法打开文件进行读取"
 
@@ -21944,6 +22143,10 @@ msgstr "无法打开文件进行读取"
 msgid "Unable to set nested group depth."
 msgstr "无法打开文件进行读取"
 
+#, fuzzy
+msgid "Unable to stage the completed download."
+msgstr "服务器连接出错"
+
 msgid "Unable to uninstall, no method exists for "
 msgstr ""
 
@@ -22019,6 +22222,9 @@ msgid "Under https, the netboot URL has to address this server by a name the ser
 msgstr ""
 
 msgid "Undo"
+msgstr ""
+
+msgid "Unexpected Secure Boot registration pending column type"
 msgstr ""
 
 msgid "Unicast"
@@ -22309,6 +22515,10 @@ msgstr "用户创建"
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "更新"
+
+#, fuzzy
+msgid "Update available"
+msgstr "不可用"
 
 #, fuzzy
 msgid "Update firmware first"
@@ -22724,6 +22934,10 @@ msgstr "版"
 #, fuzzy, php-format
 msgid "Version %s"
 msgstr "版"
+
+#, fuzzy
+msgid "Version comparison unavailable"
+msgstr "没有可用的散列"
 
 #, fuzzy
 msgid "Version information and paging bounds."
@@ -23355,6 +23569,14 @@ msgstr "没有连接到数据库"
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -24337,6 +24559,10 @@ msgid "not readable"
 msgstr "不可用"
 
 #, fuzzy
+msgid "not recorded in the boot file inventory"
+msgstr "图片没有节点发现"
+
+#, fuzzy
 msgid "not recorded on this file"
 msgstr "图片没有节点发现"
 
@@ -25151,6 +25377,13 @@ msgstr[1] "不是一个数字"
 #~ msgid "Equipment Loan"
 #~ msgstr "器材信贷"
 
+#, fuzzy
+#~ msgid "Error: Failed to download initrd"
+#~ msgstr "错误：无法下载内核"
+
+#~ msgid "Error: Failed to download kernel"
+#~ msgstr "错误：无法下载内核"
+
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "预估FOG网站"
 
@@ -25661,10 +25894,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "当前记录"
-
-#, fuzzy
-#~ msgid "Release Version"
-#~ msgstr "最新版本"
 
 #, fuzzy
 #~ msgid "Remove Selected"

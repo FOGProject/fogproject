@@ -60,6 +60,10 @@ msgstr " | Este não é o nó mestre"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "Host não é válido"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -956,6 +960,9 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+msgid "A completed download is already staged."
+msgstr ""
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -1106,6 +1113,10 @@ msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
+
+#, fuzzy
+msgid "A host outside your sites"
+msgstr "Sem Imagem definida para este alojamento"
 
 #, fuzzy
 msgid "A host record has this name already."
@@ -1692,6 +1703,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Apagar dados de arquivo"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -3179,8 +3193,20 @@ msgid "Automatic:"
 msgstr ""
 
 #, fuzzy
+msgid "Available FOG updates"
+msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
+msgid "Available FOG version"
+msgstr "Versão"
+
+#, fuzzy
 msgid "Available downloads"
 msgstr "Nenhum arquivo foi transferido"
+
+#, fuzzy
+msgid "Available versions could not be loaded."
+msgstr "foi atualizado com sucesso"
 
 msgid "Awaiting reboot"
 msgstr ""
@@ -3241,6 +3267,9 @@ msgid "Bearer API Tokens"
 msgstr "token de acesso"
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Beta"
 msgstr ""
 
 msgid "Bind DN"
@@ -4011,6 +4040,9 @@ msgstr "Nome Storage Node"
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
 
+msgid "Checking available versions…"
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr ""
 
@@ -4018,6 +4050,9 @@ msgid "Checking for tasks that can never run..."
 msgstr ""
 
 msgid "Checking if I am the group manager"
+msgstr ""
+
+msgid "Checking…"
 msgstr ""
 
 msgid "Checksum differs"
@@ -4380,6 +4415,9 @@ msgstr ""
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr ""
 
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
+
 #, fuzzy
 msgid "Command"
 msgstr "Snapin Command"
@@ -4697,6 +4735,10 @@ msgstr "Não foi possível ler arquivo temporário"
 #, fuzzy
 msgid "Could not open local file"
 msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "Could not query the paired server"
+msgstr "Não foi possível ler o arquivo tmp."
 
 #, php-format
 msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
@@ -6200,7 +6242,7 @@ msgstr ""
 msgid "Enrolled Via"
 msgstr ""
 
-msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, manual"
+msgid "Enrolled Via must be one of: db, trusted, mok, mok-pending, registration, manual"
 msgstr ""
 
 msgid "Enrolled certificate must be a SHA-256 fingerprint (64 hex characters)"
@@ -6269,13 +6311,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Error: Could not stage the kernel for signing"
-msgstr "Erro: falha ao baixar do kernel"
-
-#, fuzzy
-msgid "Error: Failed to download initrd"
-msgstr "Erro: falha ao baixar do kernel"
-
-msgid "Error: Failed to download kernel"
 msgstr "Erro: falha ao baixar do kernel"
 
 msgid "Error: Failed to open temp file"
@@ -6810,6 +6845,10 @@ msgstr "Núcleo"
 msgid "FOS Secrets (values reach FOS for the root-run scripts)"
 msgstr ""
 
+#, fuzzy
+msgid "FOS channel"
+msgstr "Núcleo"
+
 msgid "FOS imaging progress"
 msgstr ""
 
@@ -6848,6 +6887,10 @@ msgstr ""
 #, php-format
 msgid "FOS receives no secrets until FOG Settings > %s lists your imaging networks. Until then every script sees each $FOGSECRET_ variable empty."
 msgstr ""
+
+#, fuzzy
+msgid "FOS release information could not be loaded."
+msgstr "foi atualizado com sucesso"
 
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
@@ -9371,6 +9414,14 @@ msgstr "Plugins instalados"
 msgid "Installed Date"
 msgstr "Plugins instalados"
 
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "Plugins instalados"
+
+#, fuzzy
+msgid "Installed FOS boot files"
+msgstr "Opções de inicialização:"
+
 msgid "Installed Plugins"
 msgstr "Plugins instalados"
 
@@ -9381,6 +9432,10 @@ msgstr "Plugins instalados"
 #, fuzzy
 msgid "Installed Versions"
 msgstr "Plugins instalados"
+
+#, fuzzy
+msgid "Installed version information."
+msgstr "Informações servidor inválido!"
 
 msgid "Integrity"
 msgstr ""
@@ -9572,6 +9627,10 @@ msgid "Invalid product key supplied"
 msgstr "Token inválido passado"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "%s é necessária"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "Inválida Snapin Tasking"
 
@@ -9582,6 +9641,10 @@ msgstr "tipo de objeto inválido passado"
 #, fuzzy
 msgid "Invalid scheduling type"
 msgstr "tipo de objeto inválido passado"
+
+#, fuzzy
+msgid "Invalid server identifier."
+msgstr "Inválida Snapin Tasking"
 
 #, fuzzy
 msgid "Invalid snapin filename"
@@ -9764,6 +9827,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -10101,8 +10179,16 @@ msgid "Last service cycle: %s"
 msgstr "host criado"
 
 #, fuzzy
+msgid "Last successful version check"
+msgstr "Bem sucedido"
+
+#, fuzzy
 msgid "Last verified"
 msgstr "Inventário"
+
+#, fuzzy
+msgid "Latest"
+msgstr "Replicar?"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -10472,12 +10558,19 @@ msgstr "Carga média"
 msgid "Load failed"
 msgstr "Carga falhou: %s"
 
+msgid "Loading FOS versions…"
+msgstr ""
+
 #, fuzzy
 msgid "Loading data to field"
 msgstr "Carregamento de dados para o campo %s"
 
 msgid "Loading remote image synchronization status…"
 msgstr ""
+
+#, fuzzy
+msgid "Loading..."
+msgstr "Pendente..."
 
 msgid "Local API token ID issued to this server for agent approval checks"
 msgstr ""
@@ -11542,6 +11635,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOS release is published for this selection."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "Sem Imagem do especificado"
 
@@ -11651,6 +11747,9 @@ msgstr "Nenhum banco de dados para trabalhar fora"
 #, fuzzy
 msgid "No disk health has been reported for this host."
 msgstr "está aberto, mas recentemente falhou para este alojamento"
+
+msgid "No downloads are available for this selection."
+msgstr ""
 
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
@@ -11865,6 +11964,9 @@ msgstr ""
 msgid "No new tasks found"
 msgstr "Nenhuma classe válida enviada"
 
+msgid "No newer comparable version"
+msgstr ""
+
 msgid "No node associated"
 msgstr "No nó associado"
 
@@ -11874,6 +11976,10 @@ msgstr "Nenhum de hash disponíveis"
 
 msgid "No open slots"
 msgstr "Não há vagas abertas"
+
+#, fuzzy
+msgid "No paired FOG servers."
+msgstr "Não há snapins neste servidor."
 
 msgid "No password imported; set one before this user can sign in"
 msgstr ""
@@ -11933,6 +12039,10 @@ msgstr "Sem consulta enviada"
 
 msgid "No query result, use query() first"
 msgstr "Nenhum resultado consulta, use query () primeiro"
+
+#, fuzzy
+msgid "No readable FOS boot files found in the configured boot directory."
+msgstr "Falha ao criar Snapin Job"
 
 #, fuzzy
 msgid "No registration profile on this server has this name."
@@ -12465,6 +12575,10 @@ msgstr "Plugins instalados"
 msgid "Not present"
 msgstr "Inventário"
 
+#, fuzzy
+msgid "Not published"
+msgstr "Plugins instalados"
+
 msgid "Not recorded"
 msgstr ""
 
@@ -12639,6 +12753,10 @@ msgstr "Nome Storage Node"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "Nome Storage Node"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "Nome Storage Node"
 
 #, fuzzy
@@ -13219,6 +13337,17 @@ msgid "Pagination relations (first, prev, next, last) on a list, and rel=\"depre
 msgstr ""
 
 #, fuzzy
+msgid "Paired FOG Servers"
+msgstr "Não há snapins neste servidor."
+
+#, fuzzy
+msgid "Pairing disabled"
+msgstr "ativado"
+
+msgid "Pairing is missing a confirmed pin or a usable token"
+msgstr ""
+
+#, fuzzy
 msgid "Parent"
 msgstr "Nome do módulo"
 
@@ -13290,6 +13419,9 @@ msgid "Password reset requires a user account"
 msgstr ""
 
 msgid "Paste the token on this card again and click Save token and test."
+msgstr ""
+
+msgid "Patches"
 msgstr ""
 
 msgid "Path"
@@ -14337,7 +14469,14 @@ msgstr ""
 msgid "Re-run the installer, which restricts them to root. If this persists, check that nothing else is widening permissions on the snapins directory afterward."
 msgstr ""
 
+#, fuzzy
+msgid "Reachable"
+msgstr "Não disponível"
+
 msgid "Read a server log"
+msgstr ""
+
+msgid "Read installed versions for a paired server"
 msgstr ""
 
 msgid "Read one of your preferences"
@@ -14363,6 +14502,9 @@ msgstr ""
 #, fuzzy
 msgid "Reading the DHCP leases failed"
 msgstr "atualização da impressora falhou!"
+
+msgid "Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1."
+msgstr ""
 
 msgid "Ready"
 msgstr ""
@@ -14616,6 +14758,14 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release history"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
+msgid "Release tag"
+msgstr "Última versão"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -15955,6 +16105,10 @@ msgid "Secure Boot enrollment material is switched off for this install, or no s
 msgstr ""
 
 #, fuzzy
+msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
+msgstr "Não há imagens neste servidor."
+
+#, fuzzy
 msgid "Secure Boot kernel signing is not configured on this server"
 msgstr "Não há imagens neste servidor."
 
@@ -16115,6 +16269,10 @@ msgid "Server"
 msgstr "Serviço"
 
 #, fuzzy
+msgid "Server API does not provide version information"
+msgstr " | Este não é o nó mestre"
+
+#, fuzzy
 msgid "Server Add Fail"
 msgstr "Nome do servidor LDAP"
 
@@ -16186,14 +16344,36 @@ msgstr[0] "Configuração de serviço"
 msgstr[1] "Configuração de serviço"
 
 #, fuzzy
+msgid "Server key does not match the confirmed pin"
+msgstr "O método não existe"
+
+#, fuzzy
 msgid "Server name"
 msgstr "Nome do servidor LDAP"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr ""
 
+msgid "Server rejected the pairing token or its permission"
+msgstr ""
+
+#, fuzzy
+msgid "Server request timed out"
+msgstr "Impressora atualizado!"
+
+msgid "Server returned an unsuccessful version response"
+msgstr ""
+
+#, fuzzy
+msgid "Server returned invalid version information"
+msgstr "Informações servidor inválido!"
+
 msgid "Server status, export and metadata."
 msgstr ""
+
+#, fuzzy
+msgid "Server unreachable"
+msgstr "Nenhum de hash disponíveis"
 
 #, fuzzy
 msgid "Server updated!"
@@ -16529,6 +16709,9 @@ msgstr ""
 
 #, php-format
 msgid "Sign in with %s"
+msgstr ""
+
+msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
@@ -17097,6 +17280,10 @@ msgstr ""
 
 msgid "Spooler"
 msgstr ""
+
+#, fuzzy
+msgid "Stable"
+msgstr "ativado"
 
 msgid "Stale"
 msgstr ""
@@ -18380,6 +18567,10 @@ msgstr ""
 msgid "The JSON file has no rows to import."
 msgstr ""
 
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "não foi capaz de salvar"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -18863,6 +19054,10 @@ msgid "The download does not match the main server's SHA-256"
 msgstr "O método não existe"
 
 #, fuzzy
+msgid "The download has not completed."
+msgstr " não existe mais"
+
+#, fuzzy
 msgid "The effective software could not be loaded."
 msgstr "Não foi possível ler arquivo temporário"
 
@@ -19324,9 +19519,6 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr ""
 
-msgid "The initrd list could not be loaded. Only the kernel will download."
-msgstr ""
-
 #, fuzzy
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "O método não existe"
@@ -19365,9 +19557,6 @@ msgid "The item is not a live row of this host."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
 
 msgid "The item was saved, but not completely (for a host, its primary MAC). Delete it and import the row again."
-msgstr ""
-
-msgid "The kernel list could not be loaded. Only the initrd will download."
 msgstr ""
 
 msgid "The key of the source server changed. Confirm the new pin on the Remote FOG Servers page."
@@ -20603,6 +20792,9 @@ msgstr "Conexão FTP falhou"
 msgid "The token is not valid"
 msgstr "tipo de tarefa não é válido"
 
+msgid "The token lacks the pairing permission."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The token must be 1 to %d bytes."
 msgstr "não foi capaz de salvar"
@@ -20665,6 +20857,9 @@ msgstr "O arquivo enviado excede a directiva upload_max_filesize em php.ini"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "O arquivo enviado foi apenas parcialmente carregado"
+
+msgid "The user search did not match exactly one entry"
+msgstr ""
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
@@ -21866,6 +22061,10 @@ msgid "Unable to load the generations of this image."
 msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy
+msgid "Unable to load the list."
+msgstr "Não é possível abrir arquivo para leitura"
+
+#, fuzzy
 msgid "Unable to load this group."
 msgstr "Não é possível abrir arquivo para leitura"
 
@@ -21944,6 +22143,10 @@ msgstr "Não é possível abrir arquivo para leitura"
 msgid "Unable to set nested group depth."
 msgstr "Não é possível abrir arquivo para leitura"
 
+#, fuzzy
+msgid "Unable to stage the completed download."
+msgstr "servidor entrar em contato com erro"
+
 msgid "Unable to uninstall, no method exists for "
 msgstr ""
 
@@ -22019,6 +22222,9 @@ msgid "Under https, the netboot URL has to address this server by a name the ser
 msgstr ""
 
 msgid "Undo"
+msgstr ""
+
+msgid "Unexpected Secure Boot registration pending column type"
 msgstr ""
 
 msgid "Unicast"
@@ -22309,6 +22515,10 @@ msgstr "usuário criado"
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Atualizar"
+
+#, fuzzy
+msgid "Update available"
+msgstr "Não disponível"
 
 #, fuzzy
 msgid "Update firmware first"
@@ -22724,6 +22934,10 @@ msgstr "Versão"
 #, fuzzy, php-format
 msgid "Version %s"
 msgstr "Versão"
+
+#, fuzzy
+msgid "Version comparison unavailable"
+msgstr "Nenhum de hash disponíveis"
 
 #, fuzzy
 msgid "Version information and paging bounds."
@@ -23355,6 +23569,14 @@ msgstr "Sem conexão com o banco de dados"
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Sem conexão com o banco de dados"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Sem conexão com o banco de dados"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -24337,6 +24559,10 @@ msgid "not readable"
 msgstr "Não disponível"
 
 #, fuzzy
+msgid "not recorded in the boot file inventory"
+msgstr "Imagem não encontrada no nó"
+
+#, fuzzy
 msgid "not recorded on this file"
 msgstr "Imagem não encontrada no nó"
 
@@ -25151,6 +25377,13 @@ msgstr[1] "Não é um número"
 #~ msgid "Equipment Loan"
 #~ msgstr "equipamento Loan"
 
+#, fuzzy
+#~ msgid "Error: Failed to download initrd"
+#~ msgstr "Erro: falha ao baixar do kernel"
+
+#~ msgid "Error: Failed to download kernel"
+#~ msgstr "Erro: falha ao baixar do kernel"
+
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "Sites FOG estimado"
 
@@ -25661,10 +25894,6 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Recorded."
 #~ msgstr "Registros atuais"
-
-#, fuzzy
-#~ msgid "Release Version"
-#~ msgstr "Última versão"
 
 #, fuzzy
 #~ msgid "Remove Selected"

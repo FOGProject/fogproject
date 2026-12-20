@@ -2646,8 +2646,7 @@ class RemoteServerManagement extends FOGPage
         int $okCode,
         int $max,
         int $timeout
-    ): array
-    {
+    ): array {
         $url = rtrim(trim((string)$row['rsURL']), '/');
         $checked = RemotePull::urlAllowed($url);
         if (null === $checked) {
