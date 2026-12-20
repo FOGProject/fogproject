@@ -2576,6 +2576,56 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * The read-only list dialog behind the clickable counts on the Overview
+     * pages and the group pages ($.overviewListCount in fog.common.js).
+     *
+     * Echo it once per page, outside the pane: a pane is replaced on every
+     * selection. data-can names the kinds of row the viewer may list, so the
+     * script draws no button for a list the viewer could not open from that
+     * kind's own page.
+     *
+     * @param array  $can   Nouns (host, image, snapin, storagenode) the page
+     *                      may list. A noun the user lacks .view on is left
+     *                      out.
+     * @param string $empty What an empty list says. '' is the generic text;
+     *                      the group pages keep their own.
+     *
+     * @return string
+     */
+    public static function overviewListModal(array $can = [], $empty = '')
+    {
+        if ('' === (string)$empty) {
+            $empty = _('Nothing to list.');
+        }
+        $allowed = [];
+        foreach ($can as $noun) {
+            if (Authorization::can((string)$noun . '.view')) {
+                $allowed[] = (string)$noun;
+            }
+        }
+        return self::makeModal(
+            'overview-list-modal',
+            '<h4 class="modal-title" id="overview-list-title">'
+            . \Initiator::e(_('Members')) . '</h4>',
+            '<div id="overview-list-body" data-can="'
+            . \Initiator::e(implode(' ', $allowed))
+            . '" data-title="' . \Initiator::e(_('Members'))
+            . '" data-loading="'
+            . \Initiator::e(_('Loading...')) . '" data-empty="'
+            . \Initiator::e((string)$empty) . '" data-error="'
+            . \Initiator::e(_('Unable to load the list.')) . '"></div>',
+            self::makeButton(
+                'overview-list-close',
+                _('Close'),
+                'btn btn-outline-secondary',
+                'type="button" data-bs-dismiss="modal"'
+            ),
+            '',
+            'default',
+            'modal-sm modal-dialog-scrollable'
+        );
+    }
+    /**
      * Texts for a page's JS, as escaped data- attributes.
      *
      * The Boot PIN forms render every text their JS shows with _() into

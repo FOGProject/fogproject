@@ -411,6 +411,74 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The list the Online, Offline and Agents Enrolled counts open.
+        echo self::overviewListModal(['host']);
+    }
+    /**
+     * The hosts behind the Online or Offline tile, as JSON.
+     *
+     * The get prefix maps to host.view in Authorization, the permission of
+     * this page. A state that is not online or offline is a 400.
+     *
+     * @return void
+     */
+    public function getOverviewPingHosts()
+    {
+        header('Content-type: application/json');
+        $state = (string)self::requestParam('state', '');
+        if (!in_array($state, ['online', 'offline'], true)) {
+            // jsonSend() exits.
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Invalid request.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewPingHosts(
+                        $state,
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The hosts the Online or Offline tile counts: the non-pending hosts
+     * whose ping code GroupManagement::overviewPingState() classifies as
+     * $state, the rule overviewCounts() counts them by.
+     *
+     * Every host, no LIMIT: the popup lists what the tile counts.
+     *
+     * @param string      $state 'online' or 'offline'.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array[] id, name, by name
+     */
+    public static function overviewPingHosts($state, $where)
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostID` AS `id`, `hostName` AS `name`, '
+            . '`hostPingCode` AS `code` FROM `hosts` '
+            . 'WHERE `hostPending` = 0'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hostName` ASC'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            if ($state !== GroupManagement::overviewPingState($row['code'], true)) {
+                continue;
+            }
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name']
+            ];
+        }
+        return $out;
     }
     /**
      * The enrolled agent hosts for the Agent Versions table, as JSON

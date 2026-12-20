@@ -1228,32 +1228,7 @@ class GroupManagement extends FOGPage
         // Once, here, not in the pane: the pane is replaced on every group
         // switch. The task form modal that Deploy and Multi-Cast open.
         echo $this->_groupTaskModal();
-        echo $this->_memberModal();
-    }
-    /**
-     * The read-only member list shared by the edit and overview pages.
-     *
-     * @return string
-     */
-    private function _memberModal()
-    {
-        return self::makeModal(
-            'group-members-modal',
-            '<h4 class="modal-title">' . \Initiator::e(_('Members')) . '</h4>',
-            '<div id="group-members-list" data-loading="'
-            . \Initiator::e(_('Loading...')) . '" data-empty="'
-            . \Initiator::e(_('No hosts in this group.')) . '" data-error="'
-            . \Initiator::e(_('Unable to load group members.')) . '"></div>',
-            self::makeButton(
-                'group-members-close',
-                _('Close'),
-                'btn btn-outline-secondary',
-                'type="button" data-bs-dismiss="modal"'
-            ),
-            '',
-            'default',
-            'modal-sm modal-dialog-scrollable'
-        );
+        echo self::overviewListModal(['host'], _('No hosts in this group.'));
     }
     /**
      * One group's summary, as an HTML fragment for the Overview page.
@@ -1899,7 +1874,12 @@ class GroupManagement extends FOGPage
                 ),
                 'deployed' => (string)($host['deployed'] ?? ''),
                 // failing, hot, unknown or passed. '' is no report yet.
-                'disk' => (string)($health[$hostID]['result'] ?? '')
+                'disk' => (string)($health[$hostID]['result'] ?? ''),
+                // The disk popup filters on this, so the health rule lives
+                // in one place (HostDiskHealthManager::isIssue()).
+                'diskIssue' => HostDiskHealthManager::isIssue(
+                    $health[$hostID]['result'] ?? ''
+                )
             ];
         }
         return $rows;
@@ -3215,7 +3195,7 @@ class GroupManagement extends FOGPage
         // was hidden whenever another tab was active, so the info card's
         // Deploy and Multi-Cast opened an invisible modal over a backdrop.
         echo $this->_taskModal;
-        echo $this->_memberModal();
+        echo self::overviewListModal(['host'], _('No hosts in this group.'));
     }
     /**
      * Submit the edit function.

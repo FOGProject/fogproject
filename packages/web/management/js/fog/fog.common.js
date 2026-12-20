@@ -8803,66 +8803,107 @@ function clearAllIntervals(){
   }
 })(jQuery);
 
-$.groupMemberCount = function(element, count, groupId, suffix, filter) {
-  var target = $(element);
+// A count that opens a read-only list of what it counts (#3161, and every
+// Overview pane). The shared dialog is FOGPage::overviewListModal(), echoed
+// once per page.
+//   opts.url     the JSON endpoint, relative to the page.
+//   opts.rows    fn(json) -> array. Default json.data.
+//   opts.filter  fn(row) -> bool. Optional.
+//   opts.href    fn(row) -> link, or '' for a row with no page to open.
+//   opts.label   fn(row) -> text. Default row.name.
+//   opts.suffix  text after the count, for example ' / 12'.
+//   opts.text    what the count reads as. Default String(count).
+//   opts.perm    noun the dialog's data-can must name, or no button.
+// The dialog title is the tile's own label, else the dialog's default.
+$.overviewListCount = function(element, count, opts) {
+  var target = $(element),
+      list = $('#overview-list-body');
+  opts = opts || {};
   count = parseInt(count, 10) || 0;
-  suffix = suffix || '';
-  if (target.text() === String(count) + suffix
-      && (count === 0 || target.find('button').length)) {
+  var suffix = opts.suffix || '',
+      shown = (opts.text === undefined ? String(count) : String(opts.text)),
+      allowed = !opts.perm
+        || (' ' + String(list.data('can') || '') + ' ').indexOf(' ' + opts.perm + ' ') !== -1;
+  if (target.text() === shown + suffix
+      && (count === 0 || !allowed || target.find('button').length)) {
     return;
   }
   target.empty();
-  if (count > 0) {
+  if (count > 0 && allowed) {
     $('<button type="button" class="btn btn-link p-0 align-baseline" style="font: inherit"></button>')
-      .text(String(count))
+      .text(shown)
       .on('click', function() {
-        var modal = $('#group-members-modal'),
-            list = $('#group-members-list'),
-            request = (modal.data('member-request') || 0) + 1;
-        modal.data('member-request', request);
-        list.text(list.data('loading'));
+        var modal = $('#overview-list-modal'),
+            body = $('#overview-list-body'),
+            request = (modal.data('list-request') || 0) + 1;
+        modal.data('list-request', request);
+        $('#overview-list-title').text(
+          target.siblings('p').first().text() || body.data('title') || ''
+        );
+        body.text(body.data('loading'));
         modal.modal('show');
         $.ajax({
-          url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+          url: opts.url,
           dataType: 'json',
           success: function(data) {
-            if (!list[0] || !document.body.contains(list[0])
-                || modal.data('member-request') !== request) {
+            if (!body[0] || !document.body.contains(body[0])
+                || modal.data('list-request') !== request) {
               return;
             }
-            var rows = (data.hosts || []).filter(function(row) {
-              if (filter === 'online' || filter === 'offline') {
-                return row.ping === filter;
-              }
-              return filter !== 'disk' || row.disk === 'failing' || row.disk === 'hot';
+            var label = opts.label || function(row) { return row.name; },
+                rows = (opts.rows ? opts.rows(data) : (data && data.data)) || [];
+            rows = rows.filter(function(row) {
+              return !opts.filter || opts.filter(row);
             }).sort(function(a, b) {
-              return String(a.name).localeCompare(String(b.name));
+              return String(label(a)).localeCompare(String(label(b)));
             });
-            list.empty();
+            body.empty();
             if (!rows.length) {
-              list.text(list.data('empty'));
+              body.text(body.data('empty'));
               return;
             }
-            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(list);
+            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(body);
             rows.forEach(function(row) {
-              $('<a></a>')
-                .attr('href', '?node=host&sub=edit&id=' + encodeURIComponent(row.id))
-                .text(row.name)
-                .appendTo($('<li></li>').appendTo(ul));
+              var li = $('<li></li>').appendTo(ul),
+                  href = opts.href ? opts.href(row) : '';
+              if (href) {
+                $('<a></a>').attr('href', href).text(label(row)).appendTo(li);
+              } else {
+                li.text(label(row));
+              }
             });
           },
           error: function() {
-            if (modal.data('member-request') === request) {
-              list.text(list.data('error'));
+            if (modal.data('list-request') === request) {
+              body.text(body.data('error'));
             }
           }
         });
       })
       .appendTo(target);
   } else {
-    target.text(String(count));
+    target.text(shown);
   }
   if (suffix) {
     target.append(document.createTextNode(suffix));
   }
+};
+
+// The group member count and the group overview's online, offline and disk
+// counts: one group's hosts from getOverview.
+$.groupMemberCount = function(element, count, groupId, suffix, filter) {
+  $.overviewListCount(element, count, {
+    url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+    rows: function(json) { return json.hosts; },
+    filter: function(row) {
+      if (filter === 'online' || filter === 'offline') {
+        return row.ping === filter;
+      }
+      return filter !== 'disk' || row.diskIssue === true;
+    },
+    href: function(row) {
+      return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+    },
+    suffix: suffix
+  });
 };
