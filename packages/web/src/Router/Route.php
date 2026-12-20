@@ -52,6 +52,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
 use FOG\Items\RecycleBin;
+use FOG\Items\RowSnapshot;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\Site;
@@ -17441,7 +17442,7 @@ class Route extends FOGBase
                     'snapintask' => $snapinjobIDs,
                     'snapinjob' => $findWhere,
                     'task' => $findWhere,
-                    'scheduledtask' => $findWhere,
+                    'scheduledtask' => $findWhere + ['isGroupTask' => 0],
                     'hostautologout' => $findWhere,
                     'groupassociation' => $findWhere,
                     'snapinassociation' => $findWhere,
@@ -18012,14 +18013,12 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        // The Recently Deleted copies this call made, so a failure below can
-        // take them out again: the items are still there.
-        $binned = [];
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
+        $entered = false;
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -18032,14 +18031,15 @@ class Route extends FOGBase
             $classVars = self::_classVars($class);
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
-            $archivePrinters = 'printer' === $classname && self::$_deleteDepth === 0;
+            $archive = self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            $archivePrinters = $archive && 'printer' === $classname;
             $vars = self::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
             // envelope now, and decoding it whole leaves $itemIDs holding
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
-            $itemIDs = $archivePrinters ? [] : self::getIds($classname, $whereItems);
+            $itemIDs = $archive ? [] : self::getIds($classname, $whereItems);
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -18093,15 +18093,6 @@ class Route extends FOGBase
                     // no count.
                     HardwareManufacturer::assertNoRulesLeft((array)$itemIDs);
                 }
-                if ('pxemenuoptions' === $classname) {
-                    // A submenu's items would fall to the top menu (#2254).
-                    PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);
-                    // Recently Deleted (#2445): copy each item BEFORE its
-                    // rows go. Only here, at the outermost call: a menu entry
-                    // removed by the cascade of a registration profile
-                    // (depth > 0) is made again by the profile.
-                    $binned = RecycleBin::captureMenus((array)$itemIDs);
-                }
             }
             if ('site' === $classname) {
                 // Deleting the catch-all site clears the flag, so only an
@@ -18126,61 +18117,67 @@ class Route extends FOGBase
                 );
             }
             self::$_deleteDepth++;
-            if ($archivePrinters) {
+            $entered = true;
+            if ($archive) {
                 $filters = $whereItems ?: self::getsearchbody($classname);
-                // DELETEMASS_API fires here, before the delete and outside the
-                // transaction, as it does for every other class: a listener
-                // runs no work under the row locks below.
-                $firedIDs = self::getIds($classname, $whereItems);
-                $failedPrinters = $firedIDs;
-                // A refused delete fires no hook: the same scope checks the
-                // transaction repeats under its locks run first, as a group
-                // delete's do.
-                RecycleBin::assertPrintersDeletable((array)$firedIDs);
-                $fired = self::_fireDeleteMassHook(
-                    'printer',
-                    $firedIDs,
-                    self::_removeItemsFor('printer', $firedIDs)
-                );
+                $firedIDs = [];
+                $fired = [];
+                if ($archivePrinters) {
+                    // Preserve the established printer hook contract.
+                    $firedIDs = self::getIds($classname, $filters, 'id', $operator, $orderby);
+                    $failedPrinters = $firedIDs;
+                    RecycleBin::assertPrintersDeletable((array)$firedIDs);
+                    $fired = self::_fireDeleteMassHook(
+                        $classname,
+                        $firedIDs,
+                        self::_removeItemsFor($classname, $firedIDs)
+                    );
+                }
                 return self::$DB->transaction(
-                    static function () use ($classVars, $filters, $operator, $orderby, $firedIDs, $fired) {
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired) {
+                        $table = $classVars['databaseTable'];
+                        $key = $classVars['databaseFields']['id'];
+                        $name = $classVars['databaseFields']['name'];
                         $selection = self::_buildSql(
-                            'SELECT * FROM `printers`',
+                            'SELECT * FROM `' . $table . '`',
                             $classVars,
                             $filters,
                             false,
                             $operator,
                             'id'
                         );
-                        $rows = self::$DB->query(
-                            $selection['sql'] . ' FOR UPDATE',
-                            [],
-                            $selection['params']
-                        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                        $ids = array_column((array)$rows, 'pID');
-                        foreach ((array)$rows as $row) {
-                            RecycleBin::capturePrinter($row);
+                        $rows = RowSnapshot::rows($selection['sql'] . ' FOR UPDATE', $selection['params']);
+                        $ids = array_map('intval', array_column($rows, $key));
+                        self::_assertNoDirectoryReview($classname, $ids);
+                        if ('pxemenuoptions' === $classname) {
+                            PXEMenuOptions::assertNoItemsLeftBehind($ids, true);
                         }
-                        if ($ids) {
-                            // The listeners' map covers every locked printer that
-                            // was in the fired set, even when a concurrent delete
-                            // took some of the fired ones. Only a printer that
-                            // matched after the hook fired gets the built-in
-                            // cascade alone.
+                        foreach ($rows as $row) {
+                            RecycleBin::capture($classname, $row);
+                        }
+                        if ($ids && !$archivePrinters) {
+                            self::_fireDestroyEvents($classname, $ids);
+                            self::_runDeleteCascade(
+                                $classname,
+                                $ids,
+                                self::_withSiteCleanup(self::_removeItemsFor($classname, $ids), $classname, $ids)
+                            );
+                        } elseif ($ids) {
                             $same = array_map('intval', (array)$firedIDs);
-                            $locked = array_map('intval', $ids);
-                            if (array_intersect($locked, $same)) {
+                            if (array_intersect($ids, $same)) {
                                 self::_removeDependents($fired);
                             }
-                            $late = array_values(array_diff($locked, $same));
+                            $late = array_values(array_diff($ids, $same));
                             if ($late) {
-                                self::_removeDependents(self::_removeItemsFor('printer', $late));
+                                self::_removeDependents(self::_removeItemsFor($classname, $late));
                             }
                         }
-                        // Use the locked IDs, not the original filter again.
                         $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);
-                        if (count($ids) === 1) {
-                            Audit::identify('printer', (int)$ids[0], $rows[0]['pAlias']);
+                        foreach ($rows as $row) {
+                            RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
+                        }
+                        if (count($ids) === 1 && 'pxemenuoptions' !== $classname) {
+                            Audit::identify($classname, $ids[0], (string)$rows[0][$name]);
                         }
                         return $deleted;
                     }
@@ -18225,7 +18222,6 @@ class Route extends FOGBase
             );
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
-            // $binned is empty below depth 0, so a cascade writes none.
             // The pinned hosts return to automatic for the same reason.
             if (count($pinnedHosts)) {
                 HardwareModel::releaseHosts($pinnedHosts);
@@ -18237,7 +18233,6 @@ class Route extends FOGBase
             } elseif ('hardwaremanufacturer' === $classname) {
                 HardwareManufacturer::dropOrphanAliases();
             }
-            RecycleBin::recordDeleted($binned);
             if (null !== $catchAllDeleted) {
                 Site::auditCatchAllDeleted($catchAllDeleted);
             }
@@ -18250,16 +18245,18 @@ class Route extends FOGBase
                 DebugSshKeys::recordChange($debugKeys, '', 'settings.delete');
             }
             return $deleted;
-        } catch (\Exception $e) {
-            // The delete did not finish, so the copies are not "deleted".
-            RecycleBin::discard($binned);
-            // The transaction rolled back, so the printers and this row are
-            // still there to name.
+        } catch (\Throwable $e) {
+            // A nested delete must unwind the caller's transaction before
+            // the request handler can turn the exception into a response.
+            if (self::$_deleteDepth > ($entered ? 1 : 0)) {
+                throw $e;
+            }
             RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
             self::_sendCaught($e);
         } finally {
-            // max() because the guard above can throw before the increment.
-            self::$_deleteDepth = max(0, self::$_deleteDepth - 1);
+            if ($entered) {
+                self::$_deleteDepth--;
+            }
         }
         // Only reachable if _sendCaught() ever stops throwing. Explicit
         // because the method now declares what it hands back, and falling

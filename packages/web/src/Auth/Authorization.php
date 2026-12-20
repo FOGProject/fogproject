@@ -1931,9 +1931,15 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
-        // The shared grid can be opened with either supported view grant.
+        // The shared grid can be opened with a supported view grant.
         if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
-            return self::can('printer.view') ? 'printer.view' : 'ipxe.view';
+            foreach ([\FOG\Items\RecycleBin::TYPE_PRINTER, \FOG\Items\RecycleBin::TYPE_MENU, \FOG\Items\RecycleBin::TYPE_HOST] as $type) {
+                $permission = \FOG\Items\RecycleBin::types()[$type]['node'] . '.view';
+                if (self::can($permission)) {
+                    return $permission;
+                }
+            }
+            return 'ipxe.view';
         }
         if ('recyclebin' === $node
             && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)

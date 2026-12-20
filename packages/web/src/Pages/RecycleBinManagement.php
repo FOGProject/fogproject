@@ -14,7 +14,6 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
-use FOG\Items\PrinterSnapshot;
 use FOG\Items\RecycleBin;
 
 /**
@@ -166,50 +165,49 @@ class RecycleBinManagement extends FOGPage
     }
 
     /**
-     * Restores a printer selected in the shared grid.
+     * Restores an item selected in the shared grid.
      *
      * @return void
      */
     public function recyclebinrestorePost()
     {
-        $this->_changeRecycleBinPrinter(true);
+        $this->_changeRecycleBinObject(true);
     }
 
     /**
-     * Permanently removes a printer snapshot selected in the shared grid.
+     * Permanently removes a snapshot selected in the shared grid.
      *
      * @return void
      */
     public function recyclebinpurgePost()
     {
-        $this->_changeRecycleBinPrinter(false);
+        $this->_changeRecycleBinObject(false);
     }
 
     /**
-     * Applies the printer action after authentication and CSRF validation.
+     * Applies the selected action after authentication and CSRF validation.
      *
-     * @param bool $restore whether to restore the printer
+     * @param bool $restore whether to restore the object
      *
      * @return void
      */
-    private function _changeRecycleBinPrinter($restore)
+    private function _changeRecycleBinObject($restore)
     {
         self::requirePostMethod();
         self::checkAuthAndCSRF();
         $ids = filter_input(INPUT_POST, 'remitems', FILTER_VALIDATE_INT, FILTER_REQUIRE_ARRAY);
         if (!is_array($ids) || count($ids) !== 1 || (int)reset($ids) < 1) {
-            $this->_jsonExit(400, ['error' => _('Select one deleted printer.')]);
+            $this->_jsonExit(400, ['error' => _('Select one deleted item.')]);
         }
-        $report = PrinterSnapshot::emptyReport();
         try {
-            $report = RecycleBin::changePrinter((int)reset($ids), $restore);
+            $report = RecycleBin::changeObject((int)reset($ids), $restore);
         } catch (\Throwable $e) {
             $status = (int)$e->getCode();
             if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
                 $this->_jsonExit($status, ['error' => $e->getMessage()]);
             }
-            self::error('Printer recycle bin: ' . self::stripQueryDebug($e->getMessage()));
-            $this->_jsonExit(500, ['error' => _('The printer recycle bin operation failed.')]);
+            self::error('Recycle bin: ' . self::stripQueryDebug($e->getMessage()));
+            $this->_jsonExit(500, ['error' => _('The recycle bin operation failed.')]);
         }
         // One whole sentence per type and reason: a sentence built from
         // translated fragments cannot be translated.
@@ -237,8 +235,17 @@ class RecycleBinManagement extends FOGPage
         $skipped = [];
         foreach ($report['skipped'] as $item) {
             $format = $skippedText[$item['type']][$item['reason']]
-                ?? _('Assignment #%d was not restored.');
-            $skipped[] = sprintf($format, $item['id']);
+                ?? null;
+            $skipped[] = $format
+                ? sprintf($format, $item['id'])
+                : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
+        }
+        $omitted = array_sum((array)($report['omitted'] ?? []));
+        if ($omitted) {
+            $skipped[] = sprintf(
+                ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),
+                $omitted
+            );
         }
         $defaultOff = [];
         foreach ($report['defaultOff'] as $item) {
@@ -249,7 +256,7 @@ class RecycleBinManagement extends FOGPage
         $this->_jsonExit(
             200,
             [
-                'msg' => $restore ? _('Printer restored.') : _('Printer permanently deleted.'),
+                'msg' => $restore ? _('Item restored.') : _('Item permanently deleted.'),
                 // title heads the success toast; notesTitle heads the
                 // warning toast that lists what the restore left out.
                 'title' => $restore ? _('Restore Success') : _('Delete Success'),
