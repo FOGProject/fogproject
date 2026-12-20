@@ -2107,7 +2107,7 @@ class UserManagement extends FOGPage
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');
         if ('' !== $apitoken
-            && $apitoken !== (string)$this->obj->get('token')
+            && self::apiTokenHash($apitoken) !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
             $this->_assertMayHandToken($callerID, $targetID);

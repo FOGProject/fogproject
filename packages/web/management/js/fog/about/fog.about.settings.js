@@ -291,7 +291,10 @@
                 if (err) {
                   return;
                 }
-                reloadSettings();
+                // FOG keeps only a hash of the token (#3169), so this is
+                // the one time it can be read. No reload: a reload would
+                // clear the field before the admin copies it.
+                $('.token').trigger('select');
               });
             },
             error: function() {}

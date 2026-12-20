@@ -4838,7 +4838,12 @@ class Route extends FOGBase
     private static function _testToken()
     {
         $passtoken = self::_headerToken('HTTP_FOG_API_TOKEN');
-        if (hash_equals((string)self::$_token, (string)$passtoken)) {
+        // FOG_API_TOKEN holds the token's hash (#3169). apiTokenHash('') is
+        // '', so an install with no token compares exactly as before.
+        if (hash_equals(
+            (string)self::$_token,
+            self::apiTokenHash((string)$passtoken)
+        )) {
             return;
         }
         // Only when something was actually presented. An absent header is

@@ -3259,6 +3259,24 @@ abstract class FOGBase
         return $token;
     }
     /**
+     * The stored form of an API token (#3169).
+     *
+     * The user token and FOG_API_TOKEN are only compared, never sent on, so
+     * the database holds a one-way hash. The tokens are long and random, so
+     * a fast fixed hash is enough, and a fixed hash keeps the WHERE lookup
+     * of the user token working. An empty token stays empty: '' means "no
+     * token", and an empty header still compares as ''.
+     *
+     * @param string $plain The token as the client sends it.
+     *
+     * @return string
+     */
+    public static function apiTokenHash($plain)
+    {
+        $plain = (string)$plain;
+        return '' === $plain ? '' : 'sha256:' . hash('sha256', $plain);
+    }
+    /**
      * Strips a product key down to its raw alphanumeric characters.
      *
      * Removes hyphens, spaces, bullets and anything else, and uppercases
