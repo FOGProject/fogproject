@@ -1127,6 +1127,9 @@ class StorageGroupManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Images and Snapins counts open.
+        echo self::overviewListModal(['storagenode', 'image', 'snapin']);
     }
 
     /**
@@ -1308,17 +1311,22 @@ class StorageGroupManagement extends FOGPage
      * How many images and snapins are assigned to a storage group.
      *
      * An assignment row whose image or snapin was deleted does not count.
+     * Each count ANDs the same scope fragment overviewAssignedItems() lists
+     * with, so a tile never counts a row its list would hide.
      *
-     * @param int $groupID The storage group.
+     * @param int         $groupID     The storage group.
+     * @param string|null $imageWhere  The image scope fragment, or null.
+     * @param string|null $snapinWhere The snapin scope fragment, or null.
      *
      * @return array ['images' => int, 'snapins' => int]
      */
-    public static function overviewAssigned($groupID)
+    public static function overviewAssigned($groupID, $imageWhere = null, $snapinWhere = null)
     {
-        $count = static function ($assoc, $join, $column) use ($groupID) {
+        $count = static function ($assoc, $join, $column, $where) use ($groupID) {
             return (int)self::$DB->query(
                 'SELECT COUNT(*) AS `n` FROM `' . $assoc . '` JOIN ' . $join
-                . ' WHERE `' . $assoc . '`.`' . $column . '` = :group',
+                . ' WHERE `' . $assoc . '`.`' . $column . '` = :group'
+                . (null === $where ? '' : ' AND (' . $where . ')'),
                 [],
                 [':group' => (int)$groupID]
             )->fetch()->get('n');
@@ -1327,14 +1335,110 @@ class StorageGroupManagement extends FOGPage
             'images' => $count(
                 'imageGroupAssoc',
                 '`images` ON `images`.`imageID` = `imageGroupAssoc`.`igaImageID`',
-                'igaStorageGroupID'
+                'igaStorageGroupID',
+                $imageWhere
             ),
             'snapins' => $count(
                 'snapinGroupAssoc',
                 '`snapins` ON `snapins`.`sID` = `snapinGroupAssoc`.`sgaSnapinID`',
-                'sgaStorageGroupID'
+                'sgaStorageGroupID',
+                $snapinWhere
             )
         ];
+    }
+
+    /**
+     * The images or snapins the Images and Snapins tiles count, as JSON.
+     *
+     * The get prefix maps to storagegroup.view. The names are image or
+     * snapin names, so the user also needs that kind's own view permission.
+     * A kind other than image or snapin is a 400.
+     *
+     * @return void
+     */
+    public function getOverviewAssigned()
+    {
+        header('Content-type: application/json');
+        $kind = (string)self::requestParam('kind', '');
+        if (!in_array($kind, ['image', 'snapin'], true)) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Invalid request.')])
+            );
+        }
+        if (Authorization::refuses($kind . '.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list this.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAssignedItems(
+                        (int)self::requestParam('id', 0),
+                        $kind,
+                        Authorization::scopedObjectWhere(
+                            $kind,
+                            'image' === $kind
+                                ? '`images`.`imageID`'
+                                : '`snapins`.`sID`'
+                        )
+                    )
+                ]
+            )
+        );
+    }
+
+    /**
+     * The images or snapins overviewAssigned() counts, by name. No LIMIT.
+     *
+     * An assignment row whose image or snapin was deleted is not listed,
+     * as it is not counted.
+     *
+     * @param int         $groupID The storage group. A non-positive id has none.
+     * @param string      $kind    'image' or 'snapin'; anything else has none.
+     * @param string|null $where   The kind's scope fragment, or null for none.
+     *
+     * @return array[] id, name
+     */
+    public static function overviewAssignedItems($groupID, $kind, $where = null)
+    {
+        if ((int)$groupID < 1) {
+            return [];
+        }
+        if ('image' === $kind) {
+            $sql = 'SELECT `images`.`imageID` AS `id`, '
+                . '`images`.`imageName` AS `name` FROM `imageGroupAssoc` '
+                . 'JOIN `images` ON `images`.`imageID` = '
+                . '`imageGroupAssoc`.`igaImageID` '
+                . 'WHERE `imageGroupAssoc`.`igaStorageGroupID` = :group';
+            $order = ' ORDER BY `images`.`imageName` ASC';
+        } elseif ('snapin' === $kind) {
+            $sql = 'SELECT `snapins`.`sID` AS `id`, '
+                . '`snapins`.`sName` AS `name` FROM `snapinGroupAssoc` '
+                . 'JOIN `snapins` ON `snapins`.`sID` = '
+                . '`snapinGroupAssoc`.`sgaSnapinID` '
+                . 'WHERE `snapinGroupAssoc`.`sgaStorageGroupID` = :group';
+            $order = ' ORDER BY `snapins`.`sName` ASC';
+        } else {
+            return [];
+        }
+        $rows = self::$DB->query(
+            $sql
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . $order,
+            [],
+            [':group' => (int)$groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        return $out;
     }
 
     /**
@@ -1469,7 +1573,11 @@ class StorageGroupManagement extends FOGPage
             $groupID,
             self::overviewGroupNodes($groupID)
         );
-        $assigned = self::overviewAssigned($groupID);
+        $assigned = self::overviewAssigned(
+            $groupID,
+            Authorization::scopedObjectWhere('image', '`images`.`imageID`'),
+            Authorization::scopedObjectWhere('snapin', '`snapins`.`sID`')
+        );
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode(

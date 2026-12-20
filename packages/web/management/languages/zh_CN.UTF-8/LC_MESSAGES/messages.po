@@ -60,6 +60,10 @@ msgstr "|这不是主节点"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "主机是无效的"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1094,6 +1098,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host outside your sites"
+msgstr ""
+
 #, fuzzy
 msgid "A host record has this name already."
 msgstr "使用此名称的主机名已经存在。"
@@ -1667,6 +1674,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "删除的文件数据"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4269,6 +4279,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 #, fuzzy
@@ -9392,6 +9405,10 @@ msgid "Invalid product key supplied"
 msgstr "无效的令牌传递"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "%s是必需的"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "无效的管理单元任务处理"
 
@@ -9584,6 +9601,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -12417,6 +12449,10 @@ msgstr "存储节点名称"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "存储节点名称"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "存储节点名称"
 
 #, fuzzy
@@ -16201,6 +16237,9 @@ msgstr ""
 msgid "Sign in with %s"
 msgstr ""
 
+msgid "Sign in with Kerberos"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "加载失败： %s"
@@ -18037,6 +18076,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "未能保存"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -20237,6 +20280,9 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
 
+msgid "The user search did not match exactly one entry"
+msgstr ""
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -21415,11 +21461,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -22879,6 +22925,14 @@ msgstr "没有连接到数据库"
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -25407,6 +25461,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Unable to find basic information!"
 #~ msgstr "无法找到基本信息"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "无法打开文件进行读取"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."

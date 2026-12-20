@@ -58,6 +58,10 @@ msgstr " | Ce n’est pas le nœud maître"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "%s n'est pas une adresse IP ou une plage CIDR valide."
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1075,6 +1079,10 @@ msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
 #, fuzzy
+msgid "A host outside your sites"
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
 msgid "A host record has this name already."
 msgstr "Un rôle portant ce nom existe déjà !"
 
@@ -1617,6 +1625,9 @@ msgstr "Absent supprime le paquet s'il est installé."
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Échec de la suppression"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4036,6 +4047,9 @@ msgstr "Relations à inclure dans la réponse, séparées par des virgules, ou �
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr "Jetons de fonctionnalités de protocole séparés par des virgules annoncés par GET /agent/v1/enroll : directory-join-target-v1 (identité) et directory-task-operations-v1 (opérations cibles)."
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
 
 msgid "Command"
 msgstr "Commande"
@@ -8685,6 +8699,10 @@ msgstr "Type de chemin invalide"
 msgid "Invalid product key supplied"
 msgstr "Clé de produit invalide fournie"
 
+#, fuzzy
+msgid "Invalid request."
+msgstr "Requête incorrecte."
+
 msgid "Invalid retention identifier"
 msgstr "Identifiant de rétention invalide"
 
@@ -8857,6 +8875,21 @@ msgstr ""
 
 msgid "Kept"
 msgstr "Gardé"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "Noyau"
@@ -11481,6 +11514,10 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 
 msgid "Nothing to do on Storage Node Named"
 msgstr "Rien à faire sur le nœud de stockage nommé"
+
+#, fuzzy
+msgid "Nothing to list."
+msgstr "Aucun élément à purger selon la durée de conservation"
 
 #, fuzzy
 msgid "Nothing to save."
@@ -15009,6 +15046,10 @@ msgstr "Connectez-vous pour démarrer votre session"
 msgid "Sign in with %s"
 msgstr "Connectez-vous avec %s"
 
+#, fuzzy
+msgid "Sign in with Kerberos"
+msgstr "Connectez-vous avec %s"
+
 msgid "Sign-in failed"
 msgstr "Échec de la connexion"
 
@@ -16643,6 +16684,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -18836,6 +18881,10 @@ msgstr "Le fichier téléversé dépasse la taille maximale autorisée (upload_m
 msgid "The uploaded file was only partially uploaded"
 msgstr "Le fichier n'a été téléversé que partiellement."
 
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "L'archive doit contenir exactement un répertoire de plugin."
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -19989,11 +20038,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Le compte rendu n'a pas pu être établi."
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
@@ -21348,6 +21397,14 @@ msgstr "Vous n'êtes pas autorisé à effectuer cette action."
 
 msgid "You do not have permission to issue API tokens."
 msgstr "Vous n'êtes pas autorisé à émettre des jetons API."
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Vous n'êtes pas autorisé à démarrer les tâches %s."
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -23854,6 +23911,10 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Unable to find basic information!"
 #~ msgstr "Impossible de trouver des informations de base"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
 #~ msgid "Unable to set user filter."

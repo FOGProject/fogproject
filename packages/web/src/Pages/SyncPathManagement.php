@@ -1193,6 +1193,9 @@ class SyncPathManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Nodes in Sync and Problems counts open.
+        echo self::overviewListModal(['storagenode']);
     }
 
     /**

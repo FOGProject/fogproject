@@ -60,6 +60,10 @@ msgstr " | This is not the master node"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "Host is not valid"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1094,6 +1098,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host outside your sites"
+msgstr ""
+
 #, fuzzy
 msgid "A host record has this name already."
 msgstr "A hostname with that name already exists."
@@ -1667,6 +1674,9 @@ msgstr ""
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Delete file data"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4268,6 +4278,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 #, fuzzy
@@ -9391,6 +9404,10 @@ msgid "Invalid product key supplied"
 msgstr "Invalid token passed"
 
 #, fuzzy
+msgid "Invalid request."
+msgstr "%s is required"
+
+#, fuzzy
 msgid "Invalid retention identifier"
 msgstr "Invalid Snapin Tasking"
 
@@ -9583,6 +9600,21 @@ msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to 
 msgstr ""
 
 msgid "Kept"
+msgstr ""
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
 msgstr ""
 
 msgid "Kernel"
@@ -12429,6 +12461,10 @@ msgstr "Storage Node Name"
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
+msgstr "Storage Node Name"
+
+#, fuzzy
+msgid "Nothing to list."
 msgstr "Storage Node Name"
 
 #, fuzzy
@@ -16213,6 +16249,9 @@ msgstr ""
 msgid "Sign in with %s"
 msgstr ""
 
+msgid "Sign in with Kerberos"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "Load failed: %s"
@@ -18049,6 +18088,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "has failed to save"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -20249,6 +20292,9 @@ msgstr "The uploaded file exceeds the upload_max_filesize directive in php.ini"
 msgid "The uploaded file was only partially uploaded"
 msgstr "The uploaded file was only partially uploaded"
 
+msgid "The user search did not match exactly one entry"
+msgstr ""
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -21427,11 +21473,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Could not read temp file"
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "Unable to open file for reading"
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "Unable to open file for reading"
 
 #, fuzzy
@@ -22890,6 +22936,14 @@ msgstr "No connection to the database"
 
 msgid "You do not have permission to issue API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "No connection to the database"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "No connection to the database"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -25418,6 +25472,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Unable to find basic information!"
 #~ msgstr "Unable to find basic information"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "Unable to open file for reading"
 
 #, fuzzy
 #~ msgid "Unable to set user filter."

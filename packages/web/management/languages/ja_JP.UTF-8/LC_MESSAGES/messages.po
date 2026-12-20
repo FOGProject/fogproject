@@ -53,6 +53,10 @@ msgstr " | これはマスターノードではありません"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "ホストが無効です"
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1049,6 +1053,10 @@ msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
 #, fuzzy
+msgid "A host outside your sites"
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
 msgid "A host record has this name already."
 msgstr "この名前のロールは既に存在します！"
 
@@ -1591,6 +1599,9 @@ msgstr "「未インストール」を指定すると、パッケージがイン
 #, fuzzy
 msgid "Accept Fail"
 msgstr "削除に失敗しました"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4017,6 +4028,9 @@ msgid "Comma separated relations to inline, or all. Offered only on a class that
 msgstr ""
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
+msgstr ""
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
@@ -8678,6 +8692,10 @@ msgstr "無効なパスタイプ"
 msgid "Invalid product key supplied"
 msgstr "指定されたプロダクトキーが無効です"
 
+#, fuzzy
+msgid "Invalid request."
+msgstr "不正なリクエストです。"
+
 msgid "Invalid retention identifier"
 msgstr "無効な保持期間の識別子"
 
@@ -8851,6 +8869,21 @@ msgstr ""
 
 msgid "Kept"
 msgstr "保持中"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "カーネル"
@@ -11486,6 +11519,10 @@ msgstr "期限切れによる削除対象はありません"
 
 msgid "Nothing to do on Storage Node Named"
 msgstr "指定されたストレージノードで実行する処理はありません"
+
+#, fuzzy
+msgid "Nothing to list."
+msgstr "期限切れによる削除対象はありません"
 
 #, fuzzy
 msgid "Nothing to save."
@@ -15018,6 +15055,10 @@ msgstr "サインインしてセッションを開始してください"
 msgid "Sign in with %s"
 msgstr "%s でサインイン"
 
+#, fuzzy
+msgid "Sign in with Kerberos"
+msgstr "%s でサインイン"
+
 msgid "Sign-in failed"
 msgstr "サインインに失敗しました"
 
@@ -16659,6 +16700,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -18846,6 +18891,10 @@ msgstr "アップロードしたファイルが upload_max_filesize を超えて
 msgid "The uploaded file was only partially uploaded"
 msgstr "アップロードしたファイルは一部しかアップロードされませんでした"
 
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -20004,11 +20053,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
@@ -21367,6 +21416,14 @@ msgstr "この操作を実行する権限がありません。"
 
 msgid "You do not have permission to issue API tokens."
 msgstr "API トークンを発行する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "%s タスクを開始する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "この項目にアクセスする権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -24984,6 +25041,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "基本情報が見つかりません！"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "ネストされたグループの階層数を設定できません。"
 
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"

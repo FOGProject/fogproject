@@ -23,10 +23,6 @@
     // ---------------------------------------------------------------
     // SUMMARY PANE
 
-    function overviewTile(id, text) {
-        $('#' + id).text(text);
-    }
-
     function renderVersions(versions, i18n) {
         var rows = $.map(versions || [], function(v) {
             return '<tr><td>' + $.escapeHtml(v.version) + '</td><td>'
@@ -66,9 +62,25 @@
 
     function renderSoftwareOverview(d) {
         var i18n = $('#software-overview-card').data('i18n') || {};
-        overviewTile('software-overview-tile-targeted', d.targeted);
+        // Each count opens the hosts it counts: every targeted host, or the
+        // ones in that status bucket. The pane list below is capped; this is not.
+        var listUrl = '../management/index.php?node=software&sub=getOverviewHosts&id='
+                + encodeURIComponent($('#software-overview-card').data('software-id')),
+            hostHref = function(row) {
+                return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+            };
+        $.overviewListCount('#software-overview-tile-targeted', d.targeted, {
+            url: listUrl,
+            perm: 'host',
+            href: hostHref
+        });
         $.each(d.buckets || {}, function(key, count) {
-            overviewTile('software-overview-tile-' + key, count);
+            $.overviewListCount('#software-overview-tile-' + key, count, {
+                url: listUrl,
+                perm: 'host',
+                filter: function(row) { return row.bucket === key; },
+                href: hostHref
+            });
         });
         renderVersions(d.versions, i18n);
         renderHosts(d, i18n);

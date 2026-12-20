@@ -51,6 +51,10 @@ msgstr " | To nie jest główny węzeł"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "\"%s\" is not a valid Kerberos realm name"
+msgstr "%s nie jest prawidłowym adresem IP ani zakresem CIDR."
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
@@ -1088,6 +1092,10 @@ msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
 #, fuzzy
+msgid "A host outside your sites"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
 msgid "A host record has this name already."
 msgstr "Rola o tej nazwie już istnieje!"
 
@@ -1625,6 +1633,9 @@ msgstr "Wartość „Nieobecny” usuwa pakiet, jeśli jest zainstalowany."
 #, fuzzy
 msgid "Accept Fail"
 msgstr "Błąd usuwania"
+
+msgid "Accept Kerberos (SPNEGO) sign-in for users of this directory. Needs a bind account and an Apache Kerberos setup."
+msgstr ""
 
 #, fuzzy
 msgid "Accept Success"
@@ -4025,6 +4036,9 @@ msgstr "Lista rozdzielonych przecinkami relacji do rozwinięcia albo all. Dostę
 
 msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enroll: directory-join-target-v1 (identity) and directory-task-operations-v1 (target operations)."
 msgstr "Znaczniki funkcji protokołu rozdzielane przecinkami, ogłaszane przez GET /agent/v1/enroll: directory-join-target-v1 (tożsamość) i directory-task-operations-v1 (operacje na celu)."
+
+msgid "Comma-separated, for example CORP.EXAMPLE.COM"
+msgstr ""
 
 msgid "Command"
 msgstr "Polecenie"
@@ -8659,6 +8673,10 @@ msgstr "Nieprawidłowy typ ścieżki"
 msgid "Invalid product key supplied"
 msgstr "Podano nieprawidłowy klucz produktu"
 
+#, fuzzy
+msgid "Invalid request."
+msgstr "Nieprawidłowe żądanie."
+
 msgid "Invalid retention identifier"
 msgstr "Nieprawidłowy identyfikator okresu przechowywania"
 
@@ -8831,6 +8849,21 @@ msgstr "Utrzymuje jedną pozycję w menu rozruchowym iPXE dla tego profilu. Odzn
 
 msgid "Kept"
 msgstr "Zachowano"
+
+msgid "Kerberos realms"
+msgstr ""
+
+msgid "Kerberos sign-in"
+msgstr ""
+
+msgid "Kerberos sign-in did not complete"
+msgstr ""
+
+msgid "Kerberos sign-in needs a bind account"
+msgstr ""
+
+msgid "Kerberos sign-in needs at least one realm"
+msgstr ""
 
 msgid "Kernel"
 msgstr "Jądro"
@@ -11434,6 +11467,10 @@ msgstr "Brak przeterminowanych danych do usunięcia"
 
 msgid "Nothing to do on Storage Node Named"
 msgstr "Brak zadań do wykonania na węźle magazynu o nazwie"
+
+#, fuzzy
+msgid "Nothing to list."
+msgstr "Nie ma zmian do zapisania."
 
 msgid "Nothing to save."
 msgstr "Nie ma zmian do zapisania."
@@ -14935,6 +14972,10 @@ msgstr "Zaloguj się, aby rozpocząć sesję"
 msgid "Sign in with %s"
 msgstr "Zaloguj się przez %s"
 
+#, fuzzy
+msgid "Sign in with Kerberos"
+msgstr "Zaloguj się przez %s"
+
 msgid "Sign-in failed"
 msgstr "Logowanie nie powiodło się"
 
@@ -16563,6 +16604,10 @@ msgstr ""
 
 msgid "The JSON file has no rows to import."
 msgstr ""
+
+#, fuzzy
+msgid "The Kerberos realm list must be 255 characters or fewer"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -18744,6 +18789,10 @@ msgstr "Przesłany plik przekracza upload_max_filesize"
 msgid "The uploaded file was only partially uploaded"
 msgstr "Przesłano tylko część pliku"
 
+#, fuzzy
+msgid "The user search did not match exactly one entry"
+msgstr "Archiwum musi zawierać dokładnie jeden katalog wtyczki."
+
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -19900,11 +19949,11 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
-msgid "Unable to load group members."
+msgid "Unable to load the generations of this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
-msgid "Unable to load the generations of this image."
+msgid "Unable to load the list."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
@@ -21253,6 +21302,14 @@ msgstr "Nie masz uprawnienia do wykonania tej operacji."
 
 msgid "You do not have permission to issue API tokens."
 msgstr "Nie masz uprawnienia do wystawiania tokenów API."
+
+#, fuzzy
+msgid "You do not have permission to list hosts."
+msgstr "Nie masz uprawnienia do uruchamiania zadań typu %s."
+
+#, fuzzy
+msgid "You do not have permission to list this."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
 
 #, fuzzy
 msgid "You do not have permission to manage VLANs."
@@ -23108,6 +23165,10 @@ msgstr[2] "Problem"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "Nie można nawiązać połączenia z podanym IP, użytkownikiem i/lub hasłem!"
+
+#, fuzzy
+#~ msgid "Unable to load group members."
+#~ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #~ msgid "Unauthenticated."
 #~ msgstr "Nie wymaga uwierzytelniania."
