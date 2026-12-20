@@ -2643,7 +2643,8 @@ $.registerAssociationTab = function(opts) {
       return;
     }
     $('#edit-info-card [data-note-assoc="' + slug + '"]')
-      .text(String(json.recordsAssociated));
+      .text(String(json.recordsAssociated))
+      .trigger('fog:assoccount', [json.recordsAssociated]);
   });
 
   // The direction persists with the rest of the layout (stateSaveCallback in
@@ -8801,3 +8802,67 @@ function clearAllIntervals(){
     });
   }
 })(jQuery);
+
+$.groupMemberCount = function(element, count, groupId, suffix, filter) {
+  var target = $(element);
+  count = parseInt(count, 10) || 0;
+  suffix = suffix || '';
+  if (target.text() === String(count) + suffix
+      && (count === 0 || target.find('button').length)) {
+    return;
+  }
+  target.empty();
+  if (count > 0) {
+    $('<button type="button" class="btn btn-link p-0 align-baseline" style="font: inherit"></button>')
+      .text(String(count))
+      .on('click', function() {
+        var modal = $('#group-members-modal'),
+            list = $('#group-members-list'),
+            request = (modal.data('member-request') || 0) + 1;
+        modal.data('member-request', request);
+        list.text(list.data('loading'));
+        modal.modal('show');
+        $.ajax({
+          url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+          dataType: 'json',
+          success: function(data) {
+            if (!list[0] || !document.body.contains(list[0])
+                || modal.data('member-request') !== request) {
+              return;
+            }
+            var rows = (data.hosts || []).filter(function(row) {
+              if (filter === 'online' || filter === 'offline') {
+                return row.ping === filter;
+              }
+              return filter !== 'disk' || row.disk === 'failing' || row.disk === 'hot';
+            }).sort(function(a, b) {
+              return String(a.name).localeCompare(String(b.name));
+            });
+            list.empty();
+            if (!rows.length) {
+              list.text(list.data('empty'));
+              return;
+            }
+            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(list);
+            rows.forEach(function(row) {
+              $('<a></a>')
+                .attr('href', '?node=host&sub=edit&id=' + encodeURIComponent(row.id))
+                .text(row.name)
+                .appendTo($('<li></li>').appendTo(ul));
+            });
+          },
+          error: function() {
+            if (modal.data('member-request') === request) {
+              list.text(list.data('error'));
+            }
+          }
+        });
+      })
+      .appendTo(target);
+  } else {
+    target.text(String(count));
+  }
+  if (suffix) {
+    target.append(document.createTextNode(suffix));
+  }
+};
