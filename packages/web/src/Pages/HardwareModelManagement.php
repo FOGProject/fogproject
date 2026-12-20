@@ -19,9 +19,9 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareManufacturerAlias;
-use FOG\Items\Bundle;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelRule;
@@ -234,9 +234,14 @@ class HardwareModelManagement extends FOGPage
         if ($e instanceof DuplicateKey) {
             $code = HTTPResponseCodes::HTTP_CONFLICT;
             $text = $e->sentence();
-        } elseif (HTTPResponseCodes::HTTP_FORBIDDEN === (int)$e->getCode()) {
-            // A refusal of who asked (assertChangeable(), a permission).
-            $code = HTTPResponseCodes::HTTP_FORBIDDEN;
+        } elseif (in_array(
+            (int)$e->getCode(),
+            [HTTPResponseCodes::HTTP_FORBIDDEN, HTTPResponseCodes::HTTP_BAD_REQUEST],
+            true
+        )) {
+            // A refusal of who asked (assertChangeable(), a permission) or
+            // of an id that is not a whole number (assertWholeIds()).
+            $code = (int)$e->getCode();
             $text = $e->getMessage();
         } elseif ($e instanceof \InvalidArgumentException) {
             $code = (int)$e->getCode();

@@ -3,11 +3,10 @@
  * Hosts tabs.
  *
  * The rules, the bundles and the hosts are client-side grids over one JSON
- * list each. A
- * rule is added and removed through its own sub: the server refuses a short
- * wildcard pattern, an unknown source and a rule that exists, and the
- * refusal shows as the toast message. Every value from the server is
- * escaped before it goes into markup.
+ * list each. A rule is added and removed through its own sub: the server
+ * refuses a short wildcard pattern, an unknown source and a rule that
+ * exists, and the refusal shows as the toast message. Every value from the
+ * server is escaped before it goes into markup.
  */
 $(function() {
   var base = '../management/index.php?node=' + Common.node + '&sub=',

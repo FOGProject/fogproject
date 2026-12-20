@@ -95,6 +95,8 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+require_once __DIR__ . '/lib/edit-field-db.php';
+
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
@@ -311,6 +313,18 @@ foreach (['abc', '5.6', '2 OR 1=1'] as $bad) {
         400 === $r['status'] && 'none' === $osOf(55)
     );
 }
+// An id that is not a whole number is a 400 for every caller, not only osID.
+foreach (['modelID' => ['abc', '3.5'], 'bundleID' => ['abc', '55.5']] as $field => $values) {
+    foreach ($values as $bad) {
+        $body = ['modelID' => 3, 'bundleID' => 55];
+        $body[$field] = $bad;
+        $r = $call('POST', 'hardwaremodelbundleassociation', $body);
+        $t->check(
+            'a ' . $field . ' of ' . json_encode($bad) . ' is 400 and writes nothing, got ' . $r['status'],
+            400 === $r['status'] && 'none' === $osOf(55)
+        );
+    }
+}
 $id = (int)$pdo->query('SELECT `hmbaID` FROM `hardwareModelBundleAssoc` WHERE `hmbaModelID` = 3 AND `hmbaBundleID` = 52')->fetchColumn();
 $r = $call('PUT', 'hardwaremodelbundleassociation/' . $id, ['osID' => 3]);
 $t->check('an administrator edits the OS of a grant, got ' . $r['status'], $ok($r) && 3 === $osOf(52));
@@ -344,13 +358,26 @@ $r = $call('PUT', 'hardwaremodelbundleassociation/' . $id, ['osID' => 2], $bound
 $t->check('a bounded caller: edit is 403, got ' . $r['status'], 403 === $r['status'] && null === $osOf(52));
 $r = $call('DELETE', 'hardwaremodelbundleassociation/' . $id, null, $bounded);
 $t->check('a bounded caller: delete is 403, got ' . $r['status'], 403 === $r['status'] && null === $osOf(52));
-$t->check('no row changed', $before === $grants());
+// A mass edit (PUT /join) is refused to a bounded caller and changes nothing;
+// an allowed caller saves it. A caller without one right is refused too.
+$r = $call('PUT', 'hardwaremodelbundleassociation/join', ['ids' => [$id], 'osID' => 2], $bounded);
+$t->check('a bounded caller: join is 403, got ' . $r['status'], 403 === $r['status'] && null === $osOf(52));
+$r = $call('PUT', 'hardwaremodelbundleassociation/join', ['ids' => [$id], 'osID' => 2], ['SNAP_PERMS' => 'bundle.view,bundle.edit,hardwaremodel.view']);
+$t->check('a caller with no hardwaremodel.edit: join is 403, got ' . $r['status'], 403 === $r['status'] && null === $osOf(52));
+$r = $call('PUT', 'hardwaremodelbundleassociation/join', ['ids' => [$id], 'osID' => 2], $both);
+$t->check('an allowed caller: join saves, got ' . $r['status'] . ' ' . substr($r['body'], 0, 160), $ok($r) && 2 === $osOf(52));
+$call('PUT', 'hardwaremodelbundleassociation/' . $id, ['osID' => ''], $both);
+$t->check('no row changed in count', $before === $grants());
 
 // the class of the guard: a bounded caller cannot change what a model grant reaches.
 $items = (int)$pdo->query('SELECT COUNT(*) FROM `bundleItems`')->fetchColumn();
 $r = $call('POST', 'bundleitem', ['bundleID' => 51, 'type' => 'snapin', 'itemID' => 9999], $bounded);
 $t->check('a bounded caller cannot add an item to a bundle a model grants, got ' . $r['status'], 403 === $r['status']);
 $t->check('and no item row was written', $items === (int)$pdo->query('SELECT COUNT(*) FROM `bundleItems`')->fetchColumn());
+$itemID = (int)$pdo->query('SELECT `biID` FROM `bundleItems` WHERE `biBundleID` = 51')->fetchColumn();
+$r = $call('DELETE', 'bundleitem/' . $itemID, null, $bounded);
+$t->check('a bounded caller cannot remove an item from a bundle a model grants, got ' . $r['status'], 403 === $r['status']);
+$t->check('and the item is still there', 1 === (int)$pdo->query('SELECT COUNT(*) FROM `bundleItems` WHERE `biID` = ' . $itemID)->fetchColumn());
 $r = $call('DELETE', 'bundle/51', null, $bounded);
 $t->check('a bounded caller cannot delete a bundle a model grants, got ' . $r['status'], 403 === $r['status']);
 $t->check('and the bundle is still there', 1 === (int)$pdo->query('SELECT COUNT(*) FROM `bundles` WHERE `bID` = 51')->fetchColumn());
@@ -365,6 +392,13 @@ $t->check('a bounded caller still deletes a model that grants nothing, got ' . $
 // deleting removes the grants.
 $r = $call('DELETE', 'hardwaremodelbundleassociation/' . $id, null, $both);
 $t->check('a grant is deleted by its id, got ' . $r['status'], $ok($r) && 'none' === $osOf(52));
+// The two cascades below must hold on a server that lacks the foreign keys
+// (the reconciler logs and goes on when it cannot add one), so the keys of
+// the grant table are dropped for these arms. The rows then go only through
+// Route's `case 'bundle'` cascade and HardwareModel::dropOrphanRules().
+foreach (['hmbaModelID', 'hmbaBundleID', 'hmbaOSID'] as $column) {
+    $pdo->exec('ALTER TABLE `hardwareModelBundleAssoc` DROP FOREIGN KEY `fk_hardwareModelBundleAssoc_' . $column . '`');
+}
 $r = $call('DELETE', 'bundle/53', null, $both);
 $t->check(
     'deleting a bundle removes the grants that name it, got ' . $r['status'],
@@ -375,5 +409,112 @@ $t->check(
     'deleting a model removes its grants, got ' . $r['status'],
     $ok($r) && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `hardwareModelBundleAssoc` WHERE `hmbaModelID` = 3')->fetchColumn()
 );
+
+// --- the page subs of the Bundles tab ------------------------------------------
+// The real page class, driven in this process the way
+// tests/hardware-model-page-scope-db.test.php drives its subs: the auth gate
+// is a no-op and the terminal response is captured as an EfdSent.
+efdBind($pdo, $db);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+
+/**
+ * The hardware model page with the stubs of tests/lib/edit-field-db.php.
+ */
+class GrantsPage extends \FOG\Pages\HardwareModelManagement
+{
+    use EfdPageStub;
+}
+
+/**
+ * A HookManager that answers API_SCOPE_IDS for hosts: a site-bounded caller.
+ */
+class GrantsBoundHooks extends \FOG\Base\HookManager
+{
+    public function processEvent($event, $arguments = [])
+    {
+        if ('API_SCOPE_IDS' === $event && 'host' === $arguments['classname']) {
+            $arguments['ids'] = [1, 2];
+            return;
+        }
+        parent::processEvent($event, $arguments);
+    }
+}
+
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (5, 'M5')");
+$pdo->exec("INSERT INTO `bundles` (`bID`, `bName`) VALUES (61, 'bundle-61')");
+$pageGrants = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `hardwareModelBundleAssoc` WHERE `hmbaModelID` = 5')->fetchColumn();
+};
+/**
+ * One page sub: [status, body]. $perms is what user 1 holds; $bound makes the
+ * caller site-bounded.
+ */
+$page = static function ($method, array $post, array $perms, $bound = false) {
+    efdRequest('hardwaremodel', '', $post);
+    $GLOBALS['sub'] = 'addbundle';
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new GrantsBoundHooks() : new \FOG\Base\HookManager());
+    $p = new GrantsPage();
+    try {
+        ob_start();
+        $p->$method();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+
+        return [$sent->status, $sent->body];
+    }
+
+    return [0, []];
+};
+$full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.edit'];
+$good = ['modelID' => 5, 'bundleID' => 61, 'osID' => 2];
+
+list($status, $body) = $page('addbundlePost', $good, $full);
+$t->check('page: an allowed caller grants a bundle with an OS: 201, got ' . $status . ' ' . json_encode($body), 201 === $status && 2 === $osOf(61, 5));
+list($status, $body) = $page('addbundlePost', $good, $full);
+$t->check('page: the same model and bundle again is 409, got ' . $status, 409 === $status && 1 === $pageGrants());
+foreach (
+    [
+        'an unknown model' => ['modelID' => 9999, 'bundleID' => 61],
+        'an unknown bundle' => ['modelID' => 5, 'bundleID' => 9999],
+        'an unknown OS' => ['modelID' => 5, 'bundleID' => 60, 'osID' => 9999],
+    ] as $label => $post
+) {
+    list($status, $body) = $page('addbundlePost', $post, $full);
+    $t->check("page: $label is 404, got $status", 404 === $status && 1 === $pageGrants());
+}
+list($status, $body) = $page('addbundlePost', ['modelID' => 5, 'bundleID' => 62, 'osID' => 'abc'], $full);
+$t->check('page: an osID that is not a whole number is 400, got ' . $status, 400 === $status && 1 === $pageGrants());
+list($status, $body) = $page('addbundlePost', ['modelID' => 5, 'bundleID' => 62], $full, true);
+$t->check('page: a bounded caller is refused with 403 (not a 500), got ' . $status . ' ' . json_encode($body), 403 === $status && 1 === $pageGrants());
+foreach (
+    [
+        'no bundle.edit' => ['bundle.view', 'hardwaremodel.view', 'hardwaremodel.edit'],
+        'no hardwaremodel.edit' => ['bundle.view', 'bundle.edit', 'hardwaremodel.view'],
+    ] as $label => $perms
+) {
+    list($status, $body) = $page('addbundlePost', ['modelID' => 5, 'bundleID' => 62], $perms);
+    $t->check("page: a caller with $label cannot grant: 403, got $status", 403 === $status && 1 === $pageGrants());
+}
+$gid = (int)$pdo->query('SELECT `hmbaID` FROM `hardwareModelBundleAssoc` WHERE `hmbaModelID` = 5')->fetchColumn();
+list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], $full, true);
+$t->check('page: a bounded caller cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
+list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], ['bundle.view', 'hardwaremodel.view', 'hardwaremodel.edit']);
+$t->check('page: a caller with no bundle.edit cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
+list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], ['bundle.view', 'bundle.edit', 'hardwaremodel.view']);
+$t->check('page: a caller with no hardwaremodel.edit cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
+list($status, $body) = $page('deletebundlePost', ['grantID' => 999999], $full);
+$t->check('page: removing an unknown grant is 404, got ' . $status, 404 === $status);
+list($status, $body) = $page('deletebundlePost', ['grantID' => 'abc'], $full);
+$t->check('page: a grantID that is not a whole number is 400, got ' . $status, 400 === $status);
+list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], $full);
+$t->check('page: an allowed caller removes the grant: 200, got ' . $status, 200 === $status && 0 === $pageGrants());
+
+// --- the Bundles list counts the granting model ------------------------------------
+// Bundle 52 is granted by model 1 (the resolver fixture). The count reads the
+// grant table through Route.
+$counts = \FOG\Pages\BundleManagement::countsFor([52, 61]);
+$t->check('the bundle list counts a granting model: ' . json_encode($counts), 1 === ($counts[52]['models'] ?? -1) && 0 === ($counts[61]['models'] ?? -1));
 
 $t->finish();

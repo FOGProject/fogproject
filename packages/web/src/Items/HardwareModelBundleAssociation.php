@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 
 /**
  * A hardware model's bundle grant (#3178).
@@ -124,14 +125,7 @@ class HardwareModelBundleAssociation extends FOGController
         ) {
             return;
         }
-        $grants = (array)\FOG\Router\Route::getIds(
-            'hardwaremodelbundleassociation',
-            ['modelID' => $modelIDs],
-            'id',
-            'AND',
-            'id'
-        );
-        if (count($grants) > 0) {
+        if (count(self::grantIDsFor('modelID', $modelIDs)) > 0) {
             self::assertChangeable();
         }
     }
@@ -187,30 +181,19 @@ class HardwareModelBundleAssociation extends FOGController
         return count(self::grantIDsFor('bundleID', (int)$bundleID)) > 0;
     }
     /**
-     * Whether any grant names the model.
-     *
-     * @param int $modelID the model
-     *
-     * @return bool
-     */
-    public static function modelHasGrants($modelID)
-    {
-        return count(self::grantIDsFor('modelID', (int)$modelID)) > 0;
-    }
-    /**
      * The ids of the grants that name one model or one bundle.
      *
-     * @param string $field   modelID or bundleID
-     * @param int    $valueID the id
+     * @param string    $field   modelID or bundleID
+     * @param int|array $valueID the id, or a list of ids
      *
      * @return array
      */
     protected static function grantIDsFor($field, $valueID)
     {
-        if ($valueID < 1) {
+        if (!is_array($valueID) && $valueID < 1) {
             return [];
         }
-        return (array)\FOG\Router\Route::getIds(
+        return (array)Route::getIds(
             'hardwaremodelbundleassociation',
             [$field => $valueID],
             'id',

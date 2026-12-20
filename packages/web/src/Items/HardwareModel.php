@@ -201,5 +201,11 @@ class HardwareModel extends FOGController
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
             . 'WHERE `m`.`hwmID` IS NULL'
         );
+        // The bundle grants of a deleted model (#3178), likewise.
+        self::$DB->link()->exec(
+            'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
+            . 'WHERE `m`.`hwmID` IS NULL'
+        );
     }
 }
