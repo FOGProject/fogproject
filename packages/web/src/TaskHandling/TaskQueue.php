@@ -830,8 +830,8 @@ class TaskQueue extends TaskingElement
         }
         $dest = sprintf(
             '%s/%s',
-            $this->StorageNode->get('ftppath'),
-            $this->Image->get('path')
+            rtrim((string)$this->StorageNode->get('ftppath'), '/'),
+            trim((string)$this->Image->get('path'), '/')
         );
         $sshUser = $this->StorageNode->get('user');
         $sshPass = $this->StorageNode->get('pass');
@@ -877,12 +877,22 @@ class TaskQueue extends TaskingElement
                 );
             }
         }
+        // Check before touching either the destination or its recovery copy.
+        try {
+            $hasDestination = self::$FOGSSH->captureDestinationExists(
+                (string)$this->StorageNode->get('ftppath'),
+                (string)$this->Image->get('path')
+            );
+        } catch (\Throwable $e) {
+            self::$FOGSSH->disconnect();
+            throw $e;
+        }
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
         $backup = sprintf('%s.movetmp', $dest);
         $moved = false;
-        if (self::$FOGSSH->exists($dest)) {
+        if ($hasDestination) {
             self::$FOGSSH->delete($backup);
             if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
                 self::$FOGSSH->disconnect();

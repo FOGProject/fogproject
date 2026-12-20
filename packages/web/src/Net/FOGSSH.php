@@ -13,7 +13,9 @@
 
 namespace FOG\Net;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
+use FOG\Util\SyncPathRules;
 
 /**
  * Handles FTP connections and operations for FOG
@@ -26,6 +28,7 @@ use FOG\Base\FOGCore;
  *
  * @method array|false sftp_stat(string $path) ssh2_sftp_stat(), via __call
  * @method array|false sftp_lstat(string $path) ssh2_sftp_lstat(), via __call
+ * @method string|false sftp_realpath(string $path) ssh2_sftp_realpath(), via __call
  * @method bool sftp_mkdir(string $dirname, int $mode = 0777, bool $recursive = false) ssh2_sftp_mkdir(), via __call
  * @method bool sftp_rename(string $from, string $to) ssh2_sftp_rename(), via __call
  * @method bool auth_pubkey_file(string $username, string $pubkeyfile, string $privkeyfile) ssh2_auth_pubkey_file(), via __call
@@ -44,6 +47,14 @@ class FOGSSH
      * @var int
      */
     const CHUNK_SIZE = 262144;
+    /**
+     * The most of /proc/self/mountinfo that _readMountTable() reads.
+     * A real table is a few KB. A larger one is treated as unreadable so a
+     * hostile or broken node cannot make the capture read without bound.
+     *
+     * @var int
+     */
+    const MOUNTINFO_MAX_BYTES = 1048576;
     /**
      * The default data layout
      *
@@ -437,6 +448,169 @@ class FOGSSH
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Verify the capture destination on the node before a move or cleanup.
+     *
+     * @param string $root      Configured storage root on this node.
+     * @param string $imagePath Image path below the root.
+     *
+     * @throws \Exception If the destination cannot be safely used.
+     * @return bool Whether a verified destination directory exists.
+     */
+    public function captureDestinationExists(string $root, string $imagePath): bool
+    {
+        $relative = trim($imagePath, '/');
+        $display = rtrim($root, '/') . '/' . $relative;
+        $unverified = sprintf(_('Unable to verify the capture destination: %s'), $display);
+        if ('' === $relative || 0 !== strpos($root, '/')
+            || SyncPathRules::hasDotFolder($relative)
+            || SyncPathRules::hasControlChar($relative)
+        ) {
+            throw new \Exception($unverified);
+        }
+
+        $resolvedRoot = @$this->sftp_realpath($root);
+        if (false === $resolvedRoot || 0 !== strpos($resolvedRoot, '/')) {
+            throw new \Exception($unverified);
+        }
+        $base = rtrim($resolvedRoot, '/');
+        $dest = $base . '/' . preg_replace('~/+~', '/', $relative);
+        $parent = dirname($dest);
+        if (@$this->sftp_realpath($parent) !== $parent) {
+            throw new \Exception($unverified);
+        }
+
+        $stat = @$this->sftp_lstat($dest);
+        if (false === $stat) {
+            // lstat reports both a missing name and a failed lookup as false.
+            // Verify that the parent can be listed and searched before
+            // treating an absent name as a new image.
+            $names = $this->listDir($parent);
+            if (null === $names || in_array(basename($dest), $names, true)
+                || false === @$this->sftp_lstat(rtrim($parent, '/') . '/.')
+            ) {
+                throw new \Exception($unverified);
+            }
+        } else {
+            $type = ($stat['mode'] ?? 0) & 0170000;
+            if (0120000 === $type) {
+                throw new \Exception(sprintf(_('The capture destination is a symbolic link: %s'), $display));
+            }
+            if (0040000 !== $type) {
+                throw new \Exception($unverified);
+            }
+        }
+        $this->_checkCaptureMounts($base, $dest);
+        return false !== $stat;
+    }
+
+    /**
+     * Refuse mounts below the storage root that overlap the destination.
+     * The proc file is opened by the same SFTP process that renames the image.
+     *
+     * The check is best effort. A node whose SFTP cannot read a Linux mount
+     * table (a FreeBSD NAS, or a chrooted SFTP user) skips it with a log
+     * line and a PARTIAL side audit row, and the
+     * capture goes on as it did before the check existed: a
+     * rename of a mount point then fails, and the checkout restores the old
+     * image. Refusing there would stop every capture to such a node.
+     *
+     * @param string $base Canonical storage root with its trailing slash removed.
+     * @param string $dest Canonical destination.
+     *
+     * @throws \Exception If the path overlaps a mount.
+     * @return void
+     */
+    private function _checkCaptureMounts(string $base, string $dest): void
+    {
+        $mounts = $this->_readMountTable();
+        if (null === $mounts) {
+            error_log(sprintf(
+                'FOG capture: mount table unavailable on the storage node, mount check skipped for %s',
+                $dest
+            ));
+            // The log line is not seen by the admin. Record the skipped
+            // check as its own audit row. A side row, not markOutcome() on
+            // the checkout's row: that row keeps its own outcome and its
+            // own text if the move fails after this point.
+            Audit::recordAside(
+                [
+                    'type' => 'capture.mountcheck',
+                    'subjectType' => 'storagenode',
+                    'subjectLabel' => $base,
+                    'outcome' => Audit::PARTIAL,
+                    'renderable' => 1,
+                    // Untranslated, like every other alText.
+                    'text' => sprintf(
+                        'The storage node mount table could not be read,'
+                        . ' so mount points under %s were not checked.',
+                        $base
+                    )
+                ]
+            );
+            return;
+        }
+        foreach ($mounts as $mount) {
+            if (0 === strpos($mount, $base . '/')
+                && ($mount === $dest || 0 === strpos($dest, $mount . '/')
+                    || 0 === strpos($mount, $dest . '/'))
+            ) {
+                throw new \Exception(sprintf(_('The capture destination overlaps a mount point: %s'), $mount));
+            }
+        }
+    }
+
+    /**
+     * Read the mount points from /proc/self/mountinfo over this SFTP session.
+     *
+     * @return string[]|null The mount points, or null when the table cannot
+     *                       be read or parsed in full.
+     */
+    private function _readMountTable(): ?array
+    {
+        $stream = @fopen($this->sftpUrl('/proc/self/mountinfo'), 'rb');
+        if (false === $stream) {
+            return null;
+        }
+        try {
+            $table = '';
+            do {
+                $offset = strlen($table);
+                // Procfs can return a short read at a record boundary. Seek
+                // to the bytes actually received so SFTP read-ahead cannot
+                // skip the next records and report an apparently clean EOF.
+                if ($offset >= self::MOUNTINFO_MAX_BYTES || 0 !== @fseek($stream, $offset)) {
+                    return null;
+                }
+                $chunk = @fread($stream, 8192);
+                if (false === $chunk || ('' === $chunk && !feof($stream))) {
+                    return null;
+                }
+                $table .= $chunk;
+            } while ('' !== $chunk);
+            if ("\n" !== substr($table, -1)) {
+                return null;
+            }
+        } finally {
+            fclose($stream);
+        }
+        $hasRoot = false;
+        $mounts = [];
+        foreach (explode("\n", rtrim($table, "\n")) as $record) {
+            // The fifth field is the mount point. Decode the kernel's escapes
+            // without treating the filesystem device number as a mount ID.
+            $fields = explode(' ', $record);
+            if (count($fields) < 10 || !ctype_digit($fields[0])
+                || 0 !== strpos($fields[4], '/') || !in_array('-', $fields, true)
+            ) {
+                return null;
+            }
+            $mount = strtr($fields[4], ['\040' => ' ', '\011' => "\t", '\012' => "\n", '\134' => '\\']);
+            $hasRoot = $hasRoot || '/' === $mount;
+            $mounts[] = $mount;
+        }
+        return $hasRoot ? $mounts : null;
     }
     /**
      * The stream URL of a remote path over the open sftp session, the same
