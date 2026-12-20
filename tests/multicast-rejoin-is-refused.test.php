@@ -398,7 +398,9 @@ class MulticastSession
      */
     public function getImage()
     {
-        $GLOBALS['sessionImageLoads']++;
+        // The engine check loads the image before the counted scenarios
+        // set this to 0, so start from 0 when it is unset.
+        $GLOBALS['sessionImageLoads'] = ($GLOBALS['sessionImageLoads'] ?? 0) + 1;
         return new RejoinImage($GLOBALS['sessionImageEngine'] ?? 'partclone');
     }
 

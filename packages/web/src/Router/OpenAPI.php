@@ -21,6 +21,7 @@ use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\TokenIssueForm;
 
 /**
@@ -3069,8 +3070,8 @@ class OpenAPI extends FOGBase
             // the values the model accepts. Not readOnly: create takes it.
             'image' => [
                 'engine' => [
-                    'enum' => ['partclone', 'wim'],
-                    'default' => 'partclone',
+                    'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM],
+                    'default' => ImagingEngine::PARTCLONE,
                     'description' => 'The imaging engine of the image: '
                         . 'partclone or wim. It is set when the image is '
                         . 'created and cannot change later: a PUT that '

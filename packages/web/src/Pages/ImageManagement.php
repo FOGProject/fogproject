@@ -354,7 +354,8 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
-            // Every task path refuses a WIM image until phase 2, so the form
+            // Every task path refuses a WIM image until WIM imaging through
+            // WinPE ships (#3029 phase 2), so the form
             // offers only Partclone. The API still accepts wim.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<select id="engine" name="engine" class="form-control" disabled>'
