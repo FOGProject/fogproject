@@ -15,6 +15,7 @@ use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\SecureBootState;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\Task;
@@ -298,6 +299,23 @@ try {
         ],
         Audit::SOURCE_ANONYMOUS
     );
+    // The Secure Boot state FOS read on the way through (#3176), for the same
+    // host and after the same save. Raw POST, as secureboot.report.php reads
+    // it: stripAndDecode() above would try to base64-decode the plain word.
+    // An older FOS sends none, and the last observation stays. Only the
+    // observed pair is written, never the enrollment fields. Advisory only
+    // (ADR 0029).
+    $sbState = SecureBootState::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
+    if (SecureBootState::UNKNOWN !== $sbState) {
+        (new HostManager())->update(
+            ['id' => (int)FOGCore::$Host->get('id')],
+            '',
+            [
+                'sbstate' => $sbState,
+                'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s'),
+            ]
+        );
+    }
     echo _('Done');
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

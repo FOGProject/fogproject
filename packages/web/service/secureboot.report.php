@@ -168,10 +168,8 @@ if ('' === $cert) {
 // reporters cannot disagree about what a word means. Optional -- an older FOS
 // that does not send it leaves the reported state exactly as the last PXE boot
 // left it, rather than blanking it.
-$state = strtolower(trim((string)filter_input(INPUT_POST, 'sbstate')));
-if (SecureBootState::isKnown($state)
-    && SecureBootState::UNKNOWN !== $state
-) {
+$state = SecureBootState::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
+if (SecureBootState::UNKNOWN !== $state) {
     (new HostManager())->update(
         ['id' => $Host->get('id')],
         '',
