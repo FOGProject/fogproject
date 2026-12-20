@@ -179,92 +179,124 @@
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSyncOverview, PANE_POLL_MS);
 
-    var remote = $('#syncpath-remote-pane');
-    if (!remote.length) {
+    var operations = $('#syncpath-operations-pane');
+    if (!operations.length) {
         return;
     }
 
-    var remoteRows = [],
-        remoteLoaded = false,
-        remotePending = false,
-        remoteI18n = remote.data('i18n'),
-        remoteFeedback = remote.find('[role="status"]'),
-        remoteBody = remote.find('tbody'),
-        remoteSearch = $('#syncpath-remote-search'),
-        remoteStatus = $('#syncpath-remote-status');
+    var snapshot = null,
+        pending = false,
+        i18n = operations.data('i18n'),
+        feedback = operations.find('[role="status"]'),
+        body = operations.find('tbody'),
+        search = $('#syncpath-operations-search'),
+        operationType = $('#syncpath-operations-type'),
+        statusFilter = $('#syncpath-operations-status');
 
-    function renderRemote() {
-        if (!remoteLoaded) {
+    function renderOperations() {
+        if (!snapshot) {
             return;
         }
-        var term = remoteSearch.val().trim().toLocaleLowerCase(),
-            status = remoteStatus.val(),
+        var term = search.val().trim().toLocaleLowerCase(),
+            operation = operationType.val(),
+            status = statusFilter.val(),
             fragment = document.createDocumentFragment();
-        remoteRows.forEach(function(row) {
-            var matches = [row.source, row.group, row.image].some(function(value) {
-                return value.toLocaleLowerCase().indexOf(term) !== -1;
-            });
-            if (!matches || (status && row.status !== status)) {
+        snapshot.rows.forEach(function(row) {
+            var metadata = i18n.operations[row.operation],
+                matches = [row.source, row.destination, row.group, row.image].some(function(value) {
+                    return String(value || '').toLocaleLowerCase().indexOf(term) !== -1;
+                });
+            if (!metadata || !matches || (operation && row.operation !== operation)
+                || (status && row.operation + ':' + row.status !== status)) {
                 return;
             }
             var tr = document.createElement('tr'),
-                source = [row.source],
+                source = [row.source].filter(Boolean),
+                destination = [row.destination].filter(Boolean),
                 // Raw stored text, set through textContent below, never as HTML.
                 details = [row.sourceError, row.message].filter(Boolean).join(' ');
-            if (!row.enabled) {
-                source.push(remoteI18n.disabled);
+            if (row.group && row.group !== row.destination) {
+                destination.push(row.group);
+            }
+            if (row.enabled === false) {
+                (source.length ? source : destination).push(i18n.disabled);
             }
             if (row.unreachableSince) {
-                source.push(remoteI18n.unreachable.replace('%s', function() {
+                source.push(i18n.unreachable.replace('%s', function() {
                     return row.unreachableSince;
                 }));
             }
             var values = [
-                source.join(' · '), row.group, row.image,
-                row.sourceGeneration, row.targetGeneration, remoteI18n.states[row.status],
+                metadata.label, source.join(' · '), destination.join(' · '), row.image,
+                row.sourceGeneration, row.targetGeneration, metadata.states[row.status],
                 row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details
             ];
             values.forEach(function(value) {
                 if (typeof value === 'boolean') {
-                    value = value ? remoteI18n.yes : remoteI18n.no;
+                    value = value ? i18n.yes : i18n.no;
                 }
                 tr.insertCell().textContent = value == null || value === '' ? '—' : value;
             });
             fragment.appendChild(tr);
         });
-        remoteFeedback.text(!remoteRows.length ? remoteI18n.empty
-            : (fragment.childNodes.length ? '' : remoteI18n.noMatches));
-        remoteBody.empty().append(fragment);
+        var message = !snapshot.rows.length ? i18n.empty
+            : (fragment.childNodes.length ? '' : i18n.noMatches);
+        feedback.text([message, snapshot.truncated ? i18n.truncated : ''].filter(Boolean).join(' '));
+        body.empty().append(fragment);
     }
 
-    function loadRemote() {
-        if (remotePending || !document.contains(remote[0]) || !remote.hasClass('active')) {
+    function updateStatusOptions() {
+        var selected = operationType.val(),
+            previous = statusFilter.val();
+        statusFilter.find('option').slice(1).remove();
+        Object.keys(i18n.operations).forEach(function(operation) {
+            if (selected && operation !== selected) {
+                return;
+            }
+            var metadata = i18n.operations[operation];
+            Object.keys(metadata.states).forEach(function(status) {
+                var label = metadata.states[status];
+                statusFilter.append(new Option(selected ? label : metadata.label + ' · ' + label,
+                    operation + ':' + status));
+            });
+        });
+        statusFilter.val(previous);
+        if (statusFilter.val() === null) {
+            statusFilter.val('');
+        }
+    }
+
+    function loadOperations() {
+        if (pending || !document.contains(operations[0]) || !operations.hasClass('active')) {
             return;
         }
-        remotePending = true;
-        if (!remoteLoaded) {
-            remoteFeedback.text(remoteI18n.loading);
+        pending = true;
+        if (!snapshot) {
+            feedback.text(i18n.loading);
         }
         $.ajax({
-            url: '../management/index.php?node=syncpath&sub=getOverviewRemoteImages',
+            url: '../management/index.php?node=syncpath&sub=getOverviewBackgroundOperations',
             dataType: 'json',
             timeout: 15000
         }).done(function(data) {
-            remoteRows = data.rows || [];
-            remoteLoaded = true;
-            renderRemote();
+            snapshot = data;
+            renderOperations();
         }).fail(function() {
-            remoteRows = [];
-            remoteLoaded = false;
-            remoteBody.empty();
-            remoteFeedback.text(remoteI18n.loadFail);
+            snapshot = null;
+            body.empty();
+            feedback.text(i18n.loadFail);
         }).always(function() {
-            remotePending = false;
+            pending = false;
         });
     }
 
-    remoteSearch.on('input', renderRemote);
-    remoteStatus.on('change', renderRemote);
-    $('#syncpath-remote-tab').on('shown.bs.tab', loadRemote);
-    setInterval(loadRemote, 60000);
+    updateStatusOptions();
+    search.on('input', renderOperations);
+    statusFilter.on('change', renderOperations);
+    operationType.on('change', function() {
+        updateStatusOptions();
+        renderOperations();
+    });
+    $('#syncpath-operations-tab').on('shown.bs.tab', loadOperations);
+    setInterval(loadOperations, 60000);
 })(jQuery);

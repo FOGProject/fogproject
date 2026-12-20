@@ -22,7 +22,7 @@ use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
-use FOG\Util\RemoteSyncOverview;
+use FOG\Util\BackgroundOperationOverview;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1160,17 +1160,17 @@ class SyncPathManagement extends FOGPage
             $seen[$n['group']] = true;
             $groupOptions[] = [$n['group'], $n['groupName']];
         }
-        $showRemote = RemoteSyncOverview::allowed();
-        if ($showRemote) {
+        $operations = BackgroundOperationOverview::operations();
+        if ($operations) {
             echo '<div class="nav nav-tabs mb-3" role="tablist">'
                 . '<button class="nav-link active" id="syncpath-storage-tab" type="button"'
                 . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-storage-pane"'
                 . ' aria-controls="syncpath-storage-pane" aria-selected="true">'
                 . \Initiator::e(_('Sync Items and Snapins')) . '</button>'
-                . '<button class="nav-link" id="syncpath-remote-tab" type="button"'
-                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-remote-pane"'
-                . ' aria-controls="syncpath-remote-pane" aria-selected="false">'
-                . \Initiator::e(_('Remote Image Synchronization')) . '</button></div>'
+                . '<button class="nav-link" id="syncpath-operations-tab" type="button"'
+                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-operations-pane"'
+                . ' aria-controls="syncpath-operations-pane" aria-selected="false">'
+                . \Initiator::e(_('Background Operations')) . '</button></div>'
                 . '<div class="tab-content"><div class="tab-pane active" id="syncpath-storage-pane"'
                 . ' role="tabpanel" aria-labelledby="syncpath-storage-tab">';
         }
@@ -1208,9 +1208,9 @@ class SyncPathManagement extends FOGPage
                 ]
             ]
         );
-        if ($showRemote) {
+        if ($operations) {
             echo '</div>';
-            $this->_remoteOverviewPane();
+            $this->_operationsOverviewPane($operations);
             echo '</div>';
         }
         // Once, here, not in the pane: the pane is replaced on every
@@ -1219,69 +1219,78 @@ class SyncPathManagement extends FOGPage
     }
 
     /**
-     * The remote pull snapshot, read only by the remote overview tab.
+     * The read-only snapshot for the background operations tab.
      *
      * @return never
      */
-    public function getOverviewRemoteImages()
+    public function getOverviewBackgroundOperations()
     {
         header('Content-Type: application/json');
         header('Cache-Control: no-store');
-        if (!RemoteSyncOverview::allowed()) {
+        if (!BackgroundOperationOverview::operations()) {
             $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, '{}');
         }
-        $rows = RemoteSyncOverview::rows();
-        if (null === $rows) {
+        $snapshot = BackgroundOperationOverview::snapshot();
+        if (null === $snapshot) {
             $this->jsonSend(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, '{}');
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_OK,
-            json_encode(['rows' => $rows], JSON_INVALID_UTF8_SUBSTITUTE)
+            json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE)
         );
     }
 
     /**
-     * Render the remote tab with the native overview page controls.
+     * Render the background operations tab.
+     *
+     * @param array $operations Authorized operation metadata.
      *
      * @return void
      */
-    private function _remoteOverviewPane()
+    private function _operationsOverviewPane(array $operations)
     {
-        $states = RemoteSyncOverview::states();
         $i18n = [
-            'states' => $states,
+            'operations' => $operations,
             'yes' => _('Yes'),
             'no' => _('No'),
             'disabled' => _('Disabled'),
             'unreachable' => _('Unreachable since %s'),
-            'loading' => _('Loading remote image synchronization status…'),
-            'loadFail' => _('Unable to load remote image synchronization status.'),
-            'empty' => _('No remote FOG servers are visible.'),
-            'noMatches' => _('No remote synchronization entries match.')
+            'loading' => _('Loading background operations…'),
+            'loadFail' => _('Unable to load background operations.'),
+            'empty' => _('No background operations are visible.'),
+            'noMatches' => _('No background operations match.'),
+            'truncated' => sprintf(
+                _('Showing at most %d rows per operation. Filters apply to the displayed snapshot.'),
+                BackgroundOperationOverview::ROW_LIMIT
+            )
         ];
-        echo '<div class="tab-pane" id="syncpath-remote-pane" role="tabpanel"'
-            . ' aria-labelledby="syncpath-remote-tab" data-i18n="'
+        echo '<div class="tab-pane" id="syncpath-operations-pane" role="tabpanel"'
+            . ' aria-labelledby="syncpath-operations-tab" data-i18n="'
             . \Initiator::e((string)json_encode($i18n)) . '">'
             . '<div class="card"><div class="card-body">'
             . '<div class="row g-2 mb-3"><div class="col-md-5">'
-            . '<label for="syncpath-remote-search" class="form-label">'
-            . \Initiator::e(_('Search by source, image or storage group')) . '</label>'
-            . '<input type="search" class="form-control" id="syncpath-remote-search">'
-            . '</div><div class="col-md-4">'
-            . '<label for="syncpath-remote-status" class="form-label">'
-            . \Initiator::e(_('Status')) . '</label>'
-            . '<select class="form-select" id="syncpath-remote-status"><option value="">'
-            . \Initiator::e(_('All statuses')) . '</option>';
-        foreach ($states as $state => $label) {
-            echo '<option value="' . \Initiator::e($state) . '">'
-                . \Initiator::e($label) . '</option>';
+            . '<label for="syncpath-operations-search" class="form-label">'
+            . \Initiator::e(_('Search by image, source or destination')) . '</label>'
+            . '<input type="search" class="form-control" id="syncpath-operations-search">'
+            . '</div><div class="col-md-4"><label for="syncpath-operations-type" class="form-label">'
+            . \Initiator::e(_('Operation')) . '</label>'
+            . '<select class="form-select" id="syncpath-operations-type"><option value="">'
+            . \Initiator::e(_('All operations')) . '</option>';
+        foreach ($operations as $operation => $metadata) {
+            echo '<option value="' . \Initiator::e($operation) . '">'
+                . \Initiator::e($metadata['label']) . '</option>';
         }
-        echo '</select></div></div><p class="small text-muted" role="status"></p>'
+        echo '</select></div><div class="col-md-3">'
+            . '<label for="syncpath-operations-status" class="form-label">'
+            . \Initiator::e(_('Status')) . '</label>'
+            . '<select class="form-select" id="syncpath-operations-status"><option value="">'
+            . \Initiator::e(_('All statuses')) . '</option></select></div></div>'
+            . '<p class="small text-muted" role="status"></p>'
             . '<div class="table-responsive"><table class="table table-sm table-striped mb-0">'
             . '<thead><tr>';
         foreach ([
-            _('Source Server'), _('Storage Group'), _('Image'),
-            _('Recorded Source Generation'), _('Local Generation'), _('Status'),
+            _('Operation'), _('Source'), _('Destination'), _('Image'),
+            _('Recorded Generation'), _('Current Local Generation'), _('Status'),
             _('Requested'), _('Automatic'), _('Last Attempt'), _('Last Success'), _('Details')
         ] as $label) {
             echo '<th scope="col">' . \Initiator::e($label) . '</th>';
