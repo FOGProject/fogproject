@@ -2935,6 +2935,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
+#, fuzzy, php-format
+msgid "Automatic, by language (%s)"
+msgstr "自動的に"
+
 #, fuzzy
 msgid "Automatic:"
 msgstr "自動的に"
@@ -3750,6 +3754,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "ユーザーを選択してください"
+
+#, fuzzy
+msgid "Choose how dates and times are written for you. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
 
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
@@ -4874,6 +4882,9 @@ msgstr "データベースの更新が必要です。"
 
 msgid "Date"
 msgstr "日付"
+
+msgid "Date and time format"
+msgstr ""
 
 msgid "Day of Month field is invalid"
 msgstr "月の日付フィールドが無効です"
@@ -16899,7 +16910,7 @@ msgid "The body is over %d MiB, or there are more than %s leases. Nothing is sto
 msgstr ""
 
 #, fuzzy
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE. The key display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr "リクエスト本文は {\"value\": \"...\"} 形式です。同名のフォームフィールドも使用できます。値を空にすると、空文字列を保存するのではなく個人設定を削除します。これにより、リセット後に「設定なし」を表す行が残りません。値の上限は 64 KB で、超過した場合は切り詰めずに拒否されます。保存内容が切り詰められると、読み戻した際に破損データとの区別がつかなくなるためです。"
 
 #, php-format
@@ -18341,7 +18352,7 @@ msgstr ""
 msgid "The rule does not exist."
 msgstr "ファイルが存在しません"
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers, and display.timeformat takes auto or a preset key (iso, iso12, dmy, dmy-dot, mdy12) and answers 400 for any other."
 msgstr ""
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -20191,6 +20202,10 @@ msgstr "不明な操作"
 
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
+
+#, fuzzy
+msgid "Unknown date and time format"
+msgstr "不明な ID プロバイダー"
 
 #, fuzzy
 msgid "Unknown field"
@@ -22157,6 +22172,9 @@ msgstr "イメージの取得先が複数ある"
 #, fuzzy
 msgid "must be 0, 1 or 2"
 msgstr "指定できる値は off、pinned、latest のいずれかです"
+
+msgid "must be a known date and time format"
+msgstr ""
 
 msgid "must be a whole number from 0 to 100"
 msgstr "0～100 の整数で指定してください"
