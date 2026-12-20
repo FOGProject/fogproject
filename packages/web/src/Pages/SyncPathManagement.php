@@ -1260,7 +1260,7 @@ class SyncPathManagement extends FOGPage
             'empty' => _('No background operations are visible.'),
             'noMatches' => _('No background operations match.'),
             'truncated' => sprintf(
-                _('Showing at most %d rows per operation. Filters apply to the displayed snapshot.'),
+                _('Showing up to %d rows per operation. Metadata limits may leave some states unknown.'),
                 BackgroundOperationOverview::ROW_LIMIT
             )
         ];
