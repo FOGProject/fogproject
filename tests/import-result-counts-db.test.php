@@ -134,6 +134,15 @@ $t->check(
     0 === strpos((string)($body['warning'] ?? ''), 'Imported: 0. Already exist: 0. Failed: 1.')
 );
 
+// A taken primary MAC is a host already here, even when an extra MAC is
+// another host's primary. The all-MAC lookup alone threw "Unable to
+// determine the suspected true host" there, and the row counted as failed.
+$body = $import("primac,name\n02:00:00:00:66:01|02:00:00:00:66:02,cnt3165y\n");
+$t->check(
+    'a taken primary MAC beside another host\'s MAC counts as already exist, got ' . json_encode($body),
+    0 === strpos((string)($body['warning'] ?? ''), 'Imported: 0. Already exist: 1. Failed: 0.')
+);
+
 /**
  * Throws from the host import event, which runs after the row is saved.
  */

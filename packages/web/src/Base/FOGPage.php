@@ -6684,17 +6684,23 @@ abstract class FOGPage extends FOGBase
                     if ($isHost) {
                         $macs = self::parseMacList($rowVals['primac']);
                         self::$Host = $Item;
+                        // The primary MAC alone first: when it is taken, the
+                        // row is a host already here (#3165). One MAC names
+                        // at most one host (hmMAC is unique), so this lookup
+                        // cannot reach the all-MAC lookup's tie-break throw.
+                        (new HostManager())
+                            ->getHostByMacAddresses(array_slice($macs, 0, 1));
+                        if (self::$Host->isValid()) {
+                            $rowExists = true;
+                            throw new \Exception(
+                                _('One or more macs are associated with a host')
+                            );
+                        }
+                        // Then every MAC: an extra MAC another host holds is
+                        // a conflict, and fails the row.
                         (new HostManager())
                             ->getHostByMacAddresses($macs);
                         if (self::$Host->isValid()) {
-                            // The row is a host already here only when its
-                            // primary MAC is taken. An extra MAC another host
-                            // holds is a conflict, and fails the row.
-                            $taken = self::$Host;
-                            (new HostManager())
-                                ->getHostByMacAddresses(array_slice($macs, 0, 1));
-                            $rowExists = self::$Host->isValid();
-                            self::$Host = $taken;
                             throw new \Exception(
                                 _('One or more macs are associated with a host')
                             );
@@ -6970,6 +6976,18 @@ abstract class FOGPage extends FOGBase
                             $arr
                         );
                         $numSuccess++;
+                    } elseif ((int)$Item->get('id') > 0) {
+                        // The item's row is written, but a later part of the
+                        // save failed: Host::save() writes the host, then
+                        // returns false when its primary MAC write fails. The
+                        // item is here, so it counts as imported (#3165).
+                        $numSuccess++;
+                        $uploadErrors .= sprintf(
+                            "%s #%s: %s\n",
+                            _('Row'),
+                            $rowNum,
+                            _('The item was saved, but part of the save failed')
+                        );
                     } else {
                         // Counted and named: a failed row with no line left
                         // the count and the list out of step (#3165).
