@@ -4,8 +4,11 @@
   // file. Driven by registerTable() like the Boot PINs grid, because the rows
   // come from sub=getnetleases, not from sub=list.
   //
-  // The Reserve button's click is handled in fog.network.netreservations.js,
-  // which Page loads on this page too.
+  // Reserve selected and Create host from selected sit below the rows, and a
+  // lease holds no button (rule R2). The grid selects one lease, because the
+  // reservation form and the host create page each take one. The Reserve
+  // click is handled in fog.network.netreservations.js, which Page loads on
+  // this page too; it reads the selected row from this grid.
   //
   // CLIENT-SIDE (no serverSide flag): the endpoint returns every lease once,
   // up to a cap it applies itself.
@@ -14,16 +17,40 @@
   // is hostile text. escapedColumn() escapes at the renderer (fog.common.js),
   // and the one column that builds markup, the host link, escapes the host
   // name and casts the id to a number.
-  var canEdit = $('#reservations').data('canEdit') === 1,
-    // The translated label, printed by the server beside the permission flag.
-    reserveLabel = String($('#reservations').data('reserveLabel') || ''),
-    // Printed by the server beside the permission flag (#leaseTools): the
-    // Create host button shows only for a user who holds host.create.
-    $tools = $('#leaseTools'),
-    canCreateHost = $tools.data('canCreateHost') === 1,
-    createLabel = String($tools.data('createLabel') || ''),
-    importedLabel = String($tools.data('importedLabel') || ''),
+  // The buttons exist only for a user who may reserve (#leaseReserve) or
+  // create a host (#leaseCreateHost); the server leaves out the others.
+  var reserveBtn = $('#leaseReserve'),
+    createHostBtn = $('#leaseCreateHost'),
+    importedLabel = String($('#leaseTools').data('importedLabel') || ''),
     tableNode = $('#dataTable').get(0);
+
+  // The host create page, name and MAC filled in, for a lease with no FOG
+  // host. Both values go through encodeURIComponent, and the form escapes
+  // them when it prints them. Null when this lease cannot make a host: it
+  // has a host already (or one hidden from this user), or it has no MAC. A
+  // v6 lease holds a DUID, and a lease can hold neither.
+  function createHostUrl(row) {
+    if (!row || (parseInt(row.hostID, 10) || 0) > 0 || row.hostHidden) {
+      return null;
+    }
+    // The first label of a name: the host name field takes no dots.
+    var name = String(row.hostname === null ? '' : row.hostname)
+        .split('.')[0],
+      mac = String(row.familyCode === 'v4' ? row.client : '');
+    if (mac === '') {
+      return null;
+    }
+    return '../management/index.php?node=host&sub=add&host=' +
+      encodeURIComponent(name) + '&mac=' + encodeURIComponent(mac);
+  }
+
+  function onSelect(selected) {
+    var row = selected.count() === 1 ? selected.data()[0] : null;
+    // No Reserve on an imported lease: a reservation is FOG's own DHCP
+    // server's, not the external server's.
+    reserveBtn.prop('disabled', !row || row.engine === 'import');
+    createHostBtn.prop('disabled', createHostUrl(row) === null);
+  }
 
   // "Only leases with no FOG host": a row whose host id is empty and whose
   // host is not merely hidden from this user ("Not in your sites"). Scoped
@@ -38,7 +65,8 @@
     $('#dataTable').DataTable().draw();
   });
 
-  $('#dataTable').registerTable(function() {}, {
+  var table = $('#dataTable').registerTable(onSelect, {
+    select: {style: 'single'},
     order: [[0, 'asc'], [1, 'asc'], [2, 'asc']],
     rowId: 'id',
     ajax: {
@@ -81,51 +109,17 @@
           return '<a href="../management/index.php?node=host&sub=edit&id=' +
             id + '">' + $.escapeHtml(d === null ? '' : String(d)) + '</a>';
         }
-      },
-      // Reserve. A button only on a page where the server allowed a
-      // reservation (data-can-edit on #reservations). The click handler in
-      // fog.network.netreservations.js reads the row back from this grid.
-      {
-        data: null,
-        orderable: false,
-        render: function(d, t) {
-          // No Reserve button on an imported lease: a reservation is FOG's
-          // own DHCP server's, not the external server's.
-          if (t !== 'display' || !canEdit || d.engine === 'import') {
-            return '';
-          }
-          return '<button type="button" class="btn btn-secondary btn-sm ' +
-            'lease-reserve">' + $.escapeHtml(reserveLabel) + '</button>';
-        }
-      },
-      // Create host: a lease with no FOG host opens the host create page
-      // with the name and MAC filled in. Both go through encodeURIComponent,
-      // and the form escapes them when it prints them.
-      {
-        data: null,
-        orderable: false,
-        render: function(d, t) {
-          if (t !== 'display' || !canCreateHost) {
-            return '';
-          }
-          if ((parseInt(d.hostID, 10) || 0) > 0 || d.hostHidden) {
-            return '';
-          }
-          // The first label of a name: the host name field takes no dots.
-          var name = String(d.hostname === null ? '' : d.hostname)
-              .split('.')[0],
-            mac = String(d.familyCode === 'v4' ? d.client : '');
-          // A host needs a MAC. A v6 lease holds a DUID, and a lease can
-          // hold neither.
-          if (mac === '') {
-            return '';
-          }
-          return '<a class="btn btn-secondary btn-sm lease-create-host" ' +
-            'href="../management/index.php?node=host&sub=add&host=' +
-            encodeURIComponent(name) + '&mac=' + encodeURIComponent(mac) +
-            '">' + $.escapeHtml(createLabel) + '</a>';
-        }
       }
     ]
+  });
+  // A refresh or a filter redraws the rows and can drop the selection.
+  table.on('draw', function() {
+    onSelect(table.rows({selected: true}));
+  });
+  createHostBtn.on('click', function() {
+    var url = createHostUrl(table.row({selected: true}).data());
+    if (url !== null) {
+      window.location.assign(url);
+    }
   });
 })(jQuery);

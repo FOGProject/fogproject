@@ -299,11 +299,41 @@
     table.ajax.reload(null, false);
   });
 
-  // The delivery log of one endpoint, with Redeliver. Built when the modal
-  // opens and destroyed when it closes, so it always asks for the endpoint
-  // the button named.
+  // The delivery log of one endpoint, with Redeliver selected under the rows.
+  // Built when the modal opens and destroyed when it closes, so it always
+  // asks for the endpoint the button named.
+  //
+  // A viewer who holds webhook.edit gets a leading checkbox column and the
+  // Redeliver selected button (the server draws both, so the button being on
+  // the page says the column is there). A row click opens the attempts, so a
+  // row is picked at its first cell only. Redeliver applies to a dead or a
+  // delivered delivery; the button is live when every selected one is.
+  var redeliverBtn = $('#webhookRedeliverSelected');
+
+  function redeliverable(row) {
+    return 'dead' === row.state || 'delivered' === row.state;
+  }
+  function onDeliverySelect(selected) {
+    var ok = selected.count() > 0;
+    selected.data().each(function(row) {
+      if (!redeliverable(row)) {
+        ok = false;
+      }
+    });
+    redeliverBtn.prop('disabled', !ok);
+  }
   deliveriesModal.on('shown.bs.modal', function() {
-    var columns = [
+    var withEdit = redeliverBtn.length > 0,
+      // Every column index below moves right by one for the checkbox column.
+      lead = withEdit ? 1 : 0,
+      columns = withEdit ? [{
+        data: null,
+        orderable: false,
+        searchable: false,
+        defaultContent: '',
+        className: 'select-checkbox'
+      }] : [];
+    columns.push(
       $.escapedColumn('eventId'),
       $.escapedColumn('type'),
       $.escapedColumn('state'),
@@ -311,72 +341,49 @@
       $.escapedColumn('nextAttempt'),
       $.escapedColumn('lastStatus'),
       $.escapedColumn('lastDurationMs')
-    ];
+    );
     // The snippet column exists only for a viewer who holds webhook.edit.
-    // One answer, used for the column and for its responsive priority below.
-    var withSnippet = $('#webhookDeliveriesTable thead th').length > 8;
-    if (withSnippet) {
+    if (withEdit) {
       columns.push($.escapedColumn('lastResponse'));
     }
-    columns.push({
-      data: 'id',
-      orderable: false,
-      // Redeliver is offered for a dead or a delivered delivery, and only
-      // when the server says this viewer may (canRedeliver, webhook.edit).
-      // A missing flag means no button: the server refuses it anyway.
-      render: function(data, type, row) {
-        var json;
-        if (type !== 'display') {
-          return '';
-        }
-        json = deliveries ? deliveries.ajax.json() : null;
-        if (!json || !json.canRedeliver) {
-          return '';
-        }
-        if ('dead' !== row.state && 'delivered' !== row.state) {
-          return '';
-        }
-        return '<button type="button" class="btn btn-secondary btn-sm '
-          + 'webhook-redeliver" data-id="' + (parseInt(data, 10) || 0) + '">'
-          + $.escapeHtml(String(texts.redeliver || '')) + '</button>';
-      }
-    });
     // registerTable(), like every other grid, for the shared toolbar, the
-    // saved column layout and the escaping of cell data. Selection is off: a
-    // click on a row opens its attempts (below), and Redeliver is its own
-    // button. The column set varies with the viewer's permission and the
-    // targets below are positions, so the columns stay put.
-    deliveries = $('#webhookDeliveriesTable').registerTable(null, {
-      order: [[0, 'desc']],
-      rowId: 'id',
-      select: false,
-      // A row opens its attempts as a child row. Responsive owns that child
-      // slot and Scroller assumes one row height, so both stay off here.
-      responsive: false,
-      scroller: false,
-      colReorder: false,
-      stateSave: false,
-      ajax: {
-        url: base + 'webhookdeliveries',
-        type: 'post',
-        data: function(d) { d.webhookid = deliveriesFor; }
-      },
-      columns: columns,
-      // Responsive folds the highest responsivePriority first. Kept order:
-      // Redeliver (the last column), State, Last Status, Type, Event,
-      // Attempts, Next Attempt, Duration, Last Response.
-      columnDefs: [
-        {responsivePriority: 1, targets: columns.length - 1},
-        {responsivePriority: 2, targets: 2},
-        {responsivePriority: 3, targets: 5},
-        {responsivePriority: 4, targets: 1},
-        {responsivePriority: 5, targets: 0},
-        {responsivePriority: 6, targets: 3},
-        {responsivePriority: 7, targets: 4},
-        {responsivePriority: 8, targets: 6},
-        {responsivePriority: 9, targets: withSnippet ? 7 : []}
-      ]
-    });
+    // saved column layout and the escaping of cell data. The column set
+    // varies with the viewer's permission and the targets below are
+    // positions, so the columns stay put.
+    redeliverBtn.prop('disabled', true);
+    deliveries = $('#webhookDeliveriesTable').registerTable(
+      withEdit ? onDeliverySelect : null,
+      {
+        order: [[lead, 'desc']],
+        rowId: 'id',
+        select: withEdit ? {style: 'multi', selector: 'td:first-child'} : false,
+        // A row opens its attempts as a child row. Responsive owns that child
+        // slot and Scroller assumes one row height, so both stay off here.
+        responsive: false,
+        scroller: false,
+        colReorder: false,
+        stateSave: false,
+        ajax: {
+          url: base + 'webhookdeliveries',
+          type: 'post',
+          data: function(d) { d.webhookid = deliveriesFor; }
+        },
+        columns: columns,
+        // Responsive folds the highest responsivePriority first. Kept order:
+        // State, Last Status, Type, Event, Attempts, Next Attempt, Duration,
+        // Last Response.
+        columnDefs: [
+          {responsivePriority: 1, targets: 2 + lead},
+          {responsivePriority: 2, targets: 5 + lead},
+          {responsivePriority: 3, targets: 1 + lead},
+          {responsivePriority: 4, targets: 0 + lead},
+          {responsivePriority: 5, targets: 3 + lead},
+          {responsivePriority: 6, targets: 4 + lead},
+          {responsivePriority: 7, targets: 6 + lead},
+          {responsivePriority: 8, targets: withEdit ? 7 + lead : []}
+        ]
+      }
+    );
   });
   deliveriesModal.on('hidden.bs.modal', function() {
     if (deliveries) {
@@ -418,8 +425,8 @@
   $('#webhookDeliveriesTable tbody').on('click', 'tr', function(e) {
     var tr = $(this),
       row;
-    // The Redeliver button is its own action.
-    if (!deliveries || $(e.target).closest('button').length > 0) {
+    // The checkbox cell picks the row for Redeliver selected, and only that.
+    if (!deliveries || $(e.target).closest('td.select-checkbox').length > 0) {
       return;
     }
     row = deliveries.row(tr);
@@ -434,18 +441,27 @@
     row.child(attemptsHtml(row.data())).show();
     tr.addClass('shown');
   });
-  $('#webhookDeliveriesTable').on('click', '.webhook-redeliver', function(e) {
+  redeliverBtn.on('click', function(e) {
     e.preventDefault();
     var btn = $(this);
+    if (!deliveries) {
+      return;
+    }
     btn.prop('disabled', true);
+    // One request for every selected delivery. The server takes only
+    // deliveries of this endpoint, so another endpoint's id is a 404.
     $.apiCall(
       'post',
       base + 'webhookredeliver',
-      {deliveryid: parseInt(btn.data('id'), 10) || 0},
+      {webhookid: deliveriesFor, remitems: $.getSelectedIds(deliveries)},
       function() {
-        if (deliveries) {
-          deliveries.ajax.reload(null, false);
+        if (!deliveries) {
+          return;
         }
+        // A refusal keeps the selection and reloads nothing, so re-read the
+        // selection to give the button back; a success reloads the rows.
+        onDeliverySelect(deliveries.rows({selected: true}));
+        deliveries.ajax.reload(null, false);
       }
     );
   });

@@ -69,7 +69,21 @@
     return function(selected) {
       $('#' + pane.id + ' .cancel-selected, #' + pane.id + ' .shutdown-selected')
         .prop('disabled', selected.count() == 0);
+      syncPaneAction(pane, selected);
     };
+  }
+
+  // The buttons below a pane's rows that act on the selection but are not
+  // Cancel or Shutdown. Force start selected is live when a selected task can
+  // be forced; Request PIN takes exactly one session.
+  function syncPaneAction(pane, selected) {
+    if (pane.id === 'active') {
+      $('#active .force-start-selected')
+        .prop('disabled', forceableRows(selected).length === 0);
+    } else if (pane.id === 'multicast') {
+      $('#multicast .request-pin')
+        .prop('disabled', selected.count() !== 1);
+    }
   }
 
   // ---------------------------------------------------------------
@@ -95,10 +109,32 @@
       + '</div>';
   }
 
-  // The Force start column exists only for a user who may task
-  // (TaskManagement::_activePane() and _tabbed() test the same permission),
-  // so the marker being on the page is what says the column is there.
+  // The Force start selected button exists only for a user who may task
+  // (TaskManagement::_paneButtons() and _tabbed() test the same permission).
+  // The marker carries what the button needs from the server: which task
+  // types and states can be forced, and the translated text.
   var forceCfg = $('#force-start-config');
+
+  // The selected tasks that can be forced to start: a deploy or a capture,
+  // waiting to start, not forced already. The server checks each again.
+  function forceableRows(selected) {
+    if (!forceCfg.length) {
+      return [];
+    }
+    var types = String(forceCfg.data('types')).split(','),
+      states = String(forceCfg.data('states')).split(','),
+      rows = [];
+    selected.data().each(function(row) {
+      if (parseInt(row.isForced, 10) > 0
+        || types.indexOf(String(row.typeID)) < 0
+        || states.indexOf(String(row.stateID)) < 0
+      ) {
+        return;
+      }
+      rows.push(row);
+    });
+    return rows;
+  }
 
   function buildActive(pane) {
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
@@ -126,7 +162,7 @@
         {data: 'tasktypename'},
         {data: 'taskstatename'},
         {data: 'percent'}
-      ].concat(forceCfg.length ? [{data: 'id', orderable: false}] : []),
+      ],
       rowId: 'id',
       // Responsive hides the column with the highest responsivePriority first.
       // A column with no value gets 10000. So every column sets one here.
@@ -194,8 +230,13 @@
         {
           responsivePriority: 1,
           render: function(data, type, row) {
+            // A forced task says so here: it has no column of its own.
+            var forced = forceCfg.length && parseInt(row.isForced, 10) > 0
+              ? ' (' + $.escapeHtml(forceCfg.data('forced')) + ')'
+              : '';
             return row.taskstatename
-              + ' <i class="fas fa-' + row.taskstateicon + '"></i> '
+              + ' <i class="fas fa-' + row.taskstateicon + '"></i>'
+              + forced + ' ';
           },
           targets: 7
         },
@@ -224,34 +265,7 @@
           },
           targets: 8
         }
-      ].concat(forceCfg.length ? [{
-        // Force start (restored from 1.5). A button for a waiting deploy or
-        // capture, "Forced" once set, nothing for any other row. The ids and
-        // text come from the server (#force-start-config).
-        // Priority 0 keeps the button on screen: the default priority is the
-        // first a narrow grid folds into the child row, out of sight.
-        responsivePriority: 0,
-        render: function(data, type, row) {
-          if (type !== 'display') {
-            return '';
-          }
-          if (parseInt(row.isForced, 10) > 0) {
-            return $.escapeHtml(forceCfg.data('forced'));
-          }
-          var types = String(forceCfg.data('types')).split(','),
-            states = String(forceCfg.data('states')).split(',');
-          if (types.indexOf(String(row.typeID)) < 0
-            || states.indexOf(String(row.stateID)) < 0
-          ) {
-            return '';
-          }
-          return '<button type="button" class="btn btn-sm btn-warning '
-            + 'force-start" data-id="' + parseInt(data, 10) + '">'
-            + $.escapeHtml(forceCfg.data('label'))
-            + '</button>';
-        },
-        targets: 9
-      }] : []),
+      ],
       serverSide: true,
       ajax: {
         url: '../management/index.php?node=' + Common.node + '&sub=getActiveTasks',
@@ -260,9 +274,8 @@
     });
   }
 
-  // The Request PIN column and its modal exist only for a user who may task
-  // (TaskManagement::_multicastPane() and _tabbed() test the same permission),
-  // so the modal being on the page is what says the column is there.
+  // The Request PIN button and its modal exist only for a user who may task
+  // (TaskManagement::_paneButtons() and _tabbed() test the same permission).
   var pinModal = $('#boot-pin-modal');
 
   function buildMulticast(pane) {
@@ -302,22 +315,9 @@
           targets: 3
         }
       ];
-    if (pinModal.length) {
-      columns.push({data: 'id', orderable: false});
-      columnDefs.push({
-        render: function(data, type, row) {
-          if (type !== 'display') {
-            return '';
-          }
-          return '<button type="button" class="btn btn-sm btn-primary '
-            + 'request-pin" data-id="' + parseInt(data, 10) + '" '
-            + 'data-name="' + $.escapeHtml(row.name) + '">'
-            + 'Request PIN</button>';
-        },
-        targets: 4
-      });
-    }
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
+      // Several sessions can be canceled at once; Request PIN needs exactly one.
+      select: {style: 'multi+shift'},
       order: [
         [0, 'asc']
       ],
@@ -332,28 +332,40 @@
     });
   }
 
-  // Force start posts the task id to sub=forcestart after a confirm. Delegated,
-  // because the grid redraws its rows every 5s. stopPropagation keeps the
-  // click from also selecting the row. The body is "taskid", NOT "id": on
-  // node=task the page constructor reads id as a Task id and answers 404
+  // Force start selected posts each forceable selected task to sub=forcestart
+  // after one confirm, one request at a time, so the server checks the task,
+  // its site scope and its state one by one. The body is "taskid", NOT "id":
+  // on node=task the page constructor reads id as a Task id and answers 404
   // before this sub runs. A reply, success or refusal, redraws the grid so
-  // the row shows what the server now says.
-  $('#active-tasks-table').on('click', '.force-start', function(e) {
+  // the rows show what the server now says.
+  $('#active').on('click', '.force-start-selected', function(e) {
     e.preventDefault();
-    e.stopPropagation();
-    var btn = $(this);
-    if (!window.confirm(forceCfg.data('confirm'))) {
+    var btn = $(this),
+      ids = [];
+    if (!panes.active.table) {
+      return;
+    }
+    $.each(forceableRows(panes.active.table.rows({selected: true})), function(i, row) {
+      ids.push(parseInt(row.id, 10));
+    });
+    if (ids.length < 1 || !window.confirm(forceCfg.data('confirm'))) {
       return;
     }
     btn.prop('disabled', true);
-    $.apiCall(
-      'post',
-      '../management/index.php?node=' + Common.node + '&sub=forcestart',
-      {taskid: parseInt(btn.data('id'), 10)},
-      function() {
+    (function next(i) {
+      if (i >= ids.length) {
         panes.active.table.ajax.reload(null, false);
+        return;
       }
-    );
+      $.apiCall(
+        'post',
+        '../management/index.php?node=' + Common.node + '&sub=forcestart',
+        {taskid: ids[i]},
+        function() {
+          next(i + 1);
+        }
+      );
+    })(0);
   });
 
   // The session the open modal will request a PIN for. Set when the modal
@@ -421,14 +433,18 @@
   }
 
   // Request PIN opens the modal and issues nothing: the lifetime is chosen
-  // in the modal first. Delegated, because the grid redraws its rows every
-  // 5s. stopPropagation keeps the click from also selecting the row.
-  $('#active-multicast-table').on('click', '.request-pin', function(e) {
+  // in the modal first. The button sits below the rows and reads the one
+  // selected session (the grid selects a single row).
+  $('#multicast').on('click', '.request-pin', function(e) {
     e.preventDefault();
-    e.stopPropagation();
-    var btn = $(this),
-      sessionName = btn.data('name');
-    pinSessionId = btn.data('id');
+    var row = panes.multicast.table
+        ? panes.multicast.table.row({selected: true}).data()
+        : null,
+      sessionName = row ? row.name : '';
+    if (!row) {
+      return;
+    }
+    pinSessionId = parseInt(row.id, 10);
     showPinRequestState();
     $('.boot-pin-session').text(sessionName ? ' - ' + sessionName : '');
     pinModal.modal('show');
@@ -877,6 +893,13 @@
       return; // Recent has no action footer.
     }
     cancelSelected.prop('disabled', true);
+    // Force start selected and Request PIN follow the selection too, and the
+    // 5s poll can change a task's state under a selected row, so they are
+    // re-read after every draw.
+    $pane.find('.force-start-selected, .request-pin').prop('disabled', true);
+    pane.table.on('draw', function() {
+      syncPaneAction(pane, pane.table.rows({selected: true}));
+    });
     $.registerReloadToggle($pane.find('.reload-toggle'), {
       onPause: function() {
         pane.paused = true;
