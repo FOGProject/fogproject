@@ -70,6 +70,10 @@ if ('1' === getenv('SNAP_CHILD')) {
                 ['imageID' => 1, 'description' => 'bulk-two']
             );
             break;
+        case 'bulk-case':
+            // A case-only change of a description under a _ci collation.
+            (new HostManager())->update(['id' => $ids], '', ['description' => 'CaseOnly']);
+            break;
         case 'bulk-adpass':
             // A sealed field (#3156): the same password, sealed again.
             (new HostManager())->update(['id' => $ids], '', ['ADPass' => 'same-secret']);
@@ -461,6 +465,15 @@ $t->check(
     'a model delete names hardwareModelID on every host it held, and the Manual flag on the pinned one, got ' . json_encode($fieldsBy),
     [705 => ['hardwareModelID', 'hardwareModelManual'], 706 => ['hardwareModelID']] === $fieldsBy
 );
+
+// A case-only change is a change: the UPDATE writes it, so it is announced.
+$pdo->exec("UPDATE `hosts` SET `hostDesc` = 'caseonly' WHERE `hostID` = 703");
+$before = $count();
+$child('bulk-case', [703]);
+$t->check('a bulk update that changes only letter case sends host.updated', $before + 1 === $count());
+$before = $count();
+$child('bulk-case', [703]);
+$t->check('the same value again, same case, sends nothing', $before === $count());
 
 // A sealed field (#3156) cannot be compared in SQL: each seal has its own
 // nonce. Writing the same AD password twice sends one event, not two.

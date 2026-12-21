@@ -326,7 +326,6 @@ class EntityEvents extends FOGBase
         $plain
     ) {
         try {
-            $where = is_scalar($where) ? (string)$where : '1=0';
             $found = self::$DB->query(
                 sprintf(
                     'SELECT `%s`.`%s` AS `eventID`, `%s`.`%s` AS `eventValue` FROM `%s`%s',

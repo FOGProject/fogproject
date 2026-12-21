@@ -2616,8 +2616,10 @@ abstract class FOGManagerController extends FOGBase
                         $this->databaseTable,
                         $this->databaseFields['id'],
                         ('' === $filter ? '' : $filter . ' AND ')
+                        // BINARY: a _ci collation calls a case-only
+                        // change equal, but the UPDATE still writes it.
                         . sprintf(
-                            'NOT (`%s`.`%s` <=> :event_value)',
+                            'NOT (BINARY `%s`.`%s` <=> BINARY :event_value)',
                             $this->databaseTable,
                             $this->databaseFields[$prop]
                         ),
