@@ -1,0 +1,2768 @@
+<?php
+/**
+ * Creates and edits: the write handlers, body validation and the save path.
+ *
+ * Split out of Route (ADR 0066). Route keeps the public entry points
+ * and the per-request state; this class holds the code.
+ *
+ * PHP version 7.4+
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Exception\DuplicateKey;
+use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\Bundle;
+use FOG\Items\Group;
+use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\Image;
+use FOG\Items\Plugin;
+use FOG\Items\Snapin;
+use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskType;
+use FOG\Util\ImagingEngine;
+use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
+
+/**
+ * Creates and edits: the write handlers, body validation and the save path.
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class RouteEntityWrite extends FOGBase
+{
+    /**
+     * Starts the Idempotency-Key protocol for the request, when it is a REST
+     * request that sent the header.
+     *
+     * The hash input is the logical path (ADR 0050), so /fog/host and
+     * /fog/api/v1/host are the same request, and the raw body.
+     *
+     * @return void
+     */
+    public static function _idempotencyBegin()
+    {
+        if (!Route::$apiRequest) {
+            return;
+        }
+        // v1 only: the collection URL of the logical path's class, which
+        // marks the fingerprint and rebuilds Location on a replayed 201.
+        $v1Base = null;
+        if (Problem::$strict) {
+            $rest = (string)substr(
+                Route::$_logicalRequestPath,
+                strlen(Route::$_webrootbase)
+            );
+            $v1Base = Route::$_webrootbase . Route::API_V1_SEGMENT . '/'
+                . rawurlencode((string)strtok($rest, '/'));
+        }
+        Idempotency::begin(
+            'POST',
+            Route::$_logicalRequestPath,
+            self::_idempotencyBody(),
+            $v1Base
+        );
+    }
+    /**
+     * The body an Idempotency-Key fingerprint hashes.
+     *
+     * The raw body. PHP gives php://input no bytes for multipart/form-data,
+     * so for an upload (createwithfile, import, uploadsnapinfiles) the body
+     * is the form fields and, per file, its field, name, size and SHA-256.
+     * Without that, one key sent with two different files is the same
+     * request and replays the first answer (#3216). The files are hashed
+     * only when the request sends a key.
+     *
+     * @return string
+     */
+    private static function _idempotencyBody()
+    {
+        $raw = RouteRequest::_rawRequestBody();
+        if ('' !== $raw
+            || (empty($_FILES) && empty($_POST))
+            || null === RouteRequest::requestHeader(Idempotency::SERVER_KEY)
+        ) {
+            return $raw;
+        }
+        $form = $_POST;
+        ksort($form);
+        $files = [];
+        foreach ($_FILES as $field => $file) {
+            $names = (array)($file['name'] ?? []);
+            $sizes = (array)($file['size'] ?? []);
+            foreach ((array)($file['tmp_name'] ?? []) as $i => $tmp) {
+                $files[] = [
+                    (string)$field,
+                    (string)($names[$i] ?? ''),
+                    (int)($sizes[$i] ?? 0),
+                    is_string($tmp) && is_uploaded_file($tmp)
+                        ? (string)hash_file('sha256', $tmp)
+                        : ''
+                ];
+            }
+        }
+        sort($files);
+
+        return "multipart\n" . (string)json_encode(
+            ['form' => $form, 'files' => $files],
+            JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
+        );
+    }
+    /**
+     * The If-Match header of a REST request, or '' for none.
+     *
+     * Route::delete() is also called by the web tier (the login page, the
+     * node-failure clean-up). Those calls are not REST requests and take no
+     * precondition, whatever header the page request carried.
+     *
+     * @return string
+     */
+    public static function _ifMatch()
+    {
+        return Route::$apiRequest ? ETag::ifMatch() : '';
+    }
+    /**
+     * The entity tag of a loaded object (see ETag).
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return string The tag with its quotes.
+     */
+    private static function _entityTag($entity, $classname)
+    {
+        return ETag::forEntity(
+            $entity,
+            array_keys((array)Route::_classVars($classname)['databaseFields'])
+        );
+    }
+    /**
+     * Sends the ETag of the object the request is about to answer with, and
+     * answers 304 when the caller already holds that version.
+     *
+     * Only the two routes that answer with the object's own state send it:
+     * the single GET (`indiv`) and the PUT (`update`), whose answer is the
+     * saved object, so its tag is the NEW tag. indiv() also runs inside
+     * create(), task() and the web tier's getItem(), none of which is a
+     * response about one stored object, so they send nothing. The matched
+     * route name tells them apart.
+     *
+     * The tag is computed right after load(), before getter() and the
+     * expansions, so it describes the stored row and nothing the response
+     * adds to it.
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     *
+     * @return void
+     */
+    public static function _advertiseETag($entity, $classname)
+    {
+        $route = (string)(Route::$matches['name'] ?? '');
+        if ('indiv' !== $route && 'update' !== $route) {
+            return;
+        }
+        $tag = self::_entityTag($entity, $classname);
+        ETag::send($tag);
+        if ('indiv' === $route
+            && ETag::matches(ETag::ifNoneMatch(), $tag)
+        ) {
+            // No body. The headers set so far (ETag, FOG-Request-Id, the
+            // rate limit headers) go out with the 304.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_NOT_MODIFIED,
+                ''
+            );
+        }
+    }
+    /**
+     * Refuses a PUT or a single DELETE whose If-Match does not name the
+     * stored version, with 412 and the current tag.
+     *
+     * Answers through sendResponse(), which ends the request, so this either
+     * returns having found the tag in the list or does not return at all.
+     *
+     * @param object $entity    The loaded object.
+     * @param string $classname The lowercased class name.
+     * @param string $ifMatch   The If-Match header, not blank.
+     *
+     * @return void
+     */
+    public static function _requirePrecondition($entity, $classname, $ifMatch)
+    {
+        $tag = self::_entityTag($entity, $classname);
+        if (ETag::matches($ifMatch, $tag)) {
+            return;
+        }
+        ETag::send($tag);
+        RouteResponse::refuse(
+            HTTPResponseCodes::HTTP_PRECONDITION_FAILED,
+            'request.precondition_failed',
+            _('The object changed since you read it. Read it again and retry the change.')
+        );
+    }
+    /**
+     * A request name as the writer stores it, or a 400 for a non-scalar.
+     *
+     * FOGController::save() trims every string before it writes, so " x" is
+     * stored as "x" and would overwrite that row through the unique name
+     * index. A duplicate check must test the trimmed name. An array or an
+     * object is refused: (string) turns an array into "Array".
+     *
+     * @param mixed $value the name from the decoded request body
+     *
+     * @return string the trimmed name
+     */
+    public static function _requestName($value)
+    {
+        if (null !== $value && !is_scalar($value)) {
+            RouteResponse::setErrorMessage(
+                _('A name must be a string'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return trim((string)$value);
+    }
+    /**
+     * Refuses an edit whose `name` is empty or already taken.
+     *
+     * Two separate refusals, and the second one is narrower than it looks.
+     * A name that already exists is only a collision when it belongs to a
+     * DIFFERENT object -- PUTting an object back under its own name is
+     * ordinary REST -- so the stored name is compared before refusing.
+     * Classes in $nonUniqueNameClasses are exempt entirely.
+     *
+     * Both answer through setErrorMessage(), which throws, so this either
+     * returns having found nothing wrong or does not return at all.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    public static function _assertEditName($class, $classname, $vars)
+    {
+        $exists = false;
+        $var_name = false;
+        if (property_exists($vars, 'name')) {
+            // The name the writer stores (see _requestName()).
+            $name = self::_requestName($vars->name);
+            $exists = self::getClass($classname)
+                ->getManager()
+                ->exists($name);
+            $var_name = strtolower($name);
+            if (!$var_name) {
+                RouteResponse::setErrorMessage(
+                    _('A name must be defined if using the "name" property'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+        }
+        $uniqueNames = !in_array($classname, Route::$nonUniqueNameClasses);
+        if ($uniqueNames
+            && $exists
+            && $var_name
+            && strtolower($class->get('name')) != $var_name
+        ) {
+            RouteResponse::setErrorMessage(
+                _('Already created'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
+     * The scoped node a body field names, or null when it names none.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param string      $key       The field.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit, else null.
+     *
+     * @return string|null
+     */
+    public static function _referenceNode($classname, $key, $vars, $class = null)
+    {
+        if ('agentwake' === $classname
+            && in_array($key, ['targetID', 'senderID'], true)
+        ) {
+            return 'host';
+        }
+        if (!isset(Route::REFERENCE_SCOPE_FIELDS[$key])) {
+            return null;
+        }
+        // A group task keeps its group's id in hostID.
+        if ('scheduledtask' === $classname && 'hostID' === $key) {
+            // isset, not property_exists: _applyEditFields() skips a null
+            // field, so a null isGroupTask leaves the stored flag in force.
+            $isGroup = isset($vars->isGroupTask)
+                ? $vars->isGroupTask
+                : (null !== $class ? $class->get('isGroupTask') : 0);
+            return $isGroup ? 'group' : 'host';
+        }
+        return Route::REFERENCE_SCOPE_FIELDS[$key];
+    }
+    /**
+     * Refuses a body that names an object outside the caller's scope.
+     *
+     * 404, as for an id the caller cannot open, so the answer does not say
+     * whether the object exists (TaskManagement::retryhostsPost() does the
+     * same). One id out of scope refuses the whole request (#2295).
+     *
+     * @param string $node The scoped node.
+     * @param array  $ids  The ids the body names.
+     *
+     * @throws \Exception 400 for a value that is not an id (bounded callers
+     *                    only), 404 when any id is out of scope.
+     *
+     * @return void
+     */
+    public static function _assertReferencesInScope($node, array $ids)
+    {
+        foreach ($ids as $id) {
+            // Empty means "no reference".
+            if (null === $id || '' === $id) {
+                continue;
+            }
+            // A caller whose scope is bounded must send a whole number: the
+            // check casts to int, and a value such as 5.9 or an array would
+            // be checked as one id and stored as another. A caller with no
+            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // admin or a site-less install sees no change.
+            if (!Route::_isWholeId($id)
+                && null !== Authorization::scopedObjectIDs($node)
+            ) {
+                throw new \Exception(
+                    _('A referenced id must be a whole number.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $id = (int)$id;
+            if ($id > 0 && !Authorization::objectInScope($node, $id)) {
+                throw new \Exception(
+                    _('A referenced object does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+        }
+    }
+    /**
+     * Refuses a body whose hosts or groups list names an object outside the
+     * caller's scope (#2295).
+     *
+     * For the add-only paths: create and both joins. Called before anything
+     * is written, so a refusal leaves nothing half done. `groups` is the
+     * host's FOG groups; storage groups come as `storagegroups`.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws \Exception 404 when any id is out of scope.
+     *
+     * @return void
+     */
+    public static function _assertListsInScope($vars)
+    {
+        if (isset($vars->hosts)) {
+            self::_assertReferencesInScope('host', (array)$vars->hosts);
+        }
+        if (isset($vars->groups)) {
+            self::_assertReferencesInScope('group', (array)$vars->groups);
+        }
+    }
+    /**
+     * Refuses an edit that would point a field at an object outside the
+     * caller's scope (#2295).
+     *
+     * Runs before any field is set. A field is checked when its value
+     * changes, or when the node it names changes: flipping a scheduled
+     * task's isGroupTask turns the stored hostID from a group id into a
+     * host id without sending hostID at all. Re-sending a stored value is
+     * not a new reference.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertEditReferences($class, $classname, $classVars, $vars)
+    {
+        // A change to a row of a host out of scope is refused (#2708).
+        self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        $stored = (object)[];
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            $node = self::_referenceNode($classname, $key, $vars, $class);
+            if (null === $node) {
+                continue;
+            }
+            $val = property_exists($vars, $key)
+                ? $vars->$key
+                : $class->get($key);
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+                && $node === self::_referenceNode($classname, $key, $stored, $class)
+            ) {
+                continue;
+            }
+            self::_assertReferencesInScope($node, [$val]);
+        }
+    }
+    /**
+     * Refuses an edit whose hosts or groups list adds an object outside the
+     * caller's scope (#2295).
+     *
+     * Runs before _applyEditAssociations() writes anything: its arms add
+     * snapins, printers and MACs as they go, so a check inside an arm would
+     * refuse a request that has already been partly written. Only ADDED
+     * members are checked. A member already stored stays, seen or not.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertEditListsInScope($class, $classname, $vars)
+    {
+        if ('host' === $classname && isset($vars->groups)) {
+            self::_assertReferencesInScope(
+                'group',
+                array_diff((array)$vars->groups, (array)$class->get('groups'))
+            );
+        }
+        if (in_array($classname, ['group', 'image', 'snapin', 'printer'], true)
+            && isset($vars->hosts)
+        ) {
+            self::_assertReferencesInScope(
+                'host',
+                array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+    }
+    /**
+     * The members of an association the caller may see: for an edit diff,
+     * and for the related ids a narrowed read reports (#2725).
+     *
+     * An edit's hosts or groups list is the whole new membership, and a
+     * member it leaves out is removed. A site-scoped caller cannot list a
+     * member it cannot see, so without this the edit would remove every
+     * hidden member. Only visible members are removed; hidden ones stay
+     * (#2295).
+     *
+     * @param string $node    The scoped node.
+     * @param array  $members The current member ids.
+     *
+     * @return array The member ids the caller may see.
+     */
+    public static function _visibleMembers($node, array $members)
+    {
+        $scope = Authorization::scopedObjectIDs($node);
+        if (null === $scope) {
+            return $members;
+        }
+        return array_values(
+            array_intersect(
+                array_map('intval', $members),
+                array_map('intval', $scope)
+            )
+        );
+    }
+    /**
+     * Copies the request body onto a loaded object, field by field.
+     *
+     * Deliberately NOT shared with create()'s loop, which looks almost
+     * identical and differs in three ways that all matter: create tests
+     * property_exists() so an explicit null reads as absent, passes null to
+     * _refuseServerOwned() because there is no stored value to compare a
+     * create against, and has no object to leave untouched. One flag
+     * parameter doing those three jobs would hide exactly the distinctions
+     * the comments here exist to explain.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    public static function _applyEditFields($class, $classname, $classVars, $vars)
+    {
+        // The bulk edit (_joiningUpdate()) reaches here too, so one call
+        // covers every body-to-fields path of the generic routes.
+        self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
+        // v1: dates need a zone and booleans arrive as JSON booleans. Before
+        // the checks below, which judge what is stored.
+        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
+        // A role's association keys write nothing here: refuse them (#2691).
+        self::_refuseRoleAssociations($classname, $vars);
+        self::_normalizeFirmwareFirst($classname, $vars);
+        // A string that cannot fit its column is a 400, not a 500 (#2694).
+        self::_assertFieldLengths($classname, $classVars, $vars);
+        // Before any field is set (#2295).
+        self::_assertEditReferences($class, $classname, $classVars, $vars);
+        // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
+        // checked too (#2514).
+        self::_assertUserPassword($classname, $vars);
+        // The bulk edit is checked too: a node edit that moves the node
+        // needs a new password, as on the edit page.
+        self::_assertStorageNodePassword($class, $classname, $vars);
+        // Another node's address is refused here too (#2965).
+        self::_assertStorageNodeAddress($class, $classname, $vars);
+        // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
+        // set() would store any value. An empty value becomes the default.
+        if ('snapin' === $classname && isset($vars->rerunLimit)) {
+            $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
+        }
+        $serverOwned = RouteFieldPolicy::serverOwnedFields($classname);
+        // The loop below rewrites the column names in $classVars into keys;
+        // the datetime check needs the columns as declared.
+        $columnVars = $classVars;
+        foreach ($classVars['databaseFields'] as &$key) {
+            $key = $class->key($key);
+            if ($key == 'id') {
+                unset($key);
+                continue;
+            }
+            // A field the body did not mention is left exactly as
+            // loaded. It used to be re-set to its own current value,
+            // which looks like a no-op and is not: set() may
+            // transform, and User::set() hashes any non-override
+            // write to 'password'. So every PUT to a user re-hashed
+            // the stored hash and locked that account out for good.
+            // save() writes only the dirty columns whose value differs from
+            // the loaded row, so a skipped key is simply not written.
+            if (!isset($vars->$key)) {
+                unset($key);
+                continue;
+            }
+            if (in_array($key, $serverOwned, true)) {
+                RouteFieldPolicy::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
+                unset($key);
+                continue;
+            }
+            $class->set($key, $vars->$key);
+            unset($key);
+        }
+    }
+    /**
+     * Applies the association changes an edit's body asks for.
+     *
+     * The associations are not columns, so the databaseFields loop above
+     * cannot reach them: `snapins`, `printers`, `modules`, `hosts`,
+     * `groups`, `macs` and `storagegroups` each mean a join table, and each
+     * class supports a different subset. This is the DIFF form -- what the
+     * body names becomes the whole membership, so anything missing from it
+     * is removed -- which is what makes it different from create()'s
+     * add-only version and from joining()'s, and why the three are not one
+     * function.
+     *
+     * Stays a switch, dispatched on one variable. Fifteen per-class methods
+     * is the shape docs/route-listem-plan.md rejected for the column table
+     * and the reasoning is unchanged here.
+     *
+     * $id rather than $class->get('id') for the plugin arm, which has to
+     * read the STORED state rather than the object it has just mutated.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     * @param int    $id        The id being edited.
+     *
+     * @return void
+     */
+    private static function _applyEditAssociations($class, $classname, $vars, $id)
+    {
+        // Before any arm writes (#2295).
+        self::_assertEditListsInScope($class, $classname, $vars);
+        switch ($classname) {
+            case 'host':
+                // Before any write below: a MAC another host owns refuses
+                // the edit with 409 and leaves the host as it was (#2763).
+                if (isset($vars->macs)) {
+                    $class->assertMacsFree(
+                        array_diff((array)$vars->macs, $class->getMyMacs()),
+                        'macs'
+                    );
+                }
+                if (isset($vars->primac)
+                    && $vars->primac != $class->get('mac')
+                ) {
+                    $class->assertMacsFree((array)$vars->primac, 'primac');
+                }
+                if (isset($vars->macs)) {
+                    $macsToAdd = array_diff(
+                        (array)$vars->macs,
+                        $class->getMyMacs()
+                    );
+                    $macsToRem = array_diff(
+                        $class->getMyMacs(),
+                        (array)$vars->macs
+                    );
+                    $class
+                        ->addMAC($macsToAdd)
+                        ->removeMAC($macsToRem);
+                }
+                if (isset($vars->primac)) {
+                    $oldMac = $class->get('mac');
+                    if ($vars->primac != $oldMac) {
+                        $class
+                            ->removeMAC([$oldMac])
+                            ->addMAC([$oldMac])
+                            ->addPriMAC($vars->primac);
+
+                    }
+                }
+                if (isset($vars->snapins)) {
+                    $snapinsToAdd = array_diff(
+                        (array)$vars->snapins,
+                        $class->get('snapins')
+                    );
+                    $snapinsToRem = array_diff(
+                        $class->get('snapins'),
+                        (array)$vars->snapins
+                    );
+                    $class
+                        ->removeSnapin($snapinsToRem)
+                        ->addSnapin($snapinsToAdd);
+                }
+                if (isset($vars->printers)) {
+                    $printersToAdd = array_diff(
+                        (array)$vars->printers,
+                        $class->get('printers')
+                    );
+                    $printersToRem = array_diff(
+                        $class->get('printers'),
+                        (array)$vars->printers
+                    );
+                    $class
+                        ->removePrinter($printersToRem)
+                        ->addPrinter($printersToAdd);
+                }
+                if (isset($vars->modules)) {
+                    $modulesToAdd = array_diff(
+                        (array)$vars->modules,
+                        $class->get('modules')
+                    );
+                    $modulesToRem = array_diff(
+                        $class->get('modules'),
+                        (array)$vars->modules
+                    );
+                    $class
+                        ->removeModule($modulesToRem)
+                        ->addModule($modulesToAdd);
+                }
+                if (isset($vars->groups)) {
+                    $groupsToAdd = array_diff(
+                        (array)$vars->groups,
+                        $class->get('groups')
+                    );
+                    // A hidden member is never removed (#2295).
+                    $groupsToRem = array_diff(
+                        self::_visibleMembers('group', (array)$class->get('groups')),
+                        (array)$vars->groups
+                    );
+                    $class
+                        ->removeGroup($groupsToRem)
+                        ->addGroup($groupsToAdd);
+                }
+                break;
+            case 'group':
+                // The hosts first, in memory (save() writes them later), so
+                // the grant check below sees the members the group will
+                // hold after this request (#2384). The grants and removals
+                // write at once, so nothing may refuse after them.
+                if (isset($vars->hosts)) {
+                    $hostsToAdd = array_diff(
+                        (array)$vars->hosts,
+                        $class->get('hosts')
+                    );
+                    // A hidden member is never removed (#2295).
+                    $hostsToRem = array_diff(
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
+                        (array)$vars->hosts
+                    );
+                    $class
+                        ->removeHost($hostsToRem)
+                        ->addHost($hostsToAdd);
+                }
+                self::_assertGroupGrantInScope($class, $vars);
+                if (isset($vars->snapins)) {
+                    $snapins = Route::getIds('snapin', false);
+                    $snapinsToRem = array_diff(
+                        $snapins,
+                        (array)$vars->snapins
+                    );
+                    $class
+                        ->removeSnapin($snapinsToRem)
+                        ->addSnapin($vars->snapins);
+                }
+                if (isset($vars->printers)) {
+                    $printers = Route::getIds('printer', false);
+                    $printersToRem = array_diff(
+                        $printers,
+                        (array)$vars->printers
+                    );
+                    $class
+                        ->removePrinter($printersToRem)
+                        ->addPrinter($vars->printers);
+                }
+                if (isset($vars->modules)) {
+                    $modules = Route::getIds('module', false);
+                    $modulesToRem = array_diff(
+                        $modules,
+                        (array)$vars->modules
+                    );
+                    $class
+                        ->removeModule($modulesToRem)
+                        ->addModule($vars->modules);
+                }
+                if (isset($vars->imageID)) {
+                    $class
+                        ->addImage($vars->imageID);
+                }
+                break;
+            case 'image':
+            case 'snapin':
+                if (isset($vars->hosts)) {
+                    $hostsToAdd = array_diff(
+                        (array)$vars->hosts,
+                        $class->get('hosts')
+                    );
+                    // A hidden member is never removed (#2295).
+                    $hostsToRem = array_diff(
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
+                        (array)$vars->hosts
+                    );
+                    $class
+                        ->removeHost($hostsToRem)
+                        ->addHost($hostsToAdd);
+                }
+                if (isset($vars->storagegroups)) {
+                    $storageGroupsToAdd = array_diff(
+                        (array)$vars->storagegroups,
+                        $class->get('storagegroups')
+                    );
+                    $storageGroupsToRem = array_diff(
+                        $class->get('storagegroups'),
+                        (array)$vars->storagegroups
+                    );
+                    $class
+                        ->removeGroup($storageGroupsToRem)
+                        ->addGroup($storageGroupsToAdd);
+                }
+                break;
+            case 'printer':
+                if (isset($vars->hosts)) {
+                    $hostsToAdd = array_diff(
+                        (array)$vars->hosts,
+                        $class->get('hosts')
+                    );
+                    // A hidden member is never removed (#2295).
+                    $hostsToRem = array_diff(
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
+                        (array)$vars->hosts
+                    );
+                    $class
+                        ->removeHost($hostsToRem)
+                        ->addHost($hostsToAdd);
+                }
+                break;
+            case 'plugin':
+                // installed and schema are server-owned, but state is
+                // deliberately not: activating is a plain column write
+                // and doing it over the API is legitimate. What is NOT
+                // legitimate is using it to switch on a plugin the
+                // server refuses to run -- an installed plugin left
+                // deactivated because a FOG upgrade moved past its
+                // fog_max is exactly the case activationBlockers()
+                // exists for, and without this it is one PUT away from
+                // loading on every boot (installed=1 AND state=1 is
+                // what getActivePlugins() selects on).
+                //
+                // Gated on the TRANSITION to active, read from the
+                // stored row rather than the mutated object, for the
+                // same reason _refuseServerOwned() compares values: a
+                // client that reads a plugin and PUTs it back
+                // unchanged is asking for nothing, and an ordinary
+                // description edit on an already-active plugin must
+                // not start failing the day it becomes blocked.
+                if (isset($vars->state)
+                    && (int)$vars->state === 1
+                    && !(int)(new Plugin($id))->get('state')
+                ) {
+                    $blockers = Plugin::activationBlockers([(int)$id]);
+                    if (count($blockers)) {
+                        RouteResponse::setErrorMessage(
+                            Route::_blockerReasons($blockers),
+                            HTTPResponseCodes::HTTP_BAD_REQUEST
+                        );
+                    }
+                }
+                break;
+        }
+    }
+    /**
+     * Turns a task body's firmwareFirst into int 0 or 1, or refuses it (#2457).
+     *
+     * Only 0, 1, '0', '1', true and false are accepted, strictly. A spelling
+     * such as "01", " 1", "+1" or "1.0" would pass a string comparison as
+     * not 1 and still be stored by MySQL as 1, past the tasktype.30 gate.
+     * Runs before the fields are applied, so the gate reads the normalized
+     * value. Other classes and bodies without the field pass through.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 for any other value
+     *
+     * @return void
+     */
+    public static function _normalizeFirmwareFirst($classname, $vars)
+    {
+        if ('task' !== $classname || !property_exists($vars, 'firmwareFirst')) {
+            return;
+        }
+        // A null is skipped by the field loops, as for every field.
+        if (null === $vars->firmwareFirst) {
+            return;
+        }
+        $flag = '' === $vars->firmwareFirst
+            ? null
+            : Task::normalizeFirmwareFirst($vars->firmwareFirst);
+        if (null === $flag) {
+            $message = _('firmwareFirst must be 0 or 1');
+            RouteResponse::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
+            );
+        }
+        $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     *
+     * The generic create and edit paths have no 'role' case in the
+     * association switch, so these keys answered 200 and wrote nothing
+     * (#2691). Making them write would add a second way to grant permissions,
+     * so the generic route refuses them and names the route that does the
+     * work. Runs before any write, for create and edit alike.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 when one of the keys is present
+     *
+     * @return void
+     */
+    private static function _refuseRoleAssociations($classname, $vars)
+    {
+        if ('role' !== $classname) {
+            return;
+        }
+        $routes = [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ];
+        foreach ($routes as $key => $route) {
+            if (!property_exists($vars, $key)) {
+                continue;
+            }
+            $message = sprintf(
+                _('%1$s cannot be set on a role here. Use the %2$s route.'),
+                $key,
+                $route
+            );
+            RouteResponse::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem($key, 'validation.invalid', $message)
+            );
+        }
+    }
+    /**
+     * Refuse a body string that is longer than its column (#2694).
+     *
+     * The OpenAPI document publishes maxLength for every char(N) and
+     * varchar(N) column, but the server never held a client to it: strict
+     * SQL mode refused the write (1406 Data too long) and the route
+     * answered 500 for what is a bad value. Runs before the fields are
+     * applied, for create and edit alike.
+     *
+     * Only a body key spelled as a property name is checked, because that is
+     * the only spelling the generic routes write. A null and a non-scalar
+     * value are left to the field loops. The length is counted in characters,
+     * as the column counts it, not in bytes.
+     *
+     * An image's `format` also has a fixed range, 0 to 6 (the options of the
+     * image pages); a one character column would store "9" or "x" without
+     * error, so the length check alone does not cover it.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 for a value that does not fit
+     *
+     * @return void
+     */
+    private static function _assertFieldLengths($classname, $classVars, $vars)
+    {
+        $fields = (array)($classVars['databaseFields'] ?? []);
+        $table = (string)($classVars['databaseTable'] ?? '');
+        foreach ($fields as $property => $column) {
+            if (!property_exists($vars, $property)) {
+                continue;
+            }
+            $value = $vars->$property;
+            if (null === $value || !is_scalar($value)) {
+                continue;
+            }
+            // save() trims every string before it writes, so measure and
+            // match what it would store, not the raw body value.
+            $stored = is_string($value) ? trim($value) : $value;
+            if ('image' === $classname && 'format' === $property) {
+                // '' stays allowed: an image with no format reads back as
+                // '', and a client that PUTs back what it read must not fail.
+                // A whole float such as 3.0 stored '3' before, so it still
+                // does.
+                // Range first: (int) of INF or of a float past 2^63 is 0.
+                if (is_float($value)
+                    && floor($value) === $value
+                    && $value >= Image::FORMAT_MIN
+                    && $value <= Image::FORMAT_MAX
+                ) {
+                    $stored = (int)$value;
+                }
+                $ok = is_int($stored)
+                    ? $stored >= Image::FORMAT_MIN && $stored <= Image::FORMAT_MAX
+                    : is_string($stored)
+                        && ('' === $stored
+                            || (ctype_digit($stored)
+                                && (int)$stored >= Image::FORMAT_MIN
+                                && (int)$stored <= Image::FORMAT_MAX));
+                if (!$ok) {
+                    $message = _('format must be a number from 0 to 6');
+                    RouteResponse::setErrorMessage(
+                        $message,
+                        HTTPResponseCodes::HTTP_BAD_REQUEST,
+                        self::_fieldProblem($property, 'validation.invalid', $message)
+                    );
+                }
+            }
+            // The other types the database refuses (#2698), judged on the
+            // value the model's set() leaves, not the raw body value. A key
+            // the model's save() drops or rewrites is not stored as sent,
+            // so it is not judged here.
+            $problem = in_array(
+                $property,
+                Route::SAVE_REWRITES[$classname] ?? [],
+                true
+            ) ? '' : self::_columnValueProblem(
+                $property,
+                $table,
+                (string)$column,
+                self::_valueAfterSet($classname, $property, $value, $stored),
+                $classVars
+            );
+            if ('' !== $problem) {
+                RouteResponse::setErrorMessage(
+                    $problem,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem($property, 'validation.invalid', $problem)
+                );
+            }
+            if (preg_match(
+                '/^(?:var)?char\((\d+)\)/i',
+                self::columnType($table, (string)$column),
+                $m
+            )) {
+                $max = (int)$m[1];
+            } else {
+                // A sealed column grew to TEXT (#3156), but the API keeps
+                // the limit of the plain value the column held before.
+                $max = StoredSecret::plainLimit($table, (string)$column);
+                if ($max < 1) {
+                    continue;
+                }
+            }
+            if (mb_strlen((string)$stored, 'UTF-8') <= $max) {
+                continue;
+            }
+            $message = sprintf(
+                _('%1$s is longer than %2$d characters'),
+                $property,
+                $max
+            );
+            RouteResponse::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem($property, 'validation.invalid', $message)
+            );
+        }
+    }
+    /**
+     * The value the model will store for a body key, or $stored.
+     *
+     * Some models change a value in set(): User hashes a password and Task
+     * turns a 10-digit epoch into a date. The column checks must judge that
+     * result, not the raw body value. A scratch object with no id takes the
+     * set(); a set() that throws leaves the trimmed raw value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param string $property  The body key.
+     * @param mixed  $value     The scalar body value.
+     * @param mixed  $stored    The trimmed body value.
+     *
+     * @return mixed
+     */
+    private static function _valueAfterSet($classname, $property, $value, $stored)
+    {
+        try {
+            $scratch = self::getClass($classname);
+            $scratch->set($property, $value);
+            $after = $scratch->get($property);
+        } catch (\Throwable $e) {
+            // Deliberate: the real set() later in this request throws the
+            // same error and answers it. This check only judges what set()
+            // would leave, so it falls back to the raw value.
+            return $stored;
+        }
+        if (!is_scalar($after) || false === $after) {
+            return $stored;
+        }
+
+        return is_string($after) ? trim($after) : $after;
+    }
+    /**
+     * Why the database would refuse this value for its column, or '' (#2698).
+     *
+     * The same manifest question as the length check, for the other types:
+     * an integer out of range or not a number, an enum outside its list, a
+     * date that is not one, a text over its byte limit, and a 4-byte
+     * character in a utf8mb3 column. Strict SQL mode refuses each of these
+     * and the route answered 500 for a bad value. A value the ORM already
+     * turns into a valid one is left alone: '' (save() writes NULL, 0 or the
+     * first enum member for it), and a non-number in a key that ends in "id"
+     * (save() writes NULL or 0 for it).
+     *
+     * @param string $property  The body key.
+     * @param string $table     The database table.
+     * @param string $column    The database column.
+     * @param mixed  $stored    The value the model will store (trimmed).
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string the problem, naming the field, or ''
+     */
+    private static function _columnValueProblem(
+        $property,
+        $table,
+        $column,
+        $stored,
+        $classVars
+    ) {
+        $type = self::columnType($table, $column);
+        // The type name is parsed once: the helpers take its parts.
+        if (!preg_match('/^\w+/', $type, $m)) {
+            return '';
+        }
+        $kind = strtolower($m[0]);
+        $intSizes = ['tinyint' => 'tiny', 'smallint' => 'small', 'mediumint' => 'medium', 'int' => '', 'bigint' => 'big'];
+        if (isset($intSizes[$kind])) {
+            return self::_intProblem(
+                $property,
+                $intSizes[$kind],
+                (bool)preg_match('/\bunsigned\b/i', $type),
+                $stored,
+                (array)($classVars['databaseFieldsNotInt'] ?? [])
+            );
+        }
+        if (in_array($kind, ['date', 'datetime', 'timestamp'], true)) {
+            // createdTime falls back to now() in save() when it is not a date.
+            return 'createdTime' === $property
+                ? ''
+                : self::_dateProblem($property, $kind, $stored);
+        }
+        if (!in_array($kind, ['enum', 'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'], true)) {
+            return '';
+        }
+        if ('enum' === $kind) {
+            $problem = self::_enumProblem($property, $type, $stored);
+        } else {
+            $problem = self::_textBytesProblem($property, $kind, $stored);
+        }
+        if ('' !== $problem) {
+            return $problem;
+        }
+        // A 4-byte character needs utf8mb4. Counted by lead byte, as the
+        // column refuses it, so a body string with one fails here and not as
+        // an incorrect string value (error 1366).
+        if (is_string($stored)
+            && preg_match('/[\xF0-\xF4]/', $stored)
+            && in_array(self::columnCharset($table, $column), ['utf8', 'utf8mb3'], true)
+        ) {
+            return sprintf(
+                _('%s contains a character this field cannot store'),
+                $property
+            );
+        }
+
+        return '';
+    }
+    /**
+     * An integer column's problem with a value, or ''.
+     *
+     * @param string $property The body key.
+     * @param string $size     tiny, small, medium, big or ''.
+     * @param bool   $unsigned Whether the column is unsigned.
+     * @param mixed  $stored   The value as save() would store it.
+     * @param array  $notInt   The model's keys that end in "id" and are strings.
+     *
+     * @return string
+     */
+    private static function _intProblem($property, $size, $unsigned, $stored, $notInt)
+    {
+        if (is_bool($stored) || '' === $stored) {
+            return '';
+        }
+        $lower = strtolower($property);
+        if ('id' === $lower) {
+            // save() keeps a positive integer and leaves the column out
+            // for anything else.
+            return '';
+        }
+        if ('id' === substr($lower, -2) && !in_array($property, $notInt, true)) {
+            // save() turns anything but an integer of 1 or more into NULL or
+            // 0, so only an integer can be out of range. Mirrors the "id"
+            // key rule in FOGController::save(); change both together.
+            $whole = filter_var($stored, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $whole) {
+                return '';
+            }
+            $stored = (string)$whole;
+        }
+        // [max, |min|, unsigned max] of each size, as digits: bigint is past
+        // PHP's int.
+        $limits = [
+            'tiny' => ['127', '128', '255'],
+            'small' => ['32767', '32768', '65535'],
+            'medium' => ['8388607', '8388608', '16777215'],
+            '' => ['2147483647', '2147483648', '4294967295'],
+            'big' => ['9223372036854775807', '9223372036854775808', '18446744073709551615'],
+        ][$size];
+        $max = $unsigned ? $limits[2] : $limits[0];
+        // Built only for a refusal: most values fit.
+        $message = function () use ($property, $unsigned, $limits, $max) {
+            return sprintf(
+                _('%1$s must be a whole number from %2$s to %3$s'),
+                $property,
+                $unsigned ? '0' : '-' . $limits[1],
+                $max
+            );
+        };
+        if (is_float($stored) || (is_string($stored) && !preg_match('/^[+-]?\d+$/', $stored))) {
+            // The server rounds a numeric string such as '3.5' or '1e3'
+            // and refuses a non-number.
+            if (!is_numeric($stored) || !is_finite((float)$stored)) {
+                return $message();
+            }
+            $rounded = round((float)$stored);
+            $low = $unsigned ? 0.0 : -(float)$limits[1];
+
+            return $rounded > (float)$max || $rounded < $low ? $message() : '';
+        }
+        $digits = (string)$stored;
+        $negative = '-' === $digits[0];
+        $digits = ltrim($digits, '+-');
+        $digits = ltrim($digits, '0');
+        if ('' === $digits) {
+            $digits = '0';
+            $negative = false;
+        }
+        $bound = $negative ? $limits[1] : $max;
+        $fits = strlen($digits) !== strlen($bound)
+            ? strlen($digits) < strlen($bound)
+            : strcmp($digits, $bound) <= 0;
+        if ($negative && $unsigned) {
+            $fits = false;
+        }
+
+        return $fits ? '' : $message();
+    }
+    /**
+     * A date column's problem with a value, or ''.
+     *
+     * Refuses only what strict SQL mode is known to refuse: a value with no
+     * digit, and the canonical Y-m-d[ H:i:s] spelling naming a day or time
+     * that does not exist (or a timestamp before 1970). Every other spelling
+     * goes to the database, which reads many more forms than a pattern here
+     * can list (any punctuation, compact digits, two-digit years). A
+     * spelling the database refuses still answers 500, as before. A zero
+     * date passes: the server stores it. '' passes: save() writes NULL.
+     *
+     * @param string $property The body key.
+     * @param string $kind     date, datetime or timestamp.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _dateProblem($property, $kind, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text) {
+            return '';
+        }
+        $ok = true;
+        if (!preg_match('/\d/', $text)) {
+            $ok = false;
+        } elseif (preg_match(
+            '/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?)?$/',
+            $text,
+            $m
+        )) {
+            $year = (int)$m[1];
+            $month = (int)$m[2];
+            $day = (int)$m[3];
+            $zero = 0 === $year && 0 === $month && 0 === $day;
+            $ok = ($zero || ($month <= 12 && $day <= 31
+                    && (0 === $month || 0 === $day || checkdate($month, $day, $year))))
+                && (int)($m[4] ?? 0) <= 23
+                && (int)($m[5] ?? 0) <= 59
+                && (int)($m[6] ?? 0) <= 59
+                && ('timestamp' !== $kind || $zero || $year >= 1970);
+        }
+        if ($ok) {
+            return '';
+        }
+
+        return sprintf(_('%1$s is not a valid %2$s'), $property, $kind);
+    }
+    /**
+     * An enum column's problem with a value, or ''.
+     *
+     * The server matches a member without regard to case or trailing
+     * spaces, and takes a number from 1 to the member count as its position.
+     * '' passes: save() writes the first member for it.
+     *
+     * @param string $property The body key.
+     * @param string $type     The column type from the manifest.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _enumProblem($property, $type, $stored)
+    {
+        $text = trim((string)$stored);
+        if ('' === $text
+            || !preg_match("/^enum\\s*\\(\\s*((?:'(?:[^']|'')*'\\s*,?\\s*)+)\\)/i", $type, $list)
+            || !preg_match_all("/'((?:[^']|'')*)'/", $list[1], $members)
+        ) {
+            return '';
+        }
+        $names = [];
+        foreach ($members[1] as $member) {
+            $names[] = mb_strtolower(rtrim(str_replace("''", "'", $member)), 'UTF-8');
+        }
+        if (in_array(mb_strtolower($text, 'UTF-8'), $names, true)
+            || (ctype_digit($text) && (int)$text >= 1 && (int)$text <= count($names))
+        ) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s must be one of: %2$s'),
+            $property,
+            implode(', ', $names)
+        );
+    }
+    /**
+     * A text column's problem with a value's length in bytes, or ''.
+     *
+     * Only text, mediumtext and longtext have a byte limit; char and varchar
+     * are counted in characters by the check above.
+     *
+     * @param string $property The body key.
+     * @param string $kind     The lowercased column type name.
+     * @param mixed  $stored   The value as save() would store it.
+     *
+     * @return string
+     */
+    private static function _textBytesProblem($property, $kind, $stored)
+    {
+        $limits = ['text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295];
+        if (!isset($limits[$kind]) || strlen((string)$stored) <= $limits[$kind]) {
+            return '';
+        }
+
+        return sprintf(
+            _('%1$s is longer than %2$d bytes'),
+            $property,
+            $limits[$kind]
+        );
+    }
+    /**
+     * Refuse a task or scheduled task row of a type the user may not start.
+     *
+     * The generic create and update routes write these rows directly, so
+     * without this a role could schedule a Deploy and then edit its type
+     * into a wipe. Other classes pass through.
+     *
+     * A task row that sets firmwareFirst to '1' (#2457) also needs the
+     * Firmware Update permission, tasktype.30, and must be a Deploy: the
+     * flag on any other type is refused with 400, as a bad field value is.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @throws \Exception code 403 when the type is not permitted
+     *
+     * @return void
+     */
+    public static function _assertTaskTypeOf($class, $classname)
+    {
+        $fields = ['task' => 'typeID', 'scheduledtask' => 'taskTypeID'];
+        if (!isset($fields[$classname])) {
+            return;
+        }
+        Authorization::assertTaskType(
+            $class->get($fields[$classname]),
+            $classname,
+            (int)$class->get('id')
+        );
+        if ('task' === $classname
+            && 1 === (int)$class->get('firmwareFirst')
+        ) {
+            self::_assertFirmwareFirstFor(
+                $class->get('typeID'),
+                $classname,
+                (int)$class->get('id')
+            );
+        }
+    }
+    /**
+     * The stored firmware policy of a hardware model, read before the body is
+     * applied, for _assertFirmwarePolicyOf().
+     *
+     * @param object $class     the entity, before the body is applied
+     * @param string $classname the lowercased class name
+     *
+     * @return string the stored policy; '' for another class
+     */
+    public static function _firmwarePolicyBefore($class, $classname)
+    {
+        return 'hardwaremodel' === $classname
+            ? (string)$class->get('firmwarePolicy')
+            : '';
+    }
+    /**
+     * Refuse a change of a hardware model's firmware policy without
+     * firmware.approve (#2651, ADR 0057).
+     *
+     * hardwaremodel.edit alone may rename a model or change its description,
+     * but a policy decides which firmware a host flashes, so changing it also
+     * needs firmware.approve. The check fires only when the value differs from
+     * the stored one, so a PUT that repeats the value passes. A create is
+     * compared with '' (use the global setting), so a create with '' needs
+     * nothing extra. The refusal is a 403 with a DENIED audit row, written by
+     * Authorization::assertPermission(). Other classes pass through.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param string $before    the value _firmwarePolicyBefore() read; '' on
+     *                          a create
+     *
+     * @throws \Exception code 403 when the value changed and the user lacks
+     *                    firmware.approve
+     *
+     * @return void
+     */
+    public static function _assertFirmwarePolicyOf($class, $classname, $before)
+    {
+        if ('hardwaremodel' !== $classname
+            || (string)$class->get('firmwarePolicy') === (string)$before
+        ) {
+            return;
+        }
+        Authorization::assertPermission(
+            'firmware.approve',
+            _('You do not have permission to change a firmware policy.')
+        );
+    }
+    /**
+     * Refuse firmwareFirst on a type other than Deploy, or without tasktype.30.
+     *
+     * The one gate for every route that accepts the flag (#2457): the
+     * generic task routes and the host and group task routes.
+     *
+     * @param mixed  $typeID    the task type id
+     * @param string $classname the lowercased class name, for the audit row
+     * @param int    $id        the entity id, for the audit row
+     *
+     * @throws \Exception 400 for a type other than Deploy, 403 without
+     *                    the Firmware Update permission
+     *
+     * @return void
+     */
+    public static function _assertFirmwareFirstFor($typeID, $classname, $id)
+    {
+        if (TaskType::DEPLOY !== (int)$typeID) {
+            $message = _('firmwareFirst applies only to a Deploy task');
+            RouteResponse::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
+            );
+        }
+        Authorization::assertTaskType(
+            TaskType::FIRMWARE_UPDATE,
+            $classname,
+            $id
+        );
+    }
+    /**
+     * Refuse an active scheduled group multicast whose hosts use two or more
+     * storage groups (#2313).
+     *
+     * A schedule has nobody to confirm a split, so the scheduler would skip it
+     * at every run. The body field splitByStorageGroup does not apply here.
+     * Answers through setErrorMessage(), which throws, so this either returns
+     * having found nothing wrong or does not return at all. Other classes, a
+     * host schedule, and an inactive row pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @return void
+     */
+    public static function _assertScheduledMulticastOneGroup($class, $classname)
+    {
+        if ('scheduledtask' !== $classname
+            || !$class->isGroupBased()
+            || !$class->isActive()
+            || !$class->isMulticast()
+        ) {
+            return;
+        }
+        try {
+            $class->getGroup()->assertScheduledMulticastUsesOneGroup(
+                Route::getItem('tasktype', $class->get('taskTypeID')),
+                (int)$class->get('imageID')
+            );
+        } catch (MulticastSplitRequired $e) {
+            RouteResponse::setErrorMessage(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Refuse a scheduled group task for a group with a member outside the
+     * user's sites (#2384).
+     *
+     * The task runs later on every member, with no user. A host schedule and
+     * other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertScheduledGroupInScope($class, $classname)
+    {
+        if ('scheduledtask' !== $classname || !$class->isGroupBased()) {
+            return;
+        }
+        $class->getGroup()->assertScheduleInScope();
+    }
+    /**
+     * Every field of a scheduled task, as text, to tell what an edit changed.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the reflected class variables
+     *
+     * @return array field => value, or [] for another class
+     */
+    public static function _scheduledKey($class, $classname, array $classVars)
+    {
+        if ('scheduledtask' !== $classname) {
+            return [];
+        }
+        $key = [];
+        foreach (array_keys($classVars['databaseFields']) as $field) {
+            $key[$field] = (string)$class->get($field);
+        }
+        return $key;
+    }
+    /**
+     * Refuse a scheduled task edit that changes what a mixed group's task
+     * does (#2384).
+     *
+     * The task runs later on every member, with no user. On a group task
+     * for a group with a member outside the user's sites (the stored group
+     * or the one the edit names), an edit passes only when every changed
+     * field is the name or the description. Any other change is refused with
+     * 403 and the #2384 message, and writes nothing: isActive in either
+     * direction, the schedule fields, the type, the image, the task
+     * parameters, hostID and isGroupTask. A group that is empty, deleted or
+     * unloadable counts as mixed for a bounded caller. A field sent with its
+     * stored value is not a change. A task that touches no group, and a
+     * caller with no bound, pass.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the reflected class variables
+     * @param array  $before    _scheduledKey() before the body was applied
+     *
+     * @throws \Exception code 403 when a mixed group's task changes a field
+     *                    other than name or description
+     *
+     * @return void
+     */
+    public static function _assertScheduledEditInScope(
+        $class,
+        $classname,
+        array $classVars,
+        array $before
+    ) {
+        $now = self::_scheduledKey($class, $classname, $classVars);
+        if ([] === $now) {
+            return;
+        }
+        $changed = false;
+        foreach ($now as $field => $value) {
+            if (($before[$field] ?? null) !== $value
+                && !in_array($field, ['name', 'description'], true)
+            ) {
+                $changed = true;
+                break;
+            }
+        }
+        if (!$changed) {
+            return;
+        }
+        // A caller with no bound is not judged.
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        // The stored group counts as well as the one the edit names: moving
+        // a mixed group's task to another group is a change to it.
+        $groups = [];
+        if ($class->isGroupBased()) {
+            $groups[] = (int)$class->get('hostID');
+        }
+        if ((int)($before['isGroupTask'] ?? 0)) {
+            $groups[] = (int)($before['hostID'] ?? 0);
+        }
+        foreach ($groups as $groupID) {
+            $group = new Group($groupID);
+            // A group that is empty, deleted or unloadable cannot be shown
+            // to be in scope, so it counts as mixed (as _rowHosts() does).
+            if ($group->isValid() && [] !== $group->memberHostIDs()
+                && !$group->hasMembersOutsideScope()
+            ) {
+                continue;
+            }
+            throw new \Exception(
+                $group->scheduleRefusalMessage(),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+    }
+    /**
+     * Whether a class is a group-keyed grant row (GRANT_CLASS_FIELDS).
+     *
+     * @param string $classname the lowercased class name
+     *
+     * @return bool
+     */
+    public static function _isGroupGrantClass($classname)
+    {
+        return 'group' === (Route::GRANT_CLASS_FIELDS[$classname][0] ?? null);
+    }
+    /**
+     * The group and item a group-keyed grant row names.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [groupID, item id], or [] for another class
+     */
+    public static function _groupGrantKey($class, $classname)
+    {
+        if (!self::_isGroupGrantClass($classname)) {
+            return [];
+        }
+        $spec = Route::GRANT_CLASS_FIELDS[$classname];
+        return [
+            (int)$class->get($spec[1]),
+            (int)$class->get($spec[2])
+        ];
+    }
+    /**
+     * Refuse a group grant on a group with a member outside the user's
+     * sites (#2384).
+     *
+     * Only a row that names a group or item it did not name before is a
+     * new grant. An edit that keeps both (sequence, state) only orders or
+     * flags a grant that exists, and passes. A changed key is also refused
+     * when the STORED group has a member outside the sites (#2708), and
+     * answers 404 first when the stored group is outside the user's group
+     * scope, so a hidden group is never confirmed (#2727). Other classes
+     * pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _groupGrantKey() before the edit, or []
+     *
+     * @throws \Exception code 404 when the stored group is outside the
+     *                    user's group scope, or 403 when a member is
+     *                    outside the user's sites
+     *
+     * @return void
+     */
+    public static function _assertGroupGrantRowInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        $key = self::_groupGrantKey($class, $classname);
+        if ([] === $key) {
+            return;
+        }
+        // An edit that keeps the key (sequence, state) still writes a grant
+        // of its stored group, so a group outside the caller's group scope is
+        // a 404 here too (#2727). A mixed group in scope passes, as before.
+        if ($key === $before) {
+            if ($before[0] > 0) {
+                (new Group($before[0]))->assertVisibleInScope();
+            }
+            return;
+        }
+        // A changed key also takes the row off its STORED group: moving a
+        // grant off a group with an outside member, or swapping its item,
+        // is refused with the same 403 (#2708).
+        // A group outside the caller's group scope is a 404 first, so a
+        // hidden group is not confirmed by the 403 (#2727).
+        if ([] !== $before && $before[0] > 0) {
+            $stored = new Group($before[0]);
+            $stored->assertVisibleInScope();
+            $stored->assertGrantInScope();
+        }
+        (new Group($key[0]))->assertNewGrantInScope(
+            $classname,
+            Route::GRANT_CLASS_FIELDS[$classname][2],
+            [$key[1]]
+        );
+    }
+    /**
+     * The bundle, type and item a bundleitem row names (#2707).
+     *
+     * The key is never the row id: an edit that re-points any of the three
+     * is a new item, so it cannot pass as a re-save.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [bundleID, type, itemID], or [] for another class
+     */
+    public static function _bundleItemKey($class, $classname)
+    {
+        if ('bundleitem' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('bundleID'),
+            (string)$class->get('type'),
+            (int)$class->get('itemID')
+        ];
+    }
+    /**
+     * Refuse a new bundle item when a grantor of the bundle reaches a host
+     * outside the user's sites (#2707).
+     *
+     * Only a row whose key differs from the key before the edit is a new
+     * item. A state or sequence change on a held item passes. After a
+     * re-point of bundleID the check runs on the NEW bundle (key[0] after).
+     * Other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _bundleItemKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a grantor is outside the user's sites
+     *
+     * @return void
+     */
+    public static function _assertBundleItemGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        if ('bundleitem' === $classname) {
+            // The raw ids, before the key casts them: see
+            // Bundle::assertWholeIds().
+            Bundle::assertWholeIds(
+                [$class->get('bundleID'), $class->get('itemID')]
+            );
+        }
+        $key = self::_bundleItemKey($class, $classname);
+        // An edit of a held row (a state, a sequence, a re-point) changes
+        // what every grantor's hosts get: refuse it for the bundle the row
+        // was in, even when its key did not change.
+        if ([] !== $before) {
+            (new Bundle($before[0]))->assertItemsChangeable();
+        }
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        (new Bundle($key[0]))->assertNewItemInScope($key[1], $key[2]);
+    }
+    /**
+     * The group and bundle a groupbundleassociation row names (#2707).
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [groupID, bundleID], or [] for another class
+     */
+    public static function _groupBundleKey($class, $classname)
+    {
+        if ('groupbundleassociation' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('groupID'),
+            (int)$class->get('bundleID')
+        ];
+    }
+    /**
+     * Refuse a bundle grant on a group with a member outside the user's
+     * sites (#2707), as _assertGroupGrantRowInScope() does for the other
+     * group grant classes.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _groupBundleKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    public static function _assertGroupBundleGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        // Any write to a model grant, a create, an edit or a mass edit, is
+        // refused to a bounded caller and to one without both edit rights
+        // (#3178). The ids are whole numbers or the request is a 400.
+        if ('hardwaremodelbundleassociation' === $classname) {
+            HardwareModelBundleAssociation::assertChangeable();
+            HardwareModelBundleAssociation::assertWholeIds(
+                [
+                    $class->get('modelID'),
+                    $class->get('bundleID'),
+                    $class->get('osID')
+                ]
+            );
+            return;
+        }
+        if ('groupbundleassociation' === $classname) {
+            // The raw id, before the key casts it: see
+            // Bundle::assertWholeIds().
+            Bundle::assertWholeIds([$class->get('bundleID')]);
+        }
+        $key = self::_groupBundleKey($class, $classname);
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        // A re-point leaves the STORED group: judge it as an unlink, so the
+        // lock cannot be shed by moving a grant off an outside group.
+        if ([] !== $before) {
+            (new Group($before[0]))->assertUnlinkInScope();
+        }
+        (new Group($key[0]))->assertNewGrantInScope(
+            'groupbundleassociation',
+            'bundleID',
+            [$key[1]]
+        );
+    }
+    /**
+     * Refuses a grant row whose owner or item id is not a whole number (#2708).
+     *
+     * The key compare of _assertGroupGrantRowInScope() casts to int, so
+     * "5.6" would be checked as item 5. The model's required-id check
+     * already refuses "5.6" at save (500, no row), so this is not an open
+     * path. This 400 is a clean refusal earlier, with the same rule and
+     * message as _assertReferencesInScope(). A caller with no bound keeps
+     * the old behavior. Runs on the body, before any key compare.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 when an id is not a whole number
+     *
+     * @return void
+     */
+    public static function _assertGrantIdsWhole($classname, $vars)
+    {
+        if (!isset(Route::GRANT_CLASS_FIELDS[$classname])) {
+            return;
+        }
+        $spec = Route::GRANT_CLASS_FIELDS[$classname];
+        if (null === Authorization::scopedObjectIDs($spec[0])) {
+            return;
+        }
+        foreach ([$spec[1], $spec[2]] as $field) {
+            if (null === $field || !property_exists($vars, $field)) {
+                continue;
+            }
+            $id = $vars->$field;
+            if (null === $id || '' === $id || Route::_isWholeId($id)) {
+                continue;
+            }
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * The whole, positive ids in a list, each once (#2708).
+     *
+     * @param array $ids the raw values
+     *
+     * @return array the ids as ints
+     */
+    public static function _positiveIds(array $ids)
+    {
+        return array_values(
+            array_unique(
+                array_filter(array_map('intval', $ids))
+            )
+        );
+    }
+    /**
+     * The hosts the jobs or tasks of a hop class name (#2708).
+     *
+     * The edit and delete rules share this. The read loads each owner row by
+     * its own id, with no site-scope fragment: a scoped read would drop
+     * another site's job or task, and then nothing would refuse.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param array  $ownerIDs  the stored or sent job or task ids
+     *
+     * @return array the host ids, 0 left out
+     */
+    public static function _hopHostIDs($classname, array $ownerIDs)
+    {
+        $owner = Route::HOST_HOP_FIELDS[$classname][1];
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
+            $hosts[] = (int)Route::_newEntity($owner, $id)->get('hostID');
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a change to a row whose stored host is outside the caller's
+     * scope (#2708).
+     *
+     * _assertEditReferences() skips a field the edit leaves unchanged, so a
+     * new softwareID on a row whose hostID stays put was never checked. The
+     * stored host decides: a row of a host the caller cannot open is not
+     * the caller's to change. Every class counts, by what _referenceNode()
+     * says the stored field names, and the two classes whose host is one hop
+     * away (HOST_HOP_FIELDS) count through the job or task they store. A
+     * multicast session counts through every task host in it (_rowHosts()).
+     * A group scheduled task is not judged here: _assertScheduledEditInScope()
+     * decides what a PUT may change on it (name and description only, when
+     * the group has a member out of scope). Same status and
+     * message as a reference to such a host. Re-sending a stored value is
+     * not a change.
+     *
+     * @param object $class     the loaded row
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 404 when the stored host is out of scope
+     *
+     * @return void
+     */
+    private static function _assertStoredHostInScope(
+        $class,
+        $classname,
+        $classVars,
+        $vars
+    ) {
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            // _applyEditFields() skips a null field and never sets the id.
+            if ('id' === $key
+                || !property_exists($vars, $key)
+                || null === $vars->$key
+            ) {
+                continue;
+            }
+            $val = $vars->$key;
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+            ) {
+                continue;
+            }
+            // A change. The stored host decides, not the one the body names.
+            // _rowHosts() names them all: a stored host, every member of a
+            // stored group (a group scheduled task), the host of a stored
+            // job or task, and every task host of a multicast session.
+            // A group task is judged by _assertScheduledEditInScope(): a
+            // mixed group's task changes only name and description. Its
+            // group is left out here, so a rename still passes.
+            $hosts = Route::_rowHosts($classname, $classVars, $class, false);
+            // The one a changed hop field would move the row to counts too.
+            $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
+            if (null !== $hop && isset($vars->$hop)) {
+                $hosts = array_merge(
+                    $hosts,
+                    self::_hopHostIDs($classname, [$vars->$hop])
+                );
+            }
+            self::_assertReferencesInScope('host', $hosts);
+            return;
+        }
+    }
+    /**
+     * Refuse a group body that grants a printer, snapin or module when the
+     * group has a member outside the user's sites (#2384).
+     *
+     * Called with the body's hosts already applied to $group in memory, so
+     * the members are the ones the group will hold after the request. It
+     * runs before the first grant or removal is written, so a refusal
+     * leaves nothing changed. Only an id the group does not hold yet adds
+     * reach, so a list of held ids, or an empty one, passes.
+     *
+     * @param Group  $group the group, with the body's hosts applied
+     * @param object $vars  the decoded request body
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    public static function _assertGroupGrantInScope($group, $vars)
+    {
+        $grants = [
+            'snapins' => ['groupsnapinassociation', 'snapinID'],
+            'printers' => ['groupprinterassociation', 'printerID'],
+            'modules' => ['groupmoduleassociation', 'moduleID']
+        ];
+        foreach ($grants as $key => $spec) {
+            if (isset($vars->{$key})) {
+                $group->assertNewGrantInScope(
+                    $spec[0],
+                    $spec[1],
+                    $vars->{$key}
+                );
+            }
+        }
+    }
+    /**
+     * Enables editing/updating a specified object.
+     *
+     * @param string $class The class to work with.
+     * @param int    $id    The id of the item.
+     *
+     * @return void
+     */
+    public static function edit($class, $id)
+    {
+        $lock = null;
+        try {
+            $classname = strtolower($class);
+            $classVars = Route::_classVars($class);
+            // If-Match: hold the object lock from before the load until the
+            // save is done, so the compare below and the write are one step
+            // (see ETag). No If-Match: no lock, the behavior of old.
+            $ifMatch = self::_ifMatch();
+            if ('' !== $ifMatch) {
+                $lock = ETag::lock($classVars['databaseTable'], $id);
+            }
+            $class = Route::_newEntity($class, $id);
+            Route::_requireFound($class);
+            if ('' !== $ifMatch) {
+                self::_requirePrecondition($class, $classname, $ifMatch);
+            }
+            $vars = RouteRequest::_requestObject();
+            self::_assertEditName($class, $classname, $vars);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
+            $grantBefore = self::_groupGrantKey($class, $classname);
+            $bundleItemBefore = self::_bundleItemKey($class, $classname);
+            $groupBundleBefore = self::_groupBundleKey($class, $classname);
+            $schedBefore = self::_scheduledKey($class, $classname, $classVars);
+            // Both ends: editing a task of a type the role may not start
+            // is refused, and so is changing one into such a type.
+            self::_assertTaskTypeOf($class, $classname);
+            $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+            self::_applyEditFields($class, $classname, $classVars, $vars);
+            self::_assertTaskTypeOf($class, $classname);
+            self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
+            self::_assertScheduledMulticastOneGroup($class, $classname);
+            self::_assertScheduledEditInScope(
+                $class,
+                $classname,
+                $classVars,
+                $schedBefore
+            );
+            self::_assertGroupGrantRowInScope(
+                $class,
+                $classname,
+                $grantBefore
+            );
+            self::_assertBundleItemGrantInScope(
+                $class,
+                $classname,
+                $bundleItemBefore
+            );
+            self::_assertGroupBundleGrantInScope(
+                $class,
+                $classname,
+                $groupBundleBefore
+            );
+            self::_applyEditAssociations($class, $classname, $vars, $id);
+            // Store the data and recreate.
+            // If failed present so.
+            if ($class->save()) {
+                $class = new $class($id);
+            } else {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            // The body of an update is the saved object, shaped as a v1 read.
+            RoutePrefixShim::_armV1('single', $classname);
+            Route::indiv($classname, $id);
+        } catch (DuplicateKey $e) {
+            // A MAC another host owns (#2763): nothing was written.
+            self::_sendDuplicate($e);
+        } catch (\Exception $e) {
+            RouteResponse::_sendCaught($e);
+        } finally {
+            ETag::unlock($lock);
+        }
+    }
+    /**
+     * Refuses a create whose `name` is already taken.
+     *
+     * Narrower than _assertEditName(): there is no stored object to compare
+     * against, so any existing name is a collision, and an empty name is not
+     * refused here -- the databaseFieldsRequired pass below is what catches a
+     * missing one. Classes in $nonUniqueNameClasses are exempt entirely.
+     *
+     * Answers through setErrorMessage(), which throws, so this either returns
+     * having found nothing wrong or does not return at all.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertCreateName($classname, $vars)
+    {
+        $exists = false;
+        if (property_exists($vars, 'name')) {
+            // The name the writer stores (see _requestName()).
+            $exists = self::getClass($classname)
+                ->getManager()
+                ->exists(self::_requestName($vars->name));
+        }
+        $uniqueNames = !in_array($classname, Route::$nonUniqueNameClasses);
+        if ($exists && $uniqueNames) {
+            RouteResponse::setErrorMessage(
+                _('Already created'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
+     * Refuses a user password that breaks the password rules (#2514).
+     *
+     * FOG_USER_MINPASSLENGTH and FOG_USER_VALIDPASSCHARS were checked only by
+     * the browser, so the API set any password. Runs before any field is
+     * set: from create(), and from _applyEditFields(), which both edit() and
+     * the bulk edit use. A body that does not name a password changes none,
+     * so it is not checked.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertUserPassword($classname, $vars)
+    {
+        if ('user' !== $classname || !isset($vars->password)) {
+            return;
+        }
+        $error = PasswordPolicy::error((string)$vars->password);
+        if (null !== $error) {
+            RouteResponse::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('password', 'validation.invalid', $error)
+            );
+        }
+    }
+    /**
+     * Refuses a storage node edit that moves the node with no new password.
+     *
+     * The same rule as the edit page (StorageNode::targetChangeRefusal()):
+     * a changed address, user, SSH port or FTP port needs a new non-empty
+     * password, or the stored one would go to the new target. A field the
+     * body does not name keeps its stored value.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertStorageNodePassword($class, $classname, $vars)
+    {
+        if ('storagenode' !== $classname || !$class instanceof StorageNode) {
+            return;
+        }
+        $pass = isset($vars->pass) ? trim((string)$vars->pass) : '';
+        $error = $class->targetChangeRefusal(
+            '' === $pass,
+            isset($vars->ip) ? trim((string)$vars->ip) : $class->get('ip'),
+            isset($vars->user) ? trim((string)$vars->user) : $class->get('user'),
+            isset($vars->sshport) ? $vars->sshport : $class->get('sshport'),
+            isset($vars->ftpport) ? $vars->ftpport : $class->get('ftpport')
+        );
+        if (null !== $error) {
+            RouteResponse::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('pass', 'validation.invalid', $error)
+            );
+        }
+    }
+    /**
+     * Refuses a storage node create or edit that sets another node's address.
+     *
+     * The same rule as the pages (StorageNode::addressRefusal()), answered
+     * 409 like a name that is already taken. A body with no `ip` sets none.
+     *
+     * @param object $class     The loaded object, or the new one on a create.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertStorageNodeAddress($class, $classname, $vars)
+    {
+        if ('storagenode' !== $classname || !isset($vars->ip)) {
+            return;
+        }
+        $error = StorageNode::addressRefusal(
+            (string)$vars->ip,
+            (int)$class->get('id')
+        );
+        if (null !== $error) {
+            // The API never names the other node: addressRefusal() searches
+            // every node, and a caller may not be allowed to read them all.
+            // The UI message, for an admin on the storage pages, keeps it.
+            $error = _('Another storage node already uses this address.');
+            // The errors[] entry in the shape _sendDuplicate() uses, so a
+            // client that reads errors[].field on resource.duplicate finds
+            // `ip` here too.
+            RouteResponse::setErrorMessage(
+                $error,
+                HTTPResponseCodes::HTTP_CONFLICT,
+                [
+                    'code' => 'resource.duplicate',
+                    'errors' => [[
+                        'field' => 'ip',
+                        'code' => 'resource.duplicate',
+                        'message' => _('This value is already in use')
+                    ]]
+                ]
+            );
+        }
+    }
+    /**
+     * Copies the request body onto a new object, field by field.
+     *
+     * Deliberately NOT shared with _applyEditFields(); see the note there
+     * for the three differences, all of which live in this loop.
+     *
+     * @param object $class     The new object being populated.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _applyCreateFields($class, $classname, $classVars, $vars)
+    {
+        self::_signalColumnKeys($classVars, $vars);
+        if ('image' === $classname && property_exists($vars, 'engine')) {
+            ImagingEngine::assertValue($vars->engine);
+        }
+        // v1: dates need a zone and booleans arrive as JSON booleans. Before
+        // the checks below, which judge what is stored.
+        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
+        // A role's association keys write nothing here: refuse them (#2691).
+        self::_refuseRoleAssociations($classname, $vars);
+        self::_normalizeFirmwareFirst($classname, $vars);
+        // A string that cannot fit its column is a 400, not a 500 (#2694).
+        self::_assertFieldLengths($classname, $classVars, $vars);
+        // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
+        // set() would store any value. An empty value becomes the default.
+        if ('snapin' === $classname && isset($vars->rerunLimit)) {
+            $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
+        }
+        $serverOwned = RouteFieldPolicy::serverOwnedFields($classname);
+        foreach ($classVars['databaseFields'] as &$key) {
+            $key = $class->key($key);
+            if (property_exists($vars, $key)) {
+                $val = $vars->$key;
+            } else {
+                $val = null;
+            }
+            if ('id' == $key
+                || null === $val
+            ) {
+                continue;
+            }
+            // Null passed above rather than the object: there is no
+            // stored value to compare a create against, so the test
+            // is whether a value was asked for at all.
+            if (in_array($key, $serverOwned, true)) {
+                RouteFieldPolicy::_refuseServerOwned(null, $key, $val);
+                unset($key);
+                continue;
+            }
+            // A reference to a scoped object must be one the caller may
+            // see (#2295).
+            $node = self::_referenceNode($classname, $key, $vars);
+            if (null !== $node) {
+                self::_assertReferencesInScope($node, [$val]);
+            }
+            $class->set($key, $val);
+            unset($key);
+        }
+        // GH-1946: save() now lets an omitted field take its column DEFAULT.
+        // uAllowAPI's DEFAULT is 1, which would grant API access to every
+        // user created without the field. Held at the old 0 until that
+        // access change is decided on its own.
+        if ('user' === $classname && !property_exists($vars, 'api')) {
+            $class->set('api', 0);
+        }
+    }
+    /**
+     * Signals a body key that is spelled as a COLUMN of the class (ADR 0050
+     * section 6).
+     *
+     * The REST layer reads and writes property names only. A key that is a
+     * column name and not a property name (`hostName` for `name`) is ignored,
+     * as it always was, so a script that sends it believes it wrote a field
+     * and did not. Behavior stays the same on both prefixes; the response
+     * gains the Deprecation headers and the log gains one line, which finds
+     * those scripts.
+     *
+     * @param array  $classVars The class's reflected variables.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _signalColumnKeys($classVars, $vars)
+    {
+        $fields = (array)($classVars['databaseFields'] ?? []);
+        $found = [];
+        foreach (array_keys(get_object_vars($vars)) as $key) {
+            if (array_key_exists($key, $fields)) {
+                // A property name: accepted.
+                continue;
+            }
+            if (in_array($key, $fields, true)) {
+                $found[] = $key;
+            }
+        }
+        if ([] === $found) {
+            return;
+        }
+        Deprecation::signal(
+            'column-name body keys: ' . implode(',', $found),
+            Route::COLUMN_KEYS_DEPRECATED_SINCE,
+            null,
+            Route::COLUMN_KEYS_DOCS
+        );
+    }
+    /**
+     * Applies the join-table changes a create body asks for.
+     *
+     * A switch on one variable, for the same reason _applyEditAssociations()
+     * is: per-class methods here would each have a single call site.
+     *
+     * Two things it does that are not associations, and both have to stay
+     * here rather than move to the caller. The host arm folds `mac` and
+     * `primac` into `$vars->macs` and shifts the primary off the front, and
+     * create() reads what is left of that list after save() to add the
+     * secondaries -- so the mutation has to be visible to the caller, which
+     * it is because $vars is an object handle rather than a copied array.
+     *
+     * @param object $class     The new object being populated.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _applyCreateAssociations($class, $classname, $vars)
+    {
+        self::_assertListsInScope($vars);
+        switch ($classname) {
+            case 'host':
+                // A MAC another host owns refuses the create with 409,
+                // before the host row is written and with the field that
+                // carried it, since the three are merged below (#2763).
+                foreach (['primac', 'mac', 'macs'] as $macField) {
+                    if (isset($vars->$macField)) {
+                        $class->assertMacsFree(
+                            (array)$vars->$macField,
+                            $macField
+                        );
+                    }
+                }
+                if (isset($vars->mac)) {
+                    $vars->macs = array_merge(
+                        (array)$vars->mac,
+                        isset($vars->macs) ? (array)$vars->macs : []
+                    );
+                }
+                // edit() honors 'primac' but create() did not, and 'primac'
+                // is an additionalFields entry derived from the
+                // MACAddressAssociation join rather than a real column, so
+                // the databaseFields loop above skips it too. The result was
+                // a create that named its primary MAC returning 200 with a
+                // host that had no MAC at all -- which then never matches a
+                // PXE request, so the host silently reads as unregistered.
+                // Prepended rather than appended: 'primac' says explicitly
+                // which MAC is primary, so it must win the array_shift below
+                // over the positional 'mac'/'macs' forms.
+                if (isset($vars->primac)) {
+                    $vars->macs = array_merge(
+                        (array)$vars->primac,
+                        isset($vars->macs) ? (array)$vars->macs : []
+                    );
+                }
+                if (isset($vars->macs)) {
+                    // Set the primary MAC now (deferred via the 'mac' key
+                    // and persisted by save() once the host id exists).
+                    // Secondaries are added after save() below, when
+                    // $this->get('id') is valid — otherwise they would be
+                    // inserted with hmHostID=0 and orphaned.
+                    $vars->macs = array_unique((array)$vars->macs);
+                    $class->addPriMAC(array_shift($vars->macs));
+                }
+                if (isset($vars->snapins)) {
+                    $class->addSnapin($vars->snapins);
+                }
+                if (isset($vars->printers)) {
+                    $class->addPrinter($vars->printers);
+                }
+                if (isset($vars->modules)) {
+                    $class->set('modules', $vars->modules);
+                }
+                if (isset($vars->groups)) {
+                    $class->addGroup($vars->groups);
+                }
+                break;
+            case 'group':
+                // snapins, printers and modules are NOT applied here: the
+                // Group add methods write their join rows at once, keyed on
+                // the group id, and a new group has no id until save(). They
+                // returned early and the grants were dropped while the
+                // create answered 200 (#2395). create() applies them after
+                // save(), like a host's secondary MACs.
+                if (isset($vars->hosts)) {
+                    $class->addHost($vars->hosts);
+                    if (isset($vars->imageID)) {
+                        $class->addImage($vars->imageID);
+                    }
+                }
+                break;
+            case 'image':
+            case 'snapin':
+                if (isset($vars->hosts)) {
+                    $class->addHost($vars->hosts);
+                }
+                if (isset($vars->storagegroups)) {
+                    $class->addGroup($vars->storagegroups);
+                }
+                break;
+            case 'printer':
+                if (isset($vars->hosts)) {
+                    $class->addHost($vars->hosts);
+                }
+                break;
+        }
+    }
+    /**
+     * Refuses a create that leaves a required column null.
+     *
+     * Runs after the associations rather than straight after the field loop,
+     * because an arm such as host's `modules` sets a column of its own -- so
+     * a body that only names it there would otherwise be refused for a field
+     * it did in fact supply.
+     *
+     * @param object $class     The populated object, not yet saved.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return void
+     */
+    private static function _assertCreateRequired($class, $classVars)
+    {
+        foreach ($classVars['databaseFieldsRequired'] as &$key) {
+            $key = $class->key($key);
+            $val = $class->get($key);
+            // get() answers '' for a field nobody set, never null, so a
+            // null-only test never fired and save() failed later as a 500.
+            // A missing required field is the client's error: 400. GH-1952.
+            if (null === $val || (is_string($val) && '' === trim($val))) {
+                $message = _('Required database field is empty') . ": " . $key;
+                RouteResponse::setErrorMessage(
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem($key, 'validation.required', $message)
+                );
+            }
+        }
+    }
+    /**
+     * The problem members for a refusal that names one field (ADR 0049).
+     *
+     * @param string $field   The field the client sent, by its API name.
+     * @param string $code    The problem code, for the body and for the field.
+     * @param string $message The text for the field.
+     *
+     * @return array `code` and `errors`, ready for setErrorMessage().
+     */
+    public static function _fieldProblem($field, $code, $message)
+    {
+        return [
+            'code' => $code,
+            'errors' => [
+                [
+                    'field' => $field,
+                    'code' => $code,
+                    'message' => $message
+                ]
+            ]
+        ];
+    }
+    /**
+     * Creates an item.
+     *
+     * @param string $class The class to work with.
+     *
+     * @return void
+     */
+    public static function create($class)
+    {
+        // v1: a Task and a HostDirectory row cannot be made by the generic
+        // create. Task requires an `id` that only the insert assigns. The
+        // router refuses hostID on a HostDirectory as server-owned, and the
+        // model requires it. Every request answered a validation.* code. A
+        // task starts from a host or a group. The FOG Client reports a
+        // directory row (DirectoryFacts::report()). Before the idempotency
+        // record, the body and any save. The route's permission has run
+        // already (401 and 403 come first). The unversioned route keeps its
+        // frozen answer.
+        $refusedCreates = [
+            'task' => _('A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task.'),
+            'hostdirectory' => _('A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins.'),
+        ];
+        $refusedKey = strtolower((string)$class);
+        if (Problem::$strict && isset($refusedCreates[$refusedKey])) {
+            if (!headers_sent()) {
+                header('Allow: GET, HEAD');
+            }
+            $message = $refusedCreates[$refusedKey];
+            RouteResponse::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+                ['code' => 'request.method_not_allowed']
+            );
+        }
+        // An Idempotency-Key makes a retry of this create safe: the same
+        // key and request replays the first answer (see Idempotency).
+        self::_idempotencyBegin();
+        try {
+            $classname = strtolower($class);
+            $classVars = Route::_classVars($class);
+            $class = Route::_newEntity($class);
+            // #2756: a create never overwrites. A duplicate unique key
+            // throws DuplicateKey, answered below as 409 resource.duplicate.
+            $class->plainInsert();
+
+            $vars = RouteRequest::_requestObject();
+
+            self::_assertCreateName($classname, $vars);
+            self::_assertUserPassword($classname, $vars);
+            self::_assertStorageNodeAddress($class, $classname, $vars);
+            // Before any key compare (#2708).
+            self::_assertGrantIdsWhole($classname, $vars);
+            self::_applyCreateFields($class, $classname, $classVars, $vars);
+            self::_assertTaskTypeOf($class, $classname);
+            self::_assertFirmwarePolicyOf($class, $classname, '');
+            self::_assertScheduledMulticastOneGroup($class, $classname);
+            self::_assertScheduledGroupInScope($class, $classname);
+            self::_assertGroupGrantRowInScope($class, $classname);
+            self::_assertBundleItemGrantInScope($class, $classname);
+            self::_assertGroupBundleGrantInScope($class, $classname);
+            self::_applyCreateAssociations($class, $classname, $vars);
+            self::_assertCreateRequired($class, $classVars);
+            // Store the data and recreate.
+            // If failed present so.
+            if ($class->save()) {
+                $id = $class->get('id');
+                $class = new $class($id);
+                if ('host' === $classname && !empty($vars->macs)) {
+                    $class->addMAC($vars->macs);
+                }
+                // A group's grants need its id; see the group arm of
+                // _applyCreateAssociations() (#2395).
+                if ('group' === $classname) {
+                    if (isset($vars->snapins)) {
+                        $class->addSnapin($vars->snapins);
+                    }
+                    if (isset($vars->printers)) {
+                        $class->addPrinter($vars->printers);
+                    }
+                    if (isset($vars->modules)) {
+                        $class->addModule($vars->modules);
+                    }
+                }
+            } else {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            // The body of a create is the new object, shaped as a v1 read.
+            RoutePrefixShim::_armV1('single', $classname);
+            Route::indiv($classname, $id);
+            // v1 only: 201 and where the new object lives. Printed here,
+            // which ends the request, because the dispatcher's own print
+            // sends 200 (see createSnapinWithFile()).
+            if (Problem::$strict) {
+                // The id the read just loaded, so the Location names the
+                // object the body describes.
+                $newId = is_array(Route::$data) ? (string)(Route::$data['id'] ?? '') : '';
+                RoutePrefixShim::_v1Location($classname, $newId);
+                RouteResponse::printer(Route::$data, HTTPResponseCodes::HTTP_CREATED);
+            }
+        } catch (DuplicateKey $e) {
+            self::_sendDuplicate($e);
+        } catch (\Exception $e) {
+            RouteResponse::_sendCaught($e);
+        }
+    }
+    /**
+     * Answers a create that hit a unique key: 409 resource.duplicate (#2756).
+     *
+     * One errors[] entry per clashing field, in the shape of _fieldProblem().
+     * The text names fields and never the value the client sent. The legacy
+     * `error` key is the same text as `detail` on both prefixes (ADR 0049).
+     * Nothing was written.
+     *
+     * @param DuplicateKey $e The refused insert.
+     *
+     * @return void
+     */
+    public static function _sendDuplicate(DuplicateKey $e)
+    {
+        $code = 'resource.duplicate';
+        $errors = [];
+        foreach ($e->fields() as $field) {
+            $errors[] = [
+                'field' => $field,
+                'code' => $code,
+                'message' => _('This value is already in use')
+            ];
+        }
+        $extra = ['code' => $code];
+        if (count($errors) > 0) {
+            $extra['errors'] = $errors;
+        }
+        RouteResponse::setErrorMessage(
+            $e->sentence(),
+            HTTPResponseCodes::HTTP_CONFLICT,
+            $extra
+        );
+    }
+    /**
+     * Creates a Snapin from a multipart/form-data POST that includes
+     * the snapin file. The UI's snapin add flow accepts an uploaded
+     * file; the generic JSON `create` endpoint does not, so this is
+     * the API-side counterpart for that flow.
+     *
+     * Maps the same exception types as the helper but with REST-
+     * conventional codes: validation -> 400, transport/save -> 500.
+     * The UI page deliberately preserves the legacy 400 for SSH/SFTP
+     * RuntimeExceptions. See
+     * docs/adr/0001-api-ui-http-status-divergence.md.
+     *
+     * @return void
+     */
+    public static function createSnapinWithFile()
+    {
+        try {
+            if (empty($_FILES['snapinfile']['name'])
+                || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
+            ) {
+                RouteResponse::setErrorMessage(
+                    _('A file must be uploaded via the "snapinfile" multipart field'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+                return;
+            }
+            $Snapin = Snapin::uploadAndCreate($_POST, $_FILES);
+            // indiv() only fills self::$data. The dispatcher then prints it
+            // through printer(), whose sendResponse() sets 200 and overwrote
+            // an http_response_code(201) set here, so the documented 201
+            // never reached the client. Print it here with the code, which
+            // ends the request.
+            RoutePrefixShim::_armV1('single', 'snapin');
+            Route::indiv('Snapin', $Snapin->get('id'));
+            if (Problem::$strict) {
+                RoutePrefixShim::_v1Location('snapin', $Snapin->get('id'));
+            }
+            RouteResponse::printer(Route::$data, HTTPResponseCodes::HTTP_CREATED);
+        } catch (DuplicateKey $e) {
+            // #2756: the create lost a race on a unique key. Nothing was
+            // written and the uploaded file was taken back off the node.
+            self::_sendDuplicate($e);
+        } catch (\InvalidArgumentException $e) {
+            // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
+            // deliberate refusal and stays in the body.
+            RouteResponse::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => $e->getMessage()])
+            );
+        } catch (\RuntimeException $e) {
+            // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
+            // The text names a storage node address and a remote path, so
+            // it goes to the log and the emitter redacts the body.
+            Problem::logInternal($e, 'snapin upload');
+            RouteResponse::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                json_encode(['error' => $e->getMessage()])
+            );
+        }
+    }
+    /**
+     * Uploads one or more snapin files to a Storage Group's Master
+     * Node over SFTP. Pure transport — does not create or modify any
+     * Snapin DB row. After upload, the FOGSyncReplicator daemon
+     * propagates the files to the group's other nodes on its normal
+     * cycle.
+     *
+     * Closes #823.
+     *
+     * Multi-file: pass files as snapinfiles[]=@file1 snapinfiles[]=@file2.
+     * Collision: a file that a snapin row names at the same place is
+     * refused with 409 resource.duplicate, field snapinfiles, and nothing is
+     * written (scorecard row 62), by the rule createwithfile uses (row 22).
+     * A file at that name that no snapin row names is overwritten.
+     *
+     * @param int $id Storage Group ID
+     *
+     * @return void
+     */
+    public static function uploadSnapinFiles($id)
+    {
+        try {
+            $StorageGroup = new StorageGroup((int)$id);
+            if (!$StorageGroup->isValid()) {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound('storagegroup')
+                );
+                return;
+            }
+            if (empty($_FILES['snapinfiles']['name'])
+                || !is_array($_FILES['snapinfiles']['name'])
+            ) {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    json_encode(
+                        [
+                            'error' => _('One or more files must be uploaded'
+                                . ' via the "snapinfiles[]" multipart field')
+                        ]
+                    )
+                );
+                return;
+            }
+            $StorageNode = $StorageGroup->getMasterStorageNode();
+            if (!$StorageNode || !$StorageNode->isValid()) {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                    json_encode(
+                        [
+                            'error' => _('Storage Group has no reachable'
+                                . ' Master Node')
+                        ]
+                    )
+                );
+                return;
+            }
+            Snapin::uploadFilesToNode(
+                $StorageNode,
+                $_FILES['snapinfiles'],
+                (int)$StorageGroup->get('id')
+            );
+            // sendResponse exits, so printer() doesn't run and override
+            // the status / emit a null body. 204 = success, no body.
+            RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
+        } catch (DuplicateKey $e) {
+            // Scorecard row 62: a snapin names one of the files here.
+            self::_sendDuplicate($e);
+        } catch (\InvalidArgumentException $e) {
+            RouteResponse::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => $e->getMessage()])
+            );
+        } catch (\RuntimeException $e) {
+            Problem::logInternal($e, 'snapin upload');
+            RouteResponse::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                json_encode(['error' => $e->getMessage()])
+            );
+        }
+    }
+}

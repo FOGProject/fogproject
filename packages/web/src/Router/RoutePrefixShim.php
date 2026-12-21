@@ -495,7 +495,7 @@ final class RoutePrefixShim extends FOGBase
                 RouteResponse::setErrorMessage(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    Route::_fieldProblem((string)$property, 'validation.invalid', $message)
+                    RouteEntityWrite::_fieldProblem((string)$property, 'validation.invalid', $message)
                 );
             }
             $vars->$property = $stored;

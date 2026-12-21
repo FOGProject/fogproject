@@ -178,11 +178,11 @@ final class RouteEntityDelete extends FOGBase
         $classVars,
         $row
     ) {
-        Route::_assertReferencesInScope(
+        RouteEntityWrite::_assertReferencesInScope(
             'host',
             Route::_rowHosts($classname, $classVars, $row)
         );
-        if (Route::_isGroupGrantClass($classname)) {
+        if (RouteEntityWrite::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(Route::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
                 // A hidden stored group is a 404 before the 403 (#2727).
@@ -212,7 +212,7 @@ final class RouteEntityDelete extends FOGBase
             // If-Match: hold the object lock from before the existence test
             // until the delete is done (see ETag). deletemass() ends the
             // request, so the lock is freed with the connection.
-            $ifMatch = Route::_ifMatch();
+            $ifMatch = RouteEntityWrite::_ifMatch();
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
@@ -224,7 +224,7 @@ final class RouteEntityDelete extends FOGBase
                 );
             }
             if ('' !== $ifMatch) {
-                Route::_requirePrecondition(
+                RouteEntityWrite::_requirePrecondition(
                     Route::_newEntity($class, $id),
                     $classname,
                     $ifMatch

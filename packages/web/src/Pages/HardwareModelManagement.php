@@ -632,7 +632,7 @@ class HardwareModelManagement extends FOGPage
                     );
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
-                // Route::_assertFirmwarePolicyOf). A disabled select posts
+                // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
                 // nothing, which reads as ''.
                 $this->_applyFirmwarePolicy($Model);
                 if (!self::savePlainInsert($Model, _('Add hardware model failed!'))) {
@@ -694,7 +694,7 @@ class HardwareModelManagement extends FOGPage
      *
      * A policy decides which firmware a host flashes, so a CHANGED value
      * needs firmware.approve on top of hardwaremodel.edit. This mirrors
-     * Route::_assertFirmwarePolicyOf: a post of the stored value, and a
+     * RouteEntityWrite::_assertFirmwarePolicyOf: a post of the stored value, and a
      * create with '', need nothing extra. A post with no value (the select
      * is disabled without the permission) leaves the policy as it is.
      * assertPermission() writes the inline DENIED row (#2559). Its 403

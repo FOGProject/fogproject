@@ -587,7 +587,7 @@ final class RouteFieldPolicy extends FOGBase
                     RouteResponse::setErrorMessage(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
-                        Route::_fieldProblem((string)$key, 'validation.invalid', $message)
+                        RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
                     );
                 }
             }
@@ -613,7 +613,7 @@ final class RouteFieldPolicy extends FOGBase
         RouteResponse::setErrorMessage(
             $message,
             HTTPResponseCodes::HTTP_BAD_REQUEST,
-            Route::_fieldProblem((string)$key, 'validation.invalid', $message)
+            RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
         );
     }
     /**

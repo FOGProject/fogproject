@@ -158,7 +158,7 @@ $t->check(
 foreach (['edit', '_joiningUpdate'] as $caller) {
     $t->check(
         "Route::$caller() sets fields through _applyEditFields()",
-        false !== strpos(policyMethodBody($route, $caller), 'self::_applyEditFields(')
+        1 === preg_match('/(?:self|RouteEntityWrite)::_applyEditFields\(/', policyMethodBody($route, $caller))
     );
 }
 $page = $strip(file_get_contents(

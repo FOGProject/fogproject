@@ -206,7 +206,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         $probe->setAccessible(true);
         echo 'TYPE=' . $probe->invoke(null, 'zzplugintable', 'pcol') . "\n";
         // The route's own check of a body value with an emoji in that column.
-        $probe = new \ReflectionMethod('FOG\Router\Route', '_columnValueProblem');
+        $probe = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_columnValueProblem');
         $probe->setAccessible(true);
         echo 'PROBLEM=' . $probe->invoke(null, 'pname', 'zzplugintable', 'pcol', "n\u{1F600}", []) . "\n";
         exit(0);

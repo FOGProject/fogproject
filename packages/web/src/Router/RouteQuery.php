@@ -163,7 +163,7 @@ final class RouteQuery extends FOGBase
                 }
                 continue;
             }
-            $node = Route::_referenceNode($classname, $key, (object)[]);
+            $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[]);
             if (null === $node) {
                 continue;
             }
@@ -234,19 +234,19 @@ final class RouteQuery extends FOGBase
         }
         $owners = [];
         foreach (array_keys((array)$classVars['databaseFields']) as $key) {
-            $node = Route::_referenceNode($classname, $key, (object)[], $class);
+            $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[], $class);
             if (null !== $node) {
                 $owners[$node][] = $class->get($key);
             }
         }
         $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
         if (null !== $hop) {
-            foreach (Route::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
+            foreach (RouteEntityWrite::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
                 $owners['host'][] = $id;
             }
         }
         foreach ($owners as $node => $ids) {
-            foreach (Route::_positiveIds($ids) as $id) {
+            foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
                 if (!Authorization::objectInScope($node, $id)) {
                     RouteResponse::sendResponse(
                         HTTPResponseCodes::HTTP_NOT_FOUND,

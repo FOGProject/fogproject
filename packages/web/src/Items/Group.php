@@ -314,7 +314,7 @@ class Group extends FOGController
      * The one message for a printer, snapin, software, module or bundle
      * grant, so
      * the REST arms that act on the group before the grant call (see
-     * Route::_assertGroupGrantInScope()) say the same thing.
+     * RouteEntityWrite::_assertGroupGrantInScope()) say the same thing.
      *
      * @throws \Exception code 403 when hasMembersOutsideScope()
      *

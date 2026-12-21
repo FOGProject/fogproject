@@ -182,7 +182,7 @@ $arm = '';
 if (1 === preg_match('/function createSnapinWithFile\(\).*?\n    \}\n/s', $source, $m)) {
     $arm = $m[0];
 }
-$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\('single', 'snapin'\\);\\s+self::indiv\\('Snapin'/", $arm));
+$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\('single', 'snapin'\\);\\s+(?:self|Route)::indiv\\('Snapin'/", $arm));
 $t->check('createSnapinWithFile sends the Location on v1', false !== strpos($arm, "_v1Location('snapin'"));
 $t->check('createSnapinWithFile still prints 201', false !== strpos($arm, 'HTTP_CREATED'));
 

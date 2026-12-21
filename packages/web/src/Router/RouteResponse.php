@@ -82,7 +82,7 @@ final class RouteResponse extends FOGBase
      * Refuses the request with an error body that names a code, and ends it.
      *
      * The one builder of a hand-made refusal in the write-safety classes
-     * (ETag, Idempotency, RateLimit) and Route::_requirePrecondition(). Each
+     * (ETag, Idempotency, RateLimit) and RouteEntityWrite::_requirePrecondition(). Each
      * extra header is sent only while headers can still be sent, so a refusal
      * that comes late never turns into a warning.
      *

@@ -5608,7 +5608,7 @@ class OpenAPI extends FOGBase
      * The extra 400 cause of an edit of a storage node (scorecard row 63).
      * It starts with a space, to follow the text before it.
      *
-     * Route::_assertStorageNodePassword() refuses an edit that changes the
+     * RouteEntityWrite::_assertStorageNodePassword() refuses an edit that changes the
      * address, user, SSH port or FTP port with no new non-empty password, as
      * the edit page does. The bulk edit applies the same rule per node.
      *
@@ -5629,7 +5629,7 @@ class OpenAPI extends FOGBase
     /**
      * The extra 400 cause for the two classes the password rules touch.
      *
-     * Route::_assertUserPassword() refuses a user password that breaks the
+     * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
      * that no password matches (#2514). Other classes have neither.
      *

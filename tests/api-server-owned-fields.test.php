@@ -396,7 +396,7 @@ $bodyOf = function ($src, $needle) {
 // cheap companion that catches an outright deletion.
 foreach (
     [
-        'private static function _applyEditFields(' => 'edit',
+        'static function _applyEditFields(' => 'edit',
         'private static function _applyCreateFields(' => 'create'
     ] as $needle => $what
 ) {
@@ -412,7 +412,7 @@ foreach (
     );
 }
 
-$edit = (string)$bodyOf($route, 'private static function _applyEditFields(');
+$edit = (string)$bodyOf($route, 'static function _applyEditFields(');
 $check(
     'Route::edit() assigns a field back to its own stored value again. '
     . 'That is not a no-op: User::set() hashes any non-override write to '

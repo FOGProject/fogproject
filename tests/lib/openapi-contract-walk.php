@@ -200,7 +200,7 @@ const CFW_NO_2XX = [
  */
 const CFW_NO_2XX_UNVERSIONED = [
     'POST /hostdirectory' => 'Route::$serverOwnedFields lists hostID for hostdirectory, so a create that sends it is refused, and a create that omits it is refused too (HostDirectory::$databaseFieldsRequired): 400. The document marks hostID readOnly, which matches the router. Reported, not changed.',
-    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
+    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and RouteEntityWrite::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
 /**
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.

@@ -4221,7 +4221,7 @@ parameters:
 			message: '#^Negated boolean expression is always false\.$#'
 			identifier: booleanNot.alwaysFalse
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Offset \(int\|string\) on non\-empty\-array\<non\-empty\-array\|string\> in isset\(\) always exists and is not nullable\.$#'
@@ -4245,7 +4245,7 @@ parameters:
 			message: '#^Parameter \#1 \$class of static method FOG\\Router\\RouteFieldPolicy\:\:_refuseServerOwned\(\) expects object, null given\.$#'
 			identifier: argument.type
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Parameter \#1 \$str of function trim expects string, bool\|int given\.$#'
@@ -4293,7 +4293,7 @@ parameters:
 			message: '#^Variable \$id might not be defined\.$#'
 			identifier: variable.undefined
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Variable \$pluginItems in empty\(\) always exists and is always falsy\.$#'

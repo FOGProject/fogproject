@@ -71,7 +71,7 @@ foreach (['join', 'classimport', 'snapinCreateWithFile', 'imagerestore', 'networ
 $t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*self::_idempotencyBegin\(\);/', $src));
 
 // 2. The multipart fingerprint. --------------------------------------------
-$body = new \ReflectionMethod(Route::class, '_idempotencyBody');
+$body = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_idempotencyBody');
 $body->setAccessible(true);
 $fp = static function (array $post, array $files, $key = 'k') use ($body) {
     $_POST = $post;

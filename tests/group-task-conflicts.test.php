@@ -165,7 +165,7 @@ check('the conflict check is inside the instant branch', strpos($deploy, "\$sche
 
 // The REST route.
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
-$task = (string)substr($task, 0, (int)strpos($task, 'private static function _assertCreateName') ?: 6000);
+$task = (string)substr($task, 0, (int)strpos($task, 'public static function create($class)') ?: 6000);
 check('the route replaces only for a group', 1 === preg_match('/\$class instanceof Group\s+&& \'replace\' === \(\$task->conflicts \?\? \'\'\)/', $task), $fails, $checks);
 // assertPermission() throws the 403 and writes the DENIED row (#2559).
 check('the route replace needs task.task', 1 === preg_match('/if \(\'replace\' === \$task->conflicts\) \{\s+try \{\s+Authorization::assertPermission\(\s+\'task\.task\',\s+_\(\'[^\']+\'\)\s+\);\s+\} catch \(\\\\Exception \$e\) \{\s+(?:self|Route\w*)::_sendCaught\(\$e\);\s+return;/', $task), $fails, $checks);
