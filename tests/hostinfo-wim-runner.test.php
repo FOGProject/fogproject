@@ -29,7 +29,8 @@
  * contentup=1. This harness has no HTTPS node, so each clears the hash an
  * earlier boot left, which is what proves the call was made; a refused call
  * leaves the hashes as they were. Their mint conditions are engine-blind and
- * are pinned by hostinfo-content-token.test.php and upload-token.test.php;
+ * are pinned by hostinfo-content-token.test.php (which mints a read token
+ * for a WIM image) and upload-token.test.php (UploadToken takes no image);
  * this file checks that the three minting classes do not read the engine.
  *
  * Needs no database.
@@ -77,7 +78,7 @@ function wimHostinfo(array $type, $engine, array $post, array $get = [])
             'reportTokenHash' => $old,
             'uploadTokenHash' => $old,
         ],
-        ['hostinfoPost' => $post]
+        ['hostinfoPost' => $post, 'printHostinfoHashes' => true]
     );
     $scenario['request'] = array_merge(
         $scenario['request'],

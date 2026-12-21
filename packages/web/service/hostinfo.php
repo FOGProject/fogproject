@@ -114,8 +114,9 @@ try {
     // FOS or the FOG WinPE script (#3029). A WIM task gets its reply, and
     // so its tokens, only for the WinPE runner; a Partclone task only for
     // FOS. A refusal comes before any token is minted.
-    $runner = ImagingEngine::runnerFromRequest();
+    $runner = ImagingEngine::RUNNER_FOS;
     if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
+        $runner = ImagingEngine::runnerFromRequest();
         ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
     }
     if ($TaskType->isInitNeededTasking()) {

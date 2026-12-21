@@ -798,11 +798,14 @@ register_shutdown_function(
                 echo '#hostinfo-refused ', json_encode($e->getMessage()), "\n";
                 $repFields = null;
             }
-            echo '#hostinfo-hashes ', json_encode([
-                'readTokenHash' => $Task->get('readTokenHash'),
-                'reportTokenHash' => $Task->get('reportTokenHash'),
-                'uploadTokenHash' => $Task->get('uploadTokenHash'),
-            ]), "\n";
+            // Opt-in, so no other scenario's bytes change.
+            if (!empty($scenario['printHostinfoHashes'])) {
+                echo '#hostinfo-hashes ', json_encode([
+                    'readTokenHash' => $Task->get('readTokenHash'),
+                    'reportTokenHash' => $Task->get('reportTokenHash'),
+                    'uploadTokenHash' => $Task->get('uploadTokenHash'),
+                ]), "\n";
+            }
             if (null === $repFields) {
                 return;
             }

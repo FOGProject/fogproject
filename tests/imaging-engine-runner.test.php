@@ -15,7 +15,8 @@
  *  - fails closed: an unknown runner refuses; an image whose engine cannot
  *    be read throws, and the throw is not turned into an admission;
  *  - edge input: case, an empty engine, an unknown engine, an array, the
- *    query string only, winpever 0, 999, empty, padded or an array.
+ *    query string only, winpever 0, 999, 01, empty or an array. (Edge
+ *    spaces never reach here: Initiator::sanitizeItems() trims $_POST.)
  *
  * Needs no database.
  *
@@ -110,7 +111,6 @@ foreach ([
     'engine empty' => [['engine' => '', 'winpever' => '1'], $fos],
     'engine=partclone' => [['engine' => 'partclone', 'winpever' => '1'], $fos],
     'engine unknown' => [['engine' => 'dism', 'winpever' => '1'], $fos],
-    'engine padded' => [['engine' => ' wim', 'winpever' => '1'], $fos],
     'engine[]=wim (an array)' => [['engine' => ['wim'], 'winpever' => '1'], $fos],
     'engine null' => [['engine' => null, 'winpever' => '1'], $fos],
 ] as $label => [$post, $want]) {
@@ -126,7 +126,6 @@ foreach ([
     'winpever=999' => ['engine' => 'wim', 'winpever' => '999'],
     'winpever empty' => ['engine' => 'wim', 'winpever' => ''],
     'winpever=01' => ['engine' => 'wim', 'winpever' => '01'],
-    'winpever= 1' => ['engine' => 'wim', 'winpever' => ' 1'],
     'winpever[]=1' => ['engine' => 'wim', 'winpever' => ['1']],
     'winpever as an int' => ['engine' => 'wim', 'winpever' => 1],
 ] as $label => $post) {
