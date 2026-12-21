@@ -26,7 +26,7 @@
  *    parameter appears in the template.
  *  - Every declared in:query parameter is one the router does not refuse by
  *    itself. sort, fields and filter go through the router's own key checks
- *    (Route::_checkedKeyList(), Route::_assertFilterKeys(), the 400
+ *    (RouteQuery::_checkedKeyList(), RouteQuery::_assertFilterKeys(), the 400
  *    request.unknown_filter) with a key the class declares. Any other name
  *    has to be read by Route.php (queryParam() or INPUT_GET).
  *  - Every operationId is unique, and every operation has a 2xx or 3xx
@@ -130,8 +130,8 @@ const CONTRACT_QUERY_ALLOWED = [];
 /**
  * Asks the router's own key checks whether it accepts a sort, fields or
  * filter parameter on a class, with the first key the class declares. The
- * checks are Route::_checkedKeyList() (sort, fields) and
- * Route::_assertFilterKeys() (filter, 400 request.unknown_filter). Not a
+ * checks are RouteQuery::_checkedKeyList() (sort, fields) and
+ * RouteQuery::_assertFilterKeys() (filter, 400 request.unknown_filter). Not a
  * parallel list: the same private methods the route calls, through
  * reflection, with sendResponse() turned into an exception.
  *
@@ -188,7 +188,7 @@ function contractExampleRefusal($param, $value, $class)
         if ('filter' === $param) {
             \FOG\Router\Route::handleWhereItems((string)$value, $class, true);
         } else {
-            $m = new \ReflectionMethod(\FOG\Router\Route::class, '_checkedKeyList');
+            $m = new \ReflectionMethod(\FOG\Router\RouteQuery::class, '_checkedKeyList');
             $m->setAccessible(true);
             $m->invokeArgs(null, [(string)$value, $class, 'sort' === $param]);
         }

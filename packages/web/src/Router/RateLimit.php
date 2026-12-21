@@ -26,7 +26,7 @@ use FOG\Base\FOGBase;
  * | auth-failures | f:<ip>:<h>| each refused presented credential   | 20 / 300 s    |
  *
  * <h> is the first 32 hex characters of the sha256 of the presented identity
- * (Route::_presentedIdentities()), so a failure counts against an address AND
+ * (RouteAuth::_presentedIdentities()), so a failure counts against an address AND
  * the credential or user name that failed.
  *
  * The principal id is the first 32 hex characters of the stored hash of a
@@ -86,7 +86,7 @@ use FOG\Base\FOGBase;
  * unaffected, so one script with a stale token locks out only itself.
  *
  * What the limit caps: passwords per address and account name, and not
- * tokens per guess. Route::_presentedIdentities() says why that is accepted
+ * tokens per guess. RouteAuth::_presentedIdentities() says why that is accepted
  * and how the identities are read. Only a hash of each is stored, and the
  * answer never depends on whether an account exists.
  * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
@@ -469,7 +469,7 @@ class RateLimit extends FOGBase
      * @param string        $ip         REMOTE_ADDR. '' (no address) is not
      *                                  checked.
      * @param array         $identities The identities the request presents,
-     *                                  from Route::_presentedIdentities(). An
+     *                                  from RouteAuth::_presentedIdentities(). An
      *                                  empty list (nothing presented) is not
      *                                  checked.
      * @param callable|null $onRefuse   Called once, just before the 429 is
@@ -534,7 +534,7 @@ class RateLimit extends FOGBase
      * count is only logged.
      *
      * @param string $identity The presented identity from
-     *                         Route::_failIdentity(), the same value
+     *                         RouteAuth::_failIdentity(), the same value
      *                         refuseBlockedSource() read. '' counts nothing.
      *
      * @return void

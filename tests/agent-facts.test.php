@@ -153,7 +153,7 @@ foreach (['b', 'c', 'd'] as $i => $name) {
 // ------------------------------------------------------------ gzip decoding
 
 /**
- * Runs Route::_gunzip, the request-body decoder.
+ * Runs RouteRequest::_gunzip, the request-body decoder.
  *
  * @param string $raw the compressed body
  *

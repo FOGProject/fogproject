@@ -172,7 +172,7 @@ if ('' === $store) {
 
 $gate = sf_body($route, '_mayManageGlobalFilters');
 if ('' === $gate) {
-    $fails[] = 'Route::_mayManageGlobalFilters() not found';
+    $fails[] = 'RoutePreferences::_mayManageGlobalFilters() not found';
 } elseif (false === strpos($gate, "Authorization::can('savedfilter.'")) {
     $fails[] = '_mayManageGlobalFilters() no longer consults Authorization';
 }

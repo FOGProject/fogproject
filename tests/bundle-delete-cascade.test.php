@@ -10,7 +10,7 @@
  *
  *   - the page path: the model's destroy();
  *   - the REST path: Route::delete(), which funnels to
- *     Route::deletemass() -> Route::_removeItemsFor().
+ *     Route::deletemass() -> RouteEntityDelete::_removeItemsFor().
  *
  * The fake database holds the fixture tables and applies a DELETE to them, so
  * each case compares the rows that are LEFT, not the statements that ran.
@@ -200,7 +200,7 @@ cascadeCase(
 // A host delete runs the whole host cascade, which reads through a real PDO
 // (DirectoryPlacementIntent) that the fake cannot stand in for. Host::destroy()
 // and DELETE /host/5 both run Route::deletemass('host'), whose map is
-// Route::_removeItemsFor('host'). So this case takes that map and runs the
+// RouteEntityDelete::_removeItemsFor('host'). So this case takes that map and runs the
 // bundle entry the way deletemass() does.
 cascadeCase(
     'host: the cascade map takes the host grant, and only that host',

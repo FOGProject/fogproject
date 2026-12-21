@@ -1520,22 +1520,6 @@ class Route extends FOGBase
         );
     }
     /**
-     * Forwards to RoutePrefixShim::_logicalPath().
-     * Route keeps this public entry point (ADR 0066).
-     *
-     * @param string $path        The request path, with the webroot, no query.
-     * @param string $webrootbase The webroot in '/x/' form.
-     * @return array [int version, string logical path]. The logical path is
-     *               the webroot plus the remainder after api/v1/, or $path
-     *               unchanged for an unversioned request.
-     *
-     * @route-split-forwarder
-     */
-    public static function _logicalPath($path, $webrootbase)
-    {
-        return RoutePrefixShim::_logicalPath($path, $webrootbase);
-    }
-    /**
      * Initialize element.
      *
      * @return void
@@ -1876,21 +1860,6 @@ class Route extends FOGBase
     public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
         return RouteQuery::handleWhereItems($whereItems, $class, $resolved);
-    }
-    /**
-     * Forwards to RouteQuery::_checkedKeyList().
-     * Route keeps this public entry point (ADR 0066).
-     *
-     * @param string $raw    The raw parameter value.
-     * @param string $class  The class being queried.
-     * @param bool   $signed Whether a leading '-' is a direction.
-     * @return array list of ['key' => friendly name, 'desc' => bool]
-     *
-     * @route-split-forwarder
-     */
-    public static function _checkedKeyList($raw, $class, $signed)
-    {
-        return RouteQuery::_checkedKeyList($raw, $class, $signed);
     }
     /**
      * Forwards to RouteQuery::cursorUrl().
@@ -5743,20 +5712,6 @@ class Route extends FOGBase
         return RouteListing::pageUrl($start, $length);
     }
     /**
-     * Forwards to RouteListing::_requestUrlWith().
-     * Route keeps this public entry point (ADR 0066).
-     *
-     * @param array $set    Parameters to set, name => value.
-     * @param array $remove Parameter names to remove.
-     * @return string
-     *
-     * @route-split-forwarder
-     */
-    public static function _requestUrlWith(array $set, array $remove)
-    {
-        return RouteListing::_requestUrlWith($set, $remove);
-    }
-    /**
      * Presents the equivalent of a page's list all but only returns count.
      *
      * @param string $class         The class to work with.
@@ -6225,22 +6180,6 @@ class Route extends FOGBase
     public static function stripSensitivePayload($data)
     {
         return RouteFieldPolicy::stripSensitivePayload($data);
-    }
-    /**
-     * Forwards to RouteFieldPolicy::_walkNested().
-     * Route keeps this public entry point (ADR 0066).
-     *
-     * @param string   $classname The class this data is.
-     * @param mixed    $data      The serialized entity.
-     * @param callable $each      (class, entity, isTop) => the entity.
-     * @param int      $depth     Recursion guard.
-     * @return mixed
-     *
-     * @route-split-forwarder
-     */
-    public static function _walkNested($classname, $data, $each, $depth = 0)
-    {
-        return RouteFieldPolicy::_walkNested($classname, $data, $each, $depth);
     }
     /**
      * Serializes one embedded entity and records what class it is.

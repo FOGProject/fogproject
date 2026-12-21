@@ -61,7 +61,7 @@ if (!preg_match(
     $route,
     $helper
 )) {
-    $fails[] = 'Route::_notCancellable() does not exist, so the 409s are'
+    $fails[] = 'RouteTasking::_notCancellable() does not exist, so the 409s are'
         . ' hand-rolled at each call site';
 } elseif (false === strpos($helper[1], 'HTTP_CONFLICT')
     || false === strpos($helper[1], 'json_encode')

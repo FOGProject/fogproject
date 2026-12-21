@@ -97,7 +97,7 @@ class OAuthToken extends FOGBase
      * Reads what the request presents as the client identity, without a
      * database lookup.
      *
-     * For Route::_presentedIdentities(), which computes the identities once
+     * For RouteAuth::_presentedIdentities(), which computes the identities once
      * per request. The Basic header wins when present; otherwise the body's
      * client_id. A request that presents no id has no identity, so nothing is
      * checked or counted for it.
@@ -121,7 +121,7 @@ class OAuthToken extends FOGBase
      *                         PHP_AUTH_USER), contentType, query (the raw
      *                         query string) and body (the raw body).
      * @param string $identity The identity the router computed for this
-     *                         request, from Route::_failIdentity('oauth').
+     *                         request, from RouteAuth::_failIdentity('oauth').
      *                         It is what the failed-credential limit reads
      *                         and counts, so one value serves both.
      *
