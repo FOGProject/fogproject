@@ -74,18 +74,6 @@ $(function() {
         }
       });
 
-      // Scroller sizes the body from a row height it measures before the rows
-      // exist, so a grid with button rows ends up shorter than its rows and
-      // the last row is cut off (#3204). Measure again once the first rows
-      // are drawn. The grid is client-side, so the redraw costs no request.
-      rulesTable.one('xhr.dt', function() {
-        rulesTable.one('draw.dt', function() {
-          setTimeout(function() {
-            rulesTable.scroller.measure();
-          }, 0);
-        });
-      });
-
     addBtn.on('click', function(ev) {
       ev.preventDefault();
       addBtn.prop('disabled', true);

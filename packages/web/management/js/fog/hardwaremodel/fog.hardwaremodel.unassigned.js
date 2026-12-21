@@ -75,18 +75,6 @@
     }
   });
 
-  // Scroller sizes the body from a row height it measures before the rows
-  // exist, so a grid with button rows ends up shorter than its rows and the
-  // last row is cut off (#3204). Measure again once the first rows are drawn.
-  // The grid is client-side, so the redraw costs no request.
-  table.one('xhr.dt', function() {
-    table.one('draw.dt', function() {
-      setTimeout(function() {
-        table.scroller.measure();
-      }, 0);
-    });
-  });
-
   // The dialog is filled from the row the button sits in.
   $('#hardwaremodel-unassigned-table').on('click', '.hardwaremodel-create-rule', function() {
     // By row id, not by the <tr>: a button Responsive moved into a child
