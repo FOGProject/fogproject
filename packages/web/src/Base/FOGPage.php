@@ -65,6 +65,21 @@ abstract class FOGPage extends FOGBase
      */
     const RESOURCE_NODES = ['license'];
     /**
+     * Sub menu entries of a node that open a page of ANOTHER node:
+     * node => [menu key => [target node, target sub]].
+     *
+     * The key still resolves its permission through the node that lists it
+     * (Authorization::resolvePagePermission($node, $key)). The menu links to
+     * the target directly, and the parent node stays open while the target
+     * node is on screen. A redirect cannot do this: it would leave
+     * Common.node on the old node.
+     */
+    const MENU_SUB_NODE = [
+        'hardwaremodel' => [
+            'manufacturers' => ['hardwaremanufacturer', 'list']
+        ]
+    ];
+    /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
      * lowers it to use a small chunk.
@@ -207,6 +222,7 @@ abstract class FOGPage extends FOGBase
         'bundle',
         'regprofile',
         'hardwaremodel',
+        'hardwaremanufacturer',
         'plugin',
         'printer',
         'task',
@@ -1279,7 +1295,13 @@ abstract class FOGPage extends FOGBase
     {
         global $node;
         global $sub;
-        $activelink = ($node == $link);
+        // The menu keys of this node that open a page of another node, as
+        // key => that node. The parent stays open while that node is shown.
+        $otherNode = [];
+        foreach (self::MENU_SUB_NODE[$link] ?? [] as $key => $target) {
+            $otherNode[$key] = $target[0];
+        }
+        $activelink = ($node == $link || in_array($node, $otherNode, true));
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
@@ -1322,14 +1344,19 @@ abstract class FOGPage extends FOGBase
                     echo '<li class="nav-header">' . $text . '</li>';
                     continue;
                 }
+                $target = self::MENU_SUB_NODE[$link][$subItem] ?? null;
                 echo '<li class="nav-item">';
                 echo '<a class="nav-link ajax-page-link'
-                    . ($activelink && $sub == $subItem ? ' active' : '')
+                    . (
+                        null !== $target ?
+                        ($node == $target[0] ? ' active' : '') :
+                        ($node == $link && $sub == $subItem ? ' active' : '')
+                    )
                     . '" '
                     . 'href="../management/index.php?node='
-                    . $link
+                    . (null !== $target ? $target[0] : $link)
                     . '&sub='
-                    . $subItem
+                    . (null !== $target ? $target[1] : $subItem)
                     . '">';
                 echo '<i class="nav-icon far fa-circle"></i>';
                 echo '<p>' . $text . '</p>';
@@ -2834,6 +2861,11 @@ abstract class FOGPage extends FOGBase
                         $add = ob_get_clean();
                         $modals .= self::makeModal(
                             'createnewModal',
+                            // A page whose node reads badly capitalized
+                            // ("Hardwaremanufacturer") says the whole title
+                            // itself.
+                            method_exists($this, 'createModalTitle') ?
+                            $this->createModalTitle() :
                             _('Create New') . ' ' . ucfirst(_($node)),
                             $add,
                             self::makeButton(
