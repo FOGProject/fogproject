@@ -605,10 +605,35 @@
     });
   }
 
+  // The task-again target for a Recent row: the host's deploy form for the
+  // same task type. A row with no host (an unregistered MAC) or no type has
+  // nothing to run again, so it gets null and the button stays off. The id
+  // and type are cast to numbers, and the name is shown through .text(), never as markup.
+  function recentRunTarget(row) {
+    var hostId = row ? parseInt(row.hostid, 10) : 0,
+      typeId = row ? parseInt(row.typeID, 10) : 0;
+    if (!hostId || !typeId) {
+      return null;
+    }
+    return {
+      url: '../management/index.php?node=host&sub=deploy&id=' + hostId
+        + '&type=' + typeId,
+      // A deleted type's name is null from the LEFT JOIN (GH-1953).
+      name: (row.tasktypename || '') + ' - ' + (row.hostname || '')
+    };
+  }
+
+  function onRecentSelect(selected) {
+    var row = selected.count() === 1 ? selected.data()[0] : null;
+    $('#recent-run-again').prop('disabled', recentRunTarget(row) === null);
+  }
+
   function buildRecent(pane) {
-    // Read-only history: rows link out to the host/image/user, plus a
-    // re-deploy shortcut per row. No selection actions, no polling.
-    return $('#recent-tasks-table').registerTable(null, {
+    // Read-only history: rows link out to the host/image/user. The one
+    // action, Run this task again, sits below the rows and acts on the single
+    // selected row (rule R2). No polling.
+    var table = $('#recent-tasks-table').registerTable(onRecentSelect, {
+      select: {style: 'single'},
       order: [
         [5, 'desc'],
         [0, 'asc']
@@ -619,8 +644,7 @@
         {data: 'tasktypename'},
         {data: 'createdBy'},
         {data: 'taskstatename'},
-        {data: 'statechanged'},
-        {data: 'id'}
+        {data: 'statechanged'}
       ],
       rowId: 'id',
       columnDefs: [
@@ -674,25 +698,6 @@
         {
           responsivePriority: 0,
           targets: 5
-        },
-        {
-          orderable: false,
-          searchable: false,
-          render: function(data, type, row) {
-            if (!row.hostid || !row.typeID) {
-              return '';
-            }
-            return '<a href="../management/index.php?node=host&sub=deploy&id='
-              + row.hostid
-              + '&type=' + row.typeID
-              + '" class="taskitem" data-task-name="'
-              // A deleted type's name is null from the LEFT JOIN (GH-1953).
-              + $.escapeHtml((row.tasktypename || '') + ' - ' + (row.hostname || ''))
-              + '" title="Run this task again">'
-              + '<i class="fas fa-arrow-rotate-right"></i>'
-              + '</a>';
-          },
-          targets: 6
         }
       ],
       serverSide: true,
@@ -705,6 +710,11 @@
         }
       }
     });
+    // A filter change or a reload redraws the rows and drops the selection.
+    table.on('draw', function() {
+      onRecentSelect(table.rows({selected: true}));
+    });
+    return table;
   }
 
   function buildLogs(pane) {
@@ -1062,10 +1072,17 @@
   // RECENT TAB RE-DEPLOY (ported from the host edit tasking tab; delegated
   // because the rows are redrawn by DataTables)
   var taskModal = $('#task-modal');
-  $('#recent-tasks-table').on('click', 'a.taskitem', function(e) {
+  $('#recent').on('click', '#recent-run-again', function(e) {
     e.preventDefault();
-    var taskName = $(this).data('task-name') || $(this).text();
-    var method = $(this).attr('href');
+    var row = panes.recent.table
+        ? panes.recent.table.row({selected: true}).data()
+        : null,
+      target = recentRunTarget(row);
+    if (!target) {
+      return;
+    }
+    var taskName = target.name;
+    var method = target.url;
 
     // Show Modal loading
     $('.task-name').text('Loading...');

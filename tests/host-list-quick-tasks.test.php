@@ -172,18 +172,18 @@ $t->check(
 );
 $t->check(
     'host.task with tasktype.* is enough',
-    false !== strpos($emit(['host.task', 'tasktype.*']), 'quicktaskitem')
+    false !== strpos($emit(['host.task', 'tasktype.*']), 'class="btn btn-success quicktask"')
 );
 $t->check(
     'a role granted only Deploy is offered only Deploy',
     1 === substr_count(
         $emit(['host.task', 'tasktype.' . TaskType::DEPLOY]),
-        'quicktaskitem'
+        'class="btn btn-success quicktask"'
     )
 );
 $t->check(
     'and so is a wildcard',
-    false !== strpos($emit(['*']), 'quicktaskitem')
+    false !== strpos($emit(['*']), 'class="btn btn-success quicktask"')
 );
 
 // -------------------------------------------------------------------------
@@ -192,8 +192,10 @@ $t->check(
 $markup = $emit(['*']);
 
 preg_match_all(
-    '/<span class="quicktaskitem" data-type="(\d+)" data-access="([^"]*)" '
-    . 'data-icon="([^"]*)" data-name="([^"]*)"><\/span>/',
+    '/<button id="quicktask-\d+" class="btn btn-success quicktask"\s+'
+    . 'type="button" disabled="disabled" data-type="(\d+)" '
+    . 'data-access="([^"]*)" data-name="([^"]*)"><i class="fas fa-([^"]*)">'
+    . '<\/i> /',
     $markup,
     $m,
     PREG_SET_ORDER
@@ -202,8 +204,8 @@ $emitted = [];
 foreach ($m as $span) {
     $emitted[(int)$span[1]] = [
         'access' => $span[2],
-        'icon' => $span[3],
-        'name' => $span[4]
+        'icon' => $span[4],
+        'name' => $span[3]
     ];
 }
 

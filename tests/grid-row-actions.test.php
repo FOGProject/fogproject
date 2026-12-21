@@ -312,4 +312,58 @@ $t->check(
 );
 // The gates of the edit page are driven by tests/webhook-edit-page-gate.test.php.
 
+// ---- host list quick tasks and Recent tasks (PR6, D13) -----------------------
+$hostListJs = $src('management/js/fog/host/fog.host.list.js');
+$hostPhp = $src('src/Pages/HostManagement.php');
+$pagePhp = $src('src/Base/FOGPage.php');
+$quickItems = rowActionsBody($hostPhp, '_quickTaskItems');
+$t->check(
+    'the host list draws no quick task buttons into the grid header',
+    false === strpos($hostListJs, 'extraButtons')
+    && false === strpos($hostListJs, 'quickButtons')
+    && false === strpos($hostListJs, "table.buttons('.")
+    && false === strpos($hostListJs, 'quick-task-data')
+);
+$t->check(
+    'the quick tasks are server-built buttons in the actionbox, read back by class',
+    false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
+    && 1 === preg_match("/'btn btn-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
+);
+$t->check(
+    'the quick tasks keep host.task and the per-type grant',
+    false !== strpos($quickItems, "Authorization::can('host.task')")
+    && false !== strpos($quickItems, 'Authorization::canTaskType($typeId)')
+);
+$t->check(
+    'FOGPage puts the quick buttons in the actionbox, ahead of Queue Task, not in the modals',
+    1 === preg_match("/\\\$actionbox \.= \\\$queue\['quick'\] \?\? '';\s*\\\$actionbox \.= \\\$queue\['button'\];/", $pagePhp)
+    && false === strpos($pagePhp, "\$modals .= \$queue['quick']")
+);
+$recentJs = (string)substr($taskJs, (int)strpos($taskJs, 'function recentRunTarget'), 5200);
+$recentPhp = rowActionsBody($taskPhp, '_recentPane');
+$t->check(
+    'Recent tasks holds no Run this task again link in a row and no action column',
+    false === strpos($taskJs, 'class="taskitem"')
+    && false === strpos($taskJs, "'a.taskitem'")
+    && false === strpos($recentPhp, "_('Completed'),\n            ''")
+    && 1 === preg_match("/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*echo '<!-- Recent Tasks -->'/", $recentPhp)
+);
+$t->check(
+    'Run this task again is a primary button below the rows, only for host.task, off until one row is selected',
+    1 === preg_match(
+        "/Authorization::can\('host\.task'\).*?'recent-run-again',\s*_\('Run this task again'\),\s*'btn btn-primary float-end',\s*' type=\"button\" disabled=\"disabled\"'/s",
+        $recentPhp
+    )
+    && false !== strpos($taskJs, "select: {style: 'single'}")
+    && false !== strpos($recentJs, "'#recent-run-again'")
+);
+$t->check(
+    'the button runs the same deploy form URL from the selected row, ids cast to numbers',
+    false !== strpos($recentJs, "node=host&sub=deploy&id=' + hostId")
+    && false !== strpos($recentJs, "+ '&type=' + typeId")
+    && false !== strpos($recentJs, "parseInt(row.hostid, 10)")
+    && false !== strpos($recentJs, "parseInt(row.typeID, 10)")
+    && false !== strpos($taskJs, "panes.recent.table.row({selected: true}).data()")
+);
+
 $t->finish();
