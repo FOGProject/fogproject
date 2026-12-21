@@ -207,8 +207,13 @@ foreach (['host', 'image', 'snapin'] as $class) {
         $ref = $hooks[$wire]['post']['requestBody']['content']['application/json']['schema']['$ref'];
         $data = $v1['components']['schemas'][substr($ref, strlen('#/components/schemas/'))]['properties']['data'];
         $keys = 'updated' === $what ? [$class . 'ID', 'fields'] : [$class . 'ID'];
-        $t->check("$wire: data properties are $class" . 'ID' . ('updated' === $what ? ' and fields' : ''), $keys === array_keys($data['properties']));
-        $t->check("$wire: every data key is required and data is closed", $keys === $data['required'] && false === $data['unevaluatedProperties']);
+        // #3158, D11: a created event may say it is a restore. Optional.
+        $optional = 'created' === $what ? ['restored'] : [];
+        $t->check("$wire: data properties are $class" . 'ID' . ('updated' === $what ? ' and fields' : '') . ($optional ? ' and an optional restored' : ''), array_merge($keys, $optional) === array_keys($data['properties']));
+        $t->check("$wire: every data key but restored is required and data is closed", $keys === $data['required'] && false === $data['unevaluatedProperties']);
+        if ($optional) {
+            $t->check("$wire: restored is a boolean", 'boolean' === $data['properties']['restored']['type']);
+        }
         $t->check("$wire: the id is an integer", 'integer' === $data['properties'][$class . 'ID']['type']);
     }
     $fields = $v1['components']['schemas']['WebhookEvent' . ucfirst($class) . 'Updated']['properties']['data']['properties']['fields'];

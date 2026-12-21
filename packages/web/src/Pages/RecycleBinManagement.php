@@ -27,6 +27,9 @@ class RecycleBinManagement extends FOGPage
     /** The grid supplies its own actions, so omit the generic delete button. */
     public $selectable = false;
 
+    /** The filter value of the entries whose type FOG no longer has. */
+    const UNAVAILABLE = '_unavailable';
+
     /**
      * Initializes the Recently Deleted page.
      *
@@ -53,11 +56,22 @@ class RecycleBinManagement extends FOGPage
         ];
         $this->attributes = array_fill(0, count($this->headerData), []);
         $options = '<option value="">' . _('All types') . '</option>';
+        // One option per type the user may view, by name.
+        $labels = [];
         foreach (RecycleBin::types() as $type => $entry) {
             if (Authorization::can($entry['node'] . '.view')) {
-                $options .= '<option value="' . \Initiator::e($type) . '">'
-                    . \Initiator::e($entry['label']) . '</option>';
+                $labels[$type] = $entry['label'];
             }
+        }
+        natcasesort($labels);
+        foreach ($labels as $type => $label) {
+            $options .= '<option value="' . \Initiator::e($type) . '">'
+                . \Initiator::e($label) . '</option>';
+        }
+        // The entries of a removed plugin are for an administrator only.
+        if (Authorization::can('*')) {
+            $options .= '<option value="' . self::UNAVAILABLE . '">'
+                . _('Unavailable types') . '</option>';
         }
         $filter = '<label for="recycleBinType">' . _('Object type') . '</label>'
             . ' <select id="recycleBinType" class="form-select form-select-sm w-auto d-inline-block">'
@@ -130,6 +144,13 @@ class RecycleBinManagement extends FOGPage
                         'restore' => $restore,
                         'purge' => $purge
                     ];
+                }
+            }
+            // A removed plugin's entries: '*' may purge them, nobody can
+            // restore them until the plugin is back.
+            if ('' === $filter || self::UNAVAILABLE === $filter) {
+                foreach (RecycleBin::listUnavailable() as $row) {
+                    $rows[] = $row + ['node' => '*', 'restore' => false, 'purge' => true];
                 }
             }
         } catch (\Exception $e) {
@@ -236,9 +257,59 @@ class RecycleBinManagement extends FOGPage
         foreach ($report['skipped'] as $item) {
             $format = $skippedText[$item['type']][$item['reason']]
                 ?? null;
+            if (!$format && 'parent' === $item['reason']) {
+                $skipped[] = sprintf(
+                    _('A saved %1$s row (#%2$d) was not restored: the row it belongs to was not restored.'),
+                    $item['type'],
+                    $item['id']
+                );
+                continue;
+            }
             $skipped[] = $format
                 ? sprintf($format, $item['id'])
                 : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
+        }
+        // The generic engine (#3158): parents it cleared, rows it could not
+        // keep, and surviving rows it pointed back (D10).
+        foreach ((array)($report['nulled'] ?? []) as $item) {
+            $skipped[] = sprintf(
+                _('The %1$s #%2$d it named no longer exists or is outside your scope, so that field is now empty.'),
+                $item['type'],
+                $item['id']
+            );
+        }
+        $unrestorable = array_sum((array)($report['unrestorable'] ?? []));
+        if ($unrestorable) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d related row was not kept, because no declared key ties it to the item.',
+                    '%d related rows were not kept, because no declared key ties them to the item.',
+                    $unrestorable
+                ),
+                $unrestorable
+            );
+        }
+        $repointed = (int)($report['repointed'] ?? 0);
+        if ($repointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item now names it again.',
+                    '%d rows that named the item now name it again.',
+                    $repointed
+                ),
+                $repointed
+            );
+        }
+        $notRepointed = (int)($report['notRepointed'] ?? 0);
+        if ($notRepointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item was left as it is: it changed since, or it is outside your scope.',
+                    '%d rows that named the item were left as they are: they changed since, or they are outside your scope.',
+                    $notRepointed
+                ),
+                $notRepointed
+            );
         }
         $omitted = array_sum((array)($report['omitted'] ?? []));
         if ($omitted) {

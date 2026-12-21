@@ -213,6 +213,7 @@ return array(
     'FOG\\Items\\PrinterSnapshot' => $baseDir . '/src/Items/PrinterSnapshot.php',
     'FOG\\Items\\PxeMenuPassword' => $baseDir . '/src/Items/PxeMenuPassword.php',
     'FOG\\Items\\RecycleBin' => $baseDir . '/src/Items/RecycleBin.php',
+    'FOG\\Items\\RecyclePolicy' => $baseDir . '/src/Items/RecyclePolicy.php',
     'FOG\\Items\\RegProfile' => $baseDir . '/src/Items/RegProfile.php',
     'FOG\\Items\\RegProfileGroup' => $baseDir . '/src/Items/RegProfileGroup.php',
     'FOG\\Items\\RemoteImage' => $baseDir . '/src/Items/RemoteImage.php',

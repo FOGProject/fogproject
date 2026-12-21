@@ -500,6 +500,7 @@ const TABLE = [
     'HostSnapshot' => 'Items',        // Recently Deleted host row policy
     'PrinterSnapshot' => 'Items',
     'RowSnapshot' => 'Items',         // Recently Deleted row capture and insertion
+    'RecyclePolicy' => 'Items',       // Recently Deleted type registry and row policy
     // Extends FOGBase directly, like RecycleBin: a static store over
     // hostImagingRates with no ORM row of its own. Items: the checkout
     // writes it, and the host page and the multicast session page read it.

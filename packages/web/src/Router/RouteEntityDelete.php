@@ -1240,11 +1240,15 @@ final class RouteEntityDelete extends FOGBase
                         if ($ids && !$archivePrinters) {
                             self::_fireDestroyEvents($classname, $ids);
                             self::_preDeleteEffectsFor($classname, $ids);
-                            self::_runDeleteCascade(
+                            $removeItems = self::_fireDeleteMassHook(
                                 $classname,
                                 $ids,
                                 self::_withSiteCleanup(self::_cascadeMapFor($classname, $ids), $classname, $ids)
                             );
+                            // #3158: the copy keeps the rows of the map a
+                            // listener left, before they go.
+                            RecycleBin::captureDependents($classname, $ids, $removeItems);
+                            self::_removeDependents($removeItems);
                         } elseif ($ids) {
                             self::_preDeleteEffectsFor($classname, $ids);
                             $same = array_map('intval', (array)$firedIDs);
