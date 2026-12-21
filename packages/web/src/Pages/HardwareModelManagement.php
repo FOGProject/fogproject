@@ -26,6 +26,7 @@ use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
@@ -57,12 +58,6 @@ class HardwareModelManagement extends FOGPage
      * @var string
      */
     public $node = 'hardwaremodel';
-    /**
-     * The grids are client side and have no row selection.
-     *
-     * @var bool
-     */
-    public $selectable = false;
     /**
      * Initializes the hardware model page
      *
@@ -311,12 +306,11 @@ class HardwareModelManagement extends FOGPage
         $data = [
             'by-rule' => _('Rules'),
             'by-person' => _('A person'),
-            'remove' => _('Remove'),
-            'confirm-remove-rule' => _('Remove this rule? Hosts keep their model until the rules run again.'),
-            'confirm-remove-bundle' => _('Remove this bundle grant? Hosts of this model lose the bundle.'),
             'any-os' => _('Any'),
+            // What the Delete selected confirm button names: "hardware
+            // models". The node name reads badly there.
+            'noun' => _('hardware model'),
             'confirm-apply' => _('Run the rules now over every host that is set to Automatic?'),
-            'create-rule' => _('Create rule'),
             'pick-model' => _('Choose a hardware model first.'),
             'pick-maker' => _('Choose a manufacturer first.')
         ];
@@ -342,6 +336,70 @@ class HardwareModelManagement extends FOGPage
             'hardwaremodel-apply',
             _('Apply rules now'),
             'btn btn-warning float-end'
+        );
+    }
+    /**
+     * The confirm modal of a Remove selected button on an edit tab.
+     *
+     * Its own modal: the shared #deleteModal of a list page is not on the
+     * edit page, and the General tab's Delete uses its own. $.deleteSelected
+     * is pointed at this one by the page script.
+     *
+     * @param string $prefix the id prefix, e.g. hardwaremodel-rule
+     * @param string $note   the sentence that says what the removal does
+     *
+     * @return string
+     */
+    private static function _removeModal($prefix, $note)
+    {
+        return self::makeModal(
+            $prefix . '-delete-modal',
+            _('Confirm delete'),
+            '<p>' . \Initiator::e($note) . '</p>',
+            self::makeButton(
+                $prefix . '-delete-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $prefix . '-delete-confirm',
+                _('Delete {0} selected'),
+                'btn btn-outline-secondary float-end'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * The modal that an Add button on an edit tab opens.
+     *
+     * @param string $prefix the id prefix, e.g. hardwaremodel-rule
+     * @param string $title  the modal title
+     * @param string $body   the form fields
+     * @param string $commit the label of the commit button
+     *
+     * @return string
+     */
+    private static function _addModal($prefix, $title, $body, $commit)
+    {
+        return self::makeModal(
+            $prefix . '-modal',
+            '<h4 class="modal-title">' . \Initiator::e($title) . '</h4>',
+            $body,
+            self::makeButton(
+                $prefix . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $prefix . '-commit',
+                $commit,
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary'
         );
     }
     /**
@@ -691,36 +749,45 @@ class HardwareModelManagement extends FOGPage
                 )
             )
             . '</p>';
-        echo '<table id="hardwaremodel-rules-table" class="display table '
-            . 'table-bordered table-striped"><thead><tr>';
-        foreach (
-            [
-                _('Manufacturer'),
-                _('Source'),
-                _('Mode'),
-                _('Pattern'),
-                ''
-            ] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table>';
-        echo '</div>';
-        echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Add a rule') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremodel-rule-form">';
-        echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
+        $this->headerData = [
+            _('Manufacturer'),
+            _('Source'),
+            _('Mode'),
+            _('Pattern')
+        ];
+        $this->attributes = [[], [], [], []];
+        // Add is emitted first: of two bare float-end siblings the first
+        // lands rightmost, and the destructive button sits on the left.
+        $buttons = self::makeButton(
             'hardwaremodel-rule-add',
             _('Add rule'),
             'btn btn-primary float-end'
         );
+        $buttons .= self::makeButton(
+            'hardwaremodel-rule-remove',
+            _('Remove selected'),
+            'btn btn-danger float-start'
+        );
+        $this->render(
+            12,
+            'hardwaremodel-rules-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
         echo '</div>';
         echo '</div>';
+        // Outside any form: the modals post through the page script.
+        echo self::_addModal(
+            'hardwaremodel-rule',
+            _('Add a rule'),
+            self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
+            _('Add rule')
+        );
+        echo self::_removeModal(
+            'hardwaremodel-rule',
+            _('Remove the selected rules? Hosts keep their model until the rules run again.')
+        );
         echo '</div>';
     }
     /**
@@ -785,12 +852,31 @@ class HardwareModelManagement extends FOGPage
                 )
             )
             . '</p>';
-        echo '<table id="hardwaremodel-bundles-table" class="display table '
-            . 'table-bordered table-striped"><thead><tr>';
-        foreach ([_('Bundle'), _('Image OS'), ''] as $title) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
+        $this->headerData = [_('Bundle'), _('Image OS')];
+        $this->attributes = [[], []];
+        // Both buttons show only to a caller who may change a grant.
+        // Grant is emitted first: it lands rightmost, and the destructive
+        // button sits on the left.
+        $buttons = '';
+        if ($canChange) {
+            $buttons = self::makeButton(
+                'hardwaremodel-bundle-add',
+                _('Grant bundle'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'hardwaremodel-bundle-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
         }
-        echo '</tr></thead><tbody></tbody></table>';
+        $this->render(
+            12,
+            'hardwaremodel-bundles-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
         echo '</div>';
         echo '</div>';
         if ($canChange) {
@@ -813,33 +899,30 @@ class HardwareModelManagement extends FOGPage
                 $systems[(int)$row['osID']] = (string)$row['osName'];
             }
             $labelClass = 'col-sm-3 col-form-label';
-            echo '<div class="card card-primary card-outline">';
-            echo '<div class="card-header"><h4 class="card-title">'
-                . _('Grant a bundle') . '</h4></div>';
-            echo '<div class="card-body" id="hardwaremodel-bundle-form">';
-            echo self::formFields(
-                [
-                    self::makeLabel(
-                        $labelClass,
-                        'hwm-bundle-bundle',
-                        _('Bundle')
-                    ) => self::_select('hwm-bundle-bundle', $bundles),
-                    self::makeLabel(
-                        $labelClass,
-                        'hwm-bundle-os',
-                        _('Image OS')
-                    ) => self::_select('hwm-bundle-os', $systems)
-                ]
+            // Outside any form: the modals post through the page script.
+            echo self::_addModal(
+                'hardwaremodel-bundle',
+                _('Grant a bundle'),
+                self::formFields(
+                    [
+                        self::makeLabel(
+                            $labelClass,
+                            'hwm-bundle-bundle',
+                            _('Bundle')
+                        ) => self::_select('hwm-bundle-bundle', $bundles),
+                        self::makeLabel(
+                            $labelClass,
+                            'hwm-bundle-os',
+                            _('Image OS')
+                        ) => self::_select('hwm-bundle-os', $systems)
+                    ]
+                ),
+                _('Grant bundle')
             );
-            echo '</div>';
-            echo '<div class="card-footer">';
-            echo self::makeButton(
-                'hardwaremodel-bundle-add',
-                _('Grant bundle'),
-                'btn btn-primary float-end'
+            echo self::_removeModal(
+                'hardwaremodel-bundle',
+                _('Remove the selected bundle grants? Hosts of this model lose the bundles.')
             );
-            echo '</div>';
-            echo '</div>';
         }
         echo '</div>';
     }
@@ -977,7 +1060,51 @@ class HardwareModelManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Removes one bundle grant. The caller must be allowed to change a grant.
+     * The posted ids of rows of this model, as the filter to delete them.
+     *
+     * $.deleteSelected posts the selected row ids as remitems[]. The filter
+     * names the model as well as the ids, so the id of a row of another
+     * model removes nothing.
+     *
+     * @param string $class   the Route class of the rows
+     * @param string $missing the 404 sentence for ids that match no row
+     * @param bool   $whole   refuse an id that is not a whole number (400)
+     *
+     * @throws \InvalidArgumentException 404 when no id names a row here
+     *
+     * @return array the filter for Route::deletemass()
+     */
+    private function _ownedRows($class, $missing, $whole = false)
+    {
+        if (!$this->obj->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The hardware model does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $posted = filter_input_array(
+            INPUT_POST,
+            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $raw = (array)($posted['remitems'] ?? []);
+        if ($whole) {
+            HardwareModelBundleAssociation::assertWholeIds($raw);
+        }
+        $where = [
+            'id' => HardwareModelMatcher::positiveIDs($raw),
+            'modelID' => (int)$this->obj->get('id')
+        ];
+        if (!count($where['id']) || !count(Route::getIds($class, $where))) {
+            throw new \InvalidArgumentException(
+                $missing,
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $where;
+    }
+    /**
+     * Removes the selected bundle grants of this model. The caller must be
+     * allowed to change a grant.
      *
      * @return void
      */
@@ -986,18 +1113,14 @@ class HardwareModelManagement extends FOGPage
         self::checkAuthAndCSRF();
         try {
             HardwareModelBundleAssociation::assertChangeable();
-            $raw = filter_input(INPUT_POST, 'grantID');
-            HardwareModelBundleAssociation::assertWholeIds([$raw]);
-            $grant = new HardwareModelBundleAssociation((int)$raw);
-            if (!$grant->isValid()) {
-                throw new \InvalidArgumentException(
+            Route::deletemass(
+                'hardwaremodelbundleassociation',
+                $this->_ownedRows(
+                    'hardwaremodelbundleassociation',
                     _('The bundle grant does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            if (false === $grant->destroy()) {
-                throw new \Exception(_('Remove bundle grant failed!'));
-            }
+                    true
+                )
+            );
         } catch (\Throwable $e) {
             $this->jsonSend(
                 ...HardwareCatalogJson::failure(
@@ -1008,7 +1131,7 @@ class HardwareModelManagement extends FOGPage
         }
         $this->jsonSend(
             ...HardwareCatalogJson::done(
-                _('Bundle grant removed!'),
+                _('Selected bundle grants removed!'),
                 _('Hardware Model Bundle Grant Delete Success')
             )
         );
@@ -1219,7 +1342,8 @@ class HardwareModelManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Removes one rule. The hosts keep their model until the rules run again.
+     * Removes the selected rules of this model. The hosts keep their model
+     * until the rules run again.
      *
      * @return void
      */
@@ -1227,18 +1351,13 @@ class HardwareModelManagement extends FOGPage
     {
         self::checkAuthAndCSRF();
         try {
-            $rule = new HardwareModelRule(
-                (int)filter_input(INPUT_POST, 'ruleID', FILTER_VALIDATE_INT)
+            Route::deletemass(
+                'hardwaremodelrule',
+                $this->_ownedRows(
+                    'hardwaremodelrule',
+                    _('The rule does not exist.')
+                )
             );
-            if (!$rule->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The rule does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            if (false === $rule->destroy()) {
-                throw new \Exception(_('Remove rule failed!'));
-            }
         } catch (\Throwable $e) {
             $this->jsonSend(
                 ...HardwareCatalogJson::failure(
@@ -1249,7 +1368,7 @@ class HardwareModelManagement extends FOGPage
         }
         $this->jsonSend(
             ...HardwareCatalogJson::done(
-                _('Rule removed!'),
+                _('Selected rules removed!'),
                 _('Hardware Model Rule Delete Success')
             )
         );
@@ -1288,29 +1407,36 @@ class HardwareModelManagement extends FOGPage
         echo '<p>'
             . \Initiator::e(
                 _(
-                    'These hosts have an inventory and no model. Create rule '
-                    . 'opens a rule with the strings of the host filled in.'
+                    'These hosts have an inventory and no model. Select a host '
+                    . 'and press Create rule from selected to open a rule '
+                    . 'with the strings of the host filled in.'
                 )
             )
             . '</p>';
-        echo '<table id="hardwaremodel-unassigned-table" class="display '
-            . 'table table-bordered table-striped"><thead><tr>';
-        foreach (
-            [
-                _('Host'),
-                _('Manufacturer string'),
-                _('System product'),
-                _('System version'),
-                _('Board product name'),
-                _('Why no model'),
-                ''
-            ] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table>';
+        $this->headerData = [
+            _('Host'),
+            _('Manufacturer string'),
+            _('System product'),
+            _('System version'),
+            _('Board product name'),
+            _('Why no model')
+        ];
+        $this->attributes = [[], [], [], [], [], []];
+        // Create is emitted first: of two bare float-end siblings the first
+        // lands rightmost, and the primary button is the rightmost one.
+        $this->render(
+            12,
+            'hardwaremodel-unassigned-table',
+            self::makeButton(
+                'hardwaremodel-create-rule',
+                _('Create rule from selected'),
+                'btn btn-primary float-end'
+            )
+            . self::_applyButton(),
+            'display table table-bordered table-striped',
+            false
+        );
         echo '</div>';
-        echo '<div class="card-footer">' . self::_applyButton() . '</div>';
         echo '</div>';
         echo self::makeModal(
             'hardwaremodel-unassigned-modal',
