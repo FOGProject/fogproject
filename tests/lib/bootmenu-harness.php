@@ -2456,12 +2456,8 @@ class WinpeMedia extends StubModel
         if ($isArm || $efi32) {
             return null;
         }
-        foreach (Route::$rows['winpemedia'] ?? [] as $media) {
-            if ($media->complete && $media->wimImaging) {
-                return new self($media->id);
-            }
-        }
-        return null;
+        $media = Route::getList('winpemedia', ['complete' => true, 'wimImaging' => true], 'AND', 'id');
+        return $media ? new self((int)$media[0]->id) : null;
     }
 
     /**
