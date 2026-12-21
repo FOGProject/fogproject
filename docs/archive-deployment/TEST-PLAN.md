@@ -1,16 +1,33 @@
 # Test plan
 
-Use synthetic images with distinct file hashes and imaging metadata per generation. Assert source selection and authorization through actual web, PXE, boot, check-in and sender entry points. Cover fresh schema and direct upgrade when the implementation introduces schema changes.
+Use synthetic images with distinct generation settings and hashes. Exercise the normal entry points for the relevant slice. For each new regression, run the same assertion against the unchanged base with an equivalent fixture, then against the candidate. Record the base and candidate SHAs and the assertion that fails and passes. A missing harness, blanket syntax error or skipped run is not evidence that a guard works.
 
-| Area | Cases and expected evidence |
-|---|---|
-| Current | Existing unicast, multicast, scheduling and PXE remain functional with the default choice. Compare file source, boot arguments, authorization and history on the base and candidate. |
-| Archived unicast | Run NFS and HTTPS on the serving node with native FOS and distinct archive metadata. Record successful boot, completed deployment and immutable current image contents. Verify HTTPS authorization and the selected node for every served file. |
-| Archived multicast | Run native sessions with NFS and configured HTTPS imaging. Confirm one verified tree per effective session, common metadata, admitted late clients bound to the same generation, native rejection after admission closes, and cleanup after sender and clients finish. |
-| Integrity and capacity | Reject a known failed generation, missing recipe, missing or corrupt chunk, mismatched manifest, unsafe path, insufficient space, write failure and stale Ready report. Assert that no client receives an imaging-ready task or files and that the required size is reported when applicable. |
-| Concurrency | Exercise simultaneous tasks competing for space, stale sweep plans, explicit delete, retention cleanup and a competing source mutation. Verify safe cancellation before readiness, during reconstruction and while a consumer is active. |
-| Service recovery | Restart after admission, during staging, before/after Ready publication and during terminal cleanup. Confirm fencing, retry and orphan reconciliation. Verify a surviving sender or reader keeps its tree. |
-| Authorization and UI | Web permissions and selectors, both PXE entries with the setting off and on, valid and denied menu logins, valid and denied image PIN, and a forged or stale selection rejected by the normal scheduling path. |
-| Storage and history | Legacy node roots and aliases, local and remote serving nodes, absent local archive, authorization cross-checks, task history after archive pruning and audit of actual deployed generation. |
+## Guard matrix
 
-Use the existing lab, with designated disposable target disks for writes. Record the Core SHA, FOS build, transport, serving role, expected result and actual result for each run. Run the pre-push checks and both PHPStan passes when PHP changes. Use GitHub CI for the full suite and the [validation record](VALIDATION.md) for results.
+| Guard | Authorized and denied | Concurrent operations | Failure must refuse or clean up | Edge and hostile input |
+|---|---|---|---|---|
+| G01 Generation selection and snapshot (A, C, D, E) | Web unicast, multicast and both PXE entries keep their existing permissions. Legacy archive shows **settings not recorded** and uses current settings. | Two tasks or sessions pin their own accepted selection while mutable image settings change. | Missing archive, manifest, or DB read refuses archived delivery. | Generation 0, forged IDs, stale choice, deleting/broken archive, and format/partition/engine changes. |
+| G02 PXE setting and entry checks (E) | Both entries honor the default-off option and their independent login or PIN policy. | Two simultaneous boot clients cannot borrow one another's selection or authorization. | Read or validation failure refuses archived selection. | Direct submissions with the feature off, invalid PIN, stale form and Current default. |
+| G03 Explicit delete hold (A) | An authorized delete succeeds after the last open source ends. A denied user cannot delete. | Two open sources block delete. Race acquisition against delete using independent connections. | An insert or read failure cannot create a usable source or remove a held archive. | Generation 0, mismatched archive binding, already deleting row, and terminal owners. |
+| G04 Trim hold (A) | Native retention can trim unheld rows and still honors Restore and manual protection. | Acquire a source after candidate selection and before the update. | DB error leaves the generation protected. | Threshold boundary, duplicate candidates, and several owners of one generation. |
+| G05 Sweep keep hold (A, B) | Worker keeps held generations and may remove terminal or missing source trees. Reject reports from other nodes. | Two active owners and simultaneous cancel/delete keep the generation until its last owner ends. | Failed keep query must never be treated as an empty keep list. | Deleting row with an open source, orphan deploy tree, generation 0 and Restore tree independence. |
+| G06 Resolved root and Ready at boot/check-in (B, C, D, E) | Authorized task boots only when Ready. Preparing gets timed retry and check-in refusal. | Distinct tasks stay bound even while the placement changes. | Missing source, root mismatch, resolver exception or DB error refuses delivery. | Forged task/generation, stale root, and a task that ends during preparation. |
+| G07 Ready at content and sender (B, C, D) | Existing read token serves only its bound Ready source. Only the bound multicast sender proceeds. | Parallel token readers and sessions use distinct sources. | Missing tree, changed root, ended source or wrong node refuses content and sender start. | Foreign or expired token, forged file path, site node without archive, and native late-join boundary. |
+| G08 Integrity, publish and reports (B) | Local worker or authenticated owning node can report only allowed transitions. | A late report cannot reopen a canceled source. A reader never sees partial output. | Missing/bad chunk, manifest mismatch, stopped worker and failed rename never produce Ready. | Extra recipe, missing files, duplicate result, wrong archive or node, and manipulated path. |
+| G09 Capacity and worker priority (B) | Only eligible work starts on the owner. Queued rebuilds precede new ingest/sweep. | Second prepare sees the first Ready tree consuming space. | Unreadable capacity and write failure refuse before boot and remove the partial tree. | Exact margin boundary, saturation and required-size message. |
+| G10 Abort and teardown (B, C, D) | Authorized cancel stops the child and ends its hold. Denied cancel keeps the active source. | Cancel against Ready publication and multiple owners of the same generation. | Cleaner retries owned leftovers after restart. A failed cleanup cannot admit a stale source. | SIGTERM during rebuild, missing row, terminal task, terminal session and unchanged Restore namespace. |
+| G11 History and audit (F) | Existing report and audit access checks apply. | Simultaneous Current and archived runs record their own source. | Canceled/failed attempts cannot be recorded as completed deployments. | Generation 0, archive pruning, generation snapshot fallback and historical rows. |
+
+## Named LAB runs
+
+| Run | Slice | Expected result |
+|---|---|---|
+| LAB-NFS | C | Native unicast deploys the selected archived generation over NFS. |
+| LAB-HTTPS | C | Native unicast deploys the selected archived generation over HTTPS under the existing task read token. |
+| LAB-MCAST-2 | D | Two clients use the same verified tree from the actual sender and finish within native admission rules. |
+| LAB-PXE-LOGIN | E | Deploy Image honors menu authorization and deploys an archived generation with the setting enabled. |
+| LAB-PXE-PIN | E | Deploy Image using PIN honors the image PIN and deploys the selected archive with the setting enabled. |
+| LAB-CANCEL | C and repeat on affected delivery slices | Cancel during rebuild stops preparation and removes its staging tree. The client never begins imaging. |
+| LAB-SPACE | C and repeat on affected delivery slices | A low-space refusal reports required size and the client never begins imaging. |
+
+Use the existing lab with specifically assigned disposable target disks. Record Core SHA, FOS build, transport, serving role, client outcome, evidence of the current image remaining intact, and pass/fail for each run. Include the maintainer's equivalent lab evidence where available, with its own Core and FOS versions. Record absent or skipped runs explicitly. No delivery slice is qualified by baseline CI alone.

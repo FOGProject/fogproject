@@ -1,11 +1,16 @@
 # Implementation plan
 
-1. **T01–T02** line up the issue, pinned source audit and design review. Open the draft with these documents and request decisions in its description. Keep the issue open with `Refs #3129`.
-2. **T03–T04** establish generation metadata provenance, extract the native verified rebuild, and add durable node-local preparation and cleanup. Build admission, reservation and archive-mutation tests along with the lifecycle. Keep archived delivery unavailable until preparation and teardown have end-to-end coverage.
-3. **T05–T06** wire native NFS and HTTPS unicast and then multicast. First prove Current behavior at real callers. A session binds its source when assigned to a node. Membership, sender start and termination use that binding across retries.
-4. **T07–T09** wire existing web and PXE entry points and task history. Preserve all existing authorization decisions. Complete history for terminal attempts and actual deployments, including safe handling of historical records with no generation evidence.
-5. **T10** run the touched automated suites, GitHub CI and the existing lab matrix. Record actual Core and FOS builds and outcomes. Keep the PR in draft pending completed qualification and explicit approval for Ready for review.
+[Draft #3187](https://github.com/FOGProject/fogproject/pull/3187) is the architecture and review reference. Keep its documentation branch as the cross-PR tracker. Each implementation slice gets one draft targeting `working-1.9`, references #3129 and #3187, and identifies its predecessor. Use a dependent draft with an isolated reviewable diff when a prerequisite is still open. Recheck existing branches and PRs before opening each draft. [Maintainer sequencing](https://github.com/FOGProject/fogproject/pull/3187#issuecomment-7929889420)
 
-For T03–T10, follow the [API router boundaries](ARCHITECTURE.md#api-router-boundaries) and owner checks in the [task tracker](TASKS.md). Trace the existing API and native callers before changing behavior. Include integration tests at the public entry points and use `tests/lib/route-source.php` when a test needs to locate or read router code.
+| PR | Scope | Prerequisite | Standalone qualification |
+|---|---|---|---|
+| A | Capture settings snapshot, internal task/session source table and archive holds | Architecture approval | Capture metadata provenance, migration, hold acquisition and all three existing archive SQL guards. Current stays the default. |
+| B | Shared native rebuild, deploy-prepare and teardown | A | Worker priority and serialization, path/manifest/space guards, node reports, cancel and sweep. Internal fixtures exercise the services before user entry points exist. |
+| C | Web UI unicast over NFS and HTTPS | B | Current and authorized archived selections, Ready at boot/check-in/content, native read token and both unicast LAB runs. |
+| D | Native multicast | B, with shared UI and admission wiring from C | Actual sending node, source reuse and native joins, session teardown and two-client LAB run. |
+| E | PXE and iPXE behind the default-off setting | C, with D covering native multicast independently | Both existing entries, policy and permission parity, Preparing retry, and both PXE LAB runs. |
+| F | Deployment history and audit | C, D and E | Actual delivery source on each path, Current history, audit and preservation after archive pruning. |
 
-Land reviewable commits by these boundaries in the same draft. Apply maintainer decisions to the linked architecture and track each commit and result in [TASKS.md](TASKS.md). Independent implementation or cross-repository coordination may merit a separate issue. Chunk-store HTTPS streaming, virtual Range handling, changes to the current generation, a replacement Restore flow and a new deployment engine are outside this contribution.
+Ship each slice with tests that fail before its production change and pass with it. Record the unchanged prerequisite revision for each baseline. Keep entry points inactive until the relevant delivery slice. Run the required LAB cases before each delivery merge and coordinate the maintainer's physical PXE qualification. Draft status and disabled Auto-merge are the default. Ready for review requires operator approval.
+
+Use the [guard matrix](TEST-PLAN.md#guard-matrix) and keep [TASKS.md](TASKS.md) current with exact heads, dependencies, successful and skipped checks, and outstanding LAB results.
