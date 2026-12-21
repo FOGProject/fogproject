@@ -50,13 +50,12 @@ $parentOutcome = 'completed';
 $server = (string)$pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
 $me = (int)intentFixtureAll($pdo, 'SELECT CONNECTION_ID() AS id')[0]['id'];
 // Observe the actual lock edge, using the metadata each server exposes.
-if (false !== stripos($server, 'MariaDB')) {
-    $waitSql = 'SELECT 1 FROM information_schema.INNODB_LOCK_WAITS w'
-        . ' JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id'
-        . ' JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id'
-        . ' JOIN information_schema.INNODB_LOCKS l ON l.lock_id = w.requested_lock_id'
-        . " WHERE r.trx_mysql_thread_id = ? AND b.trx_mysql_thread_id = ? AND l.lock_type = 'RECORD' AND l.lock_table = ?";
-    $lockTarget = ['`' . $database . '`.`directoryPlacementIntent`'];
+$mariaDb = false !== stripos($server, 'MariaDB');
+if ($mariaDb) {
+    // Concurrent readers can keep MariaDB's server-wide InnoDB lock metadata
+    // cache stale. Read live transaction state from the engine instead.
+    $waitSql = 'SHOW ENGINE INNODB STATUS';
+    $lockTarget = [];
 } else {
     $waitSql = 'SELECT 1 FROM performance_schema.data_lock_waits w'
         . ' JOIN performance_schema.threads r ON r.THREAD_ID = w.REQUESTING_THREAD_ID'
@@ -111,14 +110,25 @@ try {
             }
         }
         if ($workerId > 0) {
-            $wait->execute(array_merge([$workerId, $me], $lockTarget));
-            $blocked = false !== $wait->fetchColumn();
+            $wait->execute($mariaDb ? [] : array_merge([$workerId, $me], $lockTarget));
+            if ($mariaDb) {
+                // Stay within the worker's live transaction block. A second
+                // transaction's record lock cannot satisfy the wait.
+                $status = (string)($wait->fetch(\PDO::FETCH_ASSOC)['Status'] ?? '');
+                $blocked = 1 === preg_match(
+                    '/^LOCK WAIT [^\n]*\n(?:MariaDB|MySQL) thread id ' . $workerId
+                    . ',(?:(?!\n---TRANSACTION |\n------------).)*?FOR THIS LOCK TO BE GRANTED:\nRECORD LOCKS [^\n]*table `'
+                    . preg_quote($database, '/') . '`\.`directoryPlacementIntent`/ms',
+                    $status
+                );
+            } else {
+                $blocked = false !== $wait->fetchColumn();
+            }
             $wait->closeCursor();
             if ($blocked) {
                 break;
             }
         }
-        // MariaDB caches its InnoDB transaction and lock metadata briefly.
         usleep(100000);
     }
     $t->check('the worker is waiting on the intent row the parent holds', $blocked);
