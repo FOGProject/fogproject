@@ -700,7 +700,7 @@ final class RouteImages extends FOGBase
             );
             return;
         }
-        $definition = Route::importExportPage('image', 'export');
+        $definition = RouteImportExport::importExportPage('image', 'export');
         $row = null === $definition ? null : $definition->exportRow($id);
         if (null === $row) {
             RouteResponse::sendResponse(

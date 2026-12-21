@@ -521,6 +521,7 @@ return array(
     'FOG\\Router\\RouteEntityWrite' => $baseDir . '/src/Router/RouteEntityWrite.php',
     'FOG\\Router\\RouteFieldPolicy' => $baseDir . '/src/Router/RouteFieldPolicy.php',
     'FOG\\Router\\RouteImages' => $baseDir . '/src/Router/RouteImages.php',
+    'FOG\\Router\\RouteImportExport' => $baseDir . '/src/Router/RouteImportExport.php',
     'FOG\\Router\\RouteJoining' => $baseDir . '/src/Router/RouteJoining.php',
     'FOG\\Router\\RouteListing' => $baseDir . '/src/Router/RouteListing.php',
     'FOG\\Router\\RoutePreferences' => $baseDir . '/src/Router/RoutePreferences.php',

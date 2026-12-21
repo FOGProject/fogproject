@@ -20,7 +20,6 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
-use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\Group;
@@ -29,7 +28,6 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
-use FOG\Items\Schema;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -3752,298 +3750,98 @@ class Route extends FOGBase
         RouteSystem::openapi();
     }
     /**
-     * Streams a full SQL backup of the FOG database.
-     *
-     * Token-authenticated, headless equivalent of the management
-     * "Export Database" button (management/export.php?type=sql), which
-     * requires a logged-in session and CSRF token and so cannot be used
-     * by scripts. This endpoint relies only on the standard API auth
-     * already enforced in the constructor (a Bearer token, or fog-api-token
-     * plus an api-enabled fog-user-token, or HTTP basic auth) and reuses
-     * Schema::exportdb() so the dump matches the web UI byte-for-byte.
-     *
-     * The dump is streamed as an attachment; we exit afterward to keep
-     * printer() from appending JSON to the SQL body.
+     * Forwards to RouteImportExport::export().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function export()
     {
-        /**
-         * Belt-and-suspenders: this streams the entire database, so never
-         * serve it to an unauthenticated caller even if the routing
-         * whitelist is ever mis-scoped again. A valid session bypasses
-         * the token checks exactly as the constructor does.
-         */
-        if (!self::$FOGUser->isValid()) {
-            RouteAuth::requireApiCredential();
-        }
-        $backup_name = sprintf(
-            'fog_backup_%s.sql',
-            self::formatTime('now', 'Ymd_His')
-        );
-        (new Schema())->exportdb($backup_name);
-        exit;
+        RouteImportExport::export();
     }
     /**
-     * Builds the management page of a class, the way the UI builds it for
-     * sub=export and sub=import, so the API runs the page's own code (#2279).
-     *
-     * The page constructor reads the globals $node and $sub, which the web
-     * dispatcher sets and the API does not. They are set for the build and put
-     * back after, even when the build throws.
-     *
-     * It also reads the global $id, which the web request fills from ?id=.
-     * With one set, the constructor loads that object (and some write to it)
-     * or redirects when it is not valid. The API names no object here, so
-     * $id is null for the build, and a request's id is hidden from
-     * $_GET and $_POST for the same time.
+     * Forwards to RouteImportExport::importExportPage().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $class  A route class from IMPORT_EXPORT_CLASSES.
      * @param string $action 'export' or 'import'.
-     *
      * @return \FOG\Base\FOGPage|null Null when the class has no such page.
+     *
+     * @route-split-forwarder
      */
     public static function importExportPage($class, $action)
     {
-        $class = strtolower((string)$class);
-        if (!in_array($class, self::IMPORT_EXPORT_CLASSES, true)) {
-            return null;
-        }
-        $pageNode = Authorization::API_CLASS_ENTITIES[$class];
-        $pageClass = FOGBase::qualify(ucfirst($pageNode) . 'Management');
-        if (!class_exists($pageClass)) {
-            return null;
-        }
-        $saved = [];
-        foreach (['node', 'sub', 'id'] as $name) {
-            $saved[$name] = [
-                array_key_exists($name, $GLOBALS),
-                $GLOBALS[$name] ?? null
-            ];
-        }
-        $hadGet = array_key_exists('id', $_GET);
-        $hadPost = array_key_exists('id', $_POST);
-        $oldGet = $_GET['id'] ?? null;
-        $oldPost = $_POST['id'] ?? null;
-        $GLOBALS['node'] = $pageNode;
-        $GLOBALS['sub'] = $action;
-        $GLOBALS['id'] = null;
-        unset($_GET['id'], $_POST['id']);
-        try {
-            return new $pageClass();
-        } finally {
-            foreach ($saved as $name => $was) {
-                if ($was[0]) {
-                    $GLOBALS[$name] = $was[1];
-                } else {
-                    unset($GLOBALS[$name]);
-                }
-            }
-            if ($hadGet) {
-                $_GET['id'] = $oldGet;
-            }
-            if ($hadPost) {
-                $_POST['id'] = $oldPost;
-            }
-        }
+        return RouteImportExport::importExportPage($class, $action);
     }
     /**
-     * Narrows export rows to the acting user's site scope, by the rule
-     * GET /{class}/list applies (_applySiteScope()).
+     * Forwards to RouteImportExport::siteScopedRows().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $class The route class the rows belong to.
      * @param array  $rows  Rows that each carry their object `id`.
-     *
      * @return array The rows the caller may see.
+     *
+     * @route-split-forwarder
      */
     public static function siteScopedRows($class, array $rows)
     {
-        $saved = self::$data;
-        self::$data = [
-            'data' => $rows,
-            'recordsTotal' => count($rows),
-            'recordsFiltered' => count($rows)
-        ];
-        try {
-            RouteQuery::_applySiteScope(strtolower((string)$class));
-            $kept = (array)self::$data['data'];
-        } finally {
-            self::$data = $saved;
-        }
-        return $kept;
+        return RouteImportExport::siteScopedRows($class, $rows);
     }
     /**
-     * The response headers of an export.
+     * Forwards to RouteImportExport::exportHeaders().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param bool $truncated True when the row cap cut the export short.
-     *
      * @return string[]
+     *
+     * @route-split-forwarder
      */
     public static function exportHeaders($truncated)
     {
-        return $truncated ? ['X-FOG-Truncated: 1'] : [];
+        return RouteImportExport::exportHeaders($truncated);
     }
     /**
-     * GET /{class}/export: the fog-export JSON document for every row of the
-     * class (#2279).
-     *
-     * The same document "JSON (All)" writes on the class's Export page, from
-     * the same code (FOGPage::exportJson()). It is the document itself, not
-     * wrapped in the usual envelope. It never carries a password hash. Auth
-     * is the Route constructor's, and the permission is {class}.view.
-     *
-     * Only the rows the caller's site scope allows, as GET /{class}/list.
-     * Up to the row cap; past it the document says "truncated": true and the
-     * response carries X-FOG-Truncated: 1.
+     * Forwards to RouteImportExport::classExport().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $class The class to export.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function classExport($class)
     {
-        try {
-            $page = self::importExportPage($class, 'export');
-            if (null === $page) {
-                self::sendResponse(
-                    HTTPResponseCodes::HTTP_NOT_FOUND,
-                    json_encode(RouteResponse::_noSuchRoute())
-                );
-                return;
-            }
-            $truncated = false;
-            $scope = strtolower((string)$class);
-            // ?group=<name> narrows a host export to the group's hosts and a
-            // group export to the group (ADR 0055 D10). An unknown name is a
-            // 404, never an export of every row.
-            $groupName = trim((string)self::queryParam('group'));
-            if ('' !== $groupName && in_array($scope, ['host', 'group'], true)) {
-                $st = self::$DB->link()->prepare(
-                    'SELECT `groupID` FROM `groups` WHERE `groupName` = :n LIMIT 1'
-                );
-                $st->execute([':n' => $groupName]);
-                $groupID = (int)$st->fetchColumn();
-                // The link is unbuffered: an open cursor fails the next query (2014).
-                $st->closeCursor();
-                // A group outside the caller's site scope answers as unknown,
-                // so the name of a group cannot be probed.
-                $inScope = Authorization::scopedObjectIDs('group');
-                if (is_array($inScope) && !in_array($groupID, array_map('intval', $inScope), true)) {
-                    $groupID = 0;
-                }
-                if ($groupID < 1) {
-                    self::sendResponse(
-                        HTTPResponseCodes::HTTP_NOT_FOUND,
-                        json_encode(['error' => _('No group has this name.')])
-                    );
-                    return;
-                }
-                $document = FOGPage::exportGroupJson($page, $scope, $groupID, $truncated);
-            } else {
-                $document = $page->exportJson($scope, $truncated);
-            }
-        } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
-            return;
-        }
-        foreach (self::exportHeaders($truncated) as $line) {
-            header($line);
-        }
-        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $document);
+        RouteImportExport::classExport($class);
     }
     /**
-     * POST /{class}/import: imports the request body, a fog-export JSON
-     * document or a CSV (#2279).
-     *
-     * Answers what the Import page answers: 202 with msg or warning and a
-     * title, 400 or 500 with error and a title. The permission is
-     * {class}.create.
+     * Forwards to RouteImportExport::classImport().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $class The class to import into.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function classImport($class)
     {
-        list($code, $answer) = self::importRequest(
-            $class,
-            (string)file_get_contents('php://input'),
-            (string)filter_input(INPUT_SERVER, 'CONTENT_TYPE')
-        );
-        self::sendResponse($code, json_encode($answer));
+        RouteImportExport::classImport($class);
     }
     /**
-     * Decides what an import request answers.
-     *
-     * Split from classImport() so a test can run it without a web server.
-     * The body is JSON for a JSON Content-Type, CSV for a CSV one, and is
-     * sniffed (first non-blank byte "{" or "[") for any other, as the Import
-     * page does for a name it does not know. A CSV is never sniffed: its
-     * first cell may start with "[".
+     * Forwards to RouteImportExport::importRequest().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $class       The route class.
      * @param string $body        The request body.
      * @param string $contentType The Content-Type header, '' for none.
-     *
      * @return array [int $httpStatus, array $body]
+     *
+     * @route-split-forwarder
      */
     public static function importRequest($class, $body, $contentType)
     {
-        try {
-            $page = self::importExportPage($class, 'import');
-            if (null === $page) {
-                return [
-                    HTTPResponseCodes::HTTP_NOT_FOUND,
-                    RouteResponse::_noSuchRoute()
-                ];
-            }
-            if ('' === trim($body)) {
-                // A form upload leaves php://input empty: PHP moves the file
-                // to $_FILES. Say how to send it.
-                $form = 0 === strpos(
-                    strtolower(trim($contentType)),
-                    'multipart/form-data'
-                );
-                return [
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    [
-                        'error' => $form
-                            ? _('The request body is empty. Send the file as '
-                                . 'the request body, not as a form upload: '
-                                . 'curl --data-binary @file.csv with a '
-                                . 'Content-Type of text/csv.')
-                            : _('The request body is empty.'),
-                        'title' => _('Import Failed')
-                    ]
-                ];
-            }
-            $type = strtolower(trim((string)strtok($contentType, ';')));
-            if (false !== strpos($type, 'json')) {
-                $isJson = true;
-            } elseif (false !== strpos($type, 'csv')) {
-                $isJson = false;
-            } else {
-                $first = substr(ltrim($body, " \t\r\n\xEF\xBB\xBF"), 0, 1);
-                $isJson = '{' === $first || '[' === $first;
-            }
-            return $page->importText($body, $isJson);
-        } catch (\Exception $e) {
-            // An exception from outside importText(), such as building the
-            // page: a generic message, because that text can name tables and
-            // columns. What importText() answers, a per-row message
-            // included, is what the Import page shows, and passes through.
-            // The cause is logged with the request id, so the generic
-            // message below can be traced (ADR 0049 rule 5).
-            Problem::logInternal($e, 'import');
-            return [
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                [
-                    'error' => _('The import failed.'),
-                    'title' => _('Import Failed')
-                ]
-            ];
-        }
+        return RouteImportExport::importRequest($class, $body, $contentType);
     }
     /**
      * Forwards to RouteSystem::settingsCacheFlush().
