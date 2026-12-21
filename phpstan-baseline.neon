@@ -4236,7 +4236,7 @@ parameters:
 			path: packages/web/src/Router/Route.php
 
 		-
-			message: '#^Parameter \#1 \$class of static method FOG\\Router\\Route\:\:_refuseServerOwned\(\) expects object, null given\.$#'
+			message: '#^Parameter \#1 \$class of static method FOG\\Router\\RouteFieldPolicy\:\:_refuseServerOwned\(\) expects object, null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: packages/web/src/Router/Route.php
@@ -4269,7 +4269,7 @@ parameters:
 			message: '#^Strict comparison using \!\=\= between null and object will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteFieldPolicy.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and false will always evaluate to false\.$#'

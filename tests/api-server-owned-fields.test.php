@@ -120,7 +120,7 @@ $hooks = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
 $hooks->setAccessible(true);
 $hooks->setValue(null, new ServerOwnedStubHooks());
 
-$refuse = new \ReflectionMethod(\FOG\Router\Route::class, '_refuseServerOwned');
+$refuse = new \ReflectionMethod('FOG\Router\RouteFieldPolicy', '_refuseServerOwned');
 $refuse->setAccessible(true);
 
 /*

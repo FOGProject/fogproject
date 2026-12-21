@@ -373,7 +373,7 @@ class NetPluginSecretsHook extends Hook
 $pluginHook = new NetPluginSecretsHook();
 FogTestHarness::getStatic('FOGBase', 'HookManager')
     ->register('API_SENSITIVE_FIELDS', [$pluginHook, 'declareSecrets']);
-FogTestHarness::setStatic('Route', '_sensitiveMap', null);
+FogTestHarness::setStatic('RouteFieldPolicy', '_sensitiveMap', null);
 
 /*
  * ===========================================================================

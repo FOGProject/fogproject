@@ -244,6 +244,7 @@ const TABLE = [
     'RoutePrefixShim' => 'Router',
     'RouteRequest' => 'Router',
     'RouteResponse' => 'Router',
+    'RouteFieldPolicy' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

@@ -140,7 +140,7 @@ const CONTRACT_QUERY_ALLOWED = [];
 function contractQueryRefusal($param, $class)
 {
     $call = static function ($method, array $args) {
-        $m = new \ReflectionMethod(\FOG\Router\Route::class, $method);
+        $m = new \ReflectionMethod(fogRouteClassOf($method), $method);
         $m->setAccessible(true);
         return $m->invokeArgs(null, $args);
     };

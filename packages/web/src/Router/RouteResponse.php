@@ -465,7 +465,7 @@ final class RouteResponse extends FOGBase
         // the posted value to decide whether to write, so an absent 'value'
         // would leave $val empty, defeat the short-circuit and fall through to
         // writing. See fogconfigurationpage.page.php.
-        $data = Route::stripSensitivePayload($data);
+        $data = RouteFieldPolicy::stripSensitivePayload($data);
         // ?fields=, after the strip so it can only remove, never add back.
         $data = RoutePrefixShim::_trimFields($data, $code);
         self::emitLinkHeader($data);

@@ -202,7 +202,7 @@ final class RoutePrefixShim extends FOGBase
         $columns = null,
         $table = ''
     ) {
-        return Route::_walkNested(
+        return RouteFieldPolicy::_walkNested(
             $classname,
             $data,
             static function ($class, $entity, $top) use ($ctx, $columns, $table) {

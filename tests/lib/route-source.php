@@ -68,3 +68,23 @@ function fogRouteFileOf(string $name): string
     }
     return '';
 }
+
+/**
+ * The class that declares a router method, as a class name: the first
+ * Route<Concern> class that has it, else Route. Reflection on a method that
+ * moved out of Route (ADR 0066) needs the class it now lives in.
+ *
+ * @param string $method the method name
+ *
+ * @return string the fully qualified class name
+ */
+function fogRouteClassOf(string $method): string
+{
+    foreach (fogRouteFiles() as $file) {
+        $class = 'FOG\\Router\\' . basename($file, '.php');
+        if ('FOG\\Router\\Route' !== $class && method_exists($class, $method)) {
+            return $class;
+        }
+    }
+    return 'FOG\\Router\\Route';
+}

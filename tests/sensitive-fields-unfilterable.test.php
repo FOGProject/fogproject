@@ -105,7 +105,7 @@ foreach (
 // 3. The refusal is a refusal, not a silent drop. Dropping the key answers
 //    with the UNFILTERED set, which is a worse surprise than an error.
 $checks++;
-$assert = $bodyOf($route, 'private static function _assertNoSensitiveFilter(');
+$assert = $bodyOf($route, 'static function _assertNoSensitiveFilter(');
 if (null === $assert) {
     $failures[] = '_assertNoSensitiveFilter() is gone';
 } elseif (false === strpos($assert, 'HTTP_BAD_REQUEST')) {
