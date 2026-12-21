@@ -7,7 +7,7 @@
 #
 # The site: FOGProject/fogproject.org. Its build reads the latest release,
 # and its tools/release-posts.sh writes the post from the release notes.
-name: website
+name: Website
 
 on:
   release:
