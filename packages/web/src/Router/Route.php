@@ -77,6 +77,7 @@ use FOG\Managers\TaskManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\FirmwareCache;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Net\ReportToken;
@@ -4475,6 +4476,13 @@ class Route extends FOGBase
         );
         self::_registerRoute(
             $r,
+            'GET',
+            '/imagetransfer/firmware',
+            [__CLASS__, 'peerFirmwareCache'],
+            'peerfirmwarecache'
+        );
+        self::_registerRoute(
+            $r,
             'POST',
             '/agent-peer-approval',
             [__CLASS__, 'agentPeerApproval'],
@@ -7787,6 +7795,55 @@ class Route extends FOGBase
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode(UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
         );
+    }
+
+    /**
+     * Read-only firmware export for a server paired with HTTPS and a Bearer.
+     *
+     * @return void
+     */
+    public static function peerFirmwareCache()
+    {
+        if (self::_imageTransferRefused('peerfirmwarecache')) {
+            return;
+        }
+        if (!HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))) {
+            self::refuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                'auth.tls_required',
+                _('Firmware cache transfer requires HTTPS.')
+            );
+            return;
+        }
+        $cache = new FirmwareCache(FirmwareCache::storeDir());
+        $file = filter_input(INPUT_GET, 'file');
+        header('Cache-Control: no-store');
+        if ($file === null) {
+            $manifest = $cache->manifest();
+            $body = $manifest === null ? false : json_encode($manifest);
+            if ($body !== false && strlen($body) <= FirmwareCache::MANIFEST_MAX) {
+                self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $body);
+                return;
+            }
+        } elseif (is_string($file)) {
+            $handle = $cache->openExport($file);
+            if ($handle !== null) {
+                $info = fstat($handle);
+                if ($info !== false) {
+                    while (ob_get_level() > 0) {
+                        ob_end_clean();
+                    }
+                    http_response_code(200);
+                    header('Content-Type: application/octet-stream');
+                    header('Content-Length: ' . $info['size']);
+                    fpassthru($handle);
+                    fclose($handle);
+                    exit;
+                }
+                fclose($handle);
+            }
+        }
+        self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('imagetransfer'));
     }
     /**
      * Read-only approval evidence for an explicitly paired scoped Bearer.

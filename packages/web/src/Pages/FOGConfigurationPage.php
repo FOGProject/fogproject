@@ -2581,6 +2581,7 @@ class FOGConfigurationPage extends FOGPage
             // Firmware CAB files from a site storage node (schema 570): a
             // 1/0 flag, so a checkbox.
             'FOG_FIRMWARECACHE_NODES' => true,
+            'FOG_FIRMWARECACHE_OFFLINE' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,

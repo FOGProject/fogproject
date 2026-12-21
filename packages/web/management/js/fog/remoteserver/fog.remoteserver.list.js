@@ -149,6 +149,9 @@
         + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
+        + (s.canPullFirmware
+          ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
+          : '')
         + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
         + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
@@ -252,6 +255,13 @@
       if (!err) {
         reloadCards();
       }
+    });
+  });
+
+  root.on('click', '.remoteserver-pull-firmware', function() {
+    var button = $(this).prop('disabled', true);
+    post('pullfirmware', {id: button.closest('.remoteserver-card').data('id')}, function() {
+      button.prop('disabled', false);
     });
   });
 

@@ -4501,6 +4501,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
+            'peerfirmwarecache' => 'GetFirmwareCache',
             'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
@@ -4572,6 +4573,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
             'peerversioninformation' => 'Imagetransfer',
+            'peerfirmwarecache' => 'Imagetransfer',
             'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
@@ -8654,6 +8656,41 @@ class OpenAPI extends FOGBase
         ]]];
         return [
             '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/firmware' => [
+                'get' => self::_op(
+                    '',
+                    'peerfirmwarecache',
+                    _('Read the paired server firmware cache'),
+                    _('Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('The cache manifest, or the named file when file is supplied.'),
+                            'content' => [
+                                'application/json' => ['schema' => [
+                                    'type' => 'object',
+                                    'required' => ['files'],
+                                    'properties' => ['files' => [
+                                        'type' => 'object',
+                                        'additionalProperties' => [
+                                            'type' => 'object',
+                                            'required' => ['size', 'mtime', 'sha256'],
+                                            'properties' => [
+                                                'size' => ['type' => 'integer'],
+                                                'mtime' => ['type' => 'integer'],
+                                                'sha256' => $string,
+                                            ],
+                                        ],
+                                    ]],
+                                ]],
+                                'application/octet-stream' => ['schema' => $string + ['format' => 'binary']],
+                            ],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS or the pairing permission is required.'))
+                        + self::_errorResponse('404', _('The cache or file is unavailable.')),
+                    [['name' => 'file', 'in' => 'query', 'schema' => $string]]
+                ),
+            ],
             '/imagetransfer/versions' => [
                 'get' => self::_op(
                     '',

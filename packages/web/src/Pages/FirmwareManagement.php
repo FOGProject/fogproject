@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\FirmwareApproval;
 
@@ -105,6 +106,14 @@ class FirmwareManagement extends FOGPage
         echo '<h4 class="card-title">' . $this->title . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<div id="firmware-readiness" aria-live="polite"></div>';
+        if (Authorization::can('firmware.approve')) {
+            echo self::makeButton(
+                'firmware-fetch-approved',
+                _('Fetch approved firmware'),
+                'btn btn-secondary mb-3'
+            );
+        }
         echo '<p>'
             . _(
                 'Approving a release lets the Firmware Update task flash it. '
@@ -210,7 +219,99 @@ class FirmwareManagement extends FOGPage
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(['data' => $data])
+            json_encode([
+                'data' => $data,
+                'readiness' => self::_readiness($groups),
+                'offline' => FirmwareCache::isOffline(),
+            ])
+        );
+    }
+
+    /**
+     * Shows the cache and the approved releases visible to the acting user.
+     *
+     * @param array $groups Firmware release groups in the user's scope
+     *
+     * @return string
+     */
+    private static function _readiness(array $groups): string
+    {
+        $cache = new FirmwareCache(FirmwareCache::storeDir());
+        $summary = $cache->readiness();
+        $age = $summary['age'];
+        $metadata = [
+            'missing' => _('Missing metadata pair'),
+            'invalid' => _('Invalid metadata pair'),
+            'available' => $age === null ? _('Metadata age unknown') : sprintf(
+                _('Metadata cached on %s'),
+                self::formatTime('@' . (time() - $age), self::displayFormat('datetime'))
+            ),
+        ];
+        $html = '<p>' . \Initiator::e(sprintf(
+            _('%1$s. %2$d CAB files in the local cache. %3$s.'),
+            $metadata[$summary['metadata']],
+            $summary['count'],
+            FirmwareCache::isOffline() ? _('Offline mode enabled') : _('Online mode enabled')
+        )) . '</p>';
+        $visible = array_fill_keys(array_column($groups, 'key'), true);
+        $unavailable = [];
+        foreach (FirmwareApproval::groups([], FirmwareApproval::fullDecisionRows()) as $decision) {
+            if ($decision['state'] !== FirmwareApproval::APPROVED || !isset($visible[$decision['key']])) {
+                continue;
+            }
+            $state = $cache->cabState($decision['cab'], $decision['sha256']);
+            if ($state !== 'available') {
+                $unavailable[] = '<li>' . \Initiator::e(sprintf(
+                    $state === 'missing' ? _('%1$s %2$s (%3$s): missing CAB') : _('%1$s %2$s (%3$s): invalid CAB'),
+                    $decision['name'],
+                    $decision['version'],
+                    $decision['cab']
+                )) . '</li>';
+            }
+        }
+        if ($unavailable !== []) {
+            $html .= '<ul>' . implode('', $unavailable) . '</ul>';
+        }
+        return $html . '<p class="text-muted">' . \Initiator::e(
+            _('Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task.')
+        ) . '</p>';
+    }
+
+    /**
+     * Dispatch anchor for the POST-only cache preparation action.
+     *
+     * @return void
+     */
+    public function fetchapproved()
+    {
+        $this->_postOnlyAnswer();
+    }
+
+    /**
+     * Downloads CABs identified by existing local approvals.
+     *
+     * @return void
+     */
+    public function fetchapprovedPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        if (FirmwareCache::isOffline()) {
+            $this->jsonSend(409, json_encode(['error' => _('Firmware offline mode is enabled.'), 'title' => _('Firmware')]));
+        }
+        $count = (new FirmwareCache(FirmwareCache::storeDir()))->fetchApproved(FirmwareApproval::fullDecisionRows());
+        $incomplete = $count['failed'] + $count['offline'];
+        $this->jsonSend(
+            $incomplete === 0 ? 200 : 409,
+            json_encode([
+                $incomplete === 0 ? 'msg' : 'error' => sprintf(
+                    _('Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable.'),
+                    $count['fetched'],
+                    $count['available'],
+                    $incomplete
+                ),
+                'title' => _('Firmware'),
+            ])
         );
     }
     /**
