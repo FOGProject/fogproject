@@ -81,6 +81,36 @@ class StoredSecret
      */
     const CANARY_PLAIN = 'fog-stored-secret-check';
     /**
+     * The plain length limit of each core column the sweep widens to TEXT.
+     *
+     * @var array
+     */
+    const PLAIN_LIMITS = [
+        'hosts.hostadpass' => 250,
+        'nfsgroupmembers.ngmpass' => 250,
+        'nfsgroupmembers.ngmkey' => 250,
+    ];
+
+    /**
+     * The length limit of a core column that the sweep widened to TEXT.
+     *
+     * A sealed value is longer than the plain one, so the column grew. A
+     * client still sends and reads the plain value, so the API keeps the
+     * limit the narrow column had (the OpenAPI maxLength, and the 400 for a
+     * longer value). A column that the core never narrowed has no entry.
+     *
+     * @param string $table  The table name.
+     * @param string $column The column name.
+     *
+     * @return int the plain length limit, or 0 for none
+     */
+    public static function plainLimit($table, $column): int
+    {
+        return self::PLAIN_LIMITS[strtolower((string)$table . '.' . (string)$column)] ?? 0;
+    }
+
+
+    /**
      * The settings that hold a sealed value.
      *
      * FOG_API_TOKEN is not here: it is a hash since #3169. Neither is

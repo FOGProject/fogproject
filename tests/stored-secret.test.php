@@ -163,4 +163,13 @@ $t->check('with no canary, hasCanary() is false', false === StoredSecret::hasCan
 $reset(StoredSecret::PREFIX . str_repeat('a', 32) . '|' . str_repeat('b', 32));
 $t->check('with a canary, hasCanary() is true', true === StoredSecret::hasCanary());
 
+// plainLimit(): the API keeps the plaintext limit of a widened core column.
+$t->check(
+    'plainLimit() keeps 250 for the three widened core columns',
+    250 === StoredSecret::plainLimit('hosts', 'hostADPass')
+    && 250 === StoredSecret::plainLimit('nfsGroupMembers', 'ngmPass')
+    && 250 === StoredSecret::plainLimit('nfsGroupMembers', 'ngmKey')
+);
+$t->check('and 0 for any other column', 0 === StoredSecret::plainLimit('hosts', 'hostName'));
+
 $t->finish();

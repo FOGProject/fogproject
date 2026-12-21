@@ -11974,14 +11974,20 @@ class Route extends FOGBase
                     self::_fieldProblem($property, 'validation.invalid', $problem)
                 );
             }
-            if (!preg_match(
+            if (preg_match(
                 '/^(?:var)?char\((\d+)\)/i',
                 self::columnType($table, (string)$column),
                 $m
             )) {
-                continue;
+                $max = (int)$m[1];
+            } else {
+                // A sealed column grew to TEXT (#3156), but the API keeps
+                // the limit of the plain value the column held before.
+                $max = StoredSecret::plainLimit($table, (string)$column);
+                if ($max < 1) {
+                    continue;
+                }
             }
-            $max = (int)$m[1];
             if (mb_strlen((string)$stored, 'UTF-8') <= $max) {
                 continue;
             }
