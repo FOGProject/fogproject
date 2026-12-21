@@ -43,7 +43,11 @@ $strip = function ($src) {
     return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
 };
 $page = $strip((string)file_get_contents($web . '/src/Pages/WebhookManagement.php'));
-$js = $strip((string)file_get_contents($web . '/management/js/fog/webhooks/fog.webhooks.list.js'));
+// The list script and the edit-page script (the row buttons moved there), read
+// as one: a check names what the pair must do, not which file does it.
+$listJs = $strip((string)file_get_contents($web . '/management/js/fog/webhooks/fog.webhooks.list.js'));
+$editJs = $strip((string)file_get_contents($web . '/management/js/fog/webhooks/fog.webhooks.edit.js'));
+$js = $listJs . "\n" . $editJs;
 $menu = (string)file_get_contents($web . '/src/Base/FOGPage.php');
 $dead = (string)file_get_contents($web . '/src/Hooks/SubMenuData.php');
 
@@ -113,19 +117,19 @@ $t->check('the script posts to every mutating sub and reads both lists', (functi
 $t->check('the secret field is cleared when its modal closes', (bool)preg_match("/secretModal\.on\('hidden\.bs\.modal',\s*function\(\)\s*\{\s*secretField\.val\(''\)/", $js));
 $t->check('the script keeps the secret in no storage', !preg_match('/localStorage|sessionStorage|document\.cookie|\.data\(\s*[\'"]secret/', $js));
 $t->check('the script uses no inline handler and no eval', !preg_match('/\bon(?:click|change|submit)\s*=|javascript:|\beval\(|new Function\(/', $js));
-$t->check('every typed column is escaped', false !== strpos($js, "\$.escapedColumn('name')") && false !== strpos($js, "\$.escapedColumn('url')") && false !== strpos($js, "\$.escapedColumn('lastResponse')"));
+$t->check('every typed column is escaped (the name link escapes its own text)', false !== strpos($listJs, "data: 'name',") && false !== strpos($listJs, '$.escapeHtml(data === null') && false !== strpos($js, "\$.escapedColumn('url')") && false !== strpos($js, "\$.escapedColumn('lastResponse')"));
 $t->check('the row buttons cast the id to a number', substr_count($js, 'parseInt(') >= 2);
 $t->check('the delete confirm modal is its own, named for this grid', false !== strpos($js, "'#webhookDeleteModal'") && false !== strpos($page, "'webhookDeleteModal'"));
 $t->check('the destructive button is danger, on the left', (bool)preg_match("/'deleteSelected',\s*_\('Delete selected'\),\s*'btn btn-danger float-start'/", $body('webhooks') ?? ''));
 $t->check('the one primary is the rightmost create button', (bool)preg_match("/'webhookCreate',\s*_\('Create Webhook'\),\s*'btn btn-primary float-end'/", $body('webhooks') ?? ''));
-$t->check('the secret modal says it is the only time, once', false !== strpos((string)$body('webhooks'), 'cannot show it again') && false === strpos((string)$body('webhooks'), 'You will not see this'));
+$t->check('the secret modal says it is the only time, once', false !== strpos($page, 'cannot show it again') && false === strpos($page, 'You will not see this') && 1 === substr_count($page, "'webhookSecretModal'"));
 // Responsive folds the highest responsivePriority first (forum 18357): the
-// Actions column is 1 and the URL column is the highest, so it folds first.
-$t->check('the endpoint grid keeps Actions at responsivePriority 1 and folds the URL first', 1 === preg_match('/responsivePriority:\s*1,(?:(?!targets:)[\s\S])*?render:(?:(?!targets:)[\s\S])*?targets:\s*6/', $js) && 1 === preg_match('/responsivePriority:\s*10,\s*targets:\s*1\}/', $js));
-$t->check('the delivery log keeps State and Last Status ahead of the rest (Redeliver is a checkbox now)', 1 === preg_match('/responsivePriority:\s*1,\s*targets:\s*2 \+ lead\}/', $js) && 1 === preg_match('/responsivePriority:\s*2,\s*targets:\s*5 \+ lead\}/', $js) && 1 === preg_match('/responsivePriority:\s*3,\s*targets:\s*1 \+ lead\}/', $js));
-$t->check('the delivery log has no per-row Redeliver button', false === strpos($js, 'webhook-redeliver') && false !== strpos($js, 'select-checkbox') && false !== strpos($js, 'webhookRedeliverSelected'));
-$t->check('the attempt error column is drawn with the response column only', false !== strpos($js, "(withResponse ? '<th>' + \$.escapeHtml(String(texts.errorcol"));
-$t->check('the delivery log shows the response snippet column only with edit', false !== strpos((string)$body('webhooks'), "(\$mayEdit ? '<th>' . _('Last Response')"));
+// URL column is the highest, so it folds first. No Actions column is left.
+$t->check('the endpoint grid folds the URL first and has no Actions column', 1 === preg_match('/responsivePriority:\s*10,\s*targets:\s*1\}/', $listJs) && false === strpos($listJs, 'webhook-act'));
+$t->check('the delivery log grids keep Responsive and Scroller off (the attempts use the child-row slot)', 2 === substr_count($js, 'responsive: false,') && 2 === substr_count($js, 'scroller: false,'));
+$t->check('the delivery log has no per-row Redeliver button', false === strpos($js, 'webhook-redeliver') && false !== strpos($editJs, 'select-checkbox') && false !== strpos($page, 'webhookRedeliverSelected'));
+$t->check('the attempt error column is drawn with the response column only', false !== strpos($editJs, "(withResponse ? '<th>' + \$.escapeHtml(String(texts.errorcol"));
+$t->check('the delivery log shows the response snippet column only with edit', false !== strpos($page, "(\$withEdit ? '<th>' . _('Last Response')"));
 
 // The delivery log: one msgid for each confirm label, the redeliver flag the
 // server sends, toast titles from the texts block, and the attempt history.
@@ -133,7 +137,7 @@ $t->check('the delivery log shows the response snippet column only with edit', f
 // file; the webhook page holds the Delete one.
 $t->check('the delete confirm label is one msgid', 1 <= substr_count($page, "_('Delete {0} {node}')") && !preg_match("/_\('(?:Delete|Revoke)'\) \. ' \{0\} '/", $page));
 $t->check('the deleted count uses ngettext', false !== strpos($page, "'%d webhook deleted.'") && false !== strpos($page, "'%d webhooks deleted.'") && false === strpos($page, 'webhook(s)'));
-$t->check('the server still sends canRedeliver, and the checkbox column shows only when the page holds the button', false !== strpos($page, "'canRedeliver'") && false !== strpos($js, '#webhookRedeliverSelected'));
+$t->check('the server still sends canRedeliver, and the checkbox column shows only when the page holds the button', false !== strpos($page, "'canRedeliver'") && false !== strpos($editJs, '#webhookRedeliverSelected'));
 $t->check('no toast title is English in the script', !preg_match("/title:\s*'/", $js));
 foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'errorcol', 'responsecol', 'noattempts'] as $text) {
     $t->check("the texts block carries $text, and the script reads it", false !== strpos($page, "'$text' => _(") && false !== strpos($js, "texts.$text"));
