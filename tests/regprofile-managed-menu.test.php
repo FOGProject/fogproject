@@ -593,13 +593,13 @@ $world->profiles[3] = [
     'rpManageMenu' => 1, 'rpMenuID' => 20,
     'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
 ];
-$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_removeItemsFor', ['regprofile', [3]]);
 $t->check(
     'the REST delete cascade removes the owned menu row by id',
     ['pxemenuoptions' => ['id' => [20]]] === $cascade
 );
 $world->profiles[3]['rpMenuID'] = null;
-$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_removeItemsFor', ['regprofile', [3]]);
 $t->check('the cascade names no table when no profile owns a row', [] === $cascade);
 
 // --- a new entry goes in beside Quick Registration (#3052) -----------------

@@ -299,7 +299,7 @@ $host = [
         ['id' => 8, 'autoSpeedSplit' => '1', 'createdTime' => '2026-09-09 01:02:03', 'isEnabled' => '1'],
     ],
 ];
-$shaped = FogTestHarness::callStatic('Route', '_v1Entity', ['host', $host, $utcCtx]);
+$shaped = FogTestHarness::callStatic('RoutePrefixShim', '_v1Entity', ['host', $host, $utcCtx]);
 $t->check('nested: the host is shaped by hosts', true === $shaped['pending'] && '2026-12-12T14:03:00Z' === $shaped['createdTime']);
 $t->check('nested: the image is shaped by images', false === $shaped['image']['isEnabled'] && null === $shaped['image']['deployed'] && '2026-11-01T09:15:30Z' === $shaped['image']['createdTime']);
 $t->check('nested: a key the image has no column for is untouched', '1' === $shaped['image']['pending']);

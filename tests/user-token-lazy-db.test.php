@@ -13,7 +13,7 @@
  *  - a save with the header off, or an account that already has a token,
  *    mints nothing and keeps the stored value;
  *  - an account with no stored token never matches an empty fog-user-token
- *    header. This is the lookup Route::_testAuth() makes: a User loaded by
+ *    header. This is the lookup RouteAuth::_testAuth() makes: a User loaded by
  *    its token, which refuses an empty value before it queries.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it. It

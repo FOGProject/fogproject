@@ -42,6 +42,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 chdir($root);
@@ -84,7 +86,7 @@ $controller = (string) @file_get_contents(
     $web . '/src/Base/FOGController.php'
 );
 $audit = (string) @file_get_contents($web . '/src/Audit/Audit.php');
-$route = (string) @file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 
 foreach ([$controller, $audit, $route] as $needed) {
     if ('' === $needed) {
@@ -373,9 +375,7 @@ if (false !== strpos($progress, 'Audit::record')) {
  * That is the same mistake as 58483d6 -- reading the property rather than
  * the accessor -- one class along.
  */
-$route = (string) @file_get_contents(
-    $root . '/packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 $redaction = (string) @file_get_contents(
     $root . '/packages/web/src/Auth/Redaction.php'
 );
@@ -503,7 +503,9 @@ foreach ([
 ] as $path => $sig) {
     // methodBody() answers null for a method it cannot find: '' here.
     $body = (string) methodBody(
-        (string) @file_get_contents($root . '/' . $path),
+        'packages/web/src/Router/Route.php' === $path
+            ? fogRouteSource()
+            : (string) @file_get_contents($root . '/' . $path),
         $sig
     );
     $checks++;
@@ -598,7 +600,9 @@ foreach ([
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';
     $body = (string) methodBody(
-        (string) @file_get_contents($root . '/' . $path),
+        'packages/web/src/Router/Route.php' === $path
+            ? fogRouteSource()
+            : (string) @file_get_contents($root . '/' . $path),
         $sig
     );
     $end = strpos($body, "\n    }\n");
@@ -619,7 +623,7 @@ foreach ([
     }
 }
 $helper = (string) methodBody(
-    (string) @file_get_contents($root . '/packages/web/src/Router/Route.php'),
+    fogRouteSource(),
     'private static function _generationRequest('
 );
 $helperEnd = strpos($helper, "\n    }\n");

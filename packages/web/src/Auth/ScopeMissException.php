@@ -18,7 +18,7 @@ namespace FOG\Auth;
  *
  * Scorecard row 75. It extends the exact class thrown before (\Exception), so
  * every existing catch still matches. It carries the scope the token's list
- * lacked, so Route::_sendCaught() names it in WWW-Authenticate from the
+ * lacked, so RouteResponse::_sendCaught() names it in WWW-Authenticate from the
  * exception it caught, never from state left by an earlier refusal.
  *
  * @category ScopeMissException

@@ -26,12 +26,13 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 chdir($root);
 
 $fails = [];
-$file = 'packages/web/src/Router/Route.php';
-$src = (string)file_get_contents($file);
+$src = fogRouteSource();
 
 /*
  * 1. The expand parser and its predicate, run for real. queryParam() is the

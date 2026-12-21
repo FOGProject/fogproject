@@ -37,6 +37,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $failures = [];
 $checks = 0;
@@ -52,9 +54,7 @@ function check($what, $ok, &$failures, &$checks)
 $man = (string) file_get_contents(
     "$root/packages/web/src/Base/FOGManagerController.php"
 );
-$route = (string) file_get_contents(
-    "$root/packages/web/src/Router/Route.php"
-);
+$route = fogRouteSource();
 
 /* ---------------------------------------------------------------- 1. guard */
 

@@ -359,7 +359,7 @@ $t->check(
 );
 
 // The firmware policy (#2651, ADR 0057): the page copy of
-// Route::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
+// RouteEntityWrite::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
 // top of hardwaremodel.edit; the same value, and a create with '', need
 // nothing extra. A refusal is a 403, one inline DENIED row for
 // firmware.approve, and no write.
