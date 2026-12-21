@@ -20,6 +20,7 @@
  *   - a bad file name or a bad SHA-256: null, no fetch.
  *   - a CAB is kept only for status 200, a size up to the cap and a SHA-256
  *     match; a cached match is served with no fetch.
+ *   - a failed CAB download is logged and retried after 15 minutes.
  *   - below the disk floor, or with the free space unreadable, no fetch.
  *   - the metadata pair: fetched together, again only after 24 hours, kept
  *     old when either fetch fails, and not retried for 15 minutes.
@@ -222,6 +223,25 @@ $sha = hash('sha256', $body);
 $xml = 'firmware.xml.zst';
 $jcat = 'firmware.xml.zst.jcat';
 
+// A second request in its own PHP process shares the first request's cache.
+if ('--parallel-cab' === ($argv[1] ?? '')) {
+    $peerDir = $argv[2];
+    $start = $peerDir . '/peer.start';
+    for ($i = 0; $i < 2000 && !is_file($start); $i++) {
+        usleep(10000);
+        clearstatcache(true, $start);
+    }
+    $lock = @fopen($peerDir . '/' . $cab . '.lock', 'r+');
+    if (false === $lock || flock($lock, LOCK_EX | LOCK_NB)) {
+        exit(1);
+    }
+    fclose($lock);
+    fwrite(STDOUT, "CAB lock held\n");
+    $got = $cacheFor($peerDir)->resolve(FWC_MAC, $cab, $sha);
+    FogTestHarness::verdict(null === $got && [] === $calls() && '' === $faults() ? 0 : 1);
+    exit;
+}
+
 // ---------------------------------------------------------------------------
 // 1. The task gate.
 // ---------------------------------------------------------------------------
@@ -403,6 +423,109 @@ try {
 $t->check(
     'a fetcher that throws: the error reaches the caller, and no part file is left',
     $threw && [] === $parts($dir) && !file_exists($dir . '/boom.cab')
+);
+
+// ---------------------------------------------------------------------------
+// 3b. A failed CAB download is retried only after the cooldown.
+// ---------------------------------------------------------------------------
+$retryDir = $freshDir();
+$clearFaults();
+$spy->answers = [$cdn . $cab => [0, 'partial']];
+$spy->calls = [];
+$first = $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha);
+$second = $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha);
+$t->check(
+    'a failed CAB returns null and another cache instance does not retry it',
+    null === $first && null === $second && [$cdn . $cab] === $calls()
+);
+$t->check(
+    'the failed attempt is logged once, including across requests',
+    1 === substr_count($faults(), "FOG: firmware cache: {$cdn}{$cab}: no HTTP answer")
+);
+$markers = glob($retryDir . '/.cab-*.attempt') ?: [];
+$t->check('the CAB failure leaves a persistent marker', 1 === count($markers));
+$spy->answers = [
+    $cdn . $cab => [200, $body],
+    $cdn . 'other.cab' => [200, $body],
+];
+$spy->calls = [];
+$t->check(
+    'a failed download does not block another CAB with the same expected hash',
+    $retryDir . '/other.cab' === $cacheFor($retryDir)->resolve(FWC_MAC, 'other.cab', $sha)
+        && [$cdn . 'other.cab'] === $calls()
+);
+$spy->calls = [];
+file_put_contents($retryDir . '/' . $cab, $body);
+$t->check(
+    'a valid cached CAB is served even with a recent attempt marker',
+    $retryDir . '/' . $cab === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha)
+        && [] === $calls()
+);
+unlink($retryDir . '/' . $cab);
+if (isset($markers[0])) {
+    file_put_contents($markers[0], (string)(time() - 840));
+}
+$t->check(
+    '14 minutes after failure, a missing CAB still returns null without a fetch',
+    null === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha) && [] === $calls()
+);
+if (isset($markers[0])) {
+    file_put_contents($markers[0], (string)(time() - 900));
+}
+$t->check(
+    'after 900 seconds, a successful retry serves the CAB and clears its marker',
+    $retryDir . '/' . $cab === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha)
+        && [$cdn . $cab] === $calls()
+        && [] === (glob($retryDir . '/.cab-*.attempt') ?: [])
+);
+$retryDir = $freshDir();
+$wrongSha = hash('sha256', 'wrong expected content');
+$spy->calls = [];
+$t->check(
+    'a failed hash check does not block a request for the same CAB with the right hash',
+    null === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $wrongSha)
+        && $retryDir . '/' . $cab === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $sha)
+        && [$cdn . $cab, $cdn . $cab] === $calls()
+);
+$spy->calls = [];
+$t->check(
+    'the same wrong hash still returns null without another fetch',
+    null === $cacheFor($retryDir)->resolve(FWC_MAC, $cab, $wrongSha) && [] === $calls()
+);
+
+// The first request holds the lock while the peer starts. The peer must
+// leave the download and fault log alone after the first request fails.
+$retryDir = $freshDir();
+$clearFaults();
+// Spawn before opening the lock so the peer cannot inherit its descriptor.
+$peer = proc_open(
+    [PHP_BINARY, __FILE__, '--parallel-cab', $retryDir],
+    [1 => ['pipe', 'w'], 2 => ['file', $retryDir . '/peer.stderr', 'w']],
+    $pipes
+);
+$cacheWithPeer = new FirmwareCache(
+    $retryDir,
+    function (string $url, string $dest) use ($retryDir, $peer, $pipes) {
+        if (is_resource($peer)) {
+            touch($retryDir . '/peer.start');
+            fgets($pipes[1]);
+        }
+        return 503;
+    },
+    $freeBytes,
+    1024
+);
+$got = $cacheWithPeer->resolve(FWC_MAC, $cab, $sha);
+$peerOk = false;
+if (is_resource($peer)) {
+    fclose($pipes[1]);
+    $peerOk = 0 === proc_close($peer);
+}
+$t->check(
+    'a request that finds a CAB fetch in progress honors its failure marker',
+    null === $got
+        && $peerOk
+        && 1 === substr_count($faults(), "FOG: firmware cache: {$cdn}{$cab}: HTTP 503")
 );
 
 // ---------------------------------------------------------------------------
