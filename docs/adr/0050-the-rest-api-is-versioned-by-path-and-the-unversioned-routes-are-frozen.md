@@ -248,6 +248,15 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   top-level `webhooks` (ADR 0051 Decision 6) and request examples. The
   API Documentation page keeps rendering the unversioned document.
 
+- Amended for #3224: the API Documentation page offers both API versions
+  through Swagger UI's definition selector and defaults to API v1. The
+  selector switches contracts and the server URL used by Try it out.
+  The page renders v1 using a separate OpenAPI 3.0.3 representation from
+  the same generator to avoid the 3.1 resolver cost. The UI links the
+  canonical OpenAPI 3.1.0 document, which includes webhook definitions.
+  The canonical v1 document and the frozen unversioned document retain
+  their formats and URLs.
+
 ### 8. The 2.0 stance
 
 The 2.0 server (Node.js) serves `/api/v2` natively. **It also serves
