@@ -552,6 +552,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\ProblemCode' => __DIR__ . '/../..' . '/src/Router/ProblemCode.php',
         'FOG\\Router\\RateLimit' => __DIR__ . '/../..' . '/src/Router/RateLimit.php',
         'FOG\\Router\\Route' => __DIR__ . '/../..' . '/src/Router/Route.php',
+        'FOG\\Router\\RouteAgent' => __DIR__ . '/../..' . '/src/Router/RouteAgent.php',
         'FOG\\Router\\RouteAuth' => __DIR__ . '/../..' . '/src/Router/RouteAuth.php',
         'FOG\\Router\\RouteEntityDelete' => __DIR__ . '/../..' . '/src/Router/RouteEntityDelete.php',
         'FOG\\Router\\RouteEntityWrite' => __DIR__ . '/../..' . '/src/Router/RouteEntityWrite.php',

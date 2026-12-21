@@ -115,7 +115,7 @@ function runChild($case)
             break;
         case 'agent':
             echo FogTestHarness::callStatic(
-                'Route',
+                'RouteAgent',
                 '_agentMessage',
                 [new \RuntimeException(PROBE_PATH, 503)]
             ) . "\n";
@@ -139,8 +139,8 @@ function runChild($case)
                 $code->setAccessible(true);
             }
             $code->setValue($pdo, 'HY000');
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 400]) . "\n";
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 404]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 400]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 404]) . "\n";
             break;
         case 'refusal':
             Route::sendResponse(409, json_encode(['error' => 'A storage node still refers to it.']));
