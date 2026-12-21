@@ -2239,15 +2239,16 @@ return [
             ],
         ],
         'webhookEvents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) NOT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) DEFAULT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, `wevAudience` text DEFAULT NULL, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wevID' => 'int(11) NOT NULL',
                 'wevUuid' => 'char(36) NOT NULL',
-                'wevTaskID' => 'int(11) NOT NULL',
+                'wevTaskID' => 'int(11) DEFAULT NULL',
                 'wevWireName' => 'varchar(32) NOT NULL',
                 'wevPayload' => 'longtext NOT NULL',
                 'wevOccurredAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'wevFannedOut' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'wevAudience' => 'text DEFAULT NULL',
             ],
         ],
         'winpeMedia' => [

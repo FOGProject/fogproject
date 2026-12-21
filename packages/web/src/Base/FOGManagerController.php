@@ -19,6 +19,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\StoredSecret;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOG Manager Controller, main object mass getter.
@@ -2474,12 +2475,16 @@ abstract class FOGManagerController extends FOGBase
         $insertArray = [];
         $whereArray = [];
         $updateVals = [];
+        $plainVals = [];
         foreach ((array) $insertData as $field => &$value) {
             $field = trim($field);
             // GH-1245: null is a value to write, not a string to trim.
             // trim(null) is '' -- and a PHP 8.1 deprecation -- which would
             // put the zero date back into a column being cleared.
-            $value = $this->sealForField($field, self::_trimValue($value));
+            // #3216: the plain value, for the changed-only check of a
+            // sealed field (a fresh seal never equals the stored one).
+            $plainVals[$field] = self::_trimValue($value);
+            $value = $this->sealForField($field, $plainVals[$field]);
             $updateKey = sprintf(
                 ':update_%s',
                 $field
@@ -2580,6 +2585,53 @@ abstract class FOGManagerController extends FOGBase
             (array) $findVals
         );
 
+        // #3216: a bulk update of hosts, images or snapins sends one
+        // `*.updated` per row it matched. The ids are read BEFORE the update,
+        // with the same WHERE, because the update can move a row out of its
+        // own filter. Only the rows whose value differs from the new one,
+        // and only when a property beyond the server's bookkeeping is
+        // written. Best effort: a failed read sends no event and never
+        // stops the update.
+        $eventKey = EntityEvents::keyOfTable($this->databaseTable);
+        $eventProps = array_map('trim', array_keys((array) $insertData));
+        // Id => the properties whose value differs on that row. One read
+        // per property, so each event names only what changed on its row.
+        $eventFields = [];
+        if (null !== $eventKey) {
+            $filter = count($whereArray ?: []) ?
+                '(' . implode(" $whereOperator ", (array) $whereArray) . ')'
+                : '';
+            foreach (EntityEvents::fieldsOf($eventKey, $eventProps) as $prop) {
+                if (in_array($prop, $this->sealedFields, true)) {
+                    $ids = EntityEvents::idsWhereOpenedDiffers(
+                        $this->databaseTable,
+                        $this->databaseFields['id'],
+                        $this->databaseFields[$prop],
+                        $filter,
+                        (array) $findVals,
+                        $plainVals[$prop] ?? null
+                    );
+                } else {
+                    $ids = EntityEvents::idsBefore(
+                        $this->databaseTable,
+                        $this->databaseFields['id'],
+                        ('' === $filter ? '' : $filter . ' AND ')
+                        // BINARY: a _ci collation calls a case-only
+                        // change equal, but the UPDATE still writes it.
+                        . sprintf(
+                            'NOT (BINARY `%s`.`%s` <=> BINARY :event_value)',
+                            $this->databaseTable,
+                            $this->databaseFields[$prop]
+                        ),
+                        (array) $findVals
+                        + ['event_value' => $updateVals['update_' . $prop]]
+                    );
+                }
+                foreach ($ids as $id) {
+                    $eventFields[$id][] = $prop;
+                }
+            }
+        }
         self::$DB->query($query, [], $queryVals);
         /*
          * `(bool) self::$DB->query(...)` was ALWAYS true: query() returns
@@ -2605,6 +2657,10 @@ abstract class FOGManagerController extends FOGBase
             );
 
             return false;
+        }
+
+        if (null !== $eventKey && [] !== $eventFields) {
+            EntityEvents::updatedEach($eventKey, $eventFields);
         }
 
         return true;

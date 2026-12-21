@@ -122,10 +122,25 @@ class WebhookManagement extends FOGPage
             [
                 'task.completed' => _('Task completed'),
                 'task.failed' => _('Task failed'),
-                'task.canceled' => _('Task canceled')
+                'task.canceled' => _('Task canceled'),
+                'host.created' => _('Host created'),
+                'host.updated' => _('Host updated'),
+                'host.deleted' => _('Host deleted'),
+                'image.created' => _('Image created'),
+                'image.updated' => _('Image updated'),
+                'image.deleted' => _('Image deleted'),
+                'snapin.created' => _('Snapin created'),
+                'snapin.updated' => _('Snapin updated'),
+                'snapin.deleted' => _('Snapin deleted')
             ] as $wire => $label
         ) {
-            $id = $prefix . '-event-' . substr($wire, 5);
+            // The task ids stay as they were (event-completed); a new one
+            // keeps its class so image.created and host.created differ.
+            $id = $prefix . '-event-' . (
+                0 === strpos($wire, 'task.')
+                    ? substr($wire, 5)
+                    : str_replace('.', '-', $wire)
+            );
             $body .= '<div class="form-check">'
                 . '<input class="form-check-input webhook-event" '
                 . 'type="checkbox" value="' . $wire . '" id="' . $id . '"/>'

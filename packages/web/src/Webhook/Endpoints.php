@@ -52,7 +52,16 @@ class Endpoints extends FOGBase
     const WIRE_NAMES = [
         Outbox::TASK_COMPLETED,
         Outbox::TASK_FAILED,
-        Outbox::TASK_CANCELED
+        Outbox::TASK_CANCELED,
+        EntityEvents::HOST_CREATED,
+        EntityEvents::HOST_UPDATED,
+        EntityEvents::HOST_DELETED,
+        EntityEvents::IMAGE_CREATED,
+        EntityEvents::IMAGE_UPDATED,
+        EntityEvents::IMAGE_DELETED,
+        EntityEvents::SNAPIN_CREATED,
+        EntityEvents::SNAPIN_UPDATED,
+        EntityEvents::SNAPIN_DELETED
     ];
 
     /**
@@ -498,7 +507,8 @@ class Endpoints extends FOGBase
     {
         $invalid = new WebhookProblem(
             _('The events must be a list of task.completed, task.failed, '
-                . 'task.canceled or task.*.'),
+                . 'task.canceled, task.*, or a host, image or snapin event '
+                . 'such as host.created, image.updated or snapin.deleted.'),
             400,
             'validation.invalid',
             'events'

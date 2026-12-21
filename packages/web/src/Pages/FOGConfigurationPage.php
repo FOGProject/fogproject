@@ -2575,6 +2575,9 @@ class FOGConfigurationPage extends FOGPage
             // Accept a Bearer token on /api/v1 over plain HTTP (schema 568):
             // a 1/0 flag, so a checkbox.
             'FOG_API_ALLOW_HTTP' => true,
+            // Refuse Basic auth and the legacy token pair (#3216): a 1/0
+            // flag, so a checkbox.
+            'FOG_API_REFUSE_LEGACY_AUTH' => true,
             // Firmware CAB files from a site storage node (schema 570): a
             // 1/0 flag, so a checkbox.
             'FOG_FIRMWARECACHE_NODES' => true,
@@ -3495,7 +3498,8 @@ class FOGConfigurationPage extends FOGPage
         return $input . self::_apiHttpNote($row['settingKey']);
     }
     /**
-     * The warning under the plain-HTTP API settings (schema 568).
+     * The warning under the plain-HTTP API settings (schema 568) and under
+     * FOG_API_REFUSE_LEGACY_AUTH (#3216).
      *
      * Names the risk before an administrator turns the setting on. Each
      * sentence is its own msgid.
@@ -3511,6 +3515,12 @@ class FOGConfigurationPage extends FOGPage
                 _('Turning this on lets an API credential cross the network in clear text: a Bearer token, a Basic auth password, or the fog-api-token and fog-user-token headers.'),
                 _('Anyone on the path can read it and use it until it expires or you change or revoke it.'),
                 _('The token endpoint (oauth/token) refuses plain HTTP whatever this setting says.'),
+            ];
+        } elseif ('FOG_API_REFUSE_LEGACY_AUTH' === $key) {
+            $lines = [
+                _('Turning this on stops every script that signs in to the API with a user name and password, or with the fog-api-token and fog-user-token headers.'),
+                _('Move those scripts to a fog_ API token from the API tab of a user, or to an OAuth client, first.'),
+                _('Each request that still uses them logs a line that starts with FOG API deprecated, so you can find them.'),
             ];
         } elseif ('FOG_API_TRUSTED_PROXIES' === $key) {
             $lines = [

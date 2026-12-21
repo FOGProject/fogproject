@@ -66,6 +66,7 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\UserTracking;
+use FOG\Webhook\EntityEvents;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\NetworkLeaseManager;
@@ -144,6 +145,14 @@ class Route extends FOGBase
      */
     private static $_token = '';
     /**
+     * FOG_API_REFUSE_LEGACY_AUTH as read: '1' refuses Basic auth and the
+     * fog-api-token / fog-user-token pair (#3216). Anything else accepts
+     * them, as every release before it did.
+     *
+     * @var string
+     */
+    private static $_refuseLegacy = '0';
+    /**
      * The configured webroot in '/x/' form, e.g. '/fog/'.
      *
      * GH-529: every API route is registered under this, and it used to be the
@@ -213,6 +222,95 @@ class Route extends FOGBase
      * The page that says why and how to move to HTTPS.
      */
     const PLAIN_HTTP_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#https';
+    /**
+     * Basic auth and the legacy token pair are deprecated from this Unix
+     * time (2026-12-21T00:00:00Z), sent as the RFC 9745 Deprecation date
+     * (#3216).
+     */
+    const LEGACY_AUTH_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that names the replacement: a fog_ Bearer token or an OAuth
+     * client.
+     */
+    const LEGACY_AUTH_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#bearer-token-recommended';
+    /**
+     * The alias spellings of a route (/create, /edit, /remove, /all, a
+     * path-encoded filter...) are deprecated from this Unix time
+     * (2026-12-21T00:00:00Z), sent as the RFC 9745 Deprecation date (#3216).
+     */
+    const DUPLICATE_PATHS_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that lists each alias and its canonical path.
+     */
+    const DUPLICATE_PATHS_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning#duplicate-paths';
+    /**
+     * The unversioned prefix is deprecated on every scheme from this Unix
+     * time (2026-12-21T00:00:00Z) (#3216). Over plain HTTP the earlier
+     * PLAIN_HTTP_DEPRECATED_SINCE stands.
+     */
+    const UNVERSIONED_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that explains /api/v1 and how to move to it.
+     */
+    const UNVERSIONED_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning';
+    /**
+     * The POST routes, by route name, that read Idempotency-Key in the
+     * dispatcher (#3216). create and task read it themselves.
+     *
+     * Every core POST route name is in this list or in
+     * IDEMPOTENT_POST_EXCLUDED, and tests/api-idempotency-coverage.test.php
+     * fails a new one that is in neither.
+     *
+     * @var array<string, true>
+     */
+    const IDEMPOTENT_POST_ROUTES = [
+        'join' => true,
+        'classimport' => true,
+        'snapinCreateWithFile' => true,
+        'uploadSnapinFiles' => true,
+        'pluginInstall' => true,
+        'imagerestore' => true,
+        'imageverify' => true,
+        'networkleaseimport' => true,
+        'webhooktest' => true,
+        'webhookredeliver' => true,
+        'agentenrollmentdecide' => true,
+        'agentseatremove' => true,
+        'savedfilters' => true,
+        'userpref' => true,
+        'settingsCacheFlush' => true,
+        'settingsCacheRefresh' => true,
+    ];
+    /**
+     * The POST routes that do not read Idempotency-Key in the dispatcher,
+     * and why. A replay stores the answer body, so a route whose answer
+     * carries a secret is never replayed.
+     *
+     * Core routes only. A plugin registers its routes under its own names,
+     * so a plugin POST route is in neither list and does not read the key.
+     *
+     * @var array<string, string>
+     */
+    const IDEMPOTENT_POST_EXCLUDED = [
+        'create' => 'reads it in Route::create()',
+        'task' => 'reads it in Route::task()',
+        'oauthtoken' => 'answers an access token',
+        'agenttokenmint' => 'answers a token',
+        'imagepin' => 'answers a boot PIN',
+        'multicastsessionpin' => 'answers a boot PIN',
+        'imagetransfergrant' => 'answers a transfer credential',
+        'webhookcreate' => 'answers the signing secret (ADR 0051)',
+        'webhookrotate' => 'answers the signing secret (ADR 0051)',
+        'agentpeerapproval' => 'read-only',
+        'unisearch' => 'read-only search',
+        'agentenroll' => 'agent channel (/agent/v1), its own protocol',
+        'agentidentitycheck' => 'agent channel (/agent/v1), its own protocol',
+        'agentrejoinstart' => 'agent channel (/agent/v1), its own protocol',
+        'agentpoll' => 'agent channel (/agent/v1), its own protocol',
+        'agentrenew' => 'agent channel (/agent/v1), its own protocol',
+        'agentresult' => 'agent channel (/agent/v1), its own protocol',
+        'fostaskprogress' => 'FOS channel (/fos/v1), its own protocol',
+    ];
     /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
@@ -1590,6 +1688,14 @@ class Route extends FOGBase
         // support case starts from an id the admin can grep in the log.
         if (!headers_sent()) {
             header('FOG-Request-Id: ' . Problem::requestId());
+            // #3216: a valid caller trace id is echoed, never adopted. An
+            // invalid one is ignored and the request runs as usual.
+            if ('' !== Problem::traceId()) {
+                header('FOG-Trace-Id: ' . Problem::traceId());
+                if ('x-request-id' === Problem::traceSource()) {
+                    header('X-Request-Id: ' . Problem::traceId());
+                }
+            }
         }
         // ADR 0049 rule 5: an uncaught \Throwable on an API request answers
         // a 500 problem document. Without this, a TypeError becomes a PHP
@@ -1626,7 +1732,7 @@ class Route extends FOGBase
                                 'instance' => 'urn:fog:request:' . Problem::requestId(),
                                 'code' => 'server.internal',
                                 'error' => $generic
-                            ]
+                            ] + ('' !== Problem::traceId() ? ['traceId' => Problem::traceId()] : [])
                         ),
                         Problem::contentType()
                     );
@@ -1638,14 +1744,16 @@ class Route extends FOGBase
             self::$_token,
             $webrootsetting,
             $allowHttp,
-            $trustedProxies
+            $trustedProxies,
+            self::$_refuseLegacy
         ) = self::getSetting(
             [
                 'FOG_API_ENABLED',
                 'FOG_API_TOKEN',
                 'FOG_WEB_ROOT',
                 'FOG_API_ALLOW_HTTP',
-                'FOG_API_TRUSTED_PROXIES'
+                'FOG_API_TRUSTED_PROXIES',
+                'FOG_API_REFUSE_LEGACY_AUTH'
             ]
         );
         /**
@@ -1795,18 +1903,7 @@ class Route extends FOGBase
             } elseif (!headers_sent()) {
                 // Keep a Deprecation header another layer already set: two
                 // would be ambiguous. The Link below is still appended.
-                $hasDeprecation = false;
-                foreach (headers_list() as $line) {
-                    if (0 === stripos($line, 'Deprecation:')) {
-                        $hasDeprecation = true;
-                        break;
-                    }
-                }
-                if (!$hasDeprecation) {
-                    header(
-                        'Deprecation: @' . self::PLAIN_HTTP_DEPRECATED_SINCE
-                    );
-                }
+                Deprecation::date(self::PLAIN_HTTP_DEPRECATED_SINCE);
                 header(
                     sprintf(
                         'Link: <%s>; rel="deprecation"; type="text/html"',
@@ -1815,6 +1912,31 @@ class Route extends FOGBase
                     false
                 );
             }
+        }
+        /**
+         * #3216: the unversioned prefix is deprecated on every scheme, not
+         * only over plain HTTP. Each answer carries a Deprecation date (an
+         * earlier one set above, for plain HTTP, stands), a Link
+         * rel="successor-version" to the same path under /api/v1, and a
+         * Link rel="deprecation" to the versioning page. No Sunset: no date
+         * is decided. No log line: the web interface calls these routes on
+         * every page, and a line per call would bury the ones that matter.
+         * Not the agent or FOS channels, which carry their own version.
+         */
+        if (!$apiVersion && !$isAgentRoute && !$isFosRoute && !headers_sent()) {
+            Deprecation::date(self::UNVERSIONED_DEPRECATED_SINCE);
+            // The path as the client sent it, so it is already encoded.
+            Deprecation::successor(
+                $webrootbase . self::API_V1_SEGMENT . '/'
+                . substr($requripath, strlen($webrootbase))
+            );
+            header(
+                sprintf(
+                    'Link: <%s>; rel="deprecation"; type="text/html"',
+                    self::UNVERSIONED_DOCS
+                ),
+                false
+            );
         }
         /**
          * Routes reachable without API auth. The wildcard routes below
@@ -4725,6 +4847,97 @@ class Route extends FOGBase
         return (string)substr($requestUri, strlen($base));
     }
     /**
+     * Signals a deprecated alias spelling of the matched route (#3216).
+     *
+     * The route table keeps every alias (none is removed). Each operation
+     * has one canonical spelling, the one the OpenAPI document describes:
+     *
+     *   POST /{class}            not /create, /new
+     *   PUT|PATCH /{class}/{id}  not /update, /edit
+     *   DELETE /{class}/{id}     not /delete, /remove
+     *   GET /{class}             not /list, /all
+     *   ?filter=                 not a filter in the path (list, count, names)
+     *   GET /{class}/current     not /active
+     *   /unisearch?q=            not /search, not /unisearch/{item}/{limit}
+     *
+     * An alias gets the RFC 9745 Deprecation header, the Link
+     * rel="deprecation" to the page that lists them, and a Link
+     * rel="successor-version" (RFC 5829) to the canonical path on the
+     * prefix the request used. The answer is unchanged. /{class}/ids keeps
+     * its path filter: its trailing field name has no query spelling.
+     *
+     * @return void
+     */
+    private static function _signalDuplicatePath()
+    {
+        if (!self::$apiRequest) {
+            return;
+        }
+        $name = (string)(self::$matches['name'] ?? '');
+        $params = (array)(self::$matches['params'] ?? []);
+        $segments = explode('/', trim((string)self::_requestPath(), '/'));
+        $class = (string)($params['class'] ?? '');
+        $id = (int)($params['id'] ?? 0);
+        $last = (string)end($segments);
+        $second = (string)($segments[1] ?? '');
+        $filtered = '' !== (string)($params['whereItems'] ?? '');
+        $canonical = null;
+        switch ($name) {
+            case 'create':
+                if (in_array($last, ['create', 'new'], true)) {
+                    $canonical = '/' . $class;
+                }
+                break;
+            case 'update':
+                if (in_array($last, ['update', 'edit'], true)) {
+                    $canonical = '/' . $class . '/' . $id;
+                }
+                break;
+            case 'delete':
+                if (in_array($last, ['delete', 'remove'], true)) {
+                    $canonical = '/' . $class . '/' . $id;
+                }
+                break;
+            case 'list':
+                if ($filtered || in_array($second, ['list', 'all'], true)) {
+                    $canonical = '/' . $class;
+                }
+                break;
+            case 'count':
+            case 'names':
+                if ($filtered) {
+                    $canonical = '/' . $class . '/' . $name;
+                }
+                break;
+            case 'active':
+                if ('active' === $second) {
+                    $canonical = '/' . $class . '/current';
+                }
+                break;
+            case 'unisearch':
+                if ('search' === (string)$segments[0] || count($segments) > 1) {
+                    $canonical = '/unisearch';
+                }
+                break;
+        }
+        if (null === $canonical) {
+            return;
+        }
+        Deprecation::signal(
+            'alias path ' . self::$reqmethod . ' ' . implode('/', $segments),
+            self::DUPLICATE_PATHS_DEPRECATED_SINCE,
+            null,
+            self::DUPLICATE_PATHS_DOCS
+        );
+        // Always the /api/v1 spelling: on the unversioned prefix this
+        // replaces the prefix's same-path successor, which would name the
+        // alias again (#3216).
+        Deprecation::successor(
+            rtrim(self::$_webrootbase, '/') . '/' . self::API_V1_SEGMENT
+            . $canonical
+        );
+    }
+    /**
      * Gets the matches.
      *
      * @return array
@@ -4767,6 +4980,19 @@ class Route extends FOGBase
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
+            // After the permission and scope gates, so a refused caller is
+            // not told about a canonical path (#3216).
+            self::_signalDuplicatePath();
+            // #3216: Idempotency-Key on every state-changing POST, not only
+            // create and task (which call it themselves).
+            if ('POST' === self::$reqmethod
+                && array_key_exists(
+                    (string)(self::$matches['name'] ?? ''),
+                    self::IDEMPOTENT_POST_ROUTES
+                )
+            ) {
+                self::_idempotencyBegin();
+            }
             $args = array_values(self::$matches['params']);
             // Capture ?filter= for the route about to run. Done HERE, in
             // the dispatcher, because this is the only place that knows the
@@ -4853,6 +5079,10 @@ class Route extends FOGBase
      */
     private static function _testToken()
     {
+        // Both legacy callers (the constructor and export()) start here, so
+        // the gate cannot be skipped by a route that tests credentials
+        // itself.
+        self::_legacyCredentialGate();
         $passtoken = self::_headerToken('HTTP_FOG_API_TOKEN');
         // FOG_API_TOKEN holds the token's hash (#3169). apiTokenHash('') is
         // '', so an install with no token compares exactly as before.
@@ -5129,9 +5359,20 @@ class Route extends FOGBase
      */
     private static function _presentsApiCredential()
     {
-        if (null !== self::bearerCredential()) {
-            return true;
-        }
+        return null !== self::bearerCredential()
+            || self::_presentsLegacyCredential();
+    }
+    /**
+     * Whether the request carries Basic auth or either legacy token header.
+     *
+     * The same reading as _presentsApiCredential() without the Bearer test:
+     * the headers as sent, never decoded, never the database. A blank header
+     * is not a credential.
+     *
+     * @return bool
+     */
+    private static function _presentsLegacyCredential()
+    {
         foreach (['HTTP_FOG_API_TOKEN', 'HTTP_FOG_USER_TOKEN', 'PHP_AUTH_USER', 'PHP_AUTH_PW'] as $key) {
             if ('' !== trim(self::_serverVar($key))) {
                 return true;
@@ -5144,6 +5385,44 @@ class Route extends FOGBase
         }
 
         return false;
+    }
+    /**
+     * Signals, and on request refuses, Basic auth and the legacy token pair.
+     *
+     * Both are deprecated (#3216): Basic auth sends the account password on
+     * every call, and fog-user-token is stored in plain text (ADR 0027). A
+     * request that presents either gets the RFC 9745 Deprecation header and
+     * a Link to the page that names the replacement, whether or not the
+     * credential then works. With FOG_API_REFUSE_LEGACY_AUTH exactly '1' it
+     * answers 401 auth.legacy_refused instead, on both prefixes: a switch
+     * that left the unversioned spelling open would not turn anything off.
+     *
+     * The refusal tests nothing: no token lookup, no password check, no
+     * audit row and no failed sign-in count. It never says whether the
+     * credential was right, so it is no oracle, and the RFC 9745 log line in
+     * Deprecation::signal() is the record of who still uses it.
+     *
+     * @return void
+     */
+    private static function _legacyCredentialGate()
+    {
+        if (!self::_presentsLegacyCredential()) {
+            return;
+        }
+        Deprecation::signal(
+            'Basic auth or the fog-api-token/fog-user-token headers',
+            self::LEGACY_AUTH_DEPRECATED_SINCE,
+            null,
+            self::LEGACY_AUTH_DOCS
+        );
+        if ('1' !== trim((string)self::$_refuseLegacy)) {
+            return;
+        }
+        self::refuse(
+            HTTPResponseCodes::HTTP_UNAUTHORIZED,
+            'auth.legacy_refused',
+            _('This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token).')
+        );
     }
     /**
      * Whether the request carries a PHP session cookie.
@@ -11121,8 +11400,53 @@ class Route extends FOGBase
         Idempotency::begin(
             'POST',
             self::$_logicalRequestPath,
-            self::_rawRequestBody(),
+            self::_idempotencyBody(),
             $v1Base
+        );
+    }
+    /**
+     * The body an Idempotency-Key fingerprint hashes.
+     *
+     * The raw body. PHP gives php://input no bytes for multipart/form-data,
+     * so for an upload (createwithfile, import, uploadsnapinfiles) the body
+     * is the form fields and, per file, its field, name, size and SHA-256.
+     * Without that, one key sent with two different files is the same
+     * request and replays the first answer (#3216). The files are hashed
+     * only when the request sends a key.
+     *
+     * @return string
+     */
+    private static function _idempotencyBody()
+    {
+        $raw = self::_rawRequestBody();
+        if ('' !== $raw
+            || (empty($_FILES) && empty($_POST))
+            || null === self::requestHeader(Idempotency::SERVER_KEY)
+        ) {
+            return $raw;
+        }
+        $form = $_POST;
+        ksort($form);
+        $files = [];
+        foreach ($_FILES as $field => $file) {
+            $names = (array)($file['name'] ?? []);
+            $sizes = (array)($file['size'] ?? []);
+            foreach ((array)($file['tmp_name'] ?? []) as $i => $tmp) {
+                $files[] = [
+                    (string)$field,
+                    (string)($names[$i] ?? ''),
+                    (int)($sizes[$i] ?? 0),
+                    is_string($tmp) && is_uploaded_file($tmp)
+                        ? (string)hash_file('sha256', $tmp)
+                        : ''
+                ];
+            }
+        }
+        sort($files);
+
+        return "multipart\n" . (string)json_encode(
+            ['form' => $form, 'files' => $files],
+            JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
         );
     }
     /**
@@ -18053,12 +18377,75 @@ class Route extends FOGBase
         return $removeItems;
     }
     /**
+     * The ids a delete is about to remove, and who could see them, for the
+     * `*.deleted` webhook event of a host, an image or a snapin (#3216).
+     *
+     * Read while the rows and their site membership exist. Best effort: a
+     * failed read answers no ids, so no event is sent and the DELETE goes on.
+     *
+     * @param array  $classVars  The class's reflected variables.
+     * @param array  $whereItems The filter the rows are chosen by.
+     * @param string $operator   AND or OR between the filter terms.
+     * @param string $orderby    The order the filter is applied in.
+     *
+     * @return array [class key or null, ids, [id => owner ids]]
+     */
+    private static function _eventPreRead(
+        $classVars,
+        $whereItems,
+        $operator,
+        $orderby
+    ) {
+        if (null === EntityEvents::keyOfTable($classVars['databaseTable'])) {
+            return [null, [], []];
+        }
+        // retWhere: the condition text alone, values quoted, no WHERE.
+        $where = self::_buildSql(
+            '',
+            $classVars,
+            $whereItems,
+            true,
+            $operator,
+            $orderby
+        );
+        return self::_eventPreReadIds(
+            $classVars['databaseTable'],
+            EntityEvents::idsBefore(
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                $where,
+                []
+            )
+        );
+    }
+    /**
+     * The tuple _deleteRows() reads, for ids already known.
+     *
+     * The archive arm has the ids from its FOR UPDATE read, and
+     * _eventPreRead() from its own read. Both build the tuple here.
+     *
+     * @param string $table The database table.
+     * @param int[]  $ids   The rows the DELETE removes.
+     *
+     * @return array [class key or null, ids, [id => owner ids]]
+     */
+    private static function _eventPreReadIds($table, array $ids)
+    {
+        $eventKey = EntityEvents::keyOfTable($table);
+        if (null === $eventKey) {
+            return [null, [], []];
+        }
+        return [$eventKey, $ids, EntityEvents::audienceBefore($eventKey, $ids)];
+    }
+    /**
      * Issues the DELETE itself, and turns a refusal into a 409.
      *
      * @param array  $classVars  The class's reflected variables.
      * @param array  $whereItems The filter the rows are chosen by.
      * @param string $operator   AND or OR between the filter terms.
      * @param string $orderby    The order the filter is applied in.
+     * @param array  $preRead    What _eventPreRead() or _eventPreReadIds()
+     *                           answered before the cascade.
      *
      * @return object the query result
      */
@@ -18066,8 +18453,16 @@ class Route extends FOGBase
         $classVars,
         $whereItems,
         $operator,
-        $orderby
+        $orderby,
+        array $preRead
     ) {
+        // #3216: a host, an image or a snapin sends `*.deleted`. This raw
+        // DELETE is the one place every route to it passes (Host::destroy(),
+        // Image::destroy(), Snapin::destroy(), the REST delete and the
+        // archive arm). Each caller reads the ids and the audience before
+        // its cascade, because the cascade removes the site membership the
+        // audience depends on.
+        list($eventKey, $eventIDs, $audience) = $preRead;
         $sql = 'DELETE FROM `'
             . $classVars['databaseTable']
             . '`';
@@ -18123,6 +18518,10 @@ class Route extends FOGBase
                 $explained ?? self::stripQueryDebug($error),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
+        }
+
+        if (null !== $eventKey && [] !== $eventIDs) {
+            EntityEvents::deleted($eventKey, $eventIDs, $audience);
         }
 
         // The query result, not self::$DB -- they are the same object,
@@ -18428,6 +18827,9 @@ class Route extends FOGBase
                         if ('pxemenuoptions' === $classname) {
                             PXEMenuOptions::assertNoItemsLeftBehind($ids, true);
                         }
+                        // #3216: before the cascade removes the site
+                        // membership. The ids are the ones locked above.
+                        $preRead = self::_eventPreReadIds($table, $ids);
                         foreach ($rows as $row) {
                             RecycleBin::capture($classname, $row);
                         }
@@ -18448,7 +18850,13 @@ class Route extends FOGBase
                                 self::_removeDependents(self::_removeItemsFor($classname, $late));
                             }
                         }
-                        $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);
+                        $deleted = self::_deleteRows(
+                            $classVars,
+                            ['id' => $ids],
+                            'AND',
+                            $orderby,
+                            $preRead
+                        );
                         foreach ($rows as $row) {
                             RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
                         }
@@ -18478,15 +18886,29 @@ class Route extends FOGBase
             // while the id is still on the host. Here and not only in
             // HardwareModel::destroy(), which is the UI path: the REST
             // delete funnels to deletemass() without building the object.
-            $pinnedHosts = 'hardwaremodel' === $classname
-                ? HardwareModel::pinnedHostIDs((array)$itemIDs)
-                : [];
+            // #3216: also every host that holds the model, for its
+            // host.updated after the foreign key clears hardwareModelID.
+            $pinnedHosts = [];
+            $modelHosts = [];
+            if ('hardwaremodel' === $classname) {
+                $pinnedHosts = HardwareModel::pinnedHostIDs((array)$itemIDs);
+                $modelHosts = HardwareModel::modelHostIDs((array)$itemIDs);
+            }
             self::_fireDestroyEvents($classname, $itemIDs);
             $removeItems = self::_removeItemsFor($classname, $itemIDs);
 
             if (count($whereItems ?: []) < 1) {
                 $whereItems = self::getsearchbody($classname);
             }
+
+            // #3216: the ids and the audience of a host, an image or a
+            // snapin, read before the cascade removes its site membership.
+            $preRead = self::_eventPreRead(
+                $classVars,
+                $whereItems,
+                $operator,
+                $orderby
+            );
 
             $removeItems = self::_withSiteCleanup(
                 $removeItems,
@@ -18500,13 +18922,14 @@ class Route extends FOGBase
                 $classVars,
                 $whereItems,
                 $operator,
-                $orderby
+                $orderby,
+                $preRead
             );
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
             // The pinned hosts return to automatic for the same reason.
-            if (count($pinnedHosts)) {
-                HardwareModel::releaseHosts($pinnedHosts);
+            if (count($pinnedHosts) || count($modelHosts)) {
+                HardwareModel::releaseHosts($pinnedHosts, $modelHosts);
             }
             // The rules and aliases left behind on a server without the
             // cascade keys (#2651); with the keys there is nothing to sweep.

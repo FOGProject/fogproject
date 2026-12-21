@@ -141,10 +141,12 @@ class OpenAPI extends FOGBase
     const API_VERSION = '1.0.0';
     /**
      * The contract version of the v1 document. The minor moved for the
-     * additions of 1.7.2: `webhooks` and request examples. The unversioned
-     * document is frozen and keeps API_VERSION.
+     * additions of 1.7.2: `webhooks` and request examples. It moved again
+     * for the additions of #3216 (1.9): the deprecation marks, request ids
+     * from the caller, wider Idempotency-Key coverage and the entity events.
+     * The unversioned document is frozen and keeps API_VERSION.
      */
-    const API_VERSION_V1 = '1.1.0';
+    const API_VERSION_V1 = '1.2.0';
     /**
      * What an unversioned (frozen) timestamp looks like on the wire: the
      * MySQL text, not RFC 3339. A zero date is a valid value of it, and so is
@@ -170,6 +172,13 @@ class OpenAPI extends FOGBase
      */
     private static $_v1 = false;
 
+    /**
+     * The internal key _op() sets on an operation whose route reads
+     * Idempotency-Key in the dispatcher (#3216). Never in a document.
+     *
+     * @var string
+     */
+    const IDEMPOTENT_MARK = '_fogIdempotent';
     /**
      * Builds the whole document.
      *
@@ -437,7 +446,7 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The `webhooks` of the v1 document: the four events FOG sends.
+     * The `webhooks` of the v1 document: the events FOG sends.
      *
      * Each is a Path Item with one POST, the request FOG makes to the
      * consumer. The wire names, the headers and the numbers come from the
@@ -587,7 +596,9 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The four events, one table for the operations and the schemas.
+     * The thirteen events (three task events, nine host, image and snapin
+     * events, and webhook.test), one table for the operations and the
+     * schemas.
      *
      * `data` for a task event has the keys of Outbox::_data(); a hostless
      * task has no host, so `hostID` is null. A test reads the keys from
@@ -625,6 +636,122 @@ class OpenAPI extends FOGBase
             ],
             'unevaluatedProperties' => false
         ];
+        // The host, image and snapin events (#3216). `data` holds the id of
+        // the object, under <class>ID, and for an update the NAMES of the
+        // properties that changed (never a value).
+        // One whole msgid per string: a label is never built from translated
+        // fragments.
+        $idText = [
+            'host' => _('The id of the host.'),
+            'image' => _('The id of the image.'),
+            'snapin' => _('The id of the snapin.')
+        ];
+        $plainText = [
+            'host' => _('The id of the host. Nothing else is sent.'),
+            'image' => _('The id of the image. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin. Nothing else is sent.')
+        ];
+        $fieldsText = [
+            'host' => _('The id of the host and the changed property names. '
+                . 'Nothing else is sent.'),
+            'image' => _('The id of the image and the changed property names. '
+                . 'Nothing else is sent.'),
+            'snapin' => _('The id of the snapin and the changed property '
+                . 'names. Nothing else is sent.')
+        ];
+        $entity = static function ($class, $withFields) use (
+            $idText,
+            $plainText,
+            $fieldsText
+        ) {
+            $properties = [
+                $class . 'ID' => [
+                    'type' => 'integer',
+                    'description' => $idText[$class]
+                ]
+            ];
+            if ($withFields) {
+                $properties['fields'] = [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => _('The names of the properties that '
+                        . 'changed, sorted. Never their values. The '
+                        . 'properties that the server writes itself '
+                        . '(for example a ping or a check-in time) are '
+                        . 'not listed, and a change to only those sends '
+                        . 'no event.')
+                ];
+            }
+            return [
+                'type' => 'object',
+                'description' => $withFields
+                    ? $fieldsText[$class]
+                    : $plainText[$class],
+                'required' => array_keys($properties),
+                'properties' => $properties,
+                'unevaluatedProperties' => false
+            ];
+        };
+        $events = [];
+        // Each row: operation name, then the summary and the description of
+        // created, updated and deleted. One whole msgid per string.
+        foreach (
+            [
+                'host' => [
+                    'Host',
+                    _('A host was created'),
+                    _('A host was created.'),
+                    _('A host was updated'),
+                    _('A host was changed. `data.fields` names what changed.'),
+                    _('A host was deleted'),
+                    _('A host was deleted. A user who is limited to some sites '
+                        . 'receives this event when the host was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'image' => [
+                    'Image',
+                    _('An image was created'),
+                    _('An image was created.'),
+                    _('An image was updated'),
+                    _('An image was changed. `data.fields` names what changed.'),
+                    _('An image was deleted'),
+                    _('An image was deleted. A user who is limited to some sites '
+                        . 'receives this event when the image was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'snapin' => [
+                    'Snapin',
+                    _('A snapin was created'),
+                    _('A snapin was created.'),
+                    _('A snapin was updated'),
+                    _('A snapin was changed. `data.fields` names what changed.'),
+                    _('A snapin was deleted'),
+                    _('A snapin was deleted. A user who is limited to some sites '
+                        . 'receives this event when the snapin was in one of '
+                        . 'their sites at the moment of the delete.')
+                ]
+            ] as $class => $names
+        ) {
+            list($name, $cSum, $cDesc, $uSum, $uDesc, $dSum, $dDesc) = $names;
+            $events[$class . '.created'] = [
+                $name . 'Created',
+                $cSum,
+                $cDesc,
+                $entity($class, false)
+            ];
+            $events[$class . '.updated'] = [
+                $name . 'Updated',
+                $uSum,
+                $uDesc,
+                $entity($class, true)
+            ];
+            $events[$class . '.deleted'] = [
+                $name . 'Deleted',
+                $dSum,
+                $dDesc,
+                $entity($class, false)
+            ];
+        }
         return [
             \FOG\Webhook\Outbox::TASK_COMPLETED => [
                 'TaskCompleted',
@@ -645,7 +772,8 @@ class OpenAPI extends FOGBase
                 _('A task was canceled'),
                 _('A task was canceled.'),
                 $task
-            ],
+            ]
+        ] + $events + [
             \FOG\Webhook\Endpoints::TEST_WIRE => [
                 'Test',
                 _('A test delivery'),
@@ -850,6 +978,19 @@ class OpenAPI extends FOGBase
                         'taskTypeID' => TaskType::INVENTORY,
                         'stateID' => $state
                     ]
+                ];
+            }
+            // The nine entity events (#3216): the id of a record that cannot
+            // exist, and for an update the names that changed.
+            foreach (\FOG\Webhook\EntityEvents::WIRE_NAMES as $wire) {
+                $class = \FOG\Webhook\EntityEvents::classOf($wire);
+                $data = [$class . 'ID' => self::NO_RECORD];
+                if ($class . '.updated' === $wire) {
+                    $data['fields'] = ['description'];
+                }
+                $exact['POST webhook:' . $wire] = [
+                    'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
+                    'data' => $data
                 ];
             }
             $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
@@ -1441,7 +1582,11 @@ class OpenAPI extends FOGBase
                 'Versions: `<base>/api/v1` is version 1 of this contract. It',
                 'serves its own document at `<base>/api/v1/system/openapi`.',
                 'The unversioned routes under `<base>` are frozen: they keep',
-                'today\'s status codes and body keys. Version 1 differs from',
+                'today\'s status codes and body keys. They are also',
+                'deprecated: every answer carries a `Deprecation` header and',
+                'a `Link` with `rel="successor-version"` to the same path',
+                'under `<base>/api/v1`. No removal date is set, so there is',
+                'no `Sunset`. Version 1 differs from',
                 'them in its errors and in its data layer. A validation',
                 'failure is 422 where the unversioned route answers 400. An',
                 'object outside the caller\'s sites is 404, the same answer',
@@ -1462,7 +1607,11 @@ class OpenAPI extends FOGBase
                 'request id, which every response also returns in the',
                 '`FOG-Request-Id` header. A 5xx never carries the cause:',
                 'quote the request id to the administrator, who finds the',
-                'cause in the PHP error log. The body is',
+                'cause in the PHP error log. To join your own traces, send',
+                'a W3C `traceparent` or an `X-Request-Id`: a valid one comes',
+                'back in `FOG-Trace-Id` and `traceId`, and the log writes it',
+                'beside the request id. It never replaces the request id.',
+                'The body is',
                 '`application/problem+json` when the request sends that in',
                 '`Accept`, else `application/json`.',
                 '',
@@ -1513,7 +1662,7 @@ class OpenAPI extends FOGBase
         return [
             [
                 'url' => self::_unversionedBase(),
-                'description' => _('Unversioned (frozen) contract')
+                'description' => _('Unversioned (frozen, deprecated) contract')
             ]
         ];
     }
@@ -1585,7 +1734,22 @@ class OpenAPI extends FOGBase
             'FOG-Request-Id' => [
                 'description' => _('The id of this request, on every '
                     . 'response. The same id is in `instance` of an error '
-                    . 'and in the server log.'),
+                    . 'and in the server log. The server makes it; a '
+                    . 'caller cannot choose it.'),
+                'schema' => ['type' => 'string']
+            ],
+            'FOG-Trace-Id' => [
+                'description' => _('The caller\'s own trace id, when the '
+                    . 'request sent a valid W3C traceparent (its trace-id) or '
+                    . 'an X-Request-Id of 1 to 128 characters from '
+                    . 'A-Z a-z 0-9 . _ : -. The server log writes it as '
+                    . 'trace=<id> beside the server\'s own id. An invalid '
+                    . 'value is ignored and the request runs as usual.'),
+                'schema' => ['type' => 'string']
+            ],
+            'X-Request-Id' => [
+                'description' => _('The X-Request-Id the request sent, '
+                    . 'echoed when it was valid.'),
                 'schema' => ['type' => 'string']
             ],
             'ETag' => [
@@ -1736,7 +1900,8 @@ class OpenAPI extends FOGBase
                     'Server-wide API token from FOG Configuration >',
                     'FOG Settings > API System. Sent base64 encoded --',
                     'the value shown in the UI is already encoded, so send',
-                    'it exactly as displayed rather than encoding it again.'
+                    'it exactly as displayed rather than encoding it again.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'fogUserToken' => [
@@ -1745,13 +1910,15 @@ class OpenAPI extends FOGBase
                 'name' => 'fog-user-token',
                 'description' => implode(' ', [
                     'Per-user API token from the API tab of a user with API',
-                    'access enabled. Same encoding note as fog-api-token.'
+                    'access enabled. Same encoding note as fog-api-token.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'basicAuth' => [
                 'type' => 'http',
                 'scheme' => 'basic',
-                'description' => _('A FOG username and password.')
+                'description' => _('A FOG username and password.') . ' '
+                    . self::_legacyAuthNote()
             ]
         ];
         if (self::$_v1) {
@@ -2115,6 +2282,13 @@ class OpenAPI extends FOGBase
                     'description' => _('urn:fog:request: and the request id, '
                         . 'which the FOG-Request-Id header also carries.')
                 ],
+                'traceId' => [
+                    'type' => 'string',
+                    'description' => _('Present only when the request sent a '
+                        . 'valid traceparent or X-Request-Id: the trace id it '
+                        . 'carried, as FOG-Trace-Id echoes it. instance keeps '
+                        . 'the server\'s own id.')
+                ],
                 'code' => [
                     'type' => 'string',
                     'description' => _('The stable machine key, such as '
@@ -2163,6 +2337,33 @@ class OpenAPI extends FOGBase
                     continue;
                 }
                 $responses = $op['responses'];
+                if (isset($op[self::IDEMPOTENT_MARK])) {
+                    unset($paths[$path][$verb][self::IDEMPOTENT_MARK]);
+                    // v1 only: the unversioned responses are frozen. The
+                    // unversioned routes read the key too.
+                    if (self::$_v1 && 'post' === $verb) {
+                        $paths[$path][$verb]['parameters'] = array_merge(
+                            $op['parameters'] ?? [],
+                            [['$ref' => '#/components/parameters/IdempotencyKey']]
+                        );
+                        foreach (
+                            [
+                                '400' => ltrim(self::_idempotencyKeyInvalid()),
+                                '409' => ltrim(self::_idempotencyInProgress()),
+                                '422' => self::_idempotencyKeyReused(),
+                                '503' => self::_idempotencyStoreUnavailable(),
+                            ] as $status => $text
+                        ) {
+                            if (isset($responses[$status])) {
+                                $responses[$status]['description'] = rtrim(
+                                    (string)($responses[$status]['description'] ?? '')
+                                ) . ' ' . $text;
+                            } else {
+                                $responses += self::_errorResponse((string)$status, $text);
+                            }
+                        }
+                    }
+                }
                 if (!isset($responses['500'])) {
                     $responses['500'] = [
                         'description' => _('An internal error. The body '
@@ -2188,6 +2389,19 @@ class OpenAPI extends FOGBase
                         $responses['403'] = [
                             'description' => _('Forbidden.') . ' ' . $tls
                         ];
+                    }
+                    // #3216: with FOG_API_REFUSE_LEGACY_AUTH on, Basic auth
+                    // and the legacy token pair answer 401. Only where the
+                    // operation already documents a 401: a public route
+                    // tests no credential, so it never refuses one.
+                    if (isset($responses['401'])) {
+                        $responses['401']['description'] = rtrim(
+                            (string)($responses['401']['description'] ?? ''),
+                            ' '
+                        ) . ' ' . _('Basic auth or the fog-api-token and '
+                            . 'fog-user-token headers answer '
+                            . '`auth.legacy_refused` when '
+                            . 'FOG_API_REFUSE_LEGACY_AUTH is on.');
                     }
                 }
                 // Every REST operation can be refused by a rate limit
@@ -3363,6 +3577,23 @@ class OpenAPI extends FOGBase
     private static function _paths()
     {
         $paths = self::_fixedPaths();
+        // #3216: /unisearch?q= is the canonical search. /search is an alias
+        // of both forms, and the path form is itself deprecated.
+        foreach (['get', 'post'] as $verb) {
+            if (isset($paths['/unisearch'][$verb])) {
+                $paths['/unisearch'][$verb] = self::_withAliases(
+                    $paths['/unisearch'][$verb],
+                    ['/search']
+                );
+            }
+            if (isset($paths['/unisearch/{item}'][$verb])) {
+                $paths['/unisearch/{item}'][$verb]['deprecated'] = true;
+                $paths['/unisearch/{item}'][$verb] = self::_withAliases(
+                    $paths['/unisearch/{item}'][$verb],
+                    ['/search/{item}', '/search/{item}/{limit}', '/unisearch/{item}/{limit}']
+                );
+            }
+        }
         if (self::$_v1) {
             // The router answers 404 for every /api/v1/agent/* path (Route
             // constructor: the agent channel has its own version), so v1 never
@@ -4004,7 +4235,67 @@ class OpenAPI extends FOGBase
             ];
         }
 
+        return self::_markAliases($paths, $class);
+    }
+
+    /**
+     * Names the deprecated alias spellings of a class's operations (#3216).
+     *
+     * The aliases are not paths here (see _classPaths()), so each canonical
+     * operation lists its own in `x-fog-deprecated-aliases`, and its
+     * description says they are deprecated. Route::_signalDuplicatePath()
+     * keeps the same table for the headers.
+     *
+     * @param array  $paths The class's paths.
+     * @param string $class The lowercase class name.
+     *
+     * @return array
+     */
+    private static function _markAliases(array $paths, $class)
+    {
+        $c = '/' . $class;
+        $aliases = [
+            $c => [
+                'get' => [$c . '/list', $c . '/all', $c . '/list/{filter}', $c . '/all/{filter}'],
+                'post' => [$c . '/create', $c . '/new'],
+            ],
+            $c . '/{id}' => [
+                'put' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'patch' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'delete' => [$c . '/{id}/delete', $c . '/{id}/remove'],
+            ],
+            $c . '/count' => ['get' => [$c . '/count/{filter}']],
+            $c . '/names' => ['get' => [$c . '/names/{filter}']],
+            $c . '/current' => ['get' => [$c . '/active']],
+        ];
+        foreach ($aliases as $path => $verbs) {
+            foreach ($verbs as $verb => $list) {
+                if (!isset($paths[$path][$verb])) {
+                    continue;
+                }
+                $paths[$path][$verb] = self::_withAliases($paths[$path][$verb], $list);
+            }
+        }
         return $paths;
+    }
+
+    /**
+     * Adds the deprecated aliases of one operation and says so in prose.
+     *
+     * @param array    $op      The operation.
+     * @param string[] $aliases The deprecated spellings.
+     *
+     * @return array
+     */
+    private static function _withAliases(array $op, array $aliases)
+    {
+        $op['x-fog-deprecated-aliases'] = $aliases;
+        $op['description'] = rtrim((string)($op['description'] ?? '')) . ' '
+            . _('The other spellings in x-fog-deprecated-aliases still answer, '
+                . 'with a Deprecation header and a Link rel="successor-version" '
+                . 'to this path. A {filter} segment is the same field=value '
+                . 'string as ?filter=, sent in the path.');
+        return $op;
     }
 
     /**
@@ -4096,6 +4387,12 @@ class OpenAPI extends FOGBase
         $tokenScope = Authorization::tokenScopeFor($routeName);
         if (null !== $tokenScope) {
             $op['x-fog-token-scope'] = $tokenScope;
+        }
+        // #3216: the dispatcher reads Idempotency-Key on these routes. A
+        // marker only: _problemResponses() knows the method, adds the
+        // header to the POST operation, and removes the marker from all.
+        if (array_key_exists($routeName, Route::IDEMPOTENT_POST_ROUTES)) {
+            $op[self::IDEMPOTENT_MARK] = true;
         }
         return $op;
     }
@@ -5187,6 +5484,19 @@ class OpenAPI extends FOGBase
         ];
     }
 
+    /**
+     * The deprecation note on Basic auth and the legacy token pair (#3216).
+     * One msgid, so a translated description is translated whole.
+     *
+     * @return string
+     */
+    private static function _legacyAuthNote()
+    {
+        return _('Deprecated: a request that uses it gets a `Deprecation` '
+            . 'header and a `Link` to the migration page. '
+            . 'FOG_API_REFUSE_LEGACY_AUTH (off by default) refuses it with 401 '
+            . '`auth.legacy_refused`. Use bearerAuth or an OAuth client instead.');
+    }
     /**
      * One error response whose body is the Error schema.
      *
@@ -8490,7 +8800,16 @@ class OpenAPI extends FOGBase
                             'type' => 'array',
                             'items' => [
                                 'type' => 'string',
-                                'enum' => ['task.completed', 'task.failed', 'task.canceled', 'task.*']
+                                // The nine entity events (#3216) are v1 only:
+                                // a new enum value would change the frozen
+                                // unversioned document.
+                                'enum' => self::$_v1
+                                    ? array_merge(
+                                        ['task.completed', 'task.failed', 'task.canceled'],
+                                        \FOG\Webhook\EntityEvents::WIRE_NAMES,
+                                        ['task.*']
+                                    )
+                                    : ['task.completed', 'task.failed', 'task.canceled', 'task.*']
                             ],
                             'description' => _('The events to send. An empty list is every event.')
                         ],
