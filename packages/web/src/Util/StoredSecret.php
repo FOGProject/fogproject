@@ -379,7 +379,9 @@ class StoredSecret
             . ' WHERE `settingKey` = ? LIMIT 1'
         );
         $stmt->execute([self::CANARY_SETTING]);
-        return (string)$stmt->fetchColumn();
+        $canary = (string)$stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $canary;
     }
 
     /**
@@ -450,6 +452,9 @@ class StoredSecret
             );
             $stmt->execute([$table, $column]);
             $width = $stmt->fetchColumn();
+            // The application's link is unbuffered: drain the result, or the
+            // next statement fails with 2014.
+            $stmt->closeCursor();
             if (false === $width) {
                 return 0;
             }

@@ -24,6 +24,7 @@ use FOG\Net\CertExpiry;
 use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Presents the home/dashboard page.
@@ -253,6 +254,7 @@ class DashboardPage extends FOGPage
         }
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
+        self::_storedSecretNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -986,6 +988,64 @@ class DashboardPage extends FOGPage
                     . 'keeping them is what you want.')
             ),
             'warning',
+            true,
+            true
+        );
+    }
+    /**
+     * Warns an admin that stored.key is missing, or is another server's key,
+     * while sealed values exist (#3156). No banner when nothing is sealed.
+     *
+     * @return void
+     */
+    private static function _storedSecretNotice()
+    {
+        try {
+            if (StoredSecret::usable()) {
+                return;
+            }
+            $pdo = self::$DB->link();
+            $found = false;
+            foreach (StoredSecret::COLUMNS as $target) {
+                $stmt = $pdo->query(
+                    sprintf(
+                        "SELECT COUNT(*) FROM `%s` WHERE `%s` LIKE 'fogsec1:%%'",
+                        $target[0],
+                        $target[2]
+                    )
+                );
+                $count = (int)$stmt->fetchColumn();
+                // The application's link is unbuffered: drain the result.
+                $stmt->closeCursor();
+                if ($count > 0) {
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) {
+                $stmt = $pdo->prepare(
+                    'SELECT COUNT(*) FROM `globalSettings`'
+                    . " WHERE `settingKey` IN ('"
+                    . implode("','", StoredSecret::SETTINGS)
+                    . "') AND `settingValue` LIKE 'fogsec1:%'"
+                );
+                $stmt->execute();
+                $found = (int)$stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+            }
+        } catch (\Throwable $ex) {
+            // The check cannot tell: no banner.
+            return;
+        }
+        if (!$found) {
+            return;
+        }
+        self::displayAlert(
+            _('Stored secret key missing or wrong'),
+            \Initiator::e(
+                _('AD joins, LDAP binds, storage-node logins fail. Restore /etc/fog/pki/secrets/stored.key.')
+            ),
+            'danger',
             true,
             true
         );

@@ -19,6 +19,7 @@ use FOG\Db\NodeReadSchema;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\StoredSecret;
 
 /**
  * Handles the display of schema and schema updating in general.
@@ -85,6 +86,9 @@ class SchemaUpdaterPage extends FOGPage
                 // logged (rebuildQuietly) and does not fail a current schema;
                 // the installer reads the view count itself.
                 NodeReadSchema::rebuildQuietly(self::$DB->link());
+                // Stored secrets (#3156): seal any value a plain write left
+                // behind while stored.key was missing. Never fails a deploy.
+                self::_sealStoredSecrets();
                 echo _('Database schema is already up to date.');
                 if ('' !== $check['line']) {
                     echo "\n" . $check['line'];
@@ -686,6 +690,9 @@ class SchemaUpdaterPage extends FOGPage
                     )
                 );
             }
+            // Stored secrets (#3156), sealed after the columns are widened
+            // and the plugins' tables exist. It never fails the deploy.
+            self::_sealStoredSecrets();
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {
@@ -757,7 +764,21 @@ class SchemaUpdaterPage extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
-     * Run one statement of a step: a positional step and a named step share
+     * Seal the plain stored secrets (#3156). A key that is missing or wrong
+     * seals nothing and logs one line, so this never fails a deploy.
+     *
+     * @return void
+     */
+    private static function _sealStoredSecrets()
+    {
+        try {
+            StoredSecret::sweep(self::$DB->link());
+        } catch (\Throwable $e) {
+            error_log('Stored secrets were not sealed: ' . $e->getMessage());
+        }
+    }
+    /**
+     * Run one statement of a step:a positional step and a named step share
      * this, so both tolerate the same error codes, repair a missing table the
      * same way, and write the same error text and log.
      *
