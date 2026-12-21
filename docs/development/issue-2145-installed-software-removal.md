@@ -1,107 +1,73 @@
 # Installed Software removal
 
-This proposal adds an explicit **Remove** action to a host's Installed Software
-grid. The operator selects an existing software entry and confirms an **Absent**
-policy for the installation that reported the inventory row. Later pickers can
-suggest that entry for the same inventory source and name. Each removal needs
-its own confirmation.
+The Installed Software grid shows observations reported by the agent. **Remove**
+lets an operator select an existing software entry and set its host assignment
+to **Absent**. The next agent convergence can remove the package. A new
+inventory report updates the observation. The Software Status tab and existing
+agent result audit show the outcome.
 
-Refs #2145 and the [maintainer's first-draft scope](https://github.com/FOGProject/fogproject/issues/2145#issuecomment-7919779123).
+Refs [#2145](https://github.com/FOGProject/fogproject/issues/2145),
+the [first-draft scope](https://github.com/FOGProject/fogproject/issues/2145#issuecomment-7919779123)
+and the [maintainer's decision on dual boot](https://github.com/FOGProject/fogproject/pull/3251#issuecomment-7920408989).
 
-## Upstream findings
+## Host policy and dual boot
 
-- On `working-1.9` at `9b7e41ab964b7153e68fdf86bb462707047a81d2`,
-  `Agent\SoftwareFacts` reconciles observed inventory under the authenticated
-  seat's OS. `HostManagement::getInstalledSoftware()` displays open
-  `hostSoftware` rows, including `hsOS`. Inventory remains agent-reported.
-- `SoftwareAssociation` stores direct links by host and software entry.
-  `Assign\Resolver::resolveSoftwareDetail()` orders host, group and bundle
-  links, applies the first explicit state and resolves competing entries by
-  backend and package identity. A direct host-wide `Absent` applies to every
-  seat receiving that package.
-- `Agent\SoftwareSet` uses that host-wide resolution for desired state, snapin
-  payload access and report membership. `softwareStatus` stores the latest
-  result per host and software entry. The existing
-  `software-backends-v1` flag distinguishes backend-aware agents from legacy
-  Chocolatey agents. It does not identify which tools are installed on a seat.
-- In fog-agent at `069e8f3ed7100882ead46f22fd7f073d4b524fa6`, the native
-  `Absent` decision removes a detected package or reports convergence when
-  missing. The Chocolatey bootstrap runs earlier if any Chocolatey entry is
-  present in the set and a bootstrap URL is configured. A removal must never
-  be the entry that enables bootstrap. Preserve bootstrap behavior for
-  independent existing installation policy. If the server cannot distinguish
-  those cases safely, agree the agent change or Chocolatey scope before
-  enabling this backend for the new action.
-- The server describes Chocolatey, WinGet, Flatpak, Snap and Snapin. Inventory
-  sources identify observations. For example, a Windows Registry display name
-  and a Linux dpkg or RPM package name do not establish which configured
-  software entry will remove the program.
+The action writes the existing host-level software association and uses the
+standard resolver, precedence, payload authorization and reporting. The
+agent still receives the host's policy. The backend or detection rule must
+make the removal inapplicable on the other operating system. Software Status
+keeps its existing host-level latest result, with action outcomes also in
+the audit.
 
-## Proposed design
+| Software entry | Inventory OS and source | Minimum agent | Execution boundary |
+| --- | --- | --- | --- |
+| WinGet | Windows, Registry | 0.1.29 | WinGet refuses other operating systems |
+| Flatpak or Snap | Linux, dpkg or RPM | 0.1.22 | Both refuse other operating systems |
+| Snapin with Registry, MSI or file-version detection | Windows, Registry | 0.1.45 | The detector requires Windows and must succeed before the uninstall snapin can run |
 
-Store one explicit suggestion per exact inventory source and reported name,
-referencing an existing software entry. Use the same name identity as the
-inventory after verifying its collation and length limits. Exclude versions
-from the identity. Validate suggestions against the current row and seat each
-time the picker opens. A removed or ineligible package offers no suggestion.
-Keep suggestions out of desired-state resolution.
+The agent release comes from the seat matching the inventory row's OS.
+An unknown seat or version, disabled package, invalid detector or missing or
+disabled uninstall snapin makes the entry ineligible. A script detector or a
+snapin runner name alone does not establish an OS boundary. Entries that
+block the snapin queue are refused because a sibling seat can report a
+backend or detection failure. A disabled option identifies its refusal in the
+picker. Backend binaries are checked by the agent at convergence.
 
-**Maintainer decision requested.** Allow an inventory-originated, seat-owned
-direct `Absent` override to participate in the existing resolver, scoped to the
-authenticated installation. Leave the existing host-wide assignment model
-available to all current callers. A plain host-wide override would reach a
-sibling seat. An OS/backend compatibility filter alone would still allow some
-packages to run on multiple platforms and could apply old policy to a replacement
-seat. A UI-only dual-boot check would also miss seats enrolled later.
+The agent's existing Chocolatey bootstrap checks for any Chocolatey entry
+and can install Chocolatey for an Absent-only policy. Also, the current
+Chocolatey backend looks up 'choco' outside Windows. The picker excludes
+Chocolatey until the agent limits bootstrap to Present and enforces the
+required OS boundary. That work belongs in fog-agent. Native Chocolatey
+policies keep their existing behavior.
 
-Prefer a separate relation keyed by seat and software entry, with cascading
-cleanup on seat and package deletion. Use the persistent `hostAgents.haID`
-and verify the seat lifecycle, including record reuse and OS upgrades, before
-settling the final identity. At delivery time, require an authenticated seat
-for the selected host and OS. Give the scoped override direct precedence for
-its package before deduplication. Use the same scoped set for desired state,
-snapin payload authorization and result acceptance. Define how to preserve
-the selected seat's result when a sibling seat reports for the same package.
-Show the removal policy and its reversal through the host's Software view.
+## Mapping and authorization
 
-Use the existing host-edit and object-scope checks and verify existing
-catalog-read authorization for the picker. Require the standard CSRF-protected
-POST for the write. Resolve the host, open inventory row, seat and selected
-package on the server. Validate software enablement, OS, supported agent
-capability and backend. For Snapin, also validate the detection rule and the
-enabled uninstall snapin. Fail closed if eligibility is unknown. Use one
-transaction for the explicit override and saved suggestion, and enforce unique
-keys for idempotent retries. Check authorization and eligibility again when
-confirming; a stale picker must fail without writing.
+A named schema step creates a mapping keyed by reported source and name,
+using the inventory collation. The reference to the software entry is
+removed when that entry is deleted. A mapping only supplies a suggested
+choice for later pickers and every removal requires confirmation. Registry
+uninstall commands are outside this action.
 
-Use a dedicated named schema step under `packages/web/commons/schema-named/`
-per ADR 0064. Leave the agent convergence loop in charge of detection,
-uninstallation and reporting. An already missing package should converge.
-Older agents retain the existing host-wide behavior and receive scoped removal
-only when their backend support can be established. Registry uninstall commands
-and package installation or upgrade are outside this action.
+The picker requires host edit and software catalog view permissions and
+uses existing object scope checks. The dispatcher protects the removal POST
+with the standard CSRF check. The server verifies the inventory row still
+belongs to the host and is open, then rechecks the chosen entry and agent
+before writing. The Absent assignment and the mapping are committed
+together. Repeating the action keeps one assignment and one mapping.
+An assignment that loses precedence to a competing catalog entry is
+refused and rolled back. The global package state and inherited policies
+stay as configured. The ordinary host Software tab can edit or remove the
+direct Absent assignment.
 
-## Verification plan
+## Verification
 
-- Unit and database tests for exact mapping identity, idempotency, cascade or
-  stale-reference handling, atomic writes and migration re-entry.
-- Actual dispatcher coverage for POST, CSRF, existing permission and host scope,
-  mismatched inventory row, closed inventory row and invalid package or seat.
-- Resolver and endpoint coverage for host/group/bundle precedence, duplicates
-  by package, exclusive-mode retention, two OS seats on one host, another host,
-  replacement seats, payload access and report attribution.
-- Backend cases for supported Windows and Linux paths, unsupported/older
-  agents, missing runtime tools, a missing Chocolatey installation with
-  bootstrap configured, and Snapin detection plus uninstall validation.
-- Practical checks with disposable packages on qualified Windows and Linux
-  agents where available. Confirm that a present package is removed without
-  installation or upgrade, an already missing package reports `converged`,
-  a sibling seat and another host keep their policy, and inventory changes
-  only after a new observation. Capture sanitized light and dark screenshots
-  on a separate evidence branch.
-- Run the repository's focused checks and complete GitHub CI on the final
-  candidate. Record the server and agent versions used for practical tests.
-
-Implementation that changes the resolver or its seat contract awaits the
-maintainer's decision. The draft stays open for this decision and subsequent
-qualification.
+- Exercise picker permissions, CSRF, object scope, stale inventory, malformed
+  IDs, disabled or unsupported entries and mapped entries from a second host.
+- Test the named migration and repeat execution. Check atomic writes, package
+  deletion, idempotency, another host and direct/group/bundle precedence.
+- Cover the supported backend/OS combinations, minimum releases, invalid
+  detection rules, unavailable uninstall snapins and Chocolatey exclusion.
+- With Windows and Linux test agents, confirm removal without installation or
+  upgrade, convergence of a missing package, no sibling OS removal or
+  unrelated host changes, and later inventory reconciliation. Capture light
+  and dark screenshots on the separate evidence branch.
