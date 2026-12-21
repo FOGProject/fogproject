@@ -59,7 +59,8 @@ class WebhookManagement extends FOGPage
         parent::__construct($this->name);
     }
     /**
-     * The form fields shared by the create and the edit modal of a webhook.
+     * The form fields shared by the create modal and the General tab of the
+     * edit page.
      *
      * One copy, so the two forms cannot drift apart. The ids carry the prefix.
      * No event ticked means every event: the server stores an empty list,
@@ -540,7 +541,10 @@ class WebhookManagement extends FOGPage
             ]
         );
         echo '<div class="card" id="webhook-general-card" data-fill="'
-            . \Initiator::e($fill) . '">';
+            // Double encoding on: Initiator::e() leaves an entity in the
+            // stored text alone, and the browser would decode it.
+            . htmlspecialchars($fill, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . '">';
         echo '<div class="card-body">';
         echo self::_webhookFields('webhook-edit');
         // Resume is offered only for a paused endpoint.
@@ -592,7 +596,9 @@ class WebhookManagement extends FOGPage
             . self::makeButton(
                 'webhook-rotate',
                 _('Rotate secret'),
-                'btn btn-primary float-end'
+                // A different operation, as Reset token is: warning, not the
+                // primary.
+                'btn btn-warning float-end'
             )
             . '</div>';
         echo '</div>';

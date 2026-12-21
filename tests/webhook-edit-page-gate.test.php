@@ -79,7 +79,7 @@ function wepChild($case)
             return [
                 'wepID' => 7,
                 'wepOwnerID' => $owner,
-                'wepName' => 'probe-hook',
+                'wepName' => 'probe&amp;hook',
                 'wepURL' => 'https://probe.example/hook',
                 'wepEvents' => '["task.failed"]',
                 'wepEnabled' => 1,
@@ -259,6 +259,13 @@ $t->check(
     false !== strpos($body, 'probe.example')
     && false === strpos($body, 'HASHVALUE')
     && false === strpos($body, 'ENCVALUE')
+);
+// A stored name that already holds an entity (probe&amp;hook) must reach the
+// form as that text: the data attribute encodes it again, so the browser
+// decodes it back to the stored text and not to "probe&hook".
+$t->check(
+    'edit: an entity in a stored name is encoded again in the fill data',
+    false !== strpos($body, 'probe&amp;amp;hook')
 );
 $t->check(
     'edit: a paused endpoint offers Resume',

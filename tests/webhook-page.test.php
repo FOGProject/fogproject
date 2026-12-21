@@ -118,7 +118,7 @@ $t->check('the secret field is cleared when its modal closes', (bool)preg_match(
 $t->check('the script keeps the secret in no storage', !preg_match('/localStorage|sessionStorage|document\.cookie|\.data\(\s*[\'"]secret/', $js));
 $t->check('the script uses no inline handler and no eval', !preg_match('/\bon(?:click|change|submit)\s*=|javascript:|\beval\(|new Function\(/', $js));
 $t->check('every typed column is escaped (the name link escapes its own text)', false !== strpos($listJs, "data: 'name',") && false !== strpos($listJs, '$.escapeHtml(data === null') && false !== strpos($js, "\$.escapedColumn('url')") && false !== strpos($js, "\$.escapedColumn('lastResponse')"));
-$t->check('the row buttons cast the id to a number', substr_count($js, 'parseInt(') >= 2);
+$t->check('the name link casts the id to a number', false !== strpos($listJs, "'edit&id=' + (parseInt(row.id, 10) || 0)"));
 $t->check('the delete confirm modal is its own, named for this grid', false !== strpos($js, "'#webhookDeleteModal'") && false !== strpos($page, "'webhookDeleteModal'"));
 $t->check('the destructive button is danger, on the left', (bool)preg_match("/'deleteSelected',\s*_\('Delete selected'\),\s*'btn btn-danger float-start'/", $body('webhooks') ?? ''));
 $t->check('the one primary is the rightmost create button', (bool)preg_match("/'webhookCreate',\s*_\('Create Webhook'\),\s*'btn btn-primary float-end'/", $body('webhooks') ?? ''));

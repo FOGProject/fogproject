@@ -126,7 +126,9 @@
     });
   });
   // Select the secret on click, and copy it on the button. Bound here and not
-  // inline: the Content Security Policy blocks inline handlers.
+  // inline: the Content Security Policy blocks inline handlers. The list page
+  // binds the same two handlers for its own copy of the modal: a page loads
+  // one script of its own, so each carries them.
   secretField.on('click', function() { this.select(); });
   $('#webhookCopySecret').on('click', function(e) {
     e.preventDefault();
@@ -220,10 +222,6 @@
   }
   redeliverBtn.prop('disabled', true);
   $('a[href="#webhook-deliveries"]').on('shown.bs.tab', buildDeliveries);
-  // A deep link that opens on the tab (#webhook-deliveries) shows it at once.
-  if ($('#webhook-deliveries').hasClass('active')) {
-    buildDeliveries();
-  }
 
   // Every attempt of one delivery, as the child row of the delivery log
   // (ADR 0051 Decision 2). Every value comes from the endpoint or the

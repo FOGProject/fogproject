@@ -42,7 +42,6 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
-
 $root = dirname(__DIR__) . '/packages/web/';
 $src = static function ($path) use ($root) {
     return (string)file_get_contents($root . $path);
@@ -225,7 +224,7 @@ $t->check(
 // (Redeliver selected). A viewer without webhook.edit keeps a read-only View
 // deliveries below the rows.
 $whList = $src('management/js/fog/webhooks/fog.webhooks.list.js');
-$whJs = $src('management/js/fog/webhooks/fog.webhooks.edit.js');
+$whEditJs = $src('management/js/fog/webhooks/fog.webhooks.edit.js');
 $whPhp = $src('src/Pages/WebhookManagement.php');
 $whEdit = (string)substr($whPhp, (int)strpos($whPhp, 'public function edit()'), 1800);
 $t->check(
@@ -256,11 +255,11 @@ $t->check(
 );
 $t->check(
     'every edit-page action posts to the sub its row button posted to',
-    false !== strpos($whJs, "base + 'webhookedit'")
-    && false !== strpos($whJs, "base + 'webhooktest'")
-    && false !== strpos($whJs, "base + 'webhookrotate'")
-    && false !== strpos($whJs, "base + 'webhookredeliver'")
-    && false !== strpos($whJs, "base + 'webhookdeliveries'")
+    false !== strpos($whEditJs, "base + 'webhookedit'")
+    && false !== strpos($whEditJs, "base + 'webhooktest'")
+    && false !== strpos($whEditJs, "base + 'webhookrotate'")
+    && false !== strpos($whEditJs, "base + 'webhookredeliver'")
+    && false !== strpos($whEditJs, "base + 'webhookdeliveries'")
 );
 $t->check(
     'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
@@ -269,7 +268,7 @@ $t->check(
 $t->check(
     'Rotate secret is a button on the Secret tab, behind a confirm modal',
     false !== strpos($whPhp, "'webhook-rotate'")
-    && false !== strpos($whJs, "rotateModal.modal('show')")
+    && false !== strpos($whEditJs, "rotateModal.modal('show')")
 );
 $t->check(
     'View deliveries is below the rows, for a viewer without webhook.edit only, with the read-only modal',
@@ -285,20 +284,20 @@ $t->check(
 );
 $t->check(
     'the delivery log holds no Redeliver button in a row',
-    false === strpos($whJs, 'webhook-redeliver')
-    && false === strpos($whJs, 'texts.redeliver')
+    false === strpos($whEditJs, 'webhook-redeliver')
+    && false === strpos($whEditJs, 'texts.redeliver')
     && false === strpos($whPhp, "'redeliver' =>")
 );
 $t->check(
     'the delivery log selects at a checkbox cell, so a row click still opens the attempts',
-    false !== strpos($whJs, "selector: 'td:first-child'")
-    && false !== strpos($whJs, "className: 'select-checkbox'")
-    && false !== strpos($whJs, "closest('td.select-checkbox')")
+    false !== strpos($whEditJs, "selector: 'td:first-child'")
+    && false !== strpos($whEditJs, "className: 'select-checkbox'")
+    && false !== strpos($whEditJs, "closest('td.select-checkbox')")
 );
 $t->check(
     'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
     1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
-    && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whJs)
+    && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
 );
 $logTable = (string)substr(
     $whPhp,
