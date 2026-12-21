@@ -97,7 +97,12 @@ class WebLogo extends FOGBase
      */
     private static function _encodeUpload(string $name, string $source): array
     {
-        if (!preg_match('/\A[\p{L}\p{N}][\p{L}\p{N} ._-]{0,119}\.(png|jpe?g)\z/iu', $name, $parts)) {
+        // Only the extension is used: the published name is generated. So
+        // allow any ordinary name ("logo (1).png"), and refuse only a path
+        // separator or a control character.
+        if (strlen($name) > 255
+            || !preg_match('/\A[^\/\\\\\x00-\x1f\x7f]+\.(png|jpe?g)\z/iu', $name, $parts)
+        ) {
             throw new \InvalidArgumentException(_('Use a valid file name with a PNG, JPG, or JPEG extension.'));
         }
         if ($source === '' || strlen($source) > self::MAX_BYTES) {

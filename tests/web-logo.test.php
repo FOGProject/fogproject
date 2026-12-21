@@ -59,6 +59,8 @@ checkLogo($extension === 'png' && $decoded !== false && imagesx($decoded) === 64
 $type = getimagesizefromstring($raster);
 checkLogo($extension === 'jpg' && $type !== false && $type[2] === IMAGETYPE_JPEG, 'JPEG round trip');
 
+[$extension] = $encode->invoke(null, 'Company logo (1), final.png', $png);
+checkLogo($extension === 'png', 'an ordinary download name with parentheses and a comma is accepted');
 checkLogoRejected($encode, 'mark.jpg', $png, 'file extension must match decoded format');
 checkLogoRejected($encode, '../mark.png', $png, 'parent path is refused');
 checkLogoRejected($encode, 'folder\\mark.png', $png, 'Windows path is refused');
