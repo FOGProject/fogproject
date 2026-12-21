@@ -167,8 +167,11 @@ jobs:
           PINS='^packages/web/src/Base/System\.php$|^packages/web/lib/fog/system\.class\.php$|^lib/common/functions\.sh$'
           # A release-pin line: define('FOG_<NAME>_VERSION', '<value>');
           # A pin needs a middle segment, so FOG_VERSION (a release's own
-          # version constant) never matches. \x27 is the single quote.
-          PIN_LINE='^[+-]\s*define\(\x27FOG_[A-Z]+(_[A-Z]+)*_VERSION\x27, \x27[^\x27]*\x27\);\s*$'
+          # version constant) never matches. \x27 is the single quote. The
+          # value is a non-empty tag of [A-Za-z0-9._+-]: a backslash would
+          # escape the closing quote and break System.php, and an empty pin
+          # is skipped by the pins job, so neither may pass as a pin.
+          PIN_LINE='^[+-]\s*define\(\x27FOG_[A-Z]+(_[A-Z]+)*_VERSION\x27, \x27[A-Za-z0-9][A-Za-z0-9._+-]*\x27\);\s*$'
           # A change is pin-only when EVERY changed file matches PIN_FILES and
           # EVERY added or removed line in every patch matches PIN_LINE (a
           # bump such as v1.6.37 -> v1.6.38). It skips everything except
