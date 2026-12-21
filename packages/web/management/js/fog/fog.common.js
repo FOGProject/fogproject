@@ -2260,6 +2260,12 @@ $.deleteSelected = function(table, cb, opts) {
  *   columnDefs  {Array}  optional per-column defs (omit to leave unset)
  *   order       {Array}  optional initial sort (DataTables default if omitted)
  *   rowId       {String} optional row-id source column (usually 'id')
+ *   url         {String} optional url the rows are fetched from, for a page
+ *                        that serves its grid from a sub of its own; default
+ *                        is this node's sub=list
+ *   noun        {String} optional word for the confirm button of Delete
+ *                        selected, for a node whose name reads badly
+ *                        ("hardwaremanufacturers"); default is the node
  * @return {DataTable}
  */
 $.registerListPage = function(opts) {
@@ -2280,7 +2286,9 @@ $.registerListPage = function(opts) {
     processing: true,
     serverSide: true,
     ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=list',
+      url: opts.url !== undefined ?
+        opts.url :
+        '../management/index.php?node=' + Common.node + '&sub=list',
       type: 'post'
     }
   };
@@ -2331,7 +2339,7 @@ $.registerListPage = function(opts) {
       if (err) {
         disableButtons(false);
       }
-    });
+    }, opts.noun ? {noun: opts.noun} : undefined);
   });
 
   return table;
@@ -9164,3 +9172,62 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
     suffix: suffix
   });
 };
+
+// Sticky card actions: mark a card's action row while it is pinned to the
+// bottom of the window. The pinning itself is CSS (fog-default-ui.scss,
+// "Sticky card actions"); this only adds .fog-stuck, which draws the edge
+// between the pinned row and the content scrolling under it.
+//
+// An IntersectionObserver, not a scroll listener. Its root is the window less
+// its bottom pixel: a row pinned at bottom:0 then always has 1px outside the
+// root, so it reads as not fully visible, while a row resting at its normal
+// place inside the window reads as fully visible. Thresholds 0 and 1 report
+// both edges: a row coming into view already pinned, and a row coming to rest.
+// Pages and tabs arrive by AJAX, so a MutationObserver picks up new rows; the
+// scan is batched to one per frame, as DataTables redraws mutate a lot.
+(function() {
+  if (!window.IntersectionObserver || !window.MutationObserver) {
+    return;
+  }
+  var SEL = '.app-main .card-footer, .app-main .btn-actionbox';
+  var watched = new Set();
+  var io = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      var el = entry.target;
+      var root = entry.rootBounds;
+      var rect = entry.boundingClientRect;
+      // Only a row the CSS made sticky can be pinned: a modal-only footer,
+      // or a row whose open modal set it static, is never marked.
+      var stuck = !!root
+        && entry.intersectionRatio < 1
+        && rect.top < root.bottom
+        && rect.bottom > root.bottom
+        && 'sticky' === window.getComputedStyle(el).position;
+      el.classList.toggle('fog-stuck', stuck);
+    });
+  }, {rootMargin: '0px 0px -1px 0px', threshold: [0, 1]});
+  var queued = false;
+  function scan() {
+    queued = false;
+    watched.forEach(function(el) {
+      if (!el.isConnected) {
+        io.unobserve(el);
+        watched.delete(el);
+      }
+    });
+    document.querySelectorAll(SEL).forEach(function(el) {
+      if (!watched.has(el) && !el.closest('.modal')) {
+        watched.add(el);
+        io.observe(el);
+      }
+    });
+  }
+  function queue() {
+    if (!queued) {
+      queued = true;
+      window.requestAnimationFrame(scan);
+    }
+  }
+  new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
+  queue();
+})();

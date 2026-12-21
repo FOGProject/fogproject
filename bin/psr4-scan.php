@@ -190,11 +190,16 @@ const TABLE = [
     // Hardware models (#2651). The matcher is pure and extends nothing; the
     // assignment is static and extends FOGBase only for the database handle.
     // No RULES ancestry rule places either. Util: no entity, no page.
+    // The catalog JSON helper is static and extends FOGBase only for the
+    // database handle, and the two catalog pages share it (the rows and the
+    // answers of a list, a write that worked and a refused write).
+    'HardwareCatalogJson' => 'Util',
     'HardwareModelMatcher' => 'Util',
     'HardwareModelAssignment' => 'Util',
     // WinPE boot media (#2914). The store is static and extends nothing; the
     // transport is its SFTP boundary (an interface and its one adapter). No
     // RULES ancestry rule places any of them. Util: no entity, no page.
+    'WebLogo' => 'Util',
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
