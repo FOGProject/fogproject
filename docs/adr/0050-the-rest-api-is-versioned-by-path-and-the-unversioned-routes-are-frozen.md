@@ -19,6 +19,43 @@ what the route does; keeping 0 would make the frozen document false. No key,
 type, status code or required field changed. Existing nodes keep their value.
 The fixture was captured again with `--capture`.
 
+Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated.
+See the amendment below.
+
+## Amended 2026-12-21 — one canonical path per operation (#3216)
+
+The maintainer directed this change on 2026-12-21. No path is removed, and no
+answer changes. Every alias answers as before, on both prefixes, plus three
+signals from section 4: `Deprecation: @1797811200`, a `Link` rel="deprecation"
+to `api-versioning#duplicate-paths`, and one `FOG API deprecated` log line. A
+fourth header names the replacement: `Link: <canonical>; rel="successor-version"`
+(RFC 5829), on the prefix the request used. No `Sunset`: no date is decided.
+
+| Operation | Canonical | Deprecated spellings |
+|---|---|---|
+| Create | `POST /{class}` | `/create`, `/new` |
+| Update | `PUT` or `PATCH /{class}/{id}` | `/update`, `/edit` |
+| Delete | `DELETE /{class}/{id}` | `/delete`, `/remove` |
+| List | `GET /{class}` | `/list`, `/all` |
+| Filter | `?filter=` | the trailing `{whereItems}` segment of list, count and names |
+| Active tasks | `GET /{class}/current` | `/active` |
+| Search everything | `/unisearch?q=` | `/search`, `/unisearch/{item}/{limit}` |
+
+The signal is sent after the permission and scope gates, so a refused caller
+learns nothing about the route table. It is sent before the handler, so the
+answer does not depend on it.
+
+`/{class}/ids/{whereItems}/{getField}` is not deprecated. Its field name has
+no query spelling, so it has no canonical form yet. That is a v2 input.
+
+**The document.** Section 7 collapses aliases into one described path, and
+that does not change. A described path per alias adds eight operations per
+class. A code generator emits each one. So each canonical operation lists
+its aliases in a new extension, `x-fog-deprecated-aliases`, and its
+description says they are deprecated. The one alias that is a described path,
+`/unisearch/{item}`, carries `deprecated: true`. Both are new keys, so the
+frozen unversioned document allows them.
+
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in

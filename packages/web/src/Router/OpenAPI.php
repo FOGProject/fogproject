@@ -3373,6 +3373,23 @@ class OpenAPI extends FOGBase
     private static function _paths()
     {
         $paths = self::_fixedPaths();
+        // #3216: /unisearch?q= is the canonical search. /search is an alias
+        // of both forms, and the path form is itself deprecated.
+        foreach (['get', 'post'] as $verb) {
+            if (isset($paths['/unisearch'][$verb])) {
+                $paths['/unisearch'][$verb] = self::_withAliases(
+                    $paths['/unisearch'][$verb],
+                    ['/search']
+                );
+            }
+            if (isset($paths['/unisearch/{item}'][$verb])) {
+                $paths['/unisearch/{item}'][$verb]['deprecated'] = true;
+                $paths['/unisearch/{item}'][$verb] = self::_withAliases(
+                    $paths['/unisearch/{item}'][$verb],
+                    ['/search/{item}', '/search/{item}/{limit}', '/unisearch/{item}/{limit}']
+                );
+            }
+        }
         if (self::$_v1) {
             // The router answers 404 for every /api/v1/agent/* path (Route
             // constructor: the agent channel has its own version), so v1 never
@@ -4014,7 +4031,67 @@ class OpenAPI extends FOGBase
             ];
         }
 
+        return self::_markAliases($paths, $class);
+    }
+
+    /**
+     * Names the deprecated alias spellings of a class's operations (#3216).
+     *
+     * The aliases are not paths here (see _classPaths()), so each canonical
+     * operation lists its own in `x-fog-deprecated-aliases`, and its
+     * description says they are deprecated. Route::_signalDuplicatePath()
+     * keeps the same table for the headers.
+     *
+     * @param array  $paths The class's paths.
+     * @param string $class The lowercase class name.
+     *
+     * @return array
+     */
+    private static function _markAliases(array $paths, $class)
+    {
+        $c = '/' . $class;
+        $aliases = [
+            $c => [
+                'get' => [$c . '/list', $c . '/all', $c . '/list/{filter}', $c . '/all/{filter}'],
+                'post' => [$c . '/create', $c . '/new'],
+            ],
+            $c . '/{id}' => [
+                'put' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'patch' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'delete' => [$c . '/{id}/delete', $c . '/{id}/remove'],
+            ],
+            $c . '/count' => ['get' => [$c . '/count/{filter}']],
+            $c . '/names' => ['get' => [$c . '/names/{filter}']],
+            $c . '/current' => ['get' => [$c . '/active']],
+        ];
+        foreach ($aliases as $path => $verbs) {
+            foreach ($verbs as $verb => $list) {
+                if (!isset($paths[$path][$verb])) {
+                    continue;
+                }
+                $paths[$path][$verb] = self::_withAliases($paths[$path][$verb], $list);
+            }
+        }
         return $paths;
+    }
+
+    /**
+     * Adds the deprecated aliases of one operation and says so in prose.
+     *
+     * @param array    $op      The operation.
+     * @param string[] $aliases The deprecated spellings.
+     *
+     * @return array
+     */
+    private static function _withAliases(array $op, array $aliases)
+    {
+        $op['x-fog-deprecated-aliases'] = $aliases;
+        $op['description'] = rtrim((string)($op['description'] ?? '')) . ' '
+            . _('The other spellings in x-fog-deprecated-aliases still answer, '
+                . 'with a Deprecation header and a Link rel="successor-version" '
+                . 'to this path. A {filter} segment is the same field=value '
+                . 'string as ?filter=, sent in the path.');
+        return $op;
     }
 
     /**

@@ -232,6 +232,16 @@ class Route extends FOGBase
      */
     const LEGACY_AUTH_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#bearer-token-recommended';
     /**
+     * The alias spellings of a route (/create, /edit, /remove, /all, a
+     * path-encoded filter...) are deprecated from this Unix time
+     * (2026-12-21T00:00:00Z), sent as the RFC 9745 Deprecation date (#3216).
+     */
+    const DUPLICATE_PATHS_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that lists each alias and its canonical path.
+     */
+    const DUPLICATE_PATHS_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning#duplicate-paths';
+    /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
      * is not versioned. Computed once in the constructor. Every auth test
@@ -4742,6 +4752,103 @@ class Route extends FOGBase
         return (string)substr($requestUri, strlen($base));
     }
     /**
+     * Signals a deprecated alias spelling of the matched route (#3216).
+     *
+     * The route table keeps every alias (none is removed). Each operation
+     * has one canonical spelling, the one the OpenAPI document describes:
+     *
+     *   POST /{class}            not /create, /new
+     *   PUT|PATCH /{class}/{id}  not /update, /edit
+     *   DELETE /{class}/{id}     not /delete, /remove
+     *   GET /{class}             not /list, /all
+     *   ?filter=                 not a filter in the path (list, count, names)
+     *   GET /{class}/current     not /active
+     *   /unisearch?q=            not /search, not /unisearch/{item}/{limit}
+     *
+     * An alias gets the RFC 9745 Deprecation header, the Link
+     * rel="deprecation" to the page that lists them, and a Link
+     * rel="successor-version" (RFC 5829) to the canonical path on the
+     * prefix the request used. The answer is unchanged. /{class}/ids keeps
+     * its path filter: its trailing field name has no query spelling.
+     *
+     * @return void
+     */
+    private static function _signalDuplicatePath()
+    {
+        if (!self::$apiRequest) {
+            return;
+        }
+        $name = (string)(self::$matches['name'] ?? '');
+        $params = (array)(self::$matches['params'] ?? []);
+        $segments = explode('/', trim((string)self::_requestPath(), '/'));
+        $class = (string)($params['class'] ?? '');
+        $id = (int)($params['id'] ?? 0);
+        $last = (string)end($segments);
+        $second = (string)($segments[1] ?? '');
+        $filtered = '' !== (string)($params['whereItems'] ?? '');
+        $canonical = null;
+        switch ($name) {
+            case 'create':
+                if (in_array($last, ['create', 'new'], true)) {
+                    $canonical = '/' . $class;
+                }
+                break;
+            case 'update':
+                if (in_array($last, ['update', 'edit'], true)) {
+                    $canonical = '/' . $class . '/' . $id;
+                }
+                break;
+            case 'delete':
+                if (in_array($last, ['delete', 'remove'], true)) {
+                    $canonical = '/' . $class . '/' . $id;
+                }
+                break;
+            case 'list':
+                if ($filtered || in_array($second, ['list', 'all'], true)) {
+                    $canonical = '/' . $class;
+                }
+                break;
+            case 'count':
+            case 'names':
+                if ($filtered) {
+                    $canonical = '/' . $class . '/' . $name;
+                }
+                break;
+            case 'active':
+                if ('active' === $second) {
+                    $canonical = '/' . $class . '/current';
+                }
+                break;
+            case 'unisearch':
+                if ('search' === (string)$segments[0] || count($segments) > 1) {
+                    $canonical = '/unisearch';
+                }
+                break;
+        }
+        if (null === $canonical) {
+            return;
+        }
+        Deprecation::signal(
+            'alias path ' . self::$reqmethod . ' ' . implode('/', $segments),
+            self::DUPLICATE_PATHS_DEPRECATED_SINCE,
+            null,
+            self::DUPLICATE_PATHS_DOCS
+        );
+        if (!headers_sent()) {
+            // The class and id came through the route's own patterns (a
+            // listed class name, digits), so the target needs no escaping.
+            header(
+                sprintf(
+                    'Link: <%s%s%s>; rel="successor-version"',
+                    rtrim(self::$_webrootbase, '/'),
+                    Problem::$strict ? '/' . self::API_V1_SEGMENT : '',
+                    $canonical
+                ),
+                false
+            );
+        }
+    }
+    /**
      * Gets the matches.
      *
      * @return array
@@ -4784,6 +4891,9 @@ class Route extends FOGBase
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
+            // After the permission and scope gates, so a refused caller is
+            // not told about a canonical path (#3216).
+            self::_signalDuplicatePath();
             $args = array_values(self::$matches['params']);
             // Capture ?filter= for the route about to run. Done HERE, in
             // the dispatcher, because this is the only place that knows the
