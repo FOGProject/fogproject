@@ -139,7 +139,7 @@ $t->check(
     // posted mask keeps the stored value.
     in_array('FOG_API_ETAG_KEY', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
     && in_array('FOG_AD_DEFAULT_PASSWORD', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
-    && 1 === substr_count($page, "case (in_array(\$row['settingKey'], StoredSecret::SETTINGS, true)):")
+    && 1 === substr_count($page, "if (StoredSecret::isSecretSetting(\$row['settingKey'])) {")
     && 1 === substr_count($page, "preg_match('/^\\*{32}\$/', (string)(\$set ?? ''))")
 );
 

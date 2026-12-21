@@ -195,7 +195,7 @@ $t->check('and logs the widening', isset($logged['widen-hosts-hostPubKey']));
 // A column that stays narrow (the ALTER cannot run) keeps its plain value.
 $pdo->exec("UPDATE hosts SET hostPubKey = 'narrow-again' WHERE hostID = " . $h1);
 $reset();
-$cols = new ReflectionMethod($cls, '_sweepColumn');
+$cols = new \ReflectionMethod($cls, '_sweepColumn');
 $cols->setAccessible(true);
 $pdo->exec("ALTER TABLE hosts MODIFY hostPubKey varchar(40) NOT NULL DEFAULT ''");
 $n = $cols->invoke(null, $pdo, 'hosts', 'hostID', 'hostPubKey');

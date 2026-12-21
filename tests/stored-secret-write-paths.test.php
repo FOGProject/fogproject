@@ -69,7 +69,7 @@ $t->check(
 $base = $read($web . '/Base/FOGBase.php');
 $t->check(
     'setSetting() seals a key of StoredSecret::SETTINGS',
-    1 === preg_match('/function setSetting\(.*?in_array\(\$key, StoredSecret::SETTINGS, true\).*?StoredSecret::seal\(\$value\)/s', $base)
+    1 === preg_match('/function setSetting\(.*?StoredSecret::isSecretSetting\(\$key\).*?StoredSecret::seal\(\$value\)/s', $base)
 );
 $t->check(
     'generatedSecret() seals the candidate before the INSERT',
@@ -92,11 +92,11 @@ $t->check(
 $page = $read($web . '/Pages/FOGConfigurationPage.php');
 $t->check(
     'the settings page masks every key of StoredSecret::SETTINGS',
-    false !== strpos($page, 'case (in_array($row[\'settingKey\'], StoredSecret::SETTINGS, true)):')
+    false !== strpos($page, 'if (StoredSecret::isSecretSetting($row[\'settingKey\'])) {')
 );
 $t->check(
     'a posted mask keeps the stored value',
-    1 === preg_match('/in_array\(\$name, StoredSecret::SETTINGS, true\)\s*&& preg_match\(\'\/\^\\\\\*\{32\}\$\/\'/', $page)
+    1 === preg_match('/StoredSecret::isSecretSetting\(\$name\)\s*&& preg_match\(\'\/\^\\\\\*\{32\}\$\/\'/', $page)
 );
 $t->check(
     'the settings page seals before it batches the row',

@@ -2871,6 +2871,31 @@ class FOGConfigurationPage extends FOGPage
                 true
             );
         }
+        if (StoredSecret::isSecretSetting($row['settingKey'])) {
+            // Secrets that never go into the page (#3156): every setting
+            // that is stored sealed, which includes FOG_AD_DEFAULT_PASSWORD
+            // and FOG_API_ETAG_KEY (the key of the API entity tags,
+            // ETag::key()). The mask stands for the stored value, and the
+            // save below keeps the stored value when the mask comes back.
+            // Whether the row is empty is read from the stored text, so a
+            // sealed value that does not open still shows the mask and a
+            // save does not clear it.
+            $input = '<div class="input-group">'
+                . self::makeInput(
+                    'form-control',
+                    $row['settingID'],
+                    '',
+                    'password',
+                    $row['settingKey'],
+                    (
+                        $row['settingValue'] ?
+                        '********************************' :
+                        ''
+                    )
+                )
+                . '</div>';
+            return $input . self::_apiHttpNote($row['settingKey']);
+        }
         switch ($row['settingKey']) {
             /**
              * The default kernels, inits and the memtest payload are all
@@ -3333,30 +3358,6 @@ class FOGConfigurationPage extends FOGPage
                     )
                     . '</small>';
                 break;
-            case (in_array($row['settingKey'], StoredSecret::SETTINGS, true)):
-                // Secrets that never go into the page (#3156): every setting
-                // that is stored sealed, which includes FOG_AD_DEFAULT_PASSWORD
-                // and FOG_API_ETAG_KEY (the key of the API entity tags,
-                // ETag::key()). The mask stands for the stored value, and the
-                // save below keeps the stored value when the mask comes back.
-                // Whether the row is empty is read from the stored text, so a
-                // sealed value that does not open still shows the mask and a
-                // save does not clear it.
-                $input = '<div class="input-group">'
-                    . self::makeInput(
-                        'form-control',
-                        $row['settingID'],
-                        '',
-                        'password',
-                        $row['settingKey'],
-                        (
-                            $row['settingValue'] ?
-                            '********************************' :
-                            ''
-                        )
-                    )
-                    . '</div>';
-                break;
             case (preg_match('#pass#i', $row['settingKey'])
                 && !preg_match('#(valid|min)#i', $row['settingKey'])):
                 switch ($row['settingKey']) {
@@ -3608,7 +3609,7 @@ class FOGConfigurationPage extends FOGPage
                 if ($val && $val == ($set ?? '')) {
                     continue;
                 }
-                if (in_array($name, StoredSecret::SETTINGS, true)
+                if (StoredSecret::isSecretSetting($name)
                     && preg_match('/^\*{32}$/', (string)($set ?? ''))
                 ) {
                     continue;
@@ -3913,7 +3914,7 @@ class FOGConfigurationPage extends FOGPage
                 // A secret setting is stored sealed (#3156). A sealed value
                 // this server's key does not open is refused with a normal
                 // save error, not a 500.
-                if (in_array($name, StoredSecret::SETTINGS, true)) {
+                if (StoredSecret::isSecretSetting($name)) {
                     try {
                         $set = StoredSecret::seal((string)$set);
                     } catch (\InvalidArgumentException $e) {
@@ -4308,7 +4309,7 @@ class FOGConfigurationPage extends FOGPage
                 $haystack = strtolower(
                     $row['settingKey'] . ' ' . $desc . ' '
                     . (Route::isSensitiveSetting($row['settingKey'])
-                        || in_array($row['settingKey'], StoredSecret::SETTINGS, true)
+                        || StoredSecret::isSecretSetting($row['settingKey'])
                         ? ''
                         : substr((string) $row['settingValue'], 0, 200))
                     . ($wantsrefresh ? ' refresh reload hard refresh' : '')

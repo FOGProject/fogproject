@@ -14411,6 +14411,10 @@ class Route extends FOGBase
             // generic edit route refuses this column for exactly that
             // reason -- see Route::$serverOwnedFields.
             $Plugin->set('installed', 1)->save();
+            // The sweep inside installdb() ran while installed was still 0,
+            // and it only reads installed plugins, so it skipped this one.
+            // Run it again now that the plugin counts as installed (#3156).
+            StoredSecret::sweepQuietly(DatabaseManager::getLink());
             self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
         } catch (\Exception $e) {
             Problem::logInternal($e, 'plugin install');
@@ -17230,7 +17234,7 @@ class Route extends FOGBase
         }
         if ('setting' === strtolower((string)$class)) {
             if (isset($row['value'], $row['name'])
-                && in_array(trim((string)$row['name']), StoredSecret::SETTINGS, true)
+                && StoredSecret::isSecretSetting(trim((string)$row['name']))
             ) {
                 $row['value'] = StoredSecret::open($row['value']);
             }

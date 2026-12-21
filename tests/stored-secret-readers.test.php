@@ -74,7 +74,7 @@ $t->check(
 $open = $method($base, '_openSetting');
 $t->check(
     '_openSetting() opens only the keys of StoredSecret::SETTINGS',
-    false !== strpos($open, 'in_array($key, StoredSecret::SETTINGS, true)')
+    false !== strpos($open, 'StoredSecret::isSecretSetting($key)')
     && false !== strpos($open, 'StoredSecret::open($value)')
 );
 
@@ -98,7 +98,7 @@ $setting = $read($web . '/Items/Setting.php');
 $t->check(
     'Setting names its value as sealed by the row name',
     false !== strpos($setting, "'value' !== \$key")
-    && false !== strpos($setting, 'StoredSecret::SETTINGS')
+    && false !== strpos($setting, 'StoredSecret::isSecretSetting(')
 );
 
 $getList = $method($web . '/Router/Route.php', 'getList');

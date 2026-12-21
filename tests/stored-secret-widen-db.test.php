@@ -65,7 +65,18 @@ file_put_contents(
     . "    ];\n"
     . "    protected \$sealedFields = ['token', 'note'];\n}\n"
 );
+// A second table whose widening fails: a non-unique index on the sealed
+// column has no prefix length, and TEXT cannot carry it.
+file_put_contents(
+    $itemDir . '/Widenblock.php',
+    "<?php\nnamespace FOG\\Plugins\\Widenfix\\Items;\n"
+    . "class Widenblock extends \\FOG\\Base\\FOGController\n{\n"
+    . "    protected \$databaseTable = 'widenblock';\n"
+    . "    protected \$databaseFields = ['id' => 'wbID', 'token' => 'wbToken'];\n"
+    . "    protected \$sealedFields = ['token'];\n}\n"
+);
 register_shutdown_function(function () use ($work, $keyFile, $keyDir, $keyRoot, $itemDir, $plugRoot) {
+    @unlink($itemDir . '/Widenblock.php');
     @unlink($keyFile);
     @rmdir($keyDir);
     @rmdir($keyRoot);
@@ -114,12 +125,54 @@ $uniques = function () use ($pdo) {
     return $names;
 };
 
+$nonUnique = function () use ($pdo) {
+    $st = $pdo->query(
+        'SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()'
+        . " AND TABLE_NAME = 'widenfix' AND NON_UNIQUE = 1 ORDER BY INDEX_NAME"
+    );
+    $names = $st->fetchAll(\PDO::FETCH_COLUMN);
+    $st->closeCursor();
+    return $names;
+};
+// Records every statement the sweep runs through it.
+class WidenSpyPdo extends \PDO
+{
+    /** @var string[] */
+    public $executed = [];
+
+    #[\ReturnTypeWillChange]
+    public function exec($statement)
+    {
+        $this->executed[] = (string)$statement;
+        return parent::exec($statement);
+    }
+}
+$spy = new WidenSpyPdo(
+    preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'))
+    . ';dbname=' . $raw('SELECT DATABASE()') . ';charset=utf8',
+    false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+    false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS'),
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+
+// Single UNIQUE on a sealed column, a composite UNIQUE that contains one, a
+// UNIQUE on a column that is not sealed, and a non-unique index on a column
+// that is not sealed.
 $pdo->exec(
     'CREATE TABLE widenfix (wfID INT NOT NULL AUTO_INCREMENT, wfToken VARCHAR(255) NOT NULL,'
     . ' wfNote VARCHAR(100) NULL, wfOther VARCHAR(50) NOT NULL DEFAULT \'\','
-    . ' PRIMARY KEY (wfID), UNIQUE KEY wfToken (wfToken), UNIQUE KEY wfOther (wfOther))'
+    . ' PRIMARY KEY (wfID), UNIQUE KEY wfToken (wfToken), UNIQUE KEY wfOther (wfOther),'
+    . ' UNIQUE KEY wfComposite (wfOther, wfNote), KEY k_other (wfOther))'
 );
 $pdo->exec("INSERT INTO widenfix (wfToken, wfNote, wfOther) VALUES ('tok-1', 'note-1', 'o1')");
+// A table that cannot be widened: the non-unique index on the sealed column
+// has no prefix length, and TEXT cannot carry it. The UNIQUE index on it must
+// stay, because the drop and the widen are one statement.
+$pdo->exec(
+    'CREATE TABLE widenblock (wbID INT NOT NULL AUTO_INCREMENT, wbToken VARCHAR(255) NOT NULL,'
+    . ' PRIMARY KEY (wbID), UNIQUE KEY uq_tok (wbToken), KEY k_tok (wbToken))'
+);
+$pdo->exec("INSERT INTO widenblock (wbToken) VALUES ('blocked-1')");
 $pdo->exec(
     "INSERT INTO plugins (pName, pDescription, pVersion, pInstalled, pLocation)"
     . " VALUES ('widenfix', 'x', '1', '1', " . $pdo->quote($plugRoot . '/widenfix') . ')'
@@ -132,14 +185,45 @@ FogTestHarness::setStatic($cls, 'logged', []);
 $t->check('the fixture column starts as varchar', 'varchar' === $meta('wfToken')[0]);
 $t->check('with a UNIQUE index on it', in_array('wfToken', $uniques(), true));
 
-$n = StoredSecret::sweep($pdo);
+$n = StoredSecret::sweep($spy);
 
 $t->check('the sweep widens the NOT NULL column to text', ['text', 'NO'] === $meta('wfToken'));
 $t->check('and keeps a nullable column nullable', ['text', 'YES'] === $meta('wfNote'));
 $t->check('the UNIQUE index on the sealed column is dropped', !in_array('wfToken', $uniques(), true));
 $t->check(
-    'the primary key and an unrelated UNIQUE index stay',
+    'a composite UNIQUE index that contains a sealed column is dropped',
+    !in_array('wfComposite', $uniques(), true)
+);
+$t->check(
+    'the primary key and a UNIQUE index on a column that is not sealed stay',
     ['PRIMARY', 'wfOther'] === $uniques()
+);
+$t->check('a non-unique index stays', ['k_other'] === $nonUnique());
+$alters = array_values(array_filter($spy->executed, function ($sql) {
+    return 0 === strpos($sql, 'ALTER TABLE `widenfix`');
+}));
+$t->check(
+    'the drops and the widening are one ALTER statement',
+    1 === count($alters)
+    && 2 === substr_count($alters[0], 'DROP INDEX')
+    && 2 === substr_count($alters[0], 'MODIFY')
+);
+// The table that cannot be widened.
+$blockType = strtolower((string)$raw(
+    'SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
+    . " AND TABLE_NAME = 'widenblock' AND COLUMN_NAME = 'wbToken'"
+));
+$blockStmt = $pdo->query(
+    'SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()'
+    . " AND TABLE_NAME = 'widenblock' AND NON_UNIQUE = 0 AND INDEX_NAME <> 'PRIMARY'"
+);
+$blockUniques = $blockStmt->fetchAll(\PDO::FETCH_COLUMN);
+$blockStmt->closeCursor();
+$t->check('a failed widening leaves the column as it was', 'varchar' === $blockType);
+$t->check('and the UNIQUE index is still there (all or nothing)', ['uq_tok'] === $blockUniques);
+$t->check(
+    'and the failure does not stop the other tables',
+    ['text', 'NO'] === $meta('wfToken')
 );
 $default = (string)$raw(
     "SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
@@ -159,11 +243,20 @@ $t->check(
     'each widen and the index drop log once',
     in_array('widen-widenfix-wfToken', $logged, true)
     && in_array('widen-widenfix-wfNote', $logged, true)
-    && in_array('unique-widenfix-wfToken-wfToken', $logged, true)
+    && in_array('unique-widenfix-wfToken', $logged, true)
+    && in_array('unique-widenfix-wfComposite', $logged, true)
+    && !in_array('widen-widenblock-wbToken', $logged, true)
 );
 
 $before = (array)$pdo->query('SELECT wfToken, wfNote FROM widenfix')->fetch(\PDO::FETCH_NUM);
-$t->check('a second sweep changes nothing', 0 === StoredSecret::sweep($pdo));
+$mark = count($spy->executed);
+$second = StoredSecret::sweep($spy);
+$t->check(
+    'a second sweep seals nothing and runs no ALTER on the widened table',
+    0 === $second && [] === array_filter(array_slice($spy->executed, $mark), function ($sql) {
+        return false !== strpos($sql, '`widenfix`');
+    })
+);
 $after = (array)$pdo->query('SELECT wfToken, wfNote FROM widenfix')->fetch(\PDO::FETCH_NUM);
 $t->check('and keeps every stored text', $before === $after);
 $t->check('and the schema', ['text', 'NO'] === $meta('wfToken') && ['PRIMARY', 'wfOther'] === $uniques());

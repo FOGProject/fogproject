@@ -168,6 +168,18 @@ class StoredSecret
     }
 
     /**
+     * Whether a setting holds a sealed secret.
+     *
+     * @param mixed $name The setting key, as stored.
+     *
+     * @return bool
+     */
+    public static function isSecretSetting($name): bool
+    {
+        return in_array($name, self::SETTINGS, true);
+    }
+
+    /**
      * Whether a value is sealed text.
      *
      * @param mixed $value The stored value.
@@ -400,39 +412,45 @@ class StoredSecret
     /**
      * Makes each target column able to hold a sealed value.
      *
-     * Per column, read from information_schema first:
-     *  - A UNIQUE index (not the primary key) that covers the column is
-     *    dropped. A sealed value has a random IV, so it cannot be compared
-     *    for uniqueness, and TEXT cannot carry the index without a prefix
-     *    length.
-     *  - A varchar, char or tinytext column becomes TEXT. It keeps its
+     * Per table, read from information_schema first:
+     *  - A UNIQUE index (single or composite, not the primary key) that
+     *    contains a sealed column is dropped. A sealed value has a random IV,
+     *    so two equal secrets never compare equal and the index guards
+     *    nothing, and TEXT cannot carry the index without a prefix length. A
+     *    non-unique index and the primary key stay.
+     *  - A varchar, char or tinytext sealed column becomes TEXT. It keeps its
      *    nullability, and a NOT NULL column keeps the empty default that
      *    Schema::emptyDefaultFor() gives a TEXT column.
-     * A column that is missing, or already wide, changes nothing, so a
-     * second run does nothing. Each change logs once.
+     * Both go in ONE ALTER TABLE per table, so either the index drops and the
+     * column widens, or neither happens. A column that is missing or already
+     * wide, with no such index, changes nothing, so a second run does
+     * nothing. Each change logs once, after the ALTER succeeds.
      *
      * @param \PDO  $pdo     The database handle.
      * @param array $targets Each one: table, key column, column.
      *
      * @return int The number of changes made.
      */
-    public static function widen(\PDO $pdo, array $targets): int
+    protected static function widen(\PDO $pdo, array $targets): int
     {
-        $count = 0;
+        $byTable = [];
         foreach ($targets as $target) {
             list($table, , $column) = $target;
-            if (1 !== preg_match('/^[A-Za-z0-9_]+$/', $table)
-                || 1 !== preg_match('/^[A-Za-z0-9_]+$/', $column)
+            if (1 !== preg_match('/^[A-Za-z0-9_]+$/', (string)$table)
+                || 1 !== preg_match('/^[A-Za-z0-9_]+$/', (string)$column)
             ) {
                 continue;
             }
+            $byTable[$table][$column] = true;
+        }
+        $count = 0;
+        foreach ($byTable as $table => $columns) {
             try {
-                $count += self::_dropUniqueIndexes($pdo, $table, $column);
-                $count += self::_widenColumn($pdo, $table, $column);
+                $count += self::_widenTable($pdo, (string)$table, array_keys($columns));
             } catch (\Throwable $e) {
                 self::_logOnce(
-                    "widen-$table-$column",
-                    "The column $table.$column was not widened: "
+                    "widen-$table",
+                    "The table $table was not changed for sealed values: "
                     . $e->getMessage()
                 );
             }
@@ -441,89 +459,77 @@ class StoredSecret
     }
 
     /**
-     * Drops each UNIQUE index that covers one column.
+     * One ALTER TABLE for one table: drop the UNIQUE indexes that contain a
+     * sealed column, and widen the narrow sealed columns.
      *
-     * @param \PDO   $pdo    The database handle.
-     * @param string $table  The table.
-     * @param string $column The column.
+     * @param \PDO   $pdo     The database handle.
+     * @param string $table   The table.
+     * @param array  $columns The sealed columns of the table.
      *
-     * @return int The number of indexes dropped.
+     * @return int The number of indexes dropped and columns widened.
      */
-    protected static function _dropUniqueIndexes(
-        \PDO $pdo,
-        string $table,
-        string $column
-    ): int {
+    protected static function _widenTable(\PDO $pdo, string $table, array $columns): int
+    {
+        $marks = implode(',', array_fill(0, count($columns), '?'));
         $stmt = $pdo->prepare(
-            'SELECT DISTINCT `INDEX_NAME` FROM `information_schema`.`STATISTICS`'
+            'SELECT `INDEX_NAME`, `COLUMN_NAME` FROM `information_schema`.`STATISTICS`'
             . ' WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?'
-            . ' AND `COLUMN_NAME` = ? AND `NON_UNIQUE` = 0'
-            . " AND `INDEX_NAME` <> 'PRIMARY'"
+            . ' AND `NON_UNIQUE` = 0 AND `INDEX_NAME` <> \'PRIMARY\''
+            . ' ORDER BY `INDEX_NAME`, `SEQ_IN_INDEX`'
         );
-        $stmt->execute([$table, $column]);
-        $names = $stmt->fetchAll(\PDO::FETCH_COLUMN);
-        $stmt->closeCursor();
-        foreach ($names as $name) {
-            $pdo->exec(
-                sprintf(
-                    'ALTER TABLE `%s` DROP INDEX `%s`',
-                    $table,
-                    str_replace('`', '``', (string)$name)
-                )
-            );
-            self::_logOnce(
-                "unique-$table-$column-$name",
-                "The UNIQUE index $name on $table.$column was dropped: a"
-                . ' sealed value cannot be compared for uniqueness.'
-            );
+        $stmt->execute([$table]);
+        $indexes = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $indexes[(string)$row[0]][] = (string)$row[1];
         }
-        return count($names);
-    }
-
-    /**
-     * Widens one varchar, char or tinytext column to TEXT.
-     *
-     * @param \PDO   $pdo    The database handle.
-     * @param string $table  The table.
-     * @param string $column The column.
-     *
-     * @return int 1 when the column changed, else 0.
-     */
-    protected static function _widenColumn(
-        \PDO $pdo,
-        string $table,
-        string $column
-    ): int {
+        $stmt->closeCursor();
         $stmt = $pdo->prepare(
-            'SELECT `DATA_TYPE`, `IS_NULLABLE`'
+            'SELECT `COLUMN_NAME`, `DATA_TYPE`, `IS_NULLABLE`'
             . ' FROM `information_schema`.`COLUMNS`'
-            . ' WHERE `TABLE_SCHEMA` = DATABASE()'
-            . ' AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?'
+            . ' WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?'
+            . " AND `COLUMN_NAME` IN ($marks)"
         );
-        $stmt->execute([$table, $column]);
-        $row = $stmt->fetch(\PDO::FETCH_NUM);
+        $stmt->execute(array_merge([$table], $columns));
+        $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
         $stmt->closeCursor();
-        if (false === $row
-            || !in_array(strtolower((string)$row[0]), ['varchar', 'char', 'tinytext'], true)
-        ) {
-            return 0;
+        $clauses = [];
+        $notes = [];
+        foreach ($indexes as $name => $indexColumns) {
+            if ([] === array_intersect($indexColumns, $columns)) {
+                continue;
+            }
+            $clauses[] = 'DROP INDEX `' . str_replace('`', '``', $name) . '`';
+            $notes[] = [
+                "unique-$table-$name",
+                "The UNIQUE index $name on $table (" . implode(', ', $indexColumns)
+                . ') was dropped: a sealed value cannot be compared for uniqueness.',
+            ];
         }
-        $notNull = 'NO' === strtoupper((string)$row[1]);
-        $default = $notNull ? Schema::emptyDefaultFor('TEXT') : null;
-        $pdo->exec(
-            sprintf(
-                'ALTER TABLE `%s` MODIFY `%s` TEXT %s%s',
-                $table,
-                $column,
+        foreach ($rows as $row) {
+            if (!in_array(strtolower((string)$row[1]), ['varchar', 'char', 'tinytext'], true)) {
+                continue;
+            }
+            $notNull = 'NO' === strtoupper((string)$row[2]);
+            $default = $notNull ? Schema::emptyDefaultFor('TEXT') : null;
+            $clauses[] = sprintf(
+                'MODIFY `%s` TEXT %s%s',
+                $row[0],
                 $notNull ? 'NOT NULL' : 'NULL',
                 null !== $default ? ' DEFAULT ' . $default : ''
-            )
-        );
-        self::_logOnce(
-            "widen-$table-$column",
-            "The column $table.$column was widened to TEXT for sealed values."
-        );
-        return 1;
+            );
+            $notes[] = [
+                "widen-$table-{$row[0]}",
+                "The column $table.{$row[0]} was widened to TEXT for sealed values.",
+            ];
+        }
+        if ([] === $clauses) {
+            return 0;
+        }
+        $pdo->exec('ALTER TABLE `' . $table . '` ' . implode(', ', $clauses));
+        foreach ($notes as $note) {
+            self::_logOnce($note[0], $note[1]);
+        }
+        return count($clauses);
     }
 
     /**

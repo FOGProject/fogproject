@@ -74,7 +74,7 @@ class Setting extends FOGController
         }
         // The raw data first: load() calls this while it fills the row.
         $name = $this->data['name'] ?? $this->get('name');
-        return in_array(trim((string)$name), StoredSecret::SETTINGS, true);
+        return StoredSecret::isSecretSetting(trim((string)$name));
     }
     /**
      * Saves the setting. The FOG_DEBUG_SSH_KEYS value is validated before the

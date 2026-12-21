@@ -4404,13 +4404,11 @@ abstract class FOGPage extends FOGBase
             if (strlen($key) !== 64) {
                 throw new \Exception('#!ihc');
             }
-            /**
-             * A sealed token or key that this server cannot open (stored.key
-             * is missing or is another server's, #3156) reads as '', and ''
-             * is the first-handshake path below. Treated as one, any caller
-             * with the MAC would be accepted and would replace the key and
-             * rotate the token. Refuse it as a wrong token is refused.
-             */
+            // A sealed token or key that this server cannot open (stored.key
+            // is missing or is another server's, #3156) reads as '', and ''
+            // is the first-handshake path below. Treated as one, any caller
+            // with the MAC would be accepted and would replace the key and
+            // rotate the token. Refuse it as a wrong token is refused.
             if (self::$Host->isSealedUnreadable('sec_tok')
                 || self::$Host->isSealedUnreadable('prev_sec_tok')
                 || self::$Host->isSealedUnreadable('pub_key')

@@ -4509,7 +4509,7 @@ abstract class FOGBase
      */
     protected static function _openSetting($key, $value)
     {
-        if (null === $value || !in_array($key, StoredSecret::SETTINGS, true)) {
+        if (null === $value || !StoredSecret::isSecretSetting($key)) {
             return $value;
         }
         return StoredSecret::open($value);
@@ -4531,7 +4531,7 @@ abstract class FOGBase
         // the stored form, as getSetting() opens at its return.
         // seal() throws InvalidArgumentException for a sealed value that
         // this server's key does not open.
-        if (in_array($key, StoredSecret::SETTINGS, true)) {
+        if (StoredSecret::isSecretSetting($key)) {
             $value = StoredSecret::seal($value);
         }
         $result = (new SettingManager())->update(
@@ -6194,7 +6194,7 @@ abstract class FOGBase
                 // Sealed before the INSERT (#3156). The re-read below
                 // opens whichever value won the race.
                 self::$DB->escape(
-                    in_array($key, StoredSecret::SETTINGS, true)
+                    StoredSecret::isSecretSetting($key)
                         ? StoredSecret::seal($candidate)
                         : $candidate
                 ),

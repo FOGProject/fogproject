@@ -65,13 +65,36 @@ while the key is usable.
 `FOG_AGENT_CONTENT_SECRET`, `FOG_API_ETAG_KEY`. A bundled plugin names its
 sealed fields in `protected $sealedFields`, and the sweep finds them.
 
-**D7. The named step `gh3156-seal-stored-secrets`** widens `hostADPass`,
-`ngmPass` and `ngmKey` to TEXT, then runs `StoredSecret::sweep()`. The sweep
-also runs at the end of every schema deploy and after every plugin
-`installdb()`. It seals each plain value with an update that runs only on the
-value it read, so two sweeps, or a sweep and a save, never overwrite each
-other. A column too narrow for the sealed text keeps its plain value and logs
-once. A missing or wrong key seals nothing and the step still succeeds,
+**D7. The named step `gh3156-seal-stored-secrets`** runs
+`StoredSecret::sweep()`. The sweep also runs at the end of every schema
+deploy, after every plugin `installdb()`, and after the plugin install route
+and the Install button record `installed=1` (the sweep reads installed plugins
+only, and `installdb()` runs first). Each sweep does two things, in this order.
+
+First it makes each sealed column, in core and in every installed plugin able
+to hold the sealed text. One `ALTER TABLE` per table drops each UNIQUE index
+that contains a sealed column and widens each varchar, char or tinytext sealed
+column to TEXT. It is one statement, so either both happen or neither does.
+A NOT NULL column keeps the empty default. The primary key and every
+non-unique index stay. Core does this for plugins, because a plugin release on
+an older core would skip its own widen step and record it as done. A plugin
+changes no schema for #3156. Each drop and each widen logs once.
+
+A UNIQUE index on a sealed value has no meaning. The IV is random, so two
+equal secrets are stored as two different values and the index never refuses a
+duplicate. TEXT cannot carry the index without a prefix length. Three indexes
+go today:
+
+| Index | Replaced by |
+|---|---|
+| `pushbullet.index1` (`pToken`) | `Pushbullet::save()` opens each stored token and refuses a duplicate. The page and the REST create both end in `save()`. |
+| `slack.index1` (`sToken`) | `Slack::save()`, the same check. |
+| `windowsKeys.index0` (`wkKey`), on a database where plugin step 2 never ran | `WindowsKey::save()`, which also formats both keys before it compares. |
+
+Then it seals each plain value with an update that runs only on the value it
+read, so two sweeps, or a sweep and a save, never overwrite each other. A
+column that is still too narrow (the `ALTER` failed) keeps its plain value and
+logs once. A missing or wrong key seals nothing and the step still succeeds,
 because a failed step locks the UI.
 
 **D8. What is not sealed, and why.**
@@ -99,4 +122,6 @@ because a failed step locks the UI.
 - A storage node never holds the key. The main server opens a value before
   `nodeCreds` sends it.
 - The sealed text is longer than the plain text, so a column must be wide
-  enough. A plugin widens its own sealed columns in its own `schema()` step.
+  enough. Core's sweep widens the column, for core and for every installed
+  plugin, and drops the UNIQUE index that covers it (D7). A plugin carries no
+  widen step.

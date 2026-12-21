@@ -2264,7 +2264,7 @@ abstract class FOGManagerController extends FOGBase
         $sealedAt = [];
         foreach ((array) $fields as $at => $name) {
             if (in_array($name, $this->sealedFields, true)) {
-                $sealedAt[$at] = true;
+                $sealedAt[$at] = $name;
             }
         }
         $keys = [];
@@ -2358,12 +2358,8 @@ abstract class FOGManagerController extends FOGBase
                         $key
                     );
                     $val = self::_trimValue($val);
-                    if (isset($sealedAt[$i]) && is_string($val) && '' !== $val) {
-                        $val = StoredSecret::sealFor(
-                            $this->databaseTable,
-                            (string)$fields[$i],
-                            $val
-                        );
+                    if (isset($sealedAt[$i])) {
+                        $val = $this->sealForField($sealedAt[$i], $val);
                     }
                     $insertVals[$key] = $val;
                     unset($val);
