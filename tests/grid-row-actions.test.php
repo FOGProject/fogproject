@@ -218,36 +218,98 @@ $t->check(
     && false !== strpos($plugJs, 'updateBtn.on(')
 );
 
-// ---- webhook deliveries -----------------------------------------------------
-$whJs = $src('management/js/fog/webhooks/fog.webhooks.list.js');
+// ---- webhook edit page and deliveries ---------------------------------------
+// The row buttons (Deliveries, Edit, Rotate, Test) moved to the edit page
+// (sub=edit): General (Update, Test send), Secret (Rotate) and Deliveries
+// (Redeliver selected). A viewer without webhook.edit keeps a read-only View
+// deliveries below the rows.
+$whList = $src('management/js/fog/webhooks/fog.webhooks.list.js');
+$whEditJs = $src('management/js/fog/webhooks/fog.webhooks.edit.js');
 $whPhp = $src('src/Pages/WebhookManagement.php');
+$whEdit = (string)substr($whPhp, (int)strpos($whPhp, 'public function edit()'), 1800);
+$t->check(
+    'the webhook list holds no button in a row and no Actions column',
+    false === strpos($whList, 'webhook-act')
+    && false === strpos($whList, 'btn-sm')
+    && false === strpos($whPhp, "_('Actions')")
+    && false === strpos($whPhp, "'webhookEditModal'")
+);
+$t->check(
+    'the list name links to sub=edit, only when the server says canEdit',
+    false !== strpos($whList, "'edit&id=' + (parseInt(row.id, 10) || 0)")
+    && false !== strpos($whList, '!row.canEdit')
+);
+$t->check(
+    'the webhook list keeps Delete selected (remitems) and the page keeps its gate',
+    false !== strpos($whList, "url: base + 'webhookdelete'")
+    && false !== strpos($whPhp, "_webhookRequire('webhook.delete')")
+);
+$t->check(
+    'edit() asks for webhook.edit itself, before it looks the id up',
+    false !== strpos($whEdit, "Authorization::can('webhook.edit')")
+    && strpos($whEdit, "Authorization::can('webhook.edit')") < strpos($whEdit, 'Endpoints::find(')
+);
+$t->check(
+    'the edit page has the General, Secret and Deliveries tabs',
+    1 === preg_match("/'id' => 'webhook-general'.*'id' => 'webhook-secret'.*'id' => 'webhook-deliveries'/s", $whEdit)
+);
+$t->check(
+    'every edit-page action posts to the sub its row button posted to',
+    false !== strpos($whEditJs, "base + 'webhookedit'")
+    && false !== strpos($whEditJs, "base + 'webhooktest'")
+    && false !== strpos($whEditJs, "base + 'webhookrotate'")
+    && false !== strpos($whEditJs, "base + 'webhookredeliver'")
+    && false !== strpos($whEditJs, "base + 'webhookdeliveries'")
+);
+$t->check(
+    'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
+    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end me-2'/", $whPhp)
+);
+$t->check(
+    'Rotate secret is a button on the Secret tab, behind a confirm modal',
+    false !== strpos($whPhp, "'webhook-rotate'")
+    && false !== strpos($whEditJs, "rotateModal.modal('show')")
+);
+$t->check(
+    'View deliveries is below the rows, for a viewer without webhook.edit only, with the read-only modal',
+    1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$buttons \.= self::makeButton\(\s*'webhookViewDeliveries'/", $whPhp)
+    && 1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$modals \.= self::makeModal\(\s*'webhookDeliveriesModal'/", $whPhp)
+    && false !== strpos($whList, "viewBtn.prop('disabled', selected.count() !== 1)")
+);
+$t->check(
+    'the read-only log has no select column, no response column and no Redeliver',
+    false === strpos($whList, 'select-checkbox')
+    && false === strpos($whList, 'lastResponse')
+    && false === strpos($whList, 'webhookredeliver')
+);
 $t->check(
     'the delivery log holds no Redeliver button in a row',
-    false === strpos($whJs, 'webhook-redeliver')
-    && false === strpos($whJs, 'texts.redeliver')
+    false === strpos($whEditJs, 'webhook-redeliver')
+    && false === strpos($whEditJs, 'texts.redeliver')
     && false === strpos($whPhp, "'redeliver' =>")
 );
 $t->check(
     'the delivery log selects at a checkbox cell, so a row click still opens the attempts',
-    false !== strpos($whJs, "selector: 'td:first-child'")
-    && false !== strpos($whJs, "className: 'select-checkbox'")
-    && false !== strpos($whJs, "closest('td.select-checkbox')")
+    false !== strpos($whEditJs, "selector: 'td:first-child'")
+    && false !== strpos($whEditJs, "className: 'select-checkbox'")
+    && false !== strpos($whEditJs, "closest('td.select-checkbox')")
 );
 $t->check(
     'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
     1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
-    && 1 === preg_match('/webhookid: deliveriesFor, remitems: \$\.getSelectedIds\(deliveries\)/', $whJs)
+    && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
 );
 $logTable = (string)substr(
     $whPhp,
-    (int)strpos($whPhp, 'id="webhookDeliveriesTable"'),
-    (int)strpos($whPhp, "'closeWebhookDeliveriesModal'") - (int)strpos($whPhp, 'id="webhookDeliveriesTable"')
+    (int)strpos($whPhp, 'private static function _deliveriesTable'),
+    1200
 );
 $t->check(
     'the log has no Actions header, and a leading checkbox header only for webhook.edit',
     strlen($logTable) > 200
     && false === strpos($logTable, "_('Actions')")
-    && false !== strpos($logTable, "(\$mayEdit ? '<th></th>' : '')")
+    && false !== strpos($logTable, "(\$withEdit ? '<th></th>' : '')")
 );
+// The gates of the edit page are driven by tests/webhook-edit-page-gate.test.php.
 
 $t->finish();
