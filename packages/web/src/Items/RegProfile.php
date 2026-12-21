@@ -603,24 +603,4 @@ class RegProfile extends FOGController
         $this->_syncMenu($stored);
         return $result;
     }
-    /**
-     * Removes the profile and the menu entry it owns.
-     *
-     * Only the entry whose id the stored profile holds. An entry made by
-     * hand, even with the same name or params, is left alone.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        $stored = $this->_storedState();
-        $result = parent::destroy($key);
-        $row = $result ? self::_menuRow((int) ($stored['menuID'] ?? 0)) : null;
-        if ($row) {
-            $row->destroyGenerated();
-        }
-        return $result;
-    }
 }

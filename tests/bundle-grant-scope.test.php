@@ -111,6 +111,11 @@ function worldWith(array $over = [])
                     'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
+            // Snapin 6, unprotected: Snapin::destroy() deletes through
+            // Route::deletemass(), which reads the row first (#3158).
+            'snapins' => [
+                ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],
@@ -1439,8 +1444,8 @@ $t->check(
     404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
 
-// Software::destroy() and Snapin::destroy() delete bundle items at depth 0,
-// after other rows. Bundle 4 is shared with a mixed group; the caller's own
+// A software or snapin destroy() deletes bundle items through the cascade
+// map of its deletemass(). Bundle 4 is shared with a mixed group; the caller's own
 // delete permission governs, so every row must still go (no partial delete).
 perms(['software.view', 'software.delete', 'snapin.view', 'snapin.delete']);
 $mark = count($calls);

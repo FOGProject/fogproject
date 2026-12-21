@@ -808,21 +808,4 @@ class Role extends FOGController
 
         return $written;
     }
-    /**
-     * Destroy this role.
-     *
-     * @param string $key the key to destroy for match
-     *
-     * @return bool
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel cleanup through the cascade authority (the role case in
-        // Route::deletemass removes the rolePermissions and roleUserAssoc
-        // rows). Members lose whatever this role granted them; the
-        // last-administrator guard in Route::deletemass is what keeps that
-        // from locking the install out.
-        Route::deletemass('role', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
 }

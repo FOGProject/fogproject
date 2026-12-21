@@ -82,6 +82,11 @@ function hmfChild($case)
                 'params' => array_values((array)$params),
             ];
         }
+        // The id read of Route::deletemass(), which destroy() reaches
+        // (#3158): a list of rows, where the row load below is one row.
+        if (0 === strpos(ltrim($sql), 'SELECT `hwfID` FROM `hardwareManufacturers`')) {
+            return [['hwfID' => 7]];
+        }
         if (false !== strpos($sql, 'FROM `hardwareManufacturers`')) {
             return ['hwfID' => 7, 'hwfName' => 'probe-maker'];
         }

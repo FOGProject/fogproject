@@ -212,28 +212,6 @@ class Image extends FOGController
         return sprintf('%d-byte logical sectors', $bytes);
     }
     /**
-     * Removes the item from the database
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // DESTROY_IMAGE is fired by Route::deletemass(), not here, for the same
-        // reason DESTROY_HOST moved: the REST delete path never builds an
-        // Image, so this override -- and the event with it -- never ran there.
-        //
-        // Funnel cleanup through the single cascade authority: the image case in
-        // Route::deletemass already resets HostManager imageID=0 and removes
-        // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
-        // also deletes the image row; the trailing parent::destroy() is a
-        // harmless no-op that preserves the audit-log/history entry.
-        Route::deletemass('image', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
-    /**
      * Stores data into the database
      *
      * @return bool|object
