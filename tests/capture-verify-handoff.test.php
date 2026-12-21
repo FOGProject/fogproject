@@ -89,6 +89,7 @@ eval(
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
     . '  public function exists($p) { return false; }'
+    . '  public function captureDestinationExists($root, $imagePath) { return false; }'
     . '  public static $renames = []; public static $listing = []; public static $unlinked = [];'
     // $listing answers the staging folder, $destListing the image folder,
     // $order is the sequence of the writes, $failUnlink makes unlinkFile()

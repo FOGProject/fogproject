@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Base\Page;
 use FOG\Items\Setting;
+use FOG\Util\WebLogo;
 
 // Not an entry point: this is the page shell, included by Page::render()
 // with the application already booted, which is what makes the self::
@@ -42,6 +43,10 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 // isLoggedIn() returns a User, not a bool; see its docblock.
 $isLoggedIn = self::$FOGUser->isLoggedIn()->isValid();
+$webLogo = $isLoggedIn ? WebLogo::url() : '';
+// The brand text names the product in the title. Empty drops the suffix.
+// Signed-in pages only: the login page discloses nothing an admin set.
+$brandTitle = $isLoggedIn ? WebLogo::brandTitle(WebLogo::brandText()) : _('FOG Project');
 // Server identity (#3044): signed-in pages only, so the login page discloses
 // nothing about this server before authentication.
 $serverIdentity = $isLoggedIn ? \FOG\Base\FOGPage::serverIdentity() : null;
@@ -115,7 +120,7 @@ ob_start();
     <meta name="csrf-token" content="<?= htmlspecialchars(CSRF::token(), ENT_QUOTES, 'UTF-8'); ?>"/>
     <link rel="shortcut icon" href="../favicon.ico"/>
     <?php // #3044: the server label leads the title when signed in, so browser tabs tell servers apart.?>
-    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . ' | ' . _('FOG Project'); ?></title>
+    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . \Initiator::e(WebLogo::titleSuffix($brandTitle)); ?></title>
     <?php
     // Process CSS event hooks
     self::$HookManager->processEvent('CSS', ['stylesheets' => &$this->stylesheets]);
@@ -125,7 +130,7 @@ foreach ((array)$this->stylesheets as $stylesheet) {
 unset($this->stylesheets);
 ?>
 </head>
-<body class="<?= $isLoggedIn ? 'layout-fixed sidebar-expand-lg bg-body-tertiary' : 'login-page'; ?>">
+<body class="<?= $isLoggedIn ? 'layout-fixed sidebar-expand-lg bg-body-tertiary' : 'login-page'; ?><?= $webLogo !== '' ? ' sidebar-mini' : ''; ?>">
     <!-- FOG Management only works when JavaScript is enabled. -->
     <noscript>
         <div id="noscriptMessage">
@@ -429,12 +434,14 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
             <!-- SIDEBAR NAVIGATION -->
             <aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
                 <div class="sidebar-brand">
-                    <a href="../management/index.php" class="brand-link">
-                        <span class="brand-text fw-light"><b>FOG</b> <?= _('Project'); ?></span>
+                    <?php // #3157: the organization logo takes the place of the brand text; with no logo, FOG_WEB_BRAND_TEXT shows (empty hides it).?>
+                    <?php $brandHtml = WebLogo::sidebarBrand($webLogo, WebLogo::brandText()); ?>
+                    <a href="../management/index.php" class="brand-link"<?= strpos($brandHtml, 'brand-text') === false ? ' aria-label="' . \Initiator::e($brandTitle !== '' ? $brandTitle : _('FOG Project')) . '"' : ''; ?>>
+                        <?= $brandHtml; ?>
                     </a>
                 </div>
                 <div class="sidebar-wrapper">
-                    <div class="user-panel p-2">
+                    <div class="user-panel p-2 fog-sidebar-expanded-control">
                         <?php if (Authorization::can(Authorization::resolvePagePermission('user', 'edit', false))): ?>
                         <a href="../management/index.php?node=user&sub=edit&id=<?= self::$FOGUser->get('id'); ?>" class="fog-user ajax-page-link d-block">
                             <?= htmlspecialchars(self::$FOGUser->getDisplayName(), ENT_QUOTES, 'UTF-8'); ?>
@@ -445,7 +452,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                         </span>
                         <?php endif; ?>
                     </div>
-                    <div class="p-2">
+                    <div class="p-2 fog-sidebar-expanded-control">
                         <?= FOGPage::makeFormTag('sidebar-form', 'universal-search-form', '../../fog/unisearch', 'post', 'application/x-www-form-urlencoded', true); ?>
                             <select id="universal-search-select" class="form-control" name="search" data-placeholder="<?= _('Search') . '...'; ?>"></select>
                         </form>

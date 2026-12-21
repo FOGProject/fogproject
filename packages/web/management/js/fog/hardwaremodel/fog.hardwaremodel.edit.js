@@ -1,15 +1,19 @@
 /**
- * The Hardware Model edit page (#2651): General, Rules and Hosts tabs.
+ * The Hardware Model edit page (#2651): General, Rules, Bundles (#3178) and
+ * Hosts tabs.
  *
- * The rules and the hosts are client-side grids over one JSON list each. A
- * rule is added and removed through its own sub: the server refuses a short
- * wildcard pattern, an unknown source and a rule that exists, and the
- * refusal shows as the toast message. Every value from the server is
- * escaped before it goes into markup.
+ * The rules, the bundles and the hosts are client-side grids over one JSON
+ * list each. Rules and bundles take several selected rows: Add and Remove
+ * selected sit below the rows. Add opens a modal; Remove selected asks to
+ * confirm and posts the selected row ids to the sub of its own. The server
+ * refuses a short wildcard pattern, an unknown source and a rule that
+ * exists, and the refusal shows as the toast message. Every value from the
+ * server is escaped before it goes into markup.
  */
 $(function() {
   var base = '../management/index.php?node=' + Common.node + '&sub=',
     rulesRoot = $('#hardwaremodel-rules'),
+    bundlesRoot = $('#hardwaremodel-bundles'),
     hostsRoot = $('#hardwaremodel-hosts');
 
   // ---------------------------------------------------------------
@@ -27,14 +31,83 @@ $(function() {
     return root.attr('data-' + key) || '';
   }
 
+  /**
+   * Wire the Add modal and Remove selected of one tab grid.
+   *
+   * @param {Object} o
+   *   prefix  {String} id prefix of the tab's buttons and modals
+   *   table   {DataTable} the grid
+   *   addSub  {String} the sub the modal's commit posts to
+   *   delSub  {String} the sub Remove selected posts the row ids to
+   *   fields  {Function} returns the POST body of the commit
+   *   reset   {Function} clears the modal's fields before it opens
+   */
+  function wireTab(o) {
+    var addBtn = $('#' + o.prefix + '-add'),
+      removeBtn = $('#' + o.prefix + '-remove'),
+      modal = $('#' + o.prefix + '-modal'),
+      commit = $('#' + o.prefix + '-commit');
+
+    addBtn.on('click', function(ev) {
+      ev.preventDefault();
+      o.reset();
+      modal.modal('show');
+    });
+    commit.on('click', function(ev) {
+      ev.preventDefault();
+      // One request per click; re-enabled when the request completes.
+      if (commit.prop('disabled')) {
+        return;
+      }
+      commit.prop('disabled', true);
+      $.apiCall('post', base + o.addSub, o.fields(), function(err) {
+        commit.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        $.hideModal(modal);
+        // A reload can drop the selection without calling onSelect, so
+        // Remove selected is set from what is still selected.
+        o.table.ajax.reload(function() {
+          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
+        }, false);
+      });
+    });
+    removeBtn.on('click', function() {
+      removeBtn.prop('disabled', true);
+      $.deleteSelected(o.table, function() {
+        // The grid is fed by ajax, so pull the rows again: the redraw
+        // $.deleteSelected does keeps the removed ones. The button follows
+        // what is still selected: nothing after a delete, the same rows
+        // after a refusal.
+        o.table.ajax.reload(function() {
+          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
+        }, false);
+      }, {
+        url: base + o.delSub + '&id=' + encodeURIComponent(Common.id),
+        // Its own modal: the edit page has no #deleteModal.
+        modal: '#' + o.prefix + '-delete-modal',
+        confirmSel: '#' + o.prefix + '-delete-confirm'
+      });
+    });
+    return removeBtn;
+  }
+
   // ---------------------------------------------------------------
   // RULES TAB
   if (rulesRoot.length) {
     var modelID = rulesRoot.attr('data-model'),
-      addBtn = $('#hardwaremodel-rule-add'),
-      // The shared grid setup, like every other tab grid. No selection: each
-      // row carries its own Remove button.
-      rulesTable = $('#hardwaremodel-rules-table').registerTable(null, {
+      ruleRemoveBtn = $('#hardwaremodel-rule-remove'),
+      rulesTable;
+
+    ruleRemoveBtn.prop('disabled', true);
+    // The shared grid setup, like every other tab grid. Several rows can be
+    // selected: Remove selected sits below them.
+    rulesTable = $('#hardwaremodel-rules-table').registerTable(
+      function(selected) {
+        ruleRemoveBtn.prop('disabled', selected.count() === 0);
+      },
+      {
         columns: [
           {data: 'manufacturer', render: function(d) { return e(d); }},
           {
@@ -45,67 +118,96 @@ $(function() {
             data: 'mode',
             render: function(d) { return e(text(rulesRoot, 'mode-' + d) || d); }
           },
-          {data: 'pattern', render: function(d) { return e(d); }},
-          {
-            data: 'id',
-            orderable: false,
-            // Responsive folds the other columns first, so Remove stays in
-            // the row.
-            responsivePriority: 1,
-            render: function(d) {
-              return '<button type="button" class="btn btn-sm btn-danger '
-                + 'hardwaremodel-rule-remove" data-id="' + (parseInt(d, 10) || 0)
-                + '">' + e(text(rulesRoot, 'remove')) + '</button>';
-            }
-          }
+          {data: 'pattern', render: function(d) { return e(d); }}
         ],
         order: [[0, 'asc']],
         rowId: 'id',
-        select: false,
         processing: true,
         serverSide: false,
         ajax: {
           url: base + 'getRuleList&id=' + encodeURIComponent(modelID),
           type: 'get'
         }
-      });
+      }
+    );
 
-    addBtn.on('click', function(ev) {
-      ev.preventDefault();
-      addBtn.prop('disabled', true);
-      $.apiCall('post', base + 'addrule', {
-        modelID: modelID,
-        manufacturerID: $('#hwm-rule-manufacturer').val(),
-        source: $('#hwm-rule-source').val(),
-        mode: $('#hwm-rule-mode').val(),
-        pattern: $('#hwm-rule-pattern').val()
-      }, function(err) {
-        addBtn.prop('disabled', false);
-        if (err) {
-          return;
-        }
+    wireTab({
+      prefix: 'hardwaremodel-rule',
+      table: rulesTable,
+      addSub: 'addrule',
+      delSub: 'deleterule',
+      reset: function() {
         $('#hwm-rule-pattern').val('');
-        rulesTable.ajax.reload(null, false);
-      });
+      },
+      fields: function() {
+        return {
+          modelID: modelID,
+          manufacturerID: $('#hwm-rule-manufacturer').val(),
+          source: $('#hwm-rule-source').val(),
+          mode: $('#hwm-rule-mode').val(),
+          pattern: $('#hwm-rule-pattern').val()
+        };
+      }
     });
+  }
 
-    $('#hardwaremodel-rules-table').on('click', '.hardwaremodel-rule-remove', function() {
-      var btn = $(this),
-        ruleID = btn.attr('data-id');
-      bootbox.confirm(text(rulesRoot, 'confirm-remove-rule'), function(ok) {
-        if (!ok) {
-          return;
-        }
-        btn.prop('disabled', true);
-        $.apiCall('post', base + 'deleterule', {ruleID: ruleID}, function(err) {
-          if (err) {
-            btn.prop('disabled', false);
-            return;
+  // ---------------------------------------------------------------
+  // BUNDLES TAB (#3178)
+  if (bundlesRoot.length) {
+    var bundleModelID = bundlesRoot.attr('data-model'),
+      // The server draws the buttons and refuses a write the same way: this
+      // only decides whether the rows can be selected.
+      canChange = bundlesRoot.attr('data-can-change') === '1',
+      bundleRemoveBtn = $('#hardwaremodel-bundle-remove'),
+      bundlesTable;
+
+    bundleRemoveBtn.prop('disabled', true);
+    bundlesTable = $('#hardwaremodel-bundles-table').registerTable(
+      function(selected) {
+        bundleRemoveBtn.prop('disabled', selected.count() === 0);
+      },
+      {
+        columns: [
+          {data: 'bundle', render: function(d) { return e(d); }},
+          {
+            data: 'os',
+            render: function(d, type, row) {
+              return e(row.osID === null ? text(bundlesRoot, 'any-os') : d);
+            }
           }
-          rulesTable.ajax.reload(null, false);
-        });
+        ],
+        order: [[0, 'asc']],
+        rowId: 'id',
+        select: canChange ? undefined : false,
+        processing: true,
+        serverSide: false,
+        ajax: {
+          url: base + 'getbundlelist&id=' + encodeURIComponent(bundleModelID),
+          type: 'get'
+        }
+      }
+    );
+
+    // The buttons and modals exist for a caller who may change a grant.
+    if (canChange) {
+      wireTab({
+        prefix: 'hardwaremodel-bundle',
+        table: bundlesTable,
+        addSub: 'addbundle',
+        delSub: 'deletebundle',
+        reset: function() {
+          $('#hwm-bundle-bundle').val('');
+          $('#hwm-bundle-os').val('');
+        },
+        fields: function() {
+          return {
+            modelID: bundleModelID,
+            bundleID: $('#hwm-bundle-bundle').val(),
+            osID: $('#hwm-bundle-os').val()
+          };
+        }
       });
-    });
+    }
   }
 
   // ---------------------------------------------------------------

@@ -55,8 +55,9 @@ in the pull request body.
   tests, every database-free test the branch adds or changes, and `php -l` on
   every changed PHP file. It needs PHP and no database. A failure blocks the
   push.
-- **Run `sh tests/schema-local.sh` only when the change alters the schema.**
-  `tests/prepush.sh` fails until that script passes on the committed tree.
+- **Do not run `sh tests/schema-local.sh` as a step before a pull request.**
+  CI runs the mariadb:11.8 and mysql:8.0.13 schema legs on a pull request that
+  changes the schema. The script is an optional tool to reproduce a red leg.
 - **Do not run the full suite locally.** CI runs `tests/run-all.sh` on every
   pull request and again in the merge queue. Run the tests your change touches.
   Search `tests/` for the files and symbols you changed: a test elsewhere can

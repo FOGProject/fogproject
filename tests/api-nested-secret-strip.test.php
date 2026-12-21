@@ -34,6 +34,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 FogTestHarness::boot('nested-secret-strip');
 // sensitiveFieldMap() fires API_SENSITIVE_FIELDS, and HookManager
 // resolves its known-events list through Route::getIds() -- so even the
@@ -482,9 +483,7 @@ check(
 
 // Every embed inside getter() has to go through embed(); a raw
 // ->get()->get() would produce exactly the unregistered case above.
-$src = file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-);
+$src = fogRouteSource();
 $gs = strpos($src, 'public static function getter($classname, $class)');
 $depth = 0;
 $gend = null;

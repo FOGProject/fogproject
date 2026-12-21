@@ -211,14 +211,17 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
 
 // The read subs (GET) and the write subs (POST) of the page, by the sub the
 // browser names. The sub map must carry each one.
+// The manufacturer subs moved to the hardwaremanufacturer node
+// (hardware-manufacturer-page-gate.test.php). `manufacturers` stays here as
+// the redirect for a bookmark, and `deletemulti` is the bulk delete this page
+// inherits from FOGPage.
 $reads = [
     '', 'list', 'getModelList', 'getRuleList', 'getModelHosts', 'edit', 'add',
-    'manufacturers', 'getManufacturerList', 'unassigned', 'getUnassignedList',
+    'manufacturers', 'unassigned', 'getUnassignedList',
 ];
 $writes = [
-    'addrule', 'deleterule', 'addmanufacturer', 'editmanufacturer',
-    'deletemanufacturer', 'addalias', 'deletealias', 'applyrules', 'edit',
-    'add', 'delete',
+    'addrule', 'deleterule', 'applyrules', 'edit', 'add', 'delete',
+    'deletemulti',
 ];
 
 // The map names every public sub the page itself adds (not the ones FOGPage
@@ -356,7 +359,7 @@ $t->check(
 );
 
 // The firmware policy (#2651, ADR 0057): the page copy of
-// Route::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
+// RouteEntityWrite::_assertFirmwarePolicyOf. A CHANGED value needs firmware.approve on
 // top of hardwaremodel.edit; the same value, and a create with '', need
 // nothing extra. A refusal is a 403, one inline DENIED row for
 // firmware.approve, and no write.

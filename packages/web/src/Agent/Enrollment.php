@@ -734,7 +734,7 @@ class Enrollment extends FOGBase
             // removed first: nothing can find it by MAC, so each retry would
             // otherwise leave one more pending host behind.
             if ($Host->get('id')) {
-                $Host->destroy();
+                Route::deletemass('host', ['id' => (int)$Host->get('id')], 'AND', 'id', false);
             }
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }

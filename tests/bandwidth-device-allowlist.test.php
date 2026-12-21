@@ -21,7 +21,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 if ('1' === (string)getenv('BWA_CHILD')) {
     FogTestHarness::boot('bandwidth-device-allowlist');
-    $net = new \ReflectionProperty(Route::class, '_sysClassNet');
+    $net = new \ReflectionProperty('FOG\Router\RouteSystem', '_sysClassNet');
     $net->setAccessible(true);
     $net->setValue(null, (string)getenv('BWA_NET'));
     // Route::bandwidth() ends this child with its own exit; that is the

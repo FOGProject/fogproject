@@ -34,6 +34,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Main class for group objects.
@@ -255,12 +256,24 @@ class Group extends FOGController
         ) > 0;
     }
     /**
+     * Every member host id, unscoped.
+     *
+     * Route::rowHostIDs() judges a group scheduled task by each of these
+     * hosts, so one member outside the caller's sites refuses the write.
+     *
+     * @return int[]
+     */
+    public function memberHostIDs()
+    {
+        return $this->_uniqueMemberIDs();
+    }
+    /**
      * The group's member host ids, as unique positive ints.
      *
      * addHost() appends without a dedupe, so get('hosts') can list a member
-     * twice. Both targetHostIDs() and hasMembersOutsideScope() read this one
-     * list, so a member is never tasked twice and a repeat can never hide a
-     * member outside the scope (#2384).
+     * twice. targetHostIDs(), hasMembersOutsideScope() and memberHostIDs()
+     * read this one list, so a member is never tasked twice and a repeat can
+     * never hide a member outside the scope (#2384).
      *
      * @return int[]
      */
@@ -277,7 +290,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which Route::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteResponse::_sendCaught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused
@@ -301,7 +314,7 @@ class Group extends FOGController
      * The one message for a printer, snapin, software, module or bundle
      * grant, so
      * the REST arms that act on the group before the grant call (see
-     * Route::_assertGroupGrantInScope()) say the same thing.
+     * RouteEntityWrite::_assertGroupGrantInScope()) say the same thing.
      *
      * @throws \Exception code 403 when hasMembersOutsideScope()
      *
@@ -386,12 +399,20 @@ class Group extends FOGController
      */
     public function assertScheduleInScope()
     {
-        $this->assertNoMembersOutsideScope(
-            _(
-                'This group has hosts outside your sites. A scheduled task '
-                . 'runs on every member, so you cannot schedule one for this '
-                . 'group. Run the task now, or ask an administrator.'
-            )
+        $this->assertNoMembersOutsideScope($this->scheduleRefusalMessage());
+    }
+    /**
+     * The refusal text for a scheduled task on a group with a member outside
+     * the user's sites (#2384).
+     *
+     * @return string
+     */
+    public function scheduleRefusalMessage()
+    {
+        return _(
+            'This group has hosts outside your sites. A scheduled task '
+            . 'runs on every member, so you cannot schedule one for this '
+            . 'group. Run the task now, or ask an administrator.'
         );
     }
     /**
@@ -1871,6 +1892,26 @@ class Group extends FOGController
             }
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
+            }
+            ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+            // With no image picked, every task row gets its own host's image
+            // and insertBatch() skips Task::save(), so the lowest image above
+            // is not the only one the rows carry. Judge each distinct image
+            // now, before anything is canceled or written.
+            if ($chosenImageID <= 0) {
+                $hostImageIDs = (array)Route::getIds(
+                    'host',
+                    ['id' => $hostids],
+                    'imageID'
+                );
+                foreach (array_unique(array_map('intval', $hostImageIDs)) as $hostImageID) {
+                    if ($hostImageID > 0 && $hostImageID !== (int)$lowestImageID) {
+                        ImagingEngine::assertAllowed(
+                            new Image($hostImageID),
+                            (bool)$TaskType->isMulticast
+                        );
+                    }
+                }
             }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));

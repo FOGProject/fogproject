@@ -26,6 +26,7 @@
 
 $root = dirname(__DIR__);
 require_once $root . '/packages/web/src/Db/NodeReadSchema.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 use FOG\Db\NodeReadSchema as N;
 
@@ -39,7 +40,7 @@ $maskList = (array)$consts['MASK'];
 $exemptList = (array)$consts['EXEMPT'];
 
 // 1. The allowlist holds no secret name.
-$routeSrc = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $pattern = '#(PASSWORD|PASSWD|PWD|SECRET|TOKEN)#i';
 if (!preg_match("#const SENSITIVE_SETTING_PATTERN = '" . preg_quote($pattern, '#') . "';#", $routeSrc)) {
     $fails[] = 'Route::SENSITIVE_SETTING_PATTERN changed; point this test at the new pattern';

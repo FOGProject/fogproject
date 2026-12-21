@@ -75,6 +75,9 @@ class ConstraintViolation extends FOGBase
         // hardwareModelRules.hwrManufacturerID is RESTRICT (schema 571, #2651).
         'hardwareModelRules' => 'hardware model rule',
         'hardwareManufacturers' => 'hardware manufacturer',
+        // hardwareModelBundleAssoc.hmbaOSID is RESTRICT (#3178): an OS that
+        // a model's bundle grant names cannot be deleted.
+        'hardwareModelBundleAssoc' => 'hardware model bundle grant',
         // pxeMenu.pxeWinpeID is RESTRICT (#2914): WinPE media that a menu
         // entry boots cannot be deleted.
         // "a %2$s" in the template: a consonant sound, not "a iPXE ...".

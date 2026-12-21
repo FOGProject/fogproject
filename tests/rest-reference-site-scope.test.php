@@ -75,7 +75,7 @@ function asUser(array $perms, $method, array $args)
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
     SiteScope::forgetCaches();
     try {
-        return FogTestHarness::callStatic('Route', $method, $args);
+        return FogTestHarness::callStatic('RouteEntityWrite', $method, $args);
     } catch (\Exception $e) {
         return $e;
     }

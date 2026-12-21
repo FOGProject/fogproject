@@ -31,7 +31,7 @@ $t = new FogChecks();
 
 /*
  * 1. The helper exists, and it carries the caller's code onto the exception
- *    so the REST router (Route::_sendCaught, which reads getCode()) keeps
+ *    so the REST router (RouteResponse::_sendCaught, which reads getCode()) keeps
  *    answering exactly as it did before.
  */
 $caught = null;
@@ -52,7 +52,7 @@ $t->check(
     '_fail() keeps the message',
     $caught && $caught->getMessage() === 'cannot connect to the storage node'
 );
-$t->check('_fail() keeps the code, for Route::_sendCaught', $caught && 503 === $caught->getCode());
+$t->check('_fail() keeps the code, for RouteResponse::_sendCaught', $caught && 503 === $caught->getCode());
 
 /*
  * 2. The gate. stream() serves the file and _node() is only ever called by

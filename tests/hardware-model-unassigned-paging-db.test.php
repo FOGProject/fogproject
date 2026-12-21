@@ -1,0 +1,243 @@
+<?php
+/**
+ * The Hosts With No Model grid pages on the server (#3203), through the real
+ * page against a real scratch database.
+ *
+ * WHAT THIS PINS, for sub=getUnassignedList as DataTables asks it:
+ *  - one request returns one page, and the draw, the total and the filtered
+ *    count are the SQL counts (the old list answered every row, no counts);
+ *  - the order of a host column is applied before the page is cut, and the
+ *    Why no model column is not orderable (an order on it falls back to the
+ *    host name);
+ *  - a search finds a host by any of its host columns, also by a string that
+ *    the inventory endpoint stored HTML-escaped, and counts only the found
+ *    rows as filtered; a LIKE wildcard in the search is plain text;
+ *  - the matcher still names the reason of each row of the page;
+ *  - a user bounded to a site sees only the hosts of that site in the total,
+ *    the filtered count and the page, whatever the page or the search.
+ *
+ * The world: hosts 1 to 6 have an inventory and no model. Host 7 has a model,
+ * host 8 was set to None by a person: neither is listed.
+ * Site 10 holds hosts 1, 2, 3, 6, 7 and 8. Site 11 holds hosts 4 and 5.
+ * User 2 reaches site 10 and holds hardwaremodel.view and host.view.
+ *
+ * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
+ * FOG_TEST_PASS are read too. Skips without it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/hardware-model-unassigned-paging-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\User;
+use FOG\Pages\HardwareModelManagement;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP hardware model unassigned paging db: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('hwmpaging');
+$t = new FogChecks();
+
+/**
+ * The real page, stubbed as EfdPageStub says.
+ */
+class HmpPage extends HardwareModelManagement
+{
+    use EfdPageStub;
+}
+
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'scoped', 'x')");
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'T580')");
+$host = $pdo->prepare(
+    'INSERT INTO `hosts` (`hostID`, `hostName`, `hostHardwareModelID`, `hostHardwareModelManual`) VALUES (?, ?, ?, ?)'
+);
+$inv = $pdo->prepare(
+    'INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iSysversion`, `iMbproductname`) VALUES (?, ?, ?, ?, ?)'
+);
+foreach ([
+    1 => ['pg-alpha', null, 0, ['Dell Inc.', 'OptiPlex', '7090', 'Z1']],
+    2 => ['pg-bravo', null, 0, ['HP', 'EliteDesk', '800', 'B1']],
+    // Stored HTML-escaped, as the inventory endpoint stores it.
+    3 => ['pg-charlie', null, 0, ['Acme&amp;Co', 'Widget', '1', 'C1']],
+    4 => ['pg-delta', null, 0, ['Dell Inc.', 'Latitude', '5520', 'D1']],
+    5 => ['pg-echo', null, 0, ['Lenovo', '20L9', 'T580', 'E1']],
+    6 => ['pg-foxtrot', null, 0, ['Lenovo', '20L9', 'T590', 'F1']],
+    7 => ['pg-golf', 1, 0, ['Lenovo', '20L9', 'T580', 'G1']],
+    8 => ['pg-hotel', null, 1, ['Dell Inc.', 'OptiPlex', '7090', 'H1']],
+] as $id => $h) {
+    $host->execute([$id, $h[0], $h[1], $h[2]]);
+    $inv->execute([$id, $h[3][0], $h[3][1], $h[3][2], $h[3][3]]);
+}
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'hmp-a'), (11, 'hmp-b')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2)');
+$pdo->exec(
+    'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES '
+    . '(10, 1), (10, 2), (10, 3), (10, 6), (10, 7), (10, 8), (11, 4), (11, 5)'
+);
+foreach (['_sitesInUse' => null, '_userSites' => [], '_unreadableSites' => [], '_catchAll' => []] as $prop => $value) {
+    FogTestHarness::setStatic('SiteScope', $prop, $value);
+}
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic('Authorization', '_permCache', [
+    1 => ['*'],
+    2 => ['hardwaremodel.view', 'host.view'],
+]);
+
+/**
+ * Asks the list as DataTables does and returns [status, body].
+ */
+$ask = static function ($start = 0, $length = 25, $text = '', $col = 0, $dir = 'asc', $names = null) {
+    // The columns of the grid, by data name. A test can reorder them, as a
+    // user does with a dragged column.
+    $names = $names ?? ['name', 'sysman', 'sysproduct', 'sysversion', 'mbproductname', 'reason'];
+    efdRequest(
+        'hardwaremodel',
+        '',
+        [
+            'draw' => 7,
+            'start' => $start,
+            'length' => $length,
+            'search' => ['value' => $text],
+            'columns' => array_map(static function ($n) {
+                return ['data' => $n];
+            }, $names),
+            'order' => [['column' => $col, 'dir' => $dir]],
+        ]
+    );
+    $GLOBALS['sub'] = 'list';
+    $page = new HmpPage();
+    try {
+        ob_start();
+        $page->getUnassignedList();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+
+        return [$sent->status, $sent->body];
+    }
+
+    return [0, []];
+};
+$ids = static function (array $body) {
+    return array_map('intval', array_column((array)($body['data'] ?? []), 'id'));
+};
+$counts = static function (array $body) {
+    return [(int)($body['recordsTotal'] ?? -1), (int)($body['recordsFiltered'] ?? -1)];
+};
+
+// ---- A user who reaches every host.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+
+list($status, $body) = $ask();
+$t->check(
+    'all: draw is echoed, total and filtered are 6, got ' . json_encode([$body['draw'] ?? null, $counts($body)]),
+    200 === $status && 7 === ($body['draw'] ?? null) && [6, 6] === $counts($body)
+);
+$t->check('all: hosts 1 to 6 by name, got ' . json_encode($ids($body)), [1, 2, 3, 4, 5, 6] === $ids($body));
+$reasons = array_column((array)($body['data'] ?? []), 'reason');
+$t->check(
+    'all: every row names a reason, got ' . json_encode($reasons),
+    6 === count($reasons) && 6 === count(array_filter($reasons))
+);
+$t->check(
+    'all: the stored escape is decoded once for the page, got ' . json_encode($body['data'][2]['sysman'] ?? null),
+    'Acme&Co' === ($body['data'][2]['sysman'] ?? null)
+);
+
+list($status, $body) = $ask(0, 2);
+$t->check('page 1 of 2 rows: hosts 1, 2, got ' . json_encode($ids($body)), [1, 2] === $ids($body));
+$t->check('page 1: the counts stay 6 and 6, got ' . json_encode($counts($body)), [6, 6] === $counts($body));
+list($status, $body) = $ask(2, 2);
+$t->check('page 2: hosts 3, 4, got ' . json_encode($ids($body)), [3, 4] === $ids($body));
+list($status, $body) = $ask(4, 2);
+$t->check('page 3: hosts 5, 6, got ' . json_encode($ids($body)), [5, 6] === $ids($body));
+list($status, $body) = $ask(6, 2);
+$t->check('past the end: no rows, total kept, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [6, 6] === $counts($body));
+list($status, $body) = $ask(0, -1);
+$t->check('length -1: every row, got ' . json_encode($ids($body)), [1, 2, 3, 4, 5, 6] === $ids($body));
+
+// ---- The order, applied before the page is cut.
+list($status, $body) = $ask(0, 2, '', 0, 'desc');
+$t->check('order name desc, page 1: hosts 6, 5, got ' . json_encode($ids($body)), [6, 5] === $ids($body));
+list($status, $body) = $ask(0, 3, '', 1, 'desc');
+$t->check('order manufacturer desc, page 1: hosts 5, 6, 2, got ' . json_encode($ids($body)), [5, 6, 2] === $ids($body));
+list($status, $body) = $ask(0, 2, '', 2, 'asc');
+$t->check('order system product asc, page 1: hosts 5, 6 (20L9), got ' . json_encode($ids($body)), [5, 6] === $ids($body));
+list($status, $body) = $ask(2, 2, '', 2, 'asc');
+$t->check('order system product asc, page 2: hosts 2, 4, got ' . json_encode($ids($body)), [2, 4] === $ids($body));
+list($status, $body) = $ask(0, 3, '', 5, 'asc');
+$t->check('order on Why no model falls back to the name, got ' . json_encode($ids($body)), [1, 2, 3] === $ids($body));
+
+// A dragged column: the manufacturer is first, so index 0 is sysman. The
+// order follows the column by its name, not by its index.
+list($status, $body) = $ask(0, 3, '', 0, 'desc', ['sysman', 'name', 'sysproduct', 'sysversion', 'mbproductname', 'reason']);
+$t->check('order after a column drag: manufacturer desc, hosts 5, 6, 2, got ' . json_encode($ids($body)), [5, 6, 2] === $ids($body));
+
+// ---- The search.
+list($status, $body) = $ask(0, 25, 'dell');
+$t->check('search dell: hosts 1, 4 and filtered 2 of 6, got ' . json_encode([$ids($body), $counts($body)]), [1, 4] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(0, 25, 'PG-ECHO');
+$t->check('search is not case sensitive and finds a host name, got ' . json_encode($ids($body)), [5] === $ids($body));
+list($status, $body) = $ask(0, 25, 'T590');
+$t->check('search finds a system version, got ' . json_encode($ids($body)), [6] === $ids($body));
+list($status, $body) = $ask(0, 25, 'B1');
+$t->check('search finds a board product name, got ' . json_encode($ids($body)), [2] === $ids($body));
+list($status, $body) = $ask(0, 25, 'Acme&Co');
+$t->check('search for a string with & finds the stored escape, got ' . json_encode($ids($body)), [3] === $ids($body));
+// Old rows stored through FILTER_SANITIZE_STRING hold &#39; and &#34;. The
+// rows are removed after the checks, so the counts of the other checks hold.
+foreach ([
+    9 => ['pg-india', ['O&#39;Brien', 'P9', '1', 'I1']],
+    10 => ['pg-juliet', ['A&#34;B', 'P10', '1', 'J1']],
+    11 => ['pg-kilo', ['Q&amp;#39;R', 'P11', '1', 'K1']],
+] as $id => $h) {
+    $host->execute([$id, $h[0], null, 0]);
+    $inv->execute([$id, $h[1][0], $h[1][1], $h[1][2], $h[1][3]]);
+}
+list($status, $body) = $ask(0, 25, "O'Brien");
+$t->check("search O'Brien finds the stored &#39;, got " . json_encode($ids($body)), [9] === $ids($body));
+list($status, $body) = $ask(0, 25, 'A"B');
+$t->check('search A"B finds the stored &#34;, got ' . json_encode($ids($body)), [10] === $ids($body));
+list($status, $body) = $ask(0, 25, '#39');
+$t->check('search #39 finds only the literal text of the stored &amp;#39;, got ' . json_encode($ids($body)), [11] === $ids($body));
+list($status, $body) = $ask(0, 25, '#34');
+$t->check('search #34: the stored entity text is not searched, got ' . json_encode($ids($body)), [] === $ids($body));
+list($status, $body) = $ask(0, 25, '&#39;');
+$t->check('search &#39; finds the stored &amp;#39; only, got ' . json_encode($ids($body)), [11] === $ids($body));
+list($status, $body) = $ask(0, 25, 'Q' . "'" . 'R');
+$t->check("search Q'R does not find the stored &amp;#39;, got " . json_encode($ids($body)), [] === $ids($body));
+$pdo->exec('DELETE FROM `inventory` WHERE `iHostID` IN (9, 10, 11)');
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (9, 10, 11)');
+list($status, $body) = $ask(0, 25, 'amp');
+$t->check('search amp: the stored escape text is not searched, got ' . json_encode($ids($body)), [] === $ids($body));
+list($status, $body) = $ask(0, 25, '%');
+$t->check('search % is plain text, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [6, 0] === $counts($body));
+list($status, $body) = $ask(0, 25, 'pg_alpha');
+$t->check('search _ is plain text, got ' . json_encode($ids($body)), [] === $ids($body));
+list($status, $body) = $ask(0, 25, 'nothing-has-this');
+$t->check('search with no hit: no rows, filtered 0, got ' . json_encode($counts($body)), [] === $ids($body) && [6, 0] === $counts($body));
+list($status, $body) = $ask(1, 1, 'lenovo');
+$t->check('search plus page: the second of two, filtered 2, got ' . json_encode([$ids($body), $counts($body)]), [6] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(0, 25, 'lenovo', 3, 'desc');
+$t->check('search plus order: hosts 5 (T580) after 6 (T590) when desc, got ' . json_encode($ids($body)), [6, 5] === $ids($body));
+
+// ---- A user bounded to site 10: hosts 1, 2, 3 and 6 only.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
+
+list($status, $body) = $ask();
+$t->check('scoped: total and filtered are 4, got ' . json_encode($counts($body)) . " (status $status)", 200 === $status && [4, 4] === $counts($body));
+$t->check('scoped: hosts 1, 2, 3, 6, got ' . json_encode($ids($body)), [1, 2, 3, 6] === $ids($body));
+list($status, $body) = $ask(2, 2);
+$t->check('scoped page 2: hosts 3, 6 and the total stays 4, got ' . json_encode([$ids($body), $counts($body)]), [3, 6] === $ids($body) && [4, 4] === $counts($body));
+list($status, $body) = $ask(0, 25, 'dell');
+$t->check('scoped search dell: host 1 only (host 4 is site 11), got ' . json_encode([$ids($body), $counts($body)]), [1] === $ids($body) && [4, 1] === $counts($body));
+list($status, $body) = $ask(0, 25, 'pg-echo');
+$t->check('scoped search for an out-of-scope host: nothing, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [4, 0] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 1, 'desc');
+$t->check('scoped order manufacturer desc: hosts 6, 2, 1, 3, got ' . json_encode($ids($body)), [6, 2, 1, 3] === $ids($body));
+list($status, $body) = $ask(0, -1);
+$t->check('scoped length -1: only the four hosts of the site, got ' . json_encode($ids($body)), [1, 2, 3, 6] === $ids($body));
+
+$t->finish();

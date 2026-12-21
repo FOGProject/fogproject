@@ -135,9 +135,17 @@ $results[] = [
 ];
 
 // Both jobs must still depend on regen at all; the guard reads its output.
+// `needs` may be the scalar `regen`, a flow list (`[regen, changes]`) or a
+// block list (`- regen` lines) -- the suite and phpstan also need the path
+// filter job `changes`, so the list forms are the normal shape now.
 $results[] = [
-    2 === preg_match_all('#^\s+needs:\s*regen\s*$#m', $src),
-    'both jobs still declare needs: regen, which is what makes the output '
+    2 === preg_match_all(
+        '#^\s+needs:\s*(?:regen\s*$'
+            . '|\[[^\]\n]*\bregen\b[^\]\n]*\]\s*$'
+            . '|\n(?:\s+-\s*[\w-]+\s*\n)*?\s+-\s*regen\s*$)#m',
+        $src
+    ),
+    'both jobs still declare regen in needs, which is what makes the output '
         . 'readable',
 ];
 

@@ -197,7 +197,7 @@ class User extends FOGController
     private static function _auditLoginFailure($username, $tmpUser = null)
     {
         // No name presented is not a failed attempt, it is no attempt.
-        // Route::_testAuth() calls passwordValidate() with whatever basic
+        // RouteAuth::_testAuth() calls passwordValidate() with whatever basic
         // auth produced, which is a pair of empty strings on every API
         // request that carries no Authorization header at all -- and those
         // are ordinary traffic, not credential guesses. Recording them would
@@ -900,6 +900,15 @@ class User extends FOGController
             && !$override
         ) {
             $value = self::generateHash($value);
+        }
+        // The API token is stored as its hash (#3169). Loading a row writes
+        // $this->data directly, not through set(), so a stored hash is never
+        // hashed twice. The token lookup sets the presented token here too,
+        // so it finds the row by the same hash.
+        if ($this->key($key) == 'token'
+            && !$override
+        ) {
+            $value = self::apiTokenHash($value);
         }
         return parent::set($key, $value);
     }

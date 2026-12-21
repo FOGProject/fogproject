@@ -15,6 +15,7 @@ namespace FOG\TaskHandling;
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
+use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
@@ -38,6 +39,7 @@ use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
+use FOG\Util\ImagingEngine;
 
 /**
  * The queue handling system for FOG's checkin/checkout processes.
@@ -193,6 +195,9 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         try {
+            if ($this->imagingTask) {
+                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast());
+            }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
              * state has already left the literal queued state has been
@@ -210,6 +215,8 @@ class TaskQueue extends TaskingElement
                 if (!$MulticastSession->isValid()) {
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
+                $sessionImage = $MulticastSession->getImage();
+                ImagingEngine::assertAllowed($sessionImage, true);
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -225,10 +232,9 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                // Off loads nothing: the image is read only when asked.
                 if (DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
-                        $MulticastSession->getImage(),
+                        $sessionImage,
                         $this->StorageNode,
                         true
                     );
@@ -449,6 +455,27 @@ class TaskQueue extends TaskingElement
             // HOST_CHECKIN listeners are about a host. A hostless task has
             // none, and the empty Host would hand them nothing to read.
             if (self::$Host->isValid()) {
+                // The Secure Boot state FOS read before it checked in
+                // (#3176). Here, where the task starts, for the reason the
+                // audit row above is here: a host waiting in the queue polls
+                // this method and would write on every poll. Every FOS
+                // check-in (Pre_Stage1.php, mc_checkin.php) ends here, so one
+                // write covers every task type. An older FOS sends none, and
+                // the last observation stays.
+                // Advisory only (ADR 0029).
+                $sbState = SecureBootState::fromFosReport(
+                    filter_input(INPUT_POST, 'sbstate')
+                );
+                if (SecureBootState::UNKNOWN !== $sbState) {
+                    (new HostManager())->update(
+                        ['id' => (int)self::$Host->get('id')],
+                        '',
+                        [
+                            'sbstate' => $sbState,
+                            'sbstatetime' => self::niceDate()->format('Y-m-d H:i:s'),
+                        ]
+                    );
+                }
                 self::$EventManager->notify(
                     'HOST_CHECKIN',
                     ['Host' => &self::$Host]
@@ -830,8 +857,8 @@ class TaskQueue extends TaskingElement
         }
         $dest = sprintf(
             '%s/%s',
-            $this->StorageNode->get('ftppath'),
-            $this->Image->get('path')
+            rtrim((string)$this->StorageNode->get('ftppath'), '/'),
+            trim((string)$this->Image->get('path'), '/')
         );
         $sshUser = $this->StorageNode->get('user');
         $sshPass = $this->StorageNode->get('pass');
@@ -877,12 +904,22 @@ class TaskQueue extends TaskingElement
                 );
             }
         }
+        // Check before touching either the destination or its recovery copy.
+        try {
+            $hasDestination = self::$FOGSSH->captureDestinationExists(
+                (string)$this->StorageNode->get('ftppath'),
+                (string)$this->Image->get('path')
+            );
+        } catch (\Throwable $e) {
+            self::$FOGSSH->disconnect();
+            throw $e;
+        }
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
         $backup = sprintf('%s.movetmp', $dest);
         $moved = false;
-        if (self::$FOGSSH->exists($dest)) {
+        if ($hasDestination) {
             self::$FOGSSH->delete($backup);
             if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
                 self::$FOGSSH->disconnect();
@@ -1264,6 +1301,9 @@ class TaskQueue extends TaskingElement
             die('##');
         }
         try {
+            if ($this->imagingTask) {
+                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast());
+            }
             Audit::record([
                 'type' => 'task.complete',
                 'authSource' => Audit::SOURCE_ANONYMOUS,

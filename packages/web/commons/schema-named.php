@@ -1952,5 +1952,79 @@ return [
                 ];
             },
         ],
+        [
+            'id' => 'gh3029-image-engine',
+            'run' => function (): array {
+                if (DatabaseManager::getColumns('images', 'imageEngine')) {
+                    return [];
+                }
+                return [
+                    "ALTER TABLE `images` ADD COLUMN `imageEngine` "
+                    . "varchar(16) NOT NULL DEFAULT 'partclone'",
+                ];
+            },
+        ],
+        [
+            // #3178: a hardware model grants bundles. A grant is one row for
+            // one model and one bundle. hmbaOSID is the OS the host's image
+            // must have; NULL is any host of the model. hmbaOSID is
+            // mediumint(9) because os.osID is, and a foreign key needs the
+            // same type. Grants of one model resolve in hmbaID order. The
+            // foreign keys are declared in commons/schema-constraints.php
+            // (group 25). CREATE TABLE IF NOT EXISTS makes a second run
+            // change nothing.
+            'id' => 'gh3178-model-bundle-grants',
+            'requires' => ['gh2651-hardware-models'],
+            'run' => function (): array {
+                return [
+                    "CREATE TABLE IF NOT EXISTS `hardwareModelBundleAssoc` ( "
+                    . "`hmbaID` int(11) NOT NULL AUTO_INCREMENT, "
+                    . "`hmbaModelID` int(11) NOT NULL, "
+                    . "`hmbaBundleID` int(11) NOT NULL, "
+                    . "`hmbaOSID` mediumint(9) NULL DEFAULT NULL, "
+                    . "PRIMARY KEY (`hmbaID`), "
+                    . "UNIQUE KEY `hmbaModelBundle` (`hmbaModelID`,`hmbaBundleID`), "
+                    . "KEY `hmbaBundleID` (`hmbaBundleID`), "
+                    . "KEY `hmbaOSID` (`hmbaOSID`) "
+                    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+                    static function () {
+                        return SchemaReconciler::applyConstraints(25);
+                    },
+                ];
+            },
+        ],
+        [
+            // The Wake-on-LAN relay checks the node signature now (#3168).
+            // Nothing reads FOG_NODE_SECRET any more, so the plain shared
+            // secret leaves the database. A second run deletes nothing.
+            'id' => 'gh3168-drop-node-secret',
+            'run' => function (): array {
+                return [
+                    "DELETE FROM `globalSettings` "
+                    . "WHERE `settingKey` = 'FOG_NODE_SECRET'",
+                ];
+            },
+        ],
+        [
+            // The user API token and FOG_API_TOKEN are stored as hashes
+            // (#3169). FOGBase::apiTokenHash() writes 'sha256:' and the
+            // lowercase hex SHA-256 of the token, the same as SHA2(x, 256).
+            // Every existing token keeps working. A value that already has
+            // the prefix is skipped, so a second run changes nothing.
+            'id' => 'gh3169-hash-api-tokens',
+            'run' => function (): array {
+                return [
+                    "UPDATE `users` SET `uAPIToken` = "
+                    . "CONCAT('sha256:', SHA2(`uAPIToken`, 256)) "
+                    . "WHERE `uAPIToken` <> '' "
+                    . "AND `uAPIToken` NOT LIKE 'sha256:%'",
+                    "UPDATE `globalSettings` SET `settingValue` = "
+                    . "CONCAT('sha256:', SHA2(`settingValue`, 256)) "
+                    . "WHERE `settingKey` = 'FOG_API_TOKEN' "
+                    . "AND `settingValue` <> '' "
+                    . "AND `settingValue` NOT LIKE 'sha256:%'",
+                ];
+            },
+        ],
     ],
 ];

@@ -42,6 +42,8 @@ class RpfWorld
     public $name = 'win11';
     /** @var bool the list's transferable flag */
     public $transferable = true;
+    /** @var array optional fields the source adds to its listing */
+    public $listFields = [];
     /** @var bool whether the list names the image */
     public $listed = true;
     /** @var array class => the body of the source's /{class}/export */
@@ -169,7 +171,7 @@ class RpfWorld
             $rows = $this->listed ? [[
                 'id' => $this->remoteID, 'name' => $this->name, 'generation' => $this->generation,
                 'size' => array_sum(array_map('strlen', $this->files)), 'transferable' => $this->transferable,
-            ]] : [];
+            ] + $this->listFields] : [];
             return $deliver(json_encode(['data' => $rows, 'page' => [], 'links' => []]), 200);
         }
         if (1 === preg_match('#/api/v1/imagetransfer/(\d+)$#', $path, $m)) {

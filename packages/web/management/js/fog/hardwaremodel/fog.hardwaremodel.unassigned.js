@@ -1,10 +1,12 @@
 /**
  * Hosts with an inventory and no hardware model (#2651).
  *
- * Create rule opens the rule dialog with the manufacturer of the host chosen
+ * Create rule from selected opens the rule dialog for the selected host, with
+ * the manufacturer of the host chosen
  * when the catalog knows its manufacturer string, the source set to the
  * system product, and the pattern filled from that source of the host. The
- * administrator chooses the model. The server refuses a bad rule and answers
+ * administrator chooses the model. Assign model to selected sets one model on
+ * every selected host. The server refuses a bad rule and answers
  * with the reason. Every value from the server is escaped before it goes
  * into markup.
  */
@@ -13,6 +15,10 @@
     modal = $('#hardwaremodel-unassigned-modal'),
     commit = $('#hardwaremodel-unassigned-commit'),
     applyBtn = $('#hardwaremodel-apply'),
+    createBtn = $('#hardwaremodel-create-rule'),
+    assignBtn = $('#hardwaremodel-assign'),
+    assignModal = $('#hardwaremodel-assign-modal'),
+    assignCommit = $('#hardwaremodel-assign-commit'),
     base = '../management/index.php?node=' + Common.node + '&sub=',
     row = null;
 
@@ -29,9 +35,14 @@
   }
 
   // The shared grid setup, like every other list: Refresh, infinite scroll,
-  // column visibility and a saved layout. No selection: the row action is
-  // the Create rule button.
-  var table = $('#hardwaremodel-unassigned-table').registerTable(null, {
+  // column visibility and a saved layout. One row at a time: Create rule
+  // from selected sits below the rows and reads the selected host.
+  createBtn.prop('disabled', true);
+  assignBtn.prop('disabled', true);
+  var table = $('#hardwaremodel-unassigned-table').registerTable(function(selected) {
+    createBtn.prop('disabled', selected.count() !== 1);
+    assignBtn.prop('disabled', selected.count() < 1);
+  }, {
     columns: [
       {
         data: 'name',
@@ -46,36 +57,44 @@
       {data: 'sysproduct', render: function(d) { return e(d); }},
       {data: 'sysversion', render: function(d) { return e(d); }},
       {data: 'mbproductname', render: function(d) { return e(d); }},
-      {data: 'reason', render: function(d) { return e(d); }},
+      // The matcher computes the reason for the rows of one page, so the
+      // server can neither order nor search by it.
       {
-        data: 'id',
+        data: 'reason',
         orderable: false,
-        // Responsive folds the other columns first, so the action stays in
-        // the row.
-        responsivePriority: 1,
-        render: function(d) {
-          return '<button type="button" class="btn btn-sm btn-secondary '
-            + 'hardwaremodel-create-rule" data-id="' + (parseInt(d, 10) || 0)
-            + '">' + e(t('create-rule')) + '</button>';
-        }
+        searchable: false,
+        render: function(d) { return e(d); }
       }
     ],
     order: [[0, 'asc']],
     rowId: 'id',
-    select: false,
+    // Several hosts: Assign model to selected takes them all. Create rule
+    // from selected still needs exactly one.
+    select: {style: 'multi+shift'},
     processing: true,
-    serverSide: false,
+    // The server counts, searches, orders and cuts the page (#3203).
+    serverSide: true,
     ajax: {
       url: base + 'getUnassignedList',
-      type: 'get'
+      type: 'post'
     }
   });
 
-  // The dialog is filled from the row the button sits in.
-  $('#hardwaremodel-unassigned-table').on('click', '.hardwaremodel-create-rule', function() {
-    // By row id, not by the <tr>: a button Responsive moved into a child
-    // row sits in a <tr> that is not a data row.
-    row = table.row('#' + (parseInt($(this).attr('data-id'), 10) || 0)).data();
+  // A reload can drop the selection without calling onSelect (a host that
+  // got a model leaves the list), so the button is set from what is still
+  // selected.
+  function reload() {
+    table.ajax.reload(function() {
+      var n = table.rows({selected: true}).count();
+      createBtn.prop('disabled', n !== 1);
+      assignBtn.prop('disabled', n < 1);
+    }, false);
+  }
+
+  // The dialog is filled from the selected row.
+  createBtn.on('click', function(ev) {
+    ev.preventDefault();
+    row = table.rows({selected: true}).data()[0];
     if (!row) {
       return;
     }
@@ -117,7 +136,41 @@
         return;
       }
       $.hideModal(modal);
-      table.ajax.reload(null, false);
+      reload();
+    });
+  });
+
+  // Assign model to selected (#3205): the host sub that Host Management's
+  // Set hardware model uses, so the permission and the site scope are the
+  // ones of a Host edit. One refused id refuses all of them.
+  assignBtn.on('click', function(ev) {
+    ev.preventDefault();
+    $('#hwm-assign-choice').val('');
+    assignModal.modal('show');
+  });
+
+  assignCommit.on('click', function(ev) {
+    ev.preventDefault();
+    var choice = $('#hwm-assign-choice').val(),
+      hosts = $.getSelectedIds(table);
+    if (!choice) {
+      $.notify('Error', t('pick-model'), 'error');
+      return;
+    }
+    if (!hosts.length) {
+      return;
+    }
+    assignCommit.prop('disabled', true);
+    $.apiCall('post', '../management/index.php?node=host&sub=setHardwareModel', {
+      hosts: hosts,
+      hardwaremodel: choice
+    }, function(err) {
+      assignCommit.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.hideModal(assignModal);
+      reload();
     });
   });
 
@@ -131,7 +184,7 @@
       $.apiCall('post', base + 'applyrules', {}, function(err) {
         applyBtn.prop('disabled', false);
         if (!err) {
-          table.ajax.reload(null, false);
+          reload();
         }
       });
     });

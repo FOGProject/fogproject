@@ -40,7 +40,9 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("$label: a class with no name field answers 200", 200 === $r['status']);
     $t->check("$label: and the exact body {\"data\":[]}", '{"data":[]}' === $r['body']);
     $t->check("$label: as JSON", 0 === strpos($r['type'], 'application/json'));
-    $t->check("$label: with no warning in the log", 1 !== preg_match('/Undefined|Warning|Notice|Deprecated/i', $r['log']));
+    // PHP's own diagnostics. FOG's "FOG API deprecated ..." line (#3216) is
+    // an intended notice to the admin, not a PHP warning.
+    $t->check("$label: with no warning in the log", 1 !== preg_match('/Undefined|PHP (Warning|Notice|Deprecated)/i', $r['log']));
     $t->check("$label: and no query error in the log", 1 !== preg_match('/SQL|syntax|query/i', $r['log']));
 
     // A refused filter is still refused first. _refuseOperators() turns an

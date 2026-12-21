@@ -24,6 +24,7 @@
         {data: 'imagingBudget', visible: false},
         {data: 'serveHttps', visible: false},
         {data: 'pullHttps', visible: false},
-        {data: 'acceptUpload', visible: false}
+        {data: 'acceptUpload', visible: false},
+        {data: 'isExternal', visible: false}
     ]);
 })(jQuery);
