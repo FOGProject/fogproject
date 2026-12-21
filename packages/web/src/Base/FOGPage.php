@@ -2836,13 +2836,11 @@ abstract class FOGPage extends FOGBase
                     // do nothing -- so the primary "Add" stays rightmost.
                     if (method_exists($this, 'queueTaskActions')) {
                         $queue = $this->queueTaskActions();
+                        // The one-click task buttons, ahead of Queue Task.
+                        // Empty when the page offers none.
+                        $actionbox .= $queue['quick'] ?? '';
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
-                        // Hidden data, not markup: the one-click task
-                        // buttons are drawn by the browser into the grid's
-                        // own button bar, and this is what tells it which
-                        // ones to draw. Empty when the page offers none.
-                        $modals .= $queue['quick'] ?? '';
                     }
                     if (method_exists($this, 'addModal')) {
                         if ($node == 'host') {
