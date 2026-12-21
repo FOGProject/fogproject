@@ -398,6 +398,31 @@ abstract class FOGController extends FOGBase
         return $retVal;
     }
     /**
+     * Does a field hold a sealed value that this server cannot open (#3156)?
+     *
+     * get() reads such a value as '', the same as a field nobody set. A
+     * caller that treats '' as "not set yet, so create or accept" must ask
+     * this first and refuse.
+     *
+     * @param string $key the friendly name
+     *
+     * @return bool
+     */
+    public function isSealedUnreadable($key)
+    {
+        $key = $this->key($key);
+        if (!$key || !$this->_testFields($key)) {
+            return false;
+        }
+        if (!$this->isLoaded($key)) {
+            $this->loadItem($key);
+        }
+        $raw = isset($this->data[$key]) ? $this->data[$key] : '';
+
+        return StoredSecret::isSealed($raw)
+            && '' === StoredSecret::open($raw);
+    }
+    /**
      * Is this key one of the model's sealed fields (#3156)?
      *
      * @param string $key the friendly name, already normalized by key()
@@ -1596,7 +1621,7 @@ abstract class FOGController extends FOGBase
                         ) {
                             continue;
                         }
-                        $val = StoredSecret::seal($val);
+                        $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
                     }
                     $changed[$key] = true;
                     $writtenBound[$key] = $val;
@@ -1607,7 +1632,7 @@ abstract class FOGController extends FOGBase
 
                 // A new row stores a sealed field sealed (#3156).
                 if ($sealedKey && is_string($val) && '' !== $val) {
-                    $val = StoredSecret::seal($val);
+                    $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
                 }
                 $insertKeys[] = $eColumn;
                 $insertValKeys[] = $paramInsert;

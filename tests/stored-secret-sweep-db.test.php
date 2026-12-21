@@ -62,7 +62,7 @@ $reset = function () use ($cls) {
     FogTestHarness::setStatic($cls, 'opened', []);
     FogTestHarness::setStatic($cls, 'usable', false);
     FogTestHarness::setStatic($cls, 'logged', []);
-    FogTestHarness::setStatic($cls, 'canaryOverride', '');
+    StoredSecret::useCanary('');
 };
 $reset();
 
@@ -166,6 +166,16 @@ $t->check(
     'KEY-OTHER' === StoredSecret::open((string)$raw('SELECT hostProductKey FROM hosts WHERE hostID = ?', [$h1]))
 );
 
+// ----------------------------------- a plain value that starts with the mark
+
+$pdo->exec("UPDATE hosts SET hostProductKey = 'fogsec1:typed-by-a-person' WHERE hostID = " . $h1);
+$t->check('the sweep seals a plain value that only starts with the mark', 1 === StoredSecret::sweep($pdo));
+$markStored = (string)$raw('SELECT hostProductKey FROM hosts WHERE hostID = ?', [$h1]);
+$t->check(
+    'and it reads back exactly',
+    StoredSecret::isSealed($markStored) && 'fogsec1:typed-by-a-person' === StoredSecret::open($markStored)
+);
+
 // ------------------------------------------------------- a too narrow column
 
 $pdo->exec("ALTER TABLE hosts MODIFY hostPubKey varchar(40) NOT NULL DEFAULT ''");
@@ -173,11 +183,28 @@ $pdo->exec("UPDATE hosts SET hostPubKey = 'narrow-key' WHERE hostID = " . $h1);
 $reset();
 $n = StoredSecret::sweep($pdo);
 $t->check(
-    'a column too narrow for the sealed text keeps the plain value',
-    'narrow-key' === (string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$h1]) && 0 === $n
+    'the sweep widens a column too narrow for the sealed text, then seals it',
+    1 === $n && StoredSecret::isSealed((string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$h1]))
+);
+$t->check(
+    'and the stored value opens to the plain value',
+    'narrow-key' === StoredSecret::open((string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$h1]))
 );
 $logged = FogTestHarness::getStatic($cls, 'logged');
-$t->check('and logs it', isset($logged['width-hosts-hostPubKey']));
+$t->check('and logs the widening', isset($logged['widen-hosts-hostPubKey']));
+// A column that stays narrow (the ALTER cannot run) keeps its plain value.
+$pdo->exec("UPDATE hosts SET hostPubKey = 'narrow-again' WHERE hostID = " . $h1);
+$reset();
+$cols = new ReflectionMethod($cls, '_sweepColumn');
+$cols->setAccessible(true);
+$pdo->exec("ALTER TABLE hosts MODIFY hostPubKey varchar(40) NOT NULL DEFAULT ''");
+$n = $cols->invoke(null, $pdo, 'hosts', 'hostID', 'hostPubKey');
+$t->check(
+    'a column that is still too narrow keeps the plain value and logs once',
+    0 === $n
+    && 'narrow-again' === (string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$h1])
+    && isset(FogTestHarness::getStatic($cls, 'logged')['width-hosts-hostPubKey'])
+);
 $pdo->exec("ALTER TABLE hosts MODIFY hostPubKey longtext NOT NULL");
 $t->check('widened, the next sweep seals it', 1 === StoredSecret::sweep($pdo));
 
@@ -220,7 +247,7 @@ $pdo->exec("ALTER TABLE nfsGroupMembers MODIFY ngmPass varchar(250) NOT NULL, MO
 $pdo->exec("UPDATE hosts SET hostADPass = 'ad-pass-old' WHERE hostID = " . $h2);
 $reset();
 list($strings, $ok) = $runStep();
-$t->check('the step runs three ALTER statements on an older database', 3 === $strings);
+$t->check('the step has no SQL string: the sweep widens', 0 === $strings);
 $t->check('and succeeds', $ok);
 $t->check(
     'the three columns are text',

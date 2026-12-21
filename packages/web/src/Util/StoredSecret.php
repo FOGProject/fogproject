@@ -14,6 +14,8 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
+use FOG\Items\Schema;
 
 /**
  * Seals the reversible credentials that FOG keeps in its own database (#3156).
@@ -65,7 +67,7 @@ class StoredSecret
      *
      * @var string
      */
-    const PATTERN = '/^fogsec1:[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/';
+    const PATTERN = '/^' . self::PREFIX . '[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/';
     /**
      * The setting that holds the canary.
      *
@@ -98,19 +100,15 @@ class StoredSecret
         'FOG_API_ETAG_KEY',
     ];
     /**
-     * The core columns that hold a sealed value: table, key column, column.
+     * The core models that hold a sealed value. Their protected
+     * $sealedFields name the fields, and their $databaseFields name the
+     * columns, the same as a plugin's item (see _classTargets()).
      *
      * @var array
      */
-    const COLUMNS = [
-        ['hosts', 'hostID', 'hostADPass'],
-        ['hosts', 'hostID', 'hostADPassLegacy'],
-        ['hosts', 'hostID', 'hostProductKey'],
-        ['hosts', 'hostID', 'hostSecToken'],
-        ['hosts', 'hostID', 'hostSecTokenPrev'],
-        ['hosts', 'hostID', 'hostPubKey'],
-        ['nfsGroupMembers', 'ngmID', 'ngmPass'],
-        ['nfsGroupMembers', 'ngmID', 'ngmKey'],
+    const CORE_CLASSES = [
+        \FOG\Items\Host::class,
+        \FOG\Items\StorageNode::class,
     ];
     /**
      * Values this process opened, by sealed text. Only a success is kept, so
@@ -126,8 +124,8 @@ class StoredSecret
      */
     protected static $usable = false;
     /**
-     * The canary text for a caller that already holds it, or null to read
-     * the setting.
+     * The canary text for a caller that already holds it (useCanary()), or
+     * null to read the setting.
      *
      * @var string|null
      */
@@ -138,6 +136,36 @@ class StoredSecret
      * @var array
      */
     protected static $logged = [];
+
+    /**
+     * Names the canary for a caller that does not boot FOG.
+     *
+     * bin/fog-node-key.php runs with a bare autoloader and no settings
+     * cache, so usable() cannot read FOG_STORED_SECRET_CHECK. The CLI reads
+     * the row itself and hands it here. Tests use it to choose the canary.
+     * '' means no canary.
+     *
+     * @param string $canary The stored canary, sealed text or ''.
+     *
+     * @return void
+     */
+    public static function useCanary(string $canary): void
+    {
+        self::$canaryOverride = $canary;
+        self::$usable = false;
+    }
+
+    /**
+     * Whether a canary exists, which is when something was sealed here.
+     *
+     * With no usable key and a canary, sealed values exist and cannot open.
+     *
+     * @return bool
+     */
+    public static function hasCanary(): bool
+    {
+        return '' !== self::_canary();
+    }
 
     /**
      * Whether a value is sealed text.
@@ -247,6 +275,66 @@ class StoredSecret
     }
 
     /**
+     * The stored form of a value bound for a table column.
+     *
+     * Like seal(), and a value whose sealed text does not fit the column
+     * stays plain. The column may be a VARCHAR that the schema step or a
+     * plugin upgrade has not widened yet, and a sealed value there would fail
+     * with error 1406. It logs once, and the next sweep seals the value when
+     * the column is wide enough.
+     *
+     * @param string $table  The table.
+     * @param string $column The column.
+     * @param mixed  $value  The plain value, or a value already sealed.
+     *
+     * @throws \InvalidArgumentException A sealed value this key does not open,
+     *                                   while the key is usable.
+     *
+     * @return string
+     */
+    public static function sealFor(string $table, string $column, $value): string
+    {
+        $stored = self::seal($value);
+        if ($stored === (string)$value || !self::isSealed($stored)) {
+            return $stored;
+        }
+        try {
+            $width = self::_width(DatabaseManager::getLink(), $table, $column);
+        } catch (\Throwable $e) {
+            return $stored;
+        }
+        if (null !== $width && strlen($stored) > $width) {
+            self::_logTooNarrow($table, $column);
+            return (string)$value;
+        }
+        return $stored;
+    }
+
+    /**
+     * Seals what sweep() seals, and never throws or fails the caller.
+     *
+     * A schema deploy and a plugin install call this at their end, as they
+     * call NodeReadSchema::rebuildQuietly(). A missing or wrong key seals
+     * nothing and logs one line.
+     *
+     * @param \PDO $pdo The database handle.
+     *
+     * @return int The number of values sealed.
+     */
+    public static function sweepQuietly(\PDO $pdo): int
+    {
+        try {
+            return self::sweep($pdo);
+        } catch (\Throwable $e) {
+            self::_logOnce(
+                'sweep-quiet',
+                'Stored secrets were not sealed: ' . $e->getMessage()
+            );
+            return 0;
+        }
+    }
+
+    /**
      * Seals every plain stored secret: the core columns, the settings and the
      * sealed fields of the installed plugins.
      *
@@ -261,6 +349,12 @@ class StoredSecret
      */
     public static function sweep(\PDO $pdo): int
     {
+        // Every sealed column must hold the sealed text before it is sealed:
+        // widened first, and with no key too, so a column is ready when the
+        // key returns. A plugin never changes its own schema for this, so the
+        // order of a plugin install and a core upgrade does not matter.
+        $targets = array_merge(self::_coreTargets(), self::_pluginTargets($pdo));
+        self::widen($pdo, $targets);
         if (null === PkiSecret::read(self::KEY_FILE)) {
             self::_logOnce(
                 'sweep-key',
@@ -287,7 +381,7 @@ class StoredSecret
             self::_createCanary($pdo);
         }
         $count = 0;
-        foreach (self::COLUMNS as $target) {
+        foreach ($targets as $target) {
             $count += self::_sweepColumn($pdo, $target[0], $target[1], $target[2]);
         }
         $count += self::_sweepColumn(
@@ -300,10 +394,136 @@ class StoredSecret
             . ')',
             self::SETTINGS
         );
-        foreach (self::_pluginTargets($pdo) as $target) {
-            $count += self::_sweepColumn($pdo, $target[0], $target[1], $target[2]);
+        return $count;
+    }
+
+    /**
+     * Makes each target column able to hold a sealed value.
+     *
+     * Per column, read from information_schema first:
+     *  - A UNIQUE index (not the primary key) that covers the column is
+     *    dropped. A sealed value has a random IV, so it cannot be compared
+     *    for uniqueness, and TEXT cannot carry the index without a prefix
+     *    length.
+     *  - A varchar, char or tinytext column becomes TEXT. It keeps its
+     *    nullability, and a NOT NULL column keeps the empty default that
+     *    Schema::emptyDefaultFor() gives a TEXT column.
+     * A column that is missing, or already wide, changes nothing, so a
+     * second run does nothing. Each change logs once.
+     *
+     * @param \PDO  $pdo     The database handle.
+     * @param array $targets Each one: table, key column, column.
+     *
+     * @return int The number of changes made.
+     */
+    public static function widen(\PDO $pdo, array $targets): int
+    {
+        $count = 0;
+        foreach ($targets as $target) {
+            list($table, , $column) = $target;
+            if (1 !== preg_match('/^[A-Za-z0-9_]+$/', $table)
+                || 1 !== preg_match('/^[A-Za-z0-9_]+$/', $column)
+            ) {
+                continue;
+            }
+            try {
+                $count += self::_dropUniqueIndexes($pdo, $table, $column);
+                $count += self::_widenColumn($pdo, $table, $column);
+            } catch (\Throwable $e) {
+                self::_logOnce(
+                    "widen-$table-$column",
+                    "The column $table.$column was not widened: "
+                    . $e->getMessage()
+                );
+            }
         }
         return $count;
+    }
+
+    /**
+     * Drops each UNIQUE index that covers one column.
+     *
+     * @param \PDO   $pdo    The database handle.
+     * @param string $table  The table.
+     * @param string $column The column.
+     *
+     * @return int The number of indexes dropped.
+     */
+    protected static function _dropUniqueIndexes(
+        \PDO $pdo,
+        string $table,
+        string $column
+    ): int {
+        $stmt = $pdo->prepare(
+            'SELECT DISTINCT `INDEX_NAME` FROM `information_schema`.`STATISTICS`'
+            . ' WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?'
+            . ' AND `COLUMN_NAME` = ? AND `NON_UNIQUE` = 0'
+            . " AND `INDEX_NAME` <> 'PRIMARY'"
+        );
+        $stmt->execute([$table, $column]);
+        $names = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        $stmt->closeCursor();
+        foreach ($names as $name) {
+            $pdo->exec(
+                sprintf(
+                    'ALTER TABLE `%s` DROP INDEX `%s`',
+                    $table,
+                    str_replace('`', '``', (string)$name)
+                )
+            );
+            self::_logOnce(
+                "unique-$table-$column-$name",
+                "The UNIQUE index $name on $table.$column was dropped: a"
+                . ' sealed value cannot be compared for uniqueness.'
+            );
+        }
+        return count($names);
+    }
+
+    /**
+     * Widens one varchar, char or tinytext column to TEXT.
+     *
+     * @param \PDO   $pdo    The database handle.
+     * @param string $table  The table.
+     * @param string $column The column.
+     *
+     * @return int 1 when the column changed, else 0.
+     */
+    protected static function _widenColumn(
+        \PDO $pdo,
+        string $table,
+        string $column
+    ): int {
+        $stmt = $pdo->prepare(
+            'SELECT `DATA_TYPE`, `IS_NULLABLE`'
+            . ' FROM `information_schema`.`COLUMNS`'
+            . ' WHERE `TABLE_SCHEMA` = DATABASE()'
+            . ' AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?'
+        );
+        $stmt->execute([$table, $column]);
+        $row = $stmt->fetch(\PDO::FETCH_NUM);
+        $stmt->closeCursor();
+        if (false === $row
+            || !in_array(strtolower((string)$row[0]), ['varchar', 'char', 'tinytext'], true)
+        ) {
+            return 0;
+        }
+        $notNull = 'NO' === strtoupper((string)$row[1]);
+        $default = $notNull ? Schema::emptyDefaultFor('TEXT') : null;
+        $pdo->exec(
+            sprintf(
+                'ALTER TABLE `%s` MODIFY `%s` TEXT %s%s',
+                $table,
+                $column,
+                $notNull ? 'NOT NULL' : 'NULL',
+                null !== $default ? ' DEFAULT ' . $default : ''
+            )
+        );
+        self::_logOnce(
+            "widen-$table-$column",
+            "The column $table.$column was widened to TEXT for sealed values."
+        );
+        return 1;
     }
 
     /**
@@ -444,24 +664,16 @@ class StoredSecret
         }
         $count = 0;
         try {
-            $stmt = $pdo->prepare(
-                'SELECT `CHARACTER_MAXIMUM_LENGTH`'
-                . ' FROM `information_schema`.`COLUMNS`'
-                . ' WHERE `TABLE_SCHEMA` = DATABASE()'
-                . ' AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?'
-            );
-            $stmt->execute([$table, $column]);
-            $width = $stmt->fetchColumn();
-            // The application's link is unbuffered: drain the result, or the
-            // next statement fails with 2014.
-            $stmt->closeCursor();
-            if (false === $width) {
+            $width = self::_width($pdo, $table, $column);
+            if (null === $width) {
                 return 0;
             }
-            $width = (int)$width;
+            // Every non-empty value is read and isSealed() filters in PHP: a
+            // plain value that only starts with the mark is not sealed text,
+            // and a LIKE on the mark would never seal it.
             $select = $pdo->prepare(
                 "SELECT `$pk`, `$column` FROM `$table`"
-                . " WHERE `$column` <> '' AND `$column` NOT LIKE 'fogsec1:%'"
+                . " WHERE `$column` <> ''"
                 . ('' === $where ? '' : " AND $where")
             );
             $select->execute($params);
@@ -472,16 +684,15 @@ class StoredSecret
             );
             foreach ($rows as $row) {
                 $plain = (string)$row[1];
+                if (self::isSealed($plain)) {
+                    continue;
+                }
                 $sealed = self::_sealText($plain);
                 if (null === $sealed) {
                     continue;
                 }
                 if (strlen($sealed) > $width) {
-                    self::_logOnce(
-                        "width-$table-$column",
-                        "The column $table.$column is too narrow for a"
-                        . ' sealed value; its values stay plain.'
-                    );
+                    self::_logTooNarrow($table, $column);
                     continue;
                 }
                 $update->execute([$sealed, $row[0], $plain]);
@@ -494,6 +705,90 @@ class StoredSecret
             );
         }
         return $count;
+    }
+
+    /**
+     * The width of a column in characters, which one sealed value must fit.
+     *
+     * @param \PDO   $pdo    The database handle.
+     * @param string $table  The table.
+     * @param string $column The column.
+     *
+     * @return int|null Null when the column does not exist or has no
+     *                  character width.
+     */
+    protected static function _width(\PDO $pdo, string $table, string $column): ?int
+    {
+        $stmt = $pdo->prepare(
+            'SELECT `CHARACTER_MAXIMUM_LENGTH`'
+            . ' FROM `information_schema`.`COLUMNS`'
+            . ' WHERE `TABLE_SCHEMA` = DATABASE()'
+            . ' AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?'
+        );
+        $stmt->execute([$table, $column]);
+        $width = $stmt->fetchColumn();
+        // The application's link is unbuffered: drain the result, or the
+        // next statement fails with 2014.
+        $stmt->closeCursor();
+        return false === $width || null === $width ? null : (int)$width;
+    }
+
+    /**
+     * One log line for a column that is too narrow for a sealed value.
+     *
+     * @param string $table  The table.
+     * @param string $column The column.
+     *
+     * @return void
+     */
+    protected static function _logTooNarrow(string $table, string $column): void
+    {
+        self::_logOnce(
+            "width-$table-$column",
+            "The column $table.$column is too narrow for a sealed value;"
+            . ' its values stay plain.'
+        );
+    }
+
+    /**
+     * The sweep targets of the core models: table, key column, column.
+     *
+     * @return array
+     */
+    protected static function _coreTargets(): array
+    {
+        $targets = [];
+        foreach (self::CORE_CLASSES as $class) {
+            if (class_exists($class)) {
+                $targets = array_merge($targets, self::_classTargets($class));
+            }
+        }
+        return $targets;
+    }
+
+    /**
+     * The sealed columns of one model class: table, key column, column.
+     *
+     * Each name in the protected $sealedFields is a key of $databaseFields.
+     *
+     * @param string $class The model class.
+     *
+     * @return array
+     */
+    protected static function _classTargets(string $class): array
+    {
+        $props = (new \ReflectionClass($class))->getDefaultProperties();
+        $sealed = (array)($props['sealedFields'] ?? []);
+        $fields = (array)($props['databaseFields'] ?? []);
+        $table = (string)($props['databaseTable'] ?? '');
+        $pk = (string)($fields['id'] ?? '');
+        $targets = [];
+        foreach ($sealed as $field) {
+            if ('' !== $table && '' !== $pk && isset($fields[$field])) {
+                $targets[] = [$table, $pk, (string)$fields[$field]];
+            }
+        }
+        return $targets;
     }
 
     /**
@@ -528,16 +823,7 @@ class StoredSecret
                 if ('' === $class || !class_exists($class)) {
                     continue;
                 }
-                $props = (new \ReflectionClass($class))->getDefaultProperties();
-                $sealed = (array)($props['sealedFields'] ?? []);
-                $fields = (array)($props['databaseFields'] ?? []);
-                $table = (string)($props['databaseTable'] ?? '');
-                $pk = (string)($fields['id'] ?? '');
-                foreach ($sealed as $field) {
-                    if ('' !== $table && '' !== $pk && isset($fields[$field])) {
-                        $targets[] = [$table, $pk, (string)$fields[$field]];
-                    }
-                }
+                $targets = array_merge($targets, self::_classTargets($class));
             }
         }
         return $targets;

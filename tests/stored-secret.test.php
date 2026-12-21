@@ -54,7 +54,7 @@ $reset = function (string $canary = '') use ($cls) {
     FogTestHarness::setStatic($cls, 'opened', []);
     FogTestHarness::setStatic($cls, 'usable', false);
     FogTestHarness::setStatic($cls, 'logged', []);
-    FogTestHarness::setStatic($cls, 'canaryOverride', $canary);
+    StoredSecret::useCanary($canary);
 };
 $newKey = function () use ($keyFile) {
     file_put_contents($keyFile, bin2hex(random_bytes(32)) . "\n");
@@ -156,5 +156,11 @@ $t->check(
     !in_array('FOG_API_TOKEN', $registry, true)
     && !in_array('FOG_STORAGENODE_MYSQLPASS', $registry, true)
 );
+
+// hasCanary(): the Dashboard warning rests on it.
+$reset();
+$t->check('with no canary, hasCanary() is false', false === StoredSecret::hasCanary());
+$reset(StoredSecret::PREFIX . str_repeat('a', 32) . '|' . str_repeat('b', 32));
+$t->check('with a canary, hasCanary() is true', true === StoredSecret::hasCanary());
 
 $t->finish();

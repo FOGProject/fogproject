@@ -1267,7 +1267,8 @@ class Plugin extends FOGController
                 ? (bool)$manager->install()
                 : true;
             NodeReadSchema::rebuildQuietly(self::$DB->link());
-            self::_sealStoredSecrets();
+            // The plugin's own sealed fields are in the sweep (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             return $done;
         }
         $applied = (int)$this->get('schema');
@@ -1276,23 +1277,8 @@ class Plugin extends FOGController
             $this->set('schema', $res['applied'])->save();
         }
         NodeReadSchema::rebuildQuietly(self::$DB->link());
-        self::_sealStoredSecrets();
+        StoredSecret::sweepQuietly(self::$DB->link());
         return $res['error'] === null;
-    }
-    /**
-     * Seal the plain stored secrets after a plugin's schema ran (#3156). The
-     * plugin's own sealed fields are in the sweep. A key that is missing or
-     * wrong seals nothing, so this never fails an install.
-     *
-     * @return void
-     */
-    private static function _sealStoredSecrets()
-    {
-        try {
-            StoredSecret::sweep(self::$DB->link());
-        } catch (\Throwable $e) {
-            error_log('Stored secrets were not sealed: ' . $e->getMessage());
-        }
     }
     /**
      * Whether this installed plugin has pending schema migrations.

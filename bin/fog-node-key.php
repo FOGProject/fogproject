@@ -172,9 +172,8 @@ function fogNodeKeyStoredSecret($root, $db)
     );
     $stmt->execute(['FOG_STORED_SECRET_CHECK']);
     $canary = (string)$stmt->fetchColumn();
-    $prop = new \ReflectionProperty($class, 'canaryOverride');
-    $prop->setAccessible(true);
-    $prop->setValue(null, $canary);
+    // This script boots no FOG, so usable() cannot read the setting.
+    $class::useCanary($canary);
     return $class;
 }
 

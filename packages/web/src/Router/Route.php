@@ -1083,6 +1083,9 @@ class Route extends FOGBase
         // password offline, which is what keying the tag prevents.
         // SENSITIVE_SETTING_PATTERN does not cover the name.
         'FOG_API_ETAG_KEY',
+        // StoredSecret::CANARY_SETTING (#3156), as a literal for the same
+        // reason: a sealed known text, so it is never offered over REST.
+        'FOG_STORED_SECRET_CHECK',
     ];
     /**
      * Settings the pattern catches that are not credentials.

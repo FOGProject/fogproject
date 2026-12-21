@@ -4241,6 +4241,11 @@ class FOGConfigurationPage extends FOGPage
             if ($row['settingKey'] === Snapins::SECRET_SETTING) {
                 continue;
             }
+            // The canary (#3156): a sealed known text FOG writes and reads
+            // itself. An edit would break the stored-key check.
+            if ($row['settingKey'] === StoredSecret::CANARY_SETTING) {
+                continue;
+            }
             // Taken over by a plugin (SETTINGS_HIDDEN in _settingsMeta()).
             if (isset($meta['hidden'][$row['settingKey']])) {
                 continue;

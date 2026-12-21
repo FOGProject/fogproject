@@ -6,9 +6,11 @@
  *
  *   - FOGBase::decodeStoredText() opens before it decodes
  *   - FOGBase::getSetting() opens the keys of StoredSecret::SETTINGS, in the
- *     string and the array form, and the cache keeps the stored form
- *   - FOGController::get($key) opens the fields of $sealedFields and never
- *     writes the opened value into $this->data; info() logs [sealed]
+ *     string and the array form (that the cache keeps the stored form, and
+ *     that $this->data keeps it too, is checked on a real row in
+ *     stored-secret-write-db.test.php)
+ *   - FOGController::get($key) opens the fields of $sealedFields; info()
+ *     logs [sealed]
  *   - Setting names its value as a sealed field by the row's own name
  *   - Route::getList() and Route::getItem() open the class's sealed fields
  *   - the raw SQL readers: the node signing keys, NodeCreds, the Product
@@ -69,10 +71,6 @@ $t->check(
     'getSetting() opens through _openSetting() in the array form',
     false !== strpos($get, 'self::_openSetting($k, self::$_settingsCache[$k][\'value\'])')
 );
-$t->check(
-    'the cache is filled with the stored form',
-    false === strpos($get, 'StoredSecret::open')
-);
 $open = $method($base, '_openSetting');
 $t->check(
     '_openSetting() opens only the keys of StoredSecret::SETTINGS',
@@ -86,11 +84,6 @@ $t->check('FOGController declares $sealedFields', 1 === preg_match('/protected \
 $t->check(
     'FOGController::get() opens a sealed field',
     false !== strpos($ctlGet, 'StoredSecret::open($retVal)')
-);
-$t->check(
-    'and never writes the opened value into $this->data',
-    1 !== preg_match('/\$this->data\[[^\]]+\]\s*=\s*StoredSecret::open/', $ctl)
-    && false === strpos($ctlGet, '$this->data[$key] =')
 );
 $t->check(
     'and the log line shows [sealed]',

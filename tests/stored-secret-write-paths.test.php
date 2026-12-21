@@ -41,7 +41,10 @@ $read = function (string $path): string {
 $ctl = $read($web . '/Base/FOGController.php');
 $t->check(
     'save() seals on an edit and on a new row',
-    2 === substr_count($ctl, '$val = StoredSecret::seal($val);')
+    2 === substr_count(
+        $ctl,
+        '$val = StoredSecret::sealFor($this->databaseTable, $column, $val);'
+    )
 );
 $t->check(
     'save() binds sealed text a caller holds, not the empty value it opens to',
@@ -60,7 +63,7 @@ $t->check(
 $t->check(
     'insertBatch() seals the sealed positions',
     false !== strpos($mgr, 'isset($sealedAt[$i])')
-    && false !== strpos($mgr, 'StoredSecret::seal($val)')
+    && false !== strpos($mgr, 'StoredSecret::sealFor(')
 );
 
 $base = $read($web . '/Base/FOGBase.php');
@@ -155,11 +158,58 @@ foreach ($files as $file) {
     $text = (string)preg_replace('/SET\\s+`?\\w+`?\\s*=\\s*\\?(?:\\s*,\\s*`?\\w+`?\\s*=\\s*\\?)*/i', 'SET', $text);
     $text = (string)preg_replace('/BINARY\\s+`?\\w+`?\\s*=\\s*\\?/i', 'BINARY', $text);
     foreach ($columns as $column) {
-        if (preg_match('/`?' . $column . '`?\\s*(?:=|LIKE)\\s*(?:\\?|:\\w|%s)/i', $text)) {
+        // =, LIKE against a bound value or a printf slot, and <> or != against
+        // a bound value. The old NodeRegisterEndpoint compared with
+        // `ngmPass` <> ?, which a pattern for = and LIKE alone did not see.
+        // A <> %s slot is the empty-value test (escape('')), which is safe.
+        if (preg_match('/`?' . $column . '`?\\s*(?:(?:=|LIKE)\\s*(?:\\?|:\\w|%s)|(?:<>|!=)\\s*(?:\\?|:\\w))/i', $text)) {
             $bad[] = substr($path, strlen($root) + 1) . ': ' . $column;
         }
     }
 }
+// The canary is an internal setting: not an editable field on FOG
+// Configuration, and not offered over REST.
+$cfg = $read($web . '/Pages/FOGConfigurationPage.php');
+$t->check(
+    'FOG Configuration skips the canary row',
+    1 === preg_match(
+        '/\$row\[\'settingKey\'\] === StoredSecret::CANARY_SETTING\)\s*\{\s*continue;/',
+        $cfg
+    )
+);
+$route = $read($web . '/Router/Route.php');
+$t->check(
+    'the canary is a sensitive setting for REST',
+    false !== strpos($route, "'FOG_STORED_SECRET_CHECK',")
+    && false !== strpos(
+        $read($web . '/Util/StoredSecret.php'),
+        "CANARY_SETTING = 'FOG_STORED_SECRET_CHECK'"
+    )
+);
+// The Dashboard banner rests on the canary, so a server whose only sealed
+// values are a plugin's still warns, and it scans no column.
+$dash = $read($web . '/Pages/DashboardPage.php');
+$t->check(
+    'the Dashboard warning rests on the canary row',
+    false !== strpos($dash, 'StoredSecret::hasCanary()')
+    && false === strpos($dash, 'StoredSecret::COLUMNS')
+);
+// A sweep, a deploy and a plugin install seal quietly; none repeats the
+// try/catch of its own.
+$updater = $read($web . '/Pages/SchemaUpdaterPage.php');
+$plugin = $read($web . '/Items/Plugin.php');
+$t->check(
+    'the deploy, the plugin install and the step use sweepQuietly()',
+    2 === substr_count($updater, 'StoredSecret::sweepQuietly(')
+    && 2 === substr_count($plugin, 'StoredSecret::sweepQuietly(')
+    && false !== strpos($read($root . '/packages/web/commons/schema-named/gh3156-seal-stored-secrets.php'), 'sweepQuietly(')
+);
+// One list of sealed columns: the models' $sealedFields.
+$t->check(
+    'StoredSecret derives the core sweep targets from the models',
+    false === strpos($read($web . '/Util/StoredSecret.php'), 'const COLUMNS')
+    && false !== strpos($read($web . '/Util/StoredSecret.php'), 'const CORE_CLASSES')
+);
 $t->check('no SQL filters on a sealed column by equality' . ($bad ? ' (' . implode(', ', $bad) . ')' : ''), [] === $bad);
 
 $t->finish();

@@ -994,50 +994,22 @@ class DashboardPage extends FOGPage
     }
     /**
      * Warns an admin that stored.key is missing, or is another server's key,
-     * while sealed values exist (#3156). No banner when nothing is sealed.
+     * while sealed values exist (#3156). No banner before the first sweep
+     * sealed anything.
      *
      * @return void
      */
     private static function _storedSecretNotice()
     {
         try {
-            if (StoredSecret::usable()) {
+            // The canary row exists once the sweep sealed anything, in the
+            // core or in a plugin. One settings read, and no scan of the
+            // columns that hold sealed values.
+            if (!StoredSecret::hasCanary() || StoredSecret::usable()) {
                 return;
-            }
-            $pdo = self::$DB->link();
-            $found = false;
-            foreach (StoredSecret::COLUMNS as $target) {
-                $stmt = $pdo->query(
-                    sprintf(
-                        "SELECT COUNT(*) FROM `%s` WHERE `%s` LIKE 'fogsec1:%%'",
-                        $target[0],
-                        $target[2]
-                    )
-                );
-                $count = (int)$stmt->fetchColumn();
-                // The application's link is unbuffered: drain the result.
-                $stmt->closeCursor();
-                if ($count > 0) {
-                    $found = true;
-                    break;
-                }
-            }
-            if (!$found) {
-                $stmt = $pdo->prepare(
-                    'SELECT COUNT(*) FROM `globalSettings`'
-                    . " WHERE `settingKey` IN ('"
-                    . implode("','", StoredSecret::SETTINGS)
-                    . "') AND `settingValue` LIKE 'fogsec1:%'"
-                );
-                $stmt->execute();
-                $found = (int)$stmt->fetchColumn() > 0;
-                $stmt->closeCursor();
             }
         } catch (\Throwable $ex) {
             // The check cannot tell: no banner.
-            return;
-        }
-        if (!$found) {
             return;
         }
         self::displayAlert(

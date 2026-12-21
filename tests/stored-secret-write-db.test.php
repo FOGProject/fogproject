@@ -72,7 +72,7 @@ $reset = function () use ($cls) {
     FogTestHarness::setStatic($cls, 'opened', []);
     FogTestHarness::setStatic($cls, 'usable', false);
     FogTestHarness::setStatic($cls, 'logged', []);
-    FogTestHarness::setStatic($cls, 'canaryOverride', '');
+    StoredSecret::useCanary('');
 };
 $reset();
 
@@ -136,6 +136,29 @@ $t->check(
 file_put_contents($keyFile, $oldKey);
 $reset();
 
+// A column too narrow for the sealed text (an un-upgraded VARCHAR) keeps the
+// plain value, logs once, and never raises 1406.
+$pdo->exec("ALTER TABLE hosts MODIFY hostPubKey varchar(40) NOT NULL DEFAULT ''");
+$narrow = new Host($id);
+$narrow->set('pub_key', 'narrow-key');
+$t->check('a save into a column too narrow for the sealed text succeeds', false !== $narrow->save());
+$t->check(
+    'and the value stays plain',
+    'narrow-key' === (string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$id])
+);
+$t->check(
+    'and logs it once',
+    isset(FogTestHarness::getStatic($cls, 'logged')['width-hosts-hostPubKey'])
+);
+$pdo->exec('ALTER TABLE hosts MODIFY hostPubKey longtext NOT NULL');
+$wide = new Host($id);
+$wide->set('pub_key', 'wide-key');
+$wide->save();
+$t->check(
+    'in a column wide enough, the same save seals it',
+    StoredSecret::isSealed((string)$raw('SELECT hostPubKey FROM hosts WHERE hostID = ?', [$id]))
+);
+
 // ------------------------------------------------------------------ managers
 
 (new HostManager())->update(['id' => [$id]], '', ['ADPass' => 'ad-mass', 'sec_tok' => 'tok-mass']);
@@ -189,6 +212,11 @@ $t->check(
     StoredSecret::isSealed((string)$raw("SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_PROXY_PASSWORD'"))
 );
 $t->check('getSetting() opens it', 'proxy-pw' === FOGBase::getSetting('FOG_PROXY_PASSWORD'));
+$cached = FogTestHarness::getStatic(FOGBase::class, '_settingsCache');
+$t->check(
+    'the settings cache keeps the sealed form',
+    StoredSecret::isSealed((string)($cached['FOG_PROXY_PASSWORD']['value'] ?? ''))
+);
 $both = FOGBase::getSetting(['FOG_PROXY_PASSWORD', 'FOG_NOT_SECRET']);
 $t->check('the array form opens it too', 'proxy-pw' === $both[0]);
 FOGBase::setSetting('FOG_NOT_SECRET', 'plain-value');

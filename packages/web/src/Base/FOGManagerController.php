@@ -299,7 +299,11 @@ abstract class FOGManagerController extends FOGBase
         ) {
             return $value;
         }
-        return StoredSecret::seal($value);
+        return StoredSecret::sealFor(
+            $this->databaseTable,
+            (string)($this->databaseFields[$field] ?? ''),
+            $value
+        );
     }
     /**
      * Create the data output array for the DataTables rows
@@ -2355,7 +2359,11 @@ abstract class FOGManagerController extends FOGBase
                     );
                     $val = self::_trimValue($val);
                     if (isset($sealedAt[$i]) && is_string($val) && '' !== $val) {
-                        $val = StoredSecret::seal($val);
+                        $val = StoredSecret::sealFor(
+                            $this->databaseTable,
+                            (string)$fields[$i],
+                            $val
+                        );
                     }
                     $insertVals[$key] = $val;
                     unset($val);
