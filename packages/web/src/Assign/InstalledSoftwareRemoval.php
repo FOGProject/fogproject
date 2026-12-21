@@ -23,14 +23,12 @@ use FOG\Items\Software;
 class InstalledSoftwareRemoval extends FOGBase
 {
     /**
-     * The minimum released agent with the backend and its enforced OS boundary.
+     * The minimum released Windows agent for each supported backend.
      * Chocolatey can bootstrap itself for an Absent entry, so it is excluded.
      */
     private const BACKENDS = [
-        'winget' => ['windows', '0.1.29'],
-        'flatpak' => ['linux', '0.1.22'],
-        'snap' => ['linux', '0.1.22'],
-        Software::BACKEND_SNAPIN => ['windows', '0.1.45']
+        'winget' => '0.1.29',
+        Software::BACKEND_SNAPIN => '0.1.45'
     ];
 
     /**
@@ -86,6 +84,10 @@ class InstalledSoftwareRemoval extends FOGBase
      */
     public static function refusal(Software $entry, array $observation): ?string
     {
+        $source = (string)$observation['source'];
+        if (in_array($source, ['dpkg', 'rpm'], true)) {
+            return _('No software backend removes dpkg or RPM packages yet.');
+        }
         if (!$entry->isValid() || !$entry->get('isEnabled')) {
             return _('This software package is unavailable or disabled.');
         }
@@ -93,16 +95,15 @@ class InstalledSoftwareRemoval extends FOGBase
         if (Software::DEFAULT_BACKEND === $backend) {
             return _('Chocolatey removal requires an agent that skips bootstrap for Absent packages.');
         }
-        $sourceOS = ['registry' => 'windows', 'dpkg' => 'linux', 'rpm' => 'linux'];
         $os = (string)$observation['os'];
         if ('' === trim((string)($observation['name'] ?? ''))
-            || !isset($sourceOS[$observation['source']])
-            || $sourceOS[$observation['source']] !== $os
+            || 'registry' !== $source
+            || 'windows' !== $os
         ) {
             return _('The inventory source and operating system do not identify a supported agent seat.');
         }
-        if (!isset(self::BACKENDS[$backend]) || self::BACKENDS[$backend][0] !== $os) {
-            return _('This software backend cannot remove packages on the reported operating system.');
+        if (!isset(self::BACKENDS[$backend])) {
+            return _('This software backend cannot remove packages from the reported inventory source.');
         }
         if (Software::BACKEND_SNAPIN === $backend) {
             $type = (string)$entry->get('detectType');
@@ -126,7 +127,7 @@ class InstalledSoftwareRemoval extends FOGBase
         }
         $version = ltrim((string)$observation['agentVersion'], 'v');
         if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/D', $version)
-            || version_compare($version, self::BACKENDS[$backend][1], '<')
+            || version_compare($version, self::BACKENDS[$backend], '<')
         ) {
             return _('The reporting agent seat does not have a supported release for this backend.');
         }

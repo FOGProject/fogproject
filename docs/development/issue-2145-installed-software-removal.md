@@ -22,7 +22,6 @@ the audit.
 | Software entry | Inventory OS and source | Minimum agent | Execution boundary |
 | --- | --- | --- | --- |
 | WinGet | Windows, Registry | 0.1.29 | WinGet refuses other operating systems |
-| Flatpak or Snap | Linux, dpkg or RPM | 0.1.22 | Both refuse other operating systems |
 | Snapin with an explicitly Windows-only uninstall snapin and Registry, MSI or file-version detection | Windows, Registry | 0.1.45 | The detector requires Windows and must succeed before the uninstall snapin can run |
 
 The agent release comes from the seat matching the inventory row's OS.
@@ -35,6 +34,11 @@ and Linux Snapin-based entries are excluded from this picker. Entries that
 block the snapin queue are refused because a sibling seat can report a
 backend or detection failure. A disabled option identifies its refusal in the
 picker. Backend binaries are checked by the agent at convergence.
+
+The Linux agent currently reports dpkg and RPM packages. Neither Flatpak nor
+Snap can remove packages from those inventories, so the picker omits both
+backends and refuses every removal from a dpkg or RPM row. Regular software
+assignments still support those backends.
 
 The agent's existing Chocolatey bootstrap checks for any Chocolatey entry
 and can install Chocolatey for an Absent-only policy. Also, the current
@@ -70,7 +74,7 @@ direct Absent assignment.
   deletion, idempotency, another host and direct/group/bundle precedence.
 - Cover the supported backend/OS combinations, minimum releases, invalid
   detection rules, unavailable uninstall snapins and Chocolatey exclusion.
-- With Windows and Linux test agents, confirm removal without installation or
+- With a Windows test agent, confirm removal without installation or
   upgrade, convergence of a missing package, no sibling OS removal or
   unrelated host changes, and later inventory reconciliation. Capture light
   and dark screenshots on the separate evidence branch.

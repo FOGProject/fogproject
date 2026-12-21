@@ -31,10 +31,15 @@ $checks->check('missing matching seat is refused', null !== InstalledSoftwareRem
 $ambiguous = ['os' => '', 'source' => 'registry'] + $windows;
 $checks->check('legacy observation with no OS is refused', null !== InstalledSoftwareRemoval::refusal($entry, $ambiguous));
 
-foreach (['flatpak', 'snap'] as $backend) {
+foreach (array_keys(Software::BACKENDS) as $backend) {
     $entry->set('backend', $backend);
-    $checks->check("$backend is eligible on Linux", null === InstalledSoftwareRemoval::refusal($entry, $linux));
-    $checks->check("$backend is refused on Windows", null !== InstalledSoftwareRemoval::refusal($entry, $windows));
+    foreach (['dpkg', 'rpm'] as $source) {
+        $checks->check(
+            "$backend cannot remove a $source observation",
+            'No software backend removes dpkg or RPM packages yet.'
+                === InstalledSoftwareRemoval::refusal($entry, ['source' => $source] + $linux)
+        );
+    }
 }
 $entry->set('backend', 'choco');
 $checks->check('Chocolatey is refused before an Absent entry can trigger bootstrap', null !== InstalledSoftwareRemoval::refusal($entry, $windows));

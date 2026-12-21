@@ -7021,7 +7021,6 @@ class HostManagement extends FOGPage
      */
     public function getInstalledSoftwareRemoval()
     {
-        Authorization::requirePagePermission('software', '');
         $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
         $rowID = (int)filter_input(INPUT_GET, 'row', FILTER_VALIDATE_INT);
         header('Content-Type: application/json');
@@ -7029,6 +7028,12 @@ class HostManagement extends FOGPage
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(['error' => _('You do not have permission to edit hosts.')])
+            );
+        }
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
             );
         }
         Authorization::requirePageObjectScope('host', $hostID);
@@ -7039,7 +7044,9 @@ class HostManagement extends FOGPage
             $choices = [];
             foreach (Route::getList('software') as $row) {
                 $id = (int)$row->id;
-                if (!Authorization::objectInScope('software', $id)) {
+                if (in_array($row->backend, ['flatpak', 'snap'], true)
+                    || !Authorization::objectInScope('software', $id)
+                ) {
                     continue;
                 }
                 $entry = new Software((array)$row);
@@ -7079,11 +7086,16 @@ class HostManagement extends FOGPage
      */
     public function removeInstalledSoftwarePost()
     {
-        Authorization::requirePagePermission('software', '');
         $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
         $rowID = (int)filter_input(INPUT_POST, 'row', FILTER_VALIDATE_INT);
         $softwareID = (int)filter_input(INPUT_POST, 'software', FILTER_VALIDATE_INT);
         header('Content-Type: application/json');
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
         if ($hostID < 1 || $rowID < 1 || $softwareID < 1) {
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,

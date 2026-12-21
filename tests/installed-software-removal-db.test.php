@@ -39,12 +39,13 @@ $pdo->exec("INSERT INTO hostAgents (haHostID, haOS, haVersion, haFingerprint) VA
     . "(2, 'windows', '0.1.51', 'c')");
 $pdo->exec("INSERT INTO hostSoftware (hsID, hsHostID, hsOS, hsSource, hsName, hsVersion) VALUES "
     . "(1, 1, 'windows', 'registry', 'Example App', '1'), (2, 1, 'linux', 'dpkg', 'Example App', '1'), "
-    . "(3, 2, 'windows', 'registry', 'Example App', '2')");
+    . "(3, 2, 'windows', 'registry', 'Example App', '2'), (4, 1, 'linux', 'rpm', 'Example RPM', '1')");
 $pdo->exec("INSERT INTO software (swID, swName, swBackend, swPackage, swState, swEnabled) VALUES "
     . "(1, 'Store package', 'winget', 'Example.App', 'present', 1), "
     . "(2, 'Linux package', 'flatpak', 'org.example.App', 'present', 1), "
     . "(3, 'Alternate store entry', 'winget', 'Example.App', 'present', 1), "
-    . "(4, 'Custom package', 'snapin', 'custom-app', 'present', 1)");
+    . "(4, 'Custom package', 'snapin', 'custom-app', 'present', 1), "
+    . "(5, 'Snap package', 'snap', 'example-snap', 'present', 1)");
 $pdo->exec("INSERT INTO snapins (sID, sName, sFilePath, sEnabled, sOS) VALUES (1, 'remove custom app', 'dummy.ps1', 1, 'windows')");
 $pdo->exec("UPDATE software SET swUninstallSnapinID=1, swDetectType='msi', "
     . "swDetectValue='{12345678-90AB-CDEF-1234-567890ABCDEF}' WHERE swID=4");
@@ -52,7 +53,7 @@ $pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'example group'
 $pdo->exec("INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (1, 1), (2, 1)");
 $pdo->exec("INSERT INTO groupSoftwareAssoc (gswaGroupID, gswaSoftwareID, gswaState) VALUES (1, 1, 'present')");
 $pdo->exec("INSERT INTO bundles (bID, bName) VALUES (1, 'example bundle')");
-$pdo->exec("INSERT INTO bundleItems (biBundleID, biType, biItemID, biState) VALUES (1, 'software', 2, 'present')");
+$pdo->exec("INSERT INTO bundleItems (biBundleID, biType, biItemID, biState) VALUES (1, 'software', 4, 'present')");
 $pdo->exec("INSERT INTO bundleAssoc (baHostID, baBundleID) VALUES (1, 1), (2, 1)");
 
 $request = static function (string $method, int $host, int $row, $software = null): EfdSent {
@@ -71,18 +72,29 @@ $picker = $request('getInstalledSoftwareRemoval', 1, 1);
 $choices = array_column($picker->body['choices'] ?? [], null, 'id');
 $checks->check('Windows picker includes WinGet', 200 === $picker->status && isset($choices[1]) && null === $choices[1]['reason']);
 $checks->check('Windows picker includes a Windows-only custom package', isset($choices[4]) && null === $choices[4]['reason']);
-$checks->check('Windows picker explains refusal of the Linux backend', !empty($choices[2]['reason']));
+$checks->check('Windows picker omits Flatpak and Snap', !isset($choices[2]) && !isset($choices[5]));
 $linux = $request('getInstalledSoftwareRemoval', 1, 2);
 $linuxChoices = array_column($linux->body['choices'] ?? [], null, 'id');
 $checks->check('Linux sibling cannot select WinGet or the custom Windows snapin', !empty($linuxChoices[1]['reason']) && !empty($linuxChoices[4]['reason']));
-$checks->check('Linux sibling can choose its own backend', isset($linuxChoices[2]) && null === $linuxChoices[2]['reason']);
+$checks->check('Linux sibling cannot select Flatpak or Snap', !isset($linuxChoices[2]) && !isset($linuxChoices[5]));
+$checks->check('Linux picker explains the inventory mismatch', 'No software backend removes dpkg or RPM packages yet.' === ($linuxChoices[1]['reason'] ?? null));
 $checks->check('picker refuses a row from another host', 404 === $request('getInstalledSoftwareRemoval', 2, 1)->status);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.view', 'software.view']]);
 $checks->check('a host viewer cannot load the removal picker', 403 === $request('getInstalledSoftwareRemoval', 1, 1)->status);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.edit']]);
+$checks->check('picker requires software view permission', 403 === $request('getInstalledSoftwareRemoval', 1, 1)->status);
+$checks->check('mutation requires software view permission', 403 === $request('removeInstalledSoftwarePost', 1, 1, 1)->status);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $checks->check('mutation refuses a row from another host', 404 === $request('removeInstalledSoftwarePost', 2, 1, 1)->status);
 $checks->check('mutation refuses a missing package selection', 400 === $request('removeInstalledSoftwarePost', 1, 1)->status);
 $checks->check('mutation refuses an incompatible package', 422 === $request('removeInstalledSoftwarePost', 1, 1, 2)->status);
+foreach ([2 => 'dpkg', 4 => 'rpm'] as $rowID => $source) {
+    foreach ([1 => 'WinGet', 2 => 'Flatpak', 4 => 'Snapin', 5 => 'Snap'] as $packageID => $backend) {
+        $refused = $request('removeInstalledSoftwarePost', 1, $rowID, $packageID);
+        $checks->check("$source cannot schedule $backend removal", 422 === $refused->status
+            && 'No software backend removes dpkg or RPM packages yet.' === ($refused->body['error'] ?? null));
+    }
+}
 $checks->check('refused writes leave no mappings or host overrides', 0 === (int)$pdo->query('SELECT COUNT(*) FROM softwareAssoc')->fetchColumn()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM installedSoftwareMappings')->fetchColumn());
 
@@ -91,7 +103,7 @@ for ($attempt = 0; $attempt < 2; $attempt++) {
 }
 $checks->check('one direct Absent assignment after a retry', 1 === (int)$pdo->query("SELECT COUNT(*) FROM softwareAssoc WHERE swaHostID=1 AND swaState='absent'")->fetchColumn());
 $checks->check('package global state remains Present', 'present' === $pdo->query('SELECT swState FROM software WHERE swID=1')->fetchColumn());
-$checks->check('inventory stays open until a new report', 3 === (int)$pdo->query('SELECT COUNT(*) FROM hostSoftware WHERE hsRemovedAt IS NULL')->fetchColumn());
+$checks->check('inventory stays open until a new report', 4 === (int)$pdo->query('SELECT COUNT(*) FROM hostSoftware WHERE hsRemovedAt IS NULL')->fetchColumn());
 $resolved = Resolver::resolveSoftwareDetail([1, 2]);
 $checks->check('direct Absent beats group Present for the selected host only', 'absent' === $resolved[1][0]['effective'] && 'present' === $resolved[2][0]['effective']);
 $checks->check('native desired state carries Absent', 'absent' === SoftwareSet::desired(new Host(1), true)['entries'][0]['state']);
@@ -101,10 +113,6 @@ $otherChoices = array_column($other->body['choices'] ?? [], null, 'id');
 $checks->check('a second host with another observed version gets the suggestion only', !empty($otherChoices[1]['suggested'])
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM softwareAssoc WHERE swaHostID=2')->fetchColumn());
 $checks->check('the same name under another source has no mapping', 0 === InstalledSoftwareRemoval::suggestion(InstalledSoftwareRemoval::observation(1, 2)));
-$checks->check('Linux removal can override a bundle policy', 200 === $request('removeInstalledSoftwarePost', 1, 2, 2)->status);
-$firstStates = array_column(Resolver::resolveSoftwareDetail([1])[1], 'effective', 'id');
-$secondStates = array_column(Resolver::resolveSoftwareDetail([2])[2], 'effective', 'id');
-$checks->check('the bundle still applies to the second host', 'absent' === $firstStates[2] && 'present' === $secondStates[2]);
 
 $pdo->exec('UPDATE snapins SET sEnabled=0 WHERE sID=1');
 $checks->check('disabled uninstall snapin is refused on confirmation', 422 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
@@ -117,6 +125,9 @@ $pdo->exec("UPDATE snapins SET sOS='linux' WHERE sID=1");
 $checks->check('an uninstall snapin limited to a different OS is refused', 422 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
 $pdo->exec("UPDATE snapins SET sOS='windows' WHERE sID=1");
 $checks->check('an eligible custom Snapin package can be set Absent', 200 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
+$firstStates = array_column(Resolver::resolveSoftwareDetail([1])[1], 'effective', 'id');
+$secondStates = array_column(Resolver::resolveSoftwareDetail([2])[2], 'effective', 'id');
+$checks->check('Windows removal overrides a bundle for only the selected host', 'absent' === $firstStates[4] && 'present' === $secondStates[4]);
 $entries = array_column(SoftwareSet::desired(new Host(1), true)['entries'], null, 'id');
 $checks->check('native desired state carries the uninstall snapin', 'absent' === $entries[4]['state']
     && 1 === $entries[4]['snapin']['uninstall']['id']);
