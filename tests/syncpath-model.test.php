@@ -398,6 +398,17 @@ $db->responder = function ($sql, $params) use ($syncRows, $inserts, $nodeRow) {
         }
         return $out;
     }
+    // The Recently Deleted arm locks the whole rows it will copy (#3158,
+    // unit 2): SELECT * ... FOR UPDATE, by the ids the delete names.
+    if (preg_match('/^\s*SELECT \* FROM `syncPaths`.*FOR UPDATE/s', $sql)) {
+        $out = [];
+        foreach ($params as $value) {
+            if (isset($syncRows[(int)$value])) {
+                $out[] = $syncRows[(int)$value];
+            }
+        }
+        return $out;
+    }
     if (preg_match('/FROM `syncPaths`\s+WHERE `spID`/', $sql)) {
         $id = (int)($params[':id'] ?? 0);
         return $syncRows[$id] ?? [];

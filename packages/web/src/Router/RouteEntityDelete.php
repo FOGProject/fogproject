@@ -1234,17 +1234,25 @@ final class RouteEntityDelete extends FOGBase
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.
                         $preRead = Route::_eventPreReadIds($table, $ids);
+                        // The copy's locking reads follow the guards' plain
+                        // reads. On MariaDB 11.6+ a row changed in between
+                        // raises error 1020, which refuses the whole delete:
+                        // it fails closed, and nothing is deleted.
                         foreach ($rows as $row) {
                             RecycleBin::capture($classname, $row);
                         }
                         if ($ids && !$archivePrinters) {
                             self::_fireDestroyEvents($classname, $ids);
                             self::_preDeleteEffectsFor($classname, $ids);
-                            self::_runDeleteCascade(
+                            $removeItems = self::_fireDeleteMassHook(
                                 $classname,
                                 $ids,
                                 self::_withSiteCleanup(self::_cascadeMapFor($classname, $ids), $classname, $ids)
                             );
+                            // #3158: the copy keeps the rows of the map a
+                            // listener left, before they go.
+                            RecycleBin::captureDependents($classname, $ids, $removeItems);
+                            self::_removeDependents($removeItems);
                         } elseif ($ids) {
                             self::_preDeleteEffectsFor($classname, $ids);
                             $same = array_map('intval', (array)$firedIDs);

@@ -3136,17 +3136,23 @@ class Authorization extends FOGBase
         return (bool)$allowed;
     }
     /**
-     * Applies the host's archived site membership before it has a live row.
+     * Applies an archived object's saved site membership before it has a
+     * live row (#3158).
      *
-     * A plugin WHERE predicate needs a live object. An unrelated live row
-     * reusing an archived ID cannot stand in for the archived host.
+     * The snapshot is the only evidence: a live row that reuses the archived
+     * ID is an unrelated object and cannot stand in for it. A node with a
+     * site membership table is judged by the sites saved with the object.
+     * A plugin WHERE predicate or id list needs a live object, so any plugin
+     * boundary on the node refuses. A node with no membership table passes
+     * the site rule, as objectInScope() passes it.
      *
-     * @param int   $id    the archived host ID
-     * @param array $sites site IDs saved with the host
+     * @param string $node  the permission node of the archived object
+     * @param int    $id    the archived object ID
+     * @param array  $sites site IDs saved with the object
      *
      * @return bool
      */
-    public static function archivedHostInScope($id, array $sites)
+    public static function archivedObjectInScope($node, $id, array $sites)
     {
         if (self::_isUnrestricted()) {
             return true;
@@ -3154,15 +3160,20 @@ class Authorization extends FOGBase
         if (self::_hasNoPrincipal()) {
             return false;
         }
+        $node = strtolower(trim((string)$node));
         $userID = (int)self::$FOGUser->get('id');
-        if (($sites || SiteScope::sitesInUse()) && !SiteScope::isUnscoped($userID)
+        $sites = array_map('intval', $sites);
+        if (null !== SiteScope::membership($node)
+            && ($sites || SiteScope::sitesInUse()) && !SiteScope::isUnscoped($userID)
             && !array_intersect($sites, SiteScope::userSiteIDs($userID))
         ) {
             return false;
         }
-        return self::_scopeHookAllows('host', $id, $userID)
-            && null === self::_pluginScopeWhere('host', '`hosts`.`hostID`', $userID)
-            && null === self::_pluginScopeIDs('host', $userID);
+        $vars = self::_scopeClassVars($node);
+        $idExpr = null === $vars ? '0' : sprintf('`%s`.`%s`', $vars[0], $vars[1]);
+        return self::_scopeHookAllows($node, (int)$id, $userID)
+            && null === self::_pluginScopeWhere($node, $idExpr, $userID)
+            && null === self::_pluginScopeIDs($node, $userID);
     }
 
     /** Asks the object scope hook for a decision. */

@@ -508,6 +508,20 @@ class SiteScope extends FOGBase
         );
     }
     /**
+     * The membership table of a site-scoped node, for a reader that has the
+     * rows in hand rather than in the database: Recently Deleted keeps them
+     * in a snapshot (#3158).
+     *
+     * @param string $node the node
+     *
+     * @return array|null [table, site column, object column], or null when
+     *                    the node has no membership table
+     */
+    public static function membership($node)
+    {
+        return self::$_nodes[strtolower(trim((string)$node))] ?? null;
+    }
+    /**
      * Is this node subject to a site boundary at all?
      *
      * Public so the single-object and list paths can agree on the answer

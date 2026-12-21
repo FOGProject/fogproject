@@ -666,10 +666,19 @@ class OpenAPI extends FOGBase
             'snapin' => _('The id of the snapin and the changed property '
                 . 'names. Nothing else is sent.')
         ];
-        $entity = static function ($class, $withFields) use (
+        $createdText = [
+            'host' => _('The id of the host, and `restored` when the host came '
+                . 'back from Recently Deleted. Nothing else is sent.'),
+            'image' => _('The id of the image, and `restored` when the image '
+                . 'came back from Recently Deleted. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin, and `restored` when the snapin '
+                . 'came back from Recently Deleted. Nothing else is sent.')
+        ];
+        $entity = static function ($class, $withFields, $created = false) use (
             $idText,
             $plainText,
-            $fieldsText
+            $fieldsText,
+            $createdText
         ) {
             $properties = [
                 $class . 'ID' => [
@@ -677,6 +686,25 @@ class OpenAPI extends FOGBase
                     'description' => $idText[$class]
                 ]
             ];
+            if ($created) {
+                // #3158, D11: a restore sends `<class>.created` again. The
+                // key is absent for an object that is new.
+                $data = [
+                    'type' => 'object',
+                    'description' => $createdText[$class],
+                    'required' => [$class . 'ID'],
+                    'properties' => $properties + [
+                        'restored' => [
+                            'type' => 'boolean',
+                            'description' => _('True when the object was '
+                                . 'restored from Recently Deleted with its '
+                                . 'original id. Absent for a new object.')
+                        ]
+                    ],
+                    'unevaluatedProperties' => false
+                ];
+                return $data;
+            }
             if ($withFields) {
                 $properties['fields'] = [
                     'type' => 'array',
@@ -707,7 +735,7 @@ class OpenAPI extends FOGBase
                 'host' => [
                     'Host',
                     _('A host was created'),
-                    _('A host was created.'),
+                    _('A host was created, or restored from Recently Deleted.'),
                     _('A host was updated'),
                     _('A host was changed. `data.fields` names what changed.'),
                     _('A host was deleted'),
@@ -718,7 +746,7 @@ class OpenAPI extends FOGBase
                 'image' => [
                     'Image',
                     _('An image was created'),
-                    _('An image was created.'),
+                    _('An image was created, or restored from Recently Deleted.'),
                     _('An image was updated'),
                     _('An image was changed. `data.fields` names what changed.'),
                     _('An image was deleted'),
@@ -729,7 +757,7 @@ class OpenAPI extends FOGBase
                 'snapin' => [
                     'Snapin',
                     _('A snapin was created'),
-                    _('A snapin was created.'),
+                    _('A snapin was created, or restored from Recently Deleted.'),
                     _('A snapin was updated'),
                     _('A snapin was changed. `data.fields` names what changed.'),
                     _('A snapin was deleted'),
@@ -744,7 +772,7 @@ class OpenAPI extends FOGBase
                 $name . 'Created',
                 $cSum,
                 $cDesc,
-                $entity($class, false)
+                $entity($class, false, true)
             ];
             $events[$class . '.updated'] = [
                 $name . 'Updated',

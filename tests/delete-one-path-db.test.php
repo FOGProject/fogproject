@@ -66,6 +66,7 @@ eval(
     . ' public static function capture($type, array $row) {'
     . '  $GLOBALS["deleteOnePathBin"]["captured"][] = $type;'
     . ' }'
+    . ' public static function captureDependents($type, array $ids, array $map) {}'
     . ' public static function recordCapturedDelete($type, $id, $name) {}'
     . ' public static function logPrinterDeleteFailed($ids, $message) {}'
     . ' public static function assertPrintersDeletable(array $ids) {}'

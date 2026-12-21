@@ -116,6 +116,11 @@ function worldWith(array $over = [])
             'snapins' => [
                 ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
             ],
+            // Software 5: its delete goes to Recently Deleted, which locks
+            // and copies the row first (#3158, unit 2).
+            'software' => [
+                ['swID' => 5, 'swName' => 'five', 'swPackage' => 'five']
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],
@@ -1456,7 +1461,7 @@ list($msg) = modelCall(
     'bundleItems'
 );
 $t->check(
-    'Software::destroy of an item in a shared bundle deletes fully',
+    'Software::destroy of an item in a shared bundle deletes fully (' . $msg . ')',
     '' === $msg
     && 1 <= statementCount($mark, 'DELETE FROM `softwareAssoc`')
     && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')

@@ -250,6 +250,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Items\\PrinterSnapshot' => __DIR__ . '/../..' . '/src/Items/PrinterSnapshot.php',
         'FOG\\Items\\PxeMenuPassword' => __DIR__ . '/../..' . '/src/Items/PxeMenuPassword.php',
         'FOG\\Items\\RecycleBin' => __DIR__ . '/../..' . '/src/Items/RecycleBin.php',
+        'FOG\\Items\\RecyclePolicy' => __DIR__ . '/../..' . '/src/Items/RecyclePolicy.php',
         'FOG\\Items\\RegProfile' => __DIR__ . '/../..' . '/src/Items/RegProfile.php',
         'FOG\\Items\\RegProfileGroup' => __DIR__ . '/../..' . '/src/Items/RegProfileGroup.php',
         'FOG\\Items\\RemoteImage' => __DIR__ . '/../..' . '/src/Items/RemoteImage.php',

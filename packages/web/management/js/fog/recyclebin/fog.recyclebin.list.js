@@ -10,22 +10,15 @@
     purge.prop('disabled', !row || !row.purge);
   }
 
-  // Each row's node picks its endpoint. A node missing here has no endpoint,
-  // so a new type is never routed to the printer handler by default.
-  var endpoints = {
-    ipxe: function(action) {
-      return page + 'ipxe&sub=recentlydeleted' + action;
-    },
-    host: sharedEndpoint,
-    printer: sharedEndpoint
-  };
-
-  function sharedEndpoint(action) {
-    return page + 'recyclebin&sub=recyclebin' + action;
-  }
-
+  // The row's type picks its endpoint, not its node: a key sequence shares
+  // the ipxe node with the menu items. The menu keeps its own endpoint. The
+  // shared one reads the type from the saved entry (#3158), so every other
+  // type goes there.
   function endpoint(row, action) {
-    return endpoints[row.node] ? endpoints[row.node](action) : null;
+    if (row.objectType === 'pxemenuoptions') {
+      return page + 'ipxe&sub=recentlydeleted' + action;
+    }
+    return page + 'recyclebin&sub=recyclebin' + action;
   }
 
   // What a restore left out, so nothing disappears without a word. The

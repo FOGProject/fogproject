@@ -691,6 +691,35 @@ class PDODB extends DatabaseManager
     private static $_txPriorThrow = false;
 
     /**
+     * Work to run once the open transaction() rolls back: the refusal rows
+     * a guard wrote inside it, which the ROLLBACK would otherwise remove.
+     *
+     * @var callable[]
+     */
+    private static $_afterRollback = [];
+
+    /**
+     * Runs $work again if the open transaction() rolls back.
+     *
+     * A guard inside a transaction writes its DENIED audit row and throws.
+     * The throw rolls the transaction back, and the row with it, so the
+     * refusal would leave no record. transaction() runs $work after its
+     * ROLLBACK, outside any transaction. A COMMIT drops it: the row stayed.
+     *
+     * @param callable $work writes the row again
+     *
+     * @return bool false when no transaction is open, so nothing is held
+     */
+    public static function afterRollback(callable $work): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterRollback[] = $work;
+        return true;
+    }
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
@@ -728,6 +757,7 @@ class PDODB extends DatabaseManager
             try {
                 $result = $work();
                 $this->query('COMMIT');
+                self::$_afterRollback = [];
                 return $result;
             } catch (\Throwable $e) {
                 try {
@@ -737,6 +767,19 @@ class PDODB extends DatabaseManager
                     // The server rolls back an uncommitted transaction when
                     // the connection closes, and $e is the error worth keeping.
                 }
+                $replay = self::$_afterRollback;
+                self::$_afterRollback = [];
+                self::$_txDepth--;
+                self::$throwOnQueryError = $throwing;
+                foreach ($replay as $again) {
+                    try {
+                        $again();
+                    } catch (\Throwable $ignored) {
+                        // A refusal row that cannot be written again must
+                        // not replace the refusal itself.
+                    }
+                }
+                self::$_txDepth++;
                 throw $e;
             } finally {
                 self::$_txDepth--;
@@ -769,6 +812,8 @@ class PDODB extends DatabaseManager
         }
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
+        // The caller writes its own refusal row next.
+        self::$_afterRollback = [];
         return true;
     }
 
