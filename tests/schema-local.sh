@@ -4,9 +4,11 @@
 # Usage: sh tests/schema-local.sh [image ...]
 # Default images: mariadb:10.5.29 mariadb:11.8 mysql:8.0.13
 #
-# WHY. A pull request gates only on `schema on mariadb:10.5`. The other
-# database legs run nightly, so they fail after the merge. Run this before you
-# open a pull request that touches the schema or a database test.
+# WHY. An optional local debug tool. It is not a step before a pull request:
+# since 2026-12-21 a pull request that changes the schema runs the
+# mariadb:11.8 and mysql:8.0.13 legs in CI (the required context
+# `fogproject / schema legs (mariadb:11.8, mysql:8.0.13)`). Use this to
+# reproduce a red leg, or to try another image, without a push.
 #
 # It mirrors the `schema` job of fog-workflows
 # .github/workflows/fogproject-tests.yml: a throwaway server with the datadir
@@ -17,11 +19,6 @@
 # It is not named *.test.sh, so tests/run-all.sh never runs it.
 # It touches no standing database container and no fixed port: each server
 # publishes a random port on 127.0.0.1.
-#
-# STAMP. When every image passes, the tree was clean (tracked and untracked)
-# at the start and at the end, and HEAD did not move, it writes
-# `<tree hash> <images>` to `<git dir>/schema-local.pass`. A dirty tree runs
-# the tests but writes no stamp. A failed run removes any old stamp.
 #
 # Exit: 0 all legs passed, 1 a leg failed, 2 podman is missing.
 
@@ -42,20 +39,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# Record the tree under test before the first leg. The stamp names this tree.
-start_tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null)
-if [ -n "$start_tree" ] && [ -z "$(git status --porcelain --untracked-files=normal)" ]; then
-    start_clean=1
-else
-    start_clean=
-fi
-
 # The DB-backed contract tests need opis/json-schema from require-dev.
 if [ ! -f vendor/autoload.php ] && grep -q '"require-dev"' composer.json 2>/dev/null; then
     if command -v composer >/dev/null 2>&1; then
         composer install --no-interaction --no-progress --prefer-dist >&2 || exit 1
-        # vendor/ is untracked and ignored when it is clean, so the start
-        # state above stays valid.
     fi
 fi
 
@@ -132,23 +119,4 @@ for image in "$@"; do
     cname=
     echo "$result $image ($(($(date +%s) - start))s)"
 done
-
-# The stamp. Tests ran against the working tree, so it counts only when the
-# tree was clean at the start, is still clean, and HEAD did not move.
-gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null)
-if [ -n "$gitdir" ]; then
-    stamp="$gitdir/schema-local.pass"
-    if [ "$status" -ne 0 ]; then
-        rm -f "$stamp"
-    elif [ -z "$start_clean" ]; then
-        echo "not stamped: uncommitted or untracked changes at the start"
-    elif [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
-        echo "not stamped: the tree changed during the run"
-    elif [ "$(git rev-parse 'HEAD^{tree}')" != "$start_tree" ]; then
-        echo "not stamped: HEAD moved during the run"
-    else
-        echo "$start_tree $*" >"$stamp"
-        echo "stamped $stamp"
-    fi
-fi
 exit $status

@@ -62,21 +62,7 @@ for t in $tests; do
     fi
 done
 rm -rf "$out"
-# A schema change must pass tests/schema-local.sh on this exact tree before
-# the push: a PR gates only on mariadb:10.5, so the other database legs would
-# otherwise fail first at night, after merge. The script writes
-# `<tree> <images>` to <git dir>/schema-local.pass for a clean all-pass run.
-# Only a change to the schema itself triggers it.
-schema_paths=$(git diff --name-only "$base"...HEAD -- 'packages/web/commons/schema*.php')
-if [ -n "$schema_paths" ] && [ -f tests/schema-local.sh ]; then
-    tree=$(git rev-parse 'HEAD^{tree}')
-    stamp="$(git rev-parse --absolute-git-dir)/schema-local.pass"
-    if [ ! -f "$stamp" ] || [ "$(cut -d' ' -f1 "$stamp")" != "$tree" ]; then
-        echo "FAIL schema-local: this branch changes the schema:"
-        printf '  %s\n' $schema_paths | sort -u
-        echo "  Run: sh tests/schema-local.sh  (on the committed tree, then push)"
-        fail=1
-    fi
-fi
+# No schema-local.sh gate: a pull request that changes the schema runs the
+# mariadb:11.8 and mysql:8.0.13 legs in CI (2026-12-21).
 [ "$fail" = 0 ] && echo "prepush: all source-lint tests pass (base $base)"
 exit "$fail"
