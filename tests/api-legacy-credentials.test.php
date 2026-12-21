@@ -24,6 +24,7 @@
  */
 
 require_once __DIR__ . '/lib/route-request-child.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if (routeChildIsChild()) {
     routeRunChild('api-legacy-credentials');
@@ -118,7 +119,7 @@ list($code, , $body, $headers) = $run($on, $tls + $basic, '/fog/api/v1/system/st
 $t->check("on, Basic on a public route: not refused (got $code)", false === strpos($body, $refused));
 
 // The second legacy caller, export(), goes through _testToken() too.
-$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$src = fogRouteSource();
 $t->check(
     '_testToken() runs the gate before it reads a header',
     1 === preg_match('/function _testToken\(\)\s*\{[^}]*?self::_legacyCredentialGate\(\);\s*\$passtoken/s', $src)

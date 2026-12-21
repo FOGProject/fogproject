@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('recycle-bin');
 $db = FogTestHarness::fakeDb();
@@ -691,7 +692,7 @@ $t->check('discard: removes the copy with no audit row', [] === binGet('bin') &&
 
 // ---- E: the delete paths --------------------------------------------------
 $web = $root . '/packages/web';
-$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
 $blockAfter = function ($src, $needle) {
     $at = strpos($src, $needle);
@@ -771,9 +772,9 @@ $t->check(
     ['ipxemenu.deleted', 'ipxemenu.deleted'] === binAuditTypes()
 );
 
-$massMethod = new \ReflectionMethod(Route::class, 'deletemass');
+$massMethod = new \ReflectionMethod(\FOG\Router\RouteEntityDelete::class, 'deletemass');
 $massBody = implode('', array_slice(
-    explode("\n", $routeSrc),
+    explode("\n", (string)file_get_contents($massMethod->getFileName())),
     $massMethod->getStartLine() - 1,
     $massMethod->getEndLine() - $massMethod->getStartLine() + 1
 ));
@@ -791,7 +792,7 @@ $t->check(
 // deletemass() call, as the regprofile cascade does.
 binReset();
 binSet('matched', [11]);
-$depth = new \ReflectionProperty(Route::class, '_deleteDepth');
+$depth = new \ReflectionProperty('FOG\Router\RouteEntityDelete', '_deleteDepth');
 $depth->setAccessible(true);
 $depth->setValue(null, 1);
 $db->responder = function ($sql, $p) use ($inner) {

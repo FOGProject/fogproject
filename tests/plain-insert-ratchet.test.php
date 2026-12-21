@@ -27,6 +27,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 $src = dirname(__DIR__) . '/packages/web/src';
@@ -61,7 +62,12 @@ $routeExempt = [
     'pluginInstall' => 'saves the plugin row it loaded, to set state and installed',
     '_joiningUpdate' => 'adds hosts to groups it loaded: an UPDATE',
 ];
-$route = ratchetFunctions($src . '/Router/Route.php');
+// Every router file (ADR 0066). Api classes come first, so the real body
+// wins over the Route forwarder of the same name.
+$route = [];
+foreach (fogRouteFiles() as $routerFile) {
+    $route += ratchetFunctions($routerFile);
+}
 $saving = [];
 foreach ($route as $name => $body) {
     if (false !== strpos($body, '->save()')) {

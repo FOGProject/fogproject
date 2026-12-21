@@ -36,6 +36,7 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
 
 /**
@@ -3278,7 +3279,7 @@ abstract class FOGPage extends FOGBase
             // Before the files are queued: deletemass() refuses a protected
             // image or snapin, and a queued file goes whether or not the row
             // does (#3158).
-            Route::assertNoneProtected($this->childClass, (array)$remitems);
+            RouteEntityDelete::assertNoneProtected($this->childClass, (array)$remitems);
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
                 switch ($this->childClass) {
                     case 'Snapin':

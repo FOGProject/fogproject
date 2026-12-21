@@ -25,6 +25,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web  = $root . '/packages/web';
 $fails = [];
@@ -274,33 +276,36 @@ if ($unresolved) {
  * reaching the parameter list means a bare string that bypassed the helper.
  * ------------------------------------------------------------------
  */
-$routeFile = $web . '/src/Router/Route.php';
-$routeLines = explode("\n", file_get_contents($routeFile));
-foreach ($routeLines as $i => $line) {
-    if (!preg_match('/=\s*new\s+\$(\w+)\s*[;(]/', $line, $m)) {
-        continue;
-    }
-    $var = $m[1];
-    // Walk back to the enclosing function, noting the last assignment.
-    $origin = 'parameter';
-    for ($j = $i - 1; $j >= 0; $j--) {
-        if (preg_match('/^\s*(?:public|protected|private)\s.*function\s/', $routeLines[$j])) {
-            break;
+foreach (fogRouteFiles() as $routeFile) {
+    $routeRel = substr($routeFile, strlen($web) + 1);
+    $routeLines = explode("\n", file_get_contents($routeFile));
+    foreach ($routeLines as $i => $line) {
+        if (!preg_match('/=\s*new\s+\$(\w+)\s*[;(]/', $line, $m)) {
+            continue;
         }
-        if (preg_match('/\$' . $var . '\s*=\s*(new\s|self::_newEntity\()/', $routeLines[$j])) {
-            $origin = 'object';
-            break;
+        $var = $m[1];
+        // Walk back to the enclosing function, noting the last assignment.
+        $origin = 'parameter';
+        for ($j = $i - 1; $j >= 0; $j--) {
+            if (preg_match('/^\s*(?:public|protected|private)\s.*function\s/', $routeLines[$j])) {
+                break;
+            }
+            if (preg_match('/\$' . $var . '\s*=\s*(new\s|(?:self|Route)::_newEntity\()/', $routeLines[$j])) {
+                $origin = 'object';
+                break;
+            }
         }
-    }
-    if ('object' !== $origin) {
-        $fails[] = sprintf(
-            'src/Router/Route.php:%d instantiates $%s directly from the bare '
-            . 'route name. Bare names resolve only through the compatibility '
-            . 'alias -- use self::_newEntity($%s[, $id])',
-            $i + 1,
-            $var,
-            $var
-        );
+        if ('object' !== $origin) {
+            $fails[] = sprintf(
+                '%s:%d instantiates $%s directly from the bare '
+                . 'route name. Bare names resolve only through the compatibility '
+                . 'alias -- use self::_newEntity($%s[, $id])',
+                $routeRel,
+                $i + 1,
+                $var,
+                $var
+            );
+        }
     }
 }
 

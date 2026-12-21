@@ -453,13 +453,13 @@ $t->check('gate: the 409 leaves the flags alone [' . json_encode(eftFlags($pdo))
 $t->check('gate: the 409 writes no site.catchall row', [] === eftHeaders($pdo) && [] === eftChanges($pdo));
 
 // REST. Route::edit() and Route::create() copy a body into a model through
-// the databaseFields loops (Route::_applyEditFields / _applyCreateFields).
+// the databaseFields loops (RouteEntityWrite::_applyEditFields / _applyCreateFields).
 // `catchall` is an additionalFields entry and `siteCatchAll` is a column no
 // friendly key names, so neither loop reaches them. Driven here through those
 // real appliers and the real Site::save(), as an unrestricted and a
 // restricted caller: the column must not change either way.
-$applyEdit = new \ReflectionMethod(\FOG\Router\Route::class, '_applyEditFields');
-$applyCreate = new \ReflectionMethod(\FOG\Router\Route::class, '_applyCreateFields');
+$applyEdit = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyEditFields');
+$applyCreate = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyCreateFields');
 if (PHP_VERSION_ID < 80100) {
     $applyEdit->setAccessible(true);
     $applyCreate->setAccessible(true);

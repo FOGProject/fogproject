@@ -34,6 +34,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $webroot = dirname(__DIR__) . '/packages/web';
 $routeFile = $webroot . '/src/Router/Route.php';
 
@@ -41,7 +43,7 @@ if (!is_readable($routeFile)) {
     fwrite(STDERR, "FAIL: cannot read $routeFile\n");
     exit(1);
 }
-$route = file_get_contents($routeFile);
+$route = fogRouteSource();
 
 $failures = [];
 $checks = 0;

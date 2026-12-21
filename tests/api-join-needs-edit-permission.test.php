@@ -81,7 +81,7 @@ function joinExisting(array $perms, $existing, $name = 'lab')
         Route::asValue(
             function () use ($existing, $name) {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteJoining',
                     '_joiningCreate',
                     ['group', $existing, (object)['names' => [$name], 'hosts' => []]]
                 );
@@ -135,7 +135,7 @@ try {
     Route::asValue(
         function () use ($none) {
             FogTestHarness::callStatic(
-                'Route',
+                'RouteJoining',
                 '_joiningCreate',
                 ['group', $none, (object)['names' => ['newlab', ['x']], 'hosts' => []]]
             );

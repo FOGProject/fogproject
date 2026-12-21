@@ -287,7 +287,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which Route::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteResponse::_sendCaught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused
@@ -311,7 +311,7 @@ class Group extends FOGController
      * The one message for a printer, snapin, software, module or bundle
      * grant, so
      * the REST arms that act on the group before the grant call (see
-     * Route::_assertGroupGrantInScope()) say the same thing.
+     * RouteEntityWrite::_assertGroupGrantInScope()) say the same thing.
      *
      * @throws \Exception code 403 when hasMembersOutsideScope()
      *

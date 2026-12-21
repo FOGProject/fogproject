@@ -3,7 +3,7 @@
  * Schema step 538 against a real database: the Network Discovery rows of a
  * deleted host are removed, and the rows of a live host are kept (#2546).
  *
- * Route::_cascadeMapFor() clears these rows on a host delete from now on;
+ * RouteEntityDelete::_cascadeMapFor() clears these rows on a host delete from now on;
  * the step removes the orphans that earlier deletes left. The cascade map
  * itself is pinned by tests/route-cascade-contract.test.php.
  * With no FOG_TEST_DSN it prints SKIP and exits 0, which run-all.sh counts
