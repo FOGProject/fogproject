@@ -5530,13 +5530,13 @@ function fogFetchIfShort(dt, waited) {
  * keeps a body shorter than its 43 px button rows, and the last row is cut off
  * (#3210: 99 px of body for 129 px of rows).
  *
- * So the answer is true only when the table has rows and its body height does
- * not match the row height. A matching height needs no draw, which keeps the
+ * So the answer is true only when the table has rows and its body was sized
+ * with a different row height. A match needs no draw, which keeps the
  * measure(false) calls in fogSizeScroller() free of the redraws #1486 removed.
  *
  * A server-side table never gets that draw: on a server-side table a draw is
- * a full request. The body height is written here instead, with the same
- * formula, and the rows already on the page stay as they are.
+ * a full request. Scroller's own _scrollForce() rewrites the body height
+ * here instead, and the rows already on the page stay as they are.
  *
  * @param {object} dt  the DataTables API for the table
  *
@@ -5546,28 +5546,36 @@ function fogMeasureScroller(dt) {
   var settings = dt.settings()[0],
     scroller = settings ? settings.oScroller : null,
     heights,
-    want;
+    virtual;
   dt.scroller.measure(false);
   if (!scroller || !scroller.dom || !scroller.dom.force ||
     !dt.rows().count()
   ) {
     return false;
   }
-  // Compare the body height Scroller wrote with the one the current row
-  // height asks for, not the row height before and after this call. Scroller
-  // runs its own measure(false) on init, after the first rows are drawn, so by
-  // the time this runs the row height has often changed already while the
-  // body still has the old height. The formula is Scroller's _scrollForce().
+  // Compare the row height Scroller last sized the body with to the one it
+  // has now, not the row height before and after this call. Scroller runs its
+  // own measure(false) on init, after the first rows are drawn, so by the time
+  // this runs the row height has often changed already while the body still
+  // has the old height. heights.virtual is row height * records as of the last
+  // _scrollForce(), and it is not capped, so the compare still works past the
+  // 1,000,000 px cap on the body height.
   heights = scroller.s.heights;
-  want = Math.min(heights.row * dt.page.info().recordsDisplay, 1e6);
-  if (want <= heights.row) {
-    want = heights.row;
-  }
-  if (Math.abs(parseFloat(scroller.dom.force.style.height) - want) <= 0.5) {
+  virtual = heights.row * dt.page.info().recordsDisplay;
+  if (Math.abs((heights.virtual || 0) - virtual) <= 0.5) {
     return false;
   }
   if (settings.oFeatures.bServerSide) {
-    scroller.dom.force.style.height = want + 'px';
+    // Scroller's own writer, so heights.virtual and heights.scroll (which the
+    // scroll position math reads) move with the body height.
+    if (typeof scroller._scrollForce === 'function') {
+      scroller._scrollForce();
+    } else {
+      heights.virtual = virtual;
+      heights.scroll = Math.min(virtual, 1e6);
+      scroller.dom.force.style.height =
+        Math.max(heights.scroll, heights.row) + 'px';
+    }
     return false;
   }
   return true;
