@@ -166,6 +166,7 @@ class Page extends FOGBase
      */
     protected static $onceJavascripts = [
         'js/swagger-ui-bundle.js',
+        'js/swagger-ui-standalone-preset.js',
         // Defines the CodeMirror global and touches nothing until an editor
         // is made from it (#2260).
         'js/codemirror.min.js',
@@ -389,6 +390,7 @@ class Page extends FOGBase
             // UI's built-in curl tabs if it is missing rather than failing.
             if ('apidocs' === $node) {
                 $files[] = 'js/swagger-ui-bundle.js';
+                $files[] = 'js/swagger-ui-standalone-preset.js';
                 $files[] = 'js/fog/apidocs/fog.apidocs.snippets.js';
             }
             // Reports draw charts (ADR 0030), so Chart.js and the panel
