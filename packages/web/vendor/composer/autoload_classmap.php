@@ -585,6 +585,7 @@ return array(
     'FOG\\Util\\SharedHostValues' => $baseDir . '/src/Util/SharedHostValues.php',
     'FOG\\Util\\ShellScriptCheck' => $baseDir . '/src/Util/ShellScriptCheck.php',
     'FOG\\Util\\StorageScripts' => $baseDir . '/src/Util/StorageScripts.php',
+    'FOG\\Util\\StoredSecret' => $baseDir . '/src/Util/StoredSecret.php',
     'FOG\\Util\\SyncPathRules' => $baseDir . '/src/Util/SyncPathRules.php',
     'FOG\\Util\\Timer' => $baseDir . '/src/Util/Timer.php',
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',

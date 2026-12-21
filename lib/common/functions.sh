@@ -14077,6 +14077,38 @@ _ensureWebhookKey() {
 _ensureRemoteKey() {
     _ensureSecretKey remote.key "remote server token"
 }
+# The key that seals every reversible credential FOG stores in its database:
+# the AD, LDAP, storage node and plugin passwords (#3156). PHP reads it in
+# FOG\Util\StoredSecret. The web tier, the daemons and bin/fog-node-key.php
+# all run as ${apacheuser} or root.
+#
+# A database restored onto a rebuilt server needs the OLD key, and this helper
+# makes a new one when the file is absent. So before it creates one, it looks
+# for sealed values (the canary setting, or a "fogsec1:" password) and says
+# loudly that the old key must be restored. The check is a database read: on
+# a first install, or when the read fails, nothing is found and nothing is
+# printed. The key is still created, so the installer never stops here.
+_ensureStoredSecretKey() {
+    local key="$(_pkiRootDir)/secrets/stored.key" sealedCount=""
+    if [[ ! -e $key && -n ${sqlclient:-} && -n ${DB_name:-} ]]; then
+        sealedCount=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT (SELECT COUNT(*) FROM globalSettings WHERE settingKey='FOG_STORED_SECRET_CHECK') + (SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmPass LIKE 'fogsec1:%') + (SELECT COUNT(*) FROM hosts WHERE hostADPass LIKE 'fogsec1:%')" \
+            ${DB_name} 2>>$error_log | tail -n 1)
+        if [[ $sealedCount =~ ^[0-9]+$ && $sealedCount -gt 0 ]]; then
+            echo
+            echo "   * WARNING: this database holds stored passwords that were sealed with"
+            echo "     a key, and ${key} does not exist."
+            echo "     The installer is about to make a NEW key. A new key cannot open them:"
+            echo "     AD joins, LDAP binds and storage node logins fail until each password"
+            echo "     is typed again. If you restored a backup, stop now, put the old"
+            echo "     stored.key back in $(dirname "$key"), and run the installer again."
+            echo "     If you already ran it, replace the new stored.key with the old one."
+            echo
+            echo "WARNING: sealed stored secrets found and ${key} is absent; a new key is made" >>$error_log
+        fi
+    fi
+    _ensureSecretKey stored.key "stored secret"
+}
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
 #
@@ -17427,6 +17459,9 @@ createSSLCA() {
     # The remote server token key. Not fatal: with no key a remote server
     # cannot be saved, and the pass skips a token it cannot read.
     _ensureRemoteKey
+    # The stored secret key. Not fatal: with no key a new password is stored
+    # as typed, and the next schema update seals it.
+    _ensureStoredSecretKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths
