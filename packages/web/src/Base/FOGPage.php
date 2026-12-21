@@ -2798,11 +2798,17 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // A page that passes its own #deleteSelected in $buttons
+                    // (API tokens, Boot PINs, Webhooks) gets one button, not
+                    // two: the second had no handler, so it never disabled
+                    // and sat beside the real one.
+                    if (false === strpos($buttons, 'id="deleteSelected"')) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
@@ -4435,6 +4441,17 @@ abstract class FOGPage extends FOGBase
              */
             if (strlen($key) !== 64) {
                 throw new \Exception('#!ihc');
+            }
+            // A sealed token or key that this server cannot open (stored.key
+            // is missing or is another server's, #3156) reads as '', and ''
+            // is the first-handshake path below. Treated as one, any caller
+            // with the MAC would be accepted and would replace the key and
+            // rotate the token. Refuse it as a wrong token is refused.
+            if (self::$Host->isSealedUnreadable('sec_tok')
+                || self::$Host->isSealedUnreadable('prev_sec_tok')
+                || self::$Host->isSealedUnreadable('pub_key')
+            ) {
+                throw new \Exception('#!ist');
             }
             $secTok = (string)self::$Host->get('sec_tok');
             $prevTok = (string)self::$Host->get('prev_sec_tok');

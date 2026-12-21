@@ -18,6 +18,7 @@ use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -157,6 +158,13 @@ abstract class FOGManagerController extends FOGBase
      */
     protected $databaseFieldsNotInt = [];
     /**
+     * The model's sealed fields (#3156), mirrored so update() and
+     * insertBatch() seal the same columns that save() does.
+     *
+     * @var array
+     */
+    protected $sealedFields = [];
+    /**
      * The Class relationships.
      *
      * @var array
@@ -271,7 +279,32 @@ abstract class FOGManagerController extends FOGBase
         $this->sqlFilterStr = &$classVars[$classGet[6]];
         $this->sqlTotalStr = &$classVars[$classGet[7]];
         $this->databaseFieldsNotInt = &$classVars[$classGet[8]];
+        $this->sealedFields = (array) ($classVars['sealedFields'] ?? []);
         unset($classGet);
+    }
+    /**
+     * Seals a value bound for one of the model's sealed fields (#3156).
+     *
+     * @param string $field the friendly name, as the caller names it
+     * @param mixed  $value the value to bind
+     *
+     * @throws \InvalidArgumentException A sealed value this key does not open.
+     *
+     * @return mixed the stored form, or the value as it was
+     */
+    protected function sealForField($field, $value)
+    {
+        if (!in_array($field, $this->sealedFields, true)
+            || !is_string($value)
+            || '' === $value
+        ) {
+            return $value;
+        }
+        return StoredSecret::sealFor(
+            $this->databaseTable,
+            (string)($this->databaseFields[$field] ?? ''),
+            $value
+        );
     }
     /**
      * Create the data output array for the DataTables rows
@@ -2227,6 +2260,14 @@ abstract class FOGManagerController extends FOGBase
         // Before the loop below, which rewrites $fields from friendly names
         // to column names in place.
         $this->_assertBatchForeignKeys($fields, $values);
+        // The positions of the sealed fields (#3156), before the loop below
+        // rewrites $fields to column names.
+        $sealedAt = [];
+        foreach ((array) $fields as $at => $name) {
+            if (in_array($name, $this->sealedFields, true)) {
+                $sealedAt[$at] = $name;
+            }
+        }
         $keys = [];
         foreach ((array) $fields as &$key) {
             $key = $this->databaseFields[$key];
@@ -2318,6 +2359,9 @@ abstract class FOGManagerController extends FOGBase
                         $key
                     );
                     $val = self::_trimValue($val);
+                    if (isset($sealedAt[$i])) {
+                        $val = $this->sealForField($sealedAt[$i], $val);
+                    }
                     $insertVals[$key] = $val;
                     unset($val);
                 }
@@ -2431,12 +2475,16 @@ abstract class FOGManagerController extends FOGBase
         $insertArray = [];
         $whereArray = [];
         $updateVals = [];
+        $plainVals = [];
         foreach ((array) $insertData as $field => &$value) {
             $field = trim($field);
             // GH-1245: null is a value to write, not a string to trim.
             // trim(null) is '' -- and a PHP 8.1 deprecation -- which would
             // put the zero date back into a column being cleared.
-            $value = self::_trimValue($value);
+            // #3216: the plain value, for the changed-only check of a
+            // sealed field (a fresh seal never equals the stored one).
+            $plainVals[$field] = self::_trimValue($value);
+            $value = $this->sealForField($field, $plainVals[$field]);
             $updateKey = sprintf(
                 ':update_%s',
                 $field
@@ -2550,21 +2598,33 @@ abstract class FOGManagerController extends FOGBase
         // per property, so each event names only what changed on its row.
         $eventFields = [];
         if (null !== $eventKey) {
-            $where = count($whereArray ?: []) ?
-                '(' . implode(" $whereOperator ", (array) $whereArray)
-                . ') AND ' : '';
+            $filter = count($whereArray ?: []) ?
+                '(' . implode(" $whereOperator ", (array) $whereArray) . ')'
+                : '';
             foreach (EntityEvents::fieldsOf($eventKey, $eventProps) as $prop) {
-                $ids = EntityEvents::idsBefore(
-                    $this->databaseTable,
-                    $this->databaseFields['id'],
-                    $where . sprintf(
-                        'NOT (`%s`.`%s` <=> :event_value)',
+                if (in_array($prop, $this->sealedFields, true)) {
+                    $ids = EntityEvents::idsWhereOpenedDiffers(
                         $this->databaseTable,
-                        $this->databaseFields[$prop]
-                    ),
-                    (array) $findVals
-                    + ['event_value' => $updateVals['update_' . $prop]]
-                );
+                        $this->databaseFields['id'],
+                        $this->databaseFields[$prop],
+                        $filter,
+                        (array) $findVals,
+                        $plainVals[$prop] ?? null
+                    );
+                } else {
+                    $ids = EntityEvents::idsBefore(
+                        $this->databaseTable,
+                        $this->databaseFields['id'],
+                        ('' === $filter ? '' : $filter . ' AND ')
+                        . sprintf(
+                            'NOT (`%s`.`%s` <=> :event_value)',
+                            $this->databaseTable,
+                            $this->databaseFields[$prop]
+                        ),
+                        (array) $findVals
+                        + ['event_value' => $updateVals['update_' . $prop]]
+                    );
+                }
                 foreach ($ids as $id) {
                     $eventFields[$id][] = $prop;
                 }

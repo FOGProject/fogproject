@@ -1,7 +1,8 @@
 /**
  * Hosts with an inventory and no hardware model (#2651).
  *
- * Create rule opens the rule dialog with the manufacturer of the host chosen
+ * Create rule from selected opens the rule dialog for the selected host, with
+ * the manufacturer of the host chosen
  * when the catalog knows its manufacturer string, the source set to the
  * system product, and the pattern filled from that source of the host. The
  * administrator chooses the model. The server refuses a bad rule and answers
@@ -13,6 +14,7 @@
     modal = $('#hardwaremodel-unassigned-modal'),
     commit = $('#hardwaremodel-unassigned-commit'),
     applyBtn = $('#hardwaremodel-apply'),
+    createBtn = $('#hardwaremodel-create-rule'),
     base = '../management/index.php?node=' + Common.node + '&sub=',
     row = null;
 
@@ -29,9 +31,12 @@
   }
 
   // The shared grid setup, like every other list: Refresh, infinite scroll,
-  // column visibility and a saved layout. No selection: the row action is
-  // the Create rule button.
-  var table = $('#hardwaremodel-unassigned-table').registerTable(null, {
+  // column visibility and a saved layout. One row at a time: Create rule
+  // from selected sits below the rows and reads the selected host.
+  createBtn.prop('disabled', true);
+  var table = $('#hardwaremodel-unassigned-table').registerTable(function(selected) {
+    createBtn.prop('disabled', selected.count() !== 1);
+  }, {
     columns: [
       {
         data: 'name',
@@ -46,27 +51,11 @@
       {data: 'sysproduct', render: function(d) { return e(d); }},
       {data: 'sysversion', render: function(d) { return e(d); }},
       {data: 'mbproductname', render: function(d) { return e(d); }},
-      {data: 'reason', render: function(d) { return e(d); }},
-      {
-        data: 'id',
-        orderable: false,
-        // Responsive folds the other columns first, so the action stays in
-        // the row.
-        responsivePriority: 1,
-        // A fixed width: the grid's own width pass does not see button width
-        // and the cell clip rule would cut the button off (#3204).
-        className: 'fog-row-action text-nowrap',
-        width: '9rem',
-        render: function(d) {
-          return '<button type="button" class="btn btn-sm btn-secondary '
-            + 'hardwaremodel-create-rule" data-id="' + (parseInt(d, 10) || 0)
-            + '">' + e(t('create-rule')) + '</button>';
-        }
-      }
+      {data: 'reason', render: function(d) { return e(d); }}
     ],
     order: [[0, 'asc']],
     rowId: 'id',
-    select: false,
+    select: {style: 'single'},
     processing: true,
     serverSide: false,
     ajax: {
@@ -75,11 +64,19 @@
     }
   });
 
-  // The dialog is filled from the row the button sits in.
-  $('#hardwaremodel-unassigned-table').on('click', '.hardwaremodel-create-rule', function() {
-    // By row id, not by the <tr>: a button Responsive moved into a child
-    // row sits in a <tr> that is not a data row.
-    row = table.row('#' + (parseInt($(this).attr('data-id'), 10) || 0)).data();
+  // A reload can drop the selection without calling onSelect (a host that
+  // got a model leaves the list), so the button is set from what is still
+  // selected.
+  function reload() {
+    table.ajax.reload(function() {
+      createBtn.prop('disabled', table.rows({selected: true}).count() !== 1);
+    }, false);
+  }
+
+  // The dialog is filled from the selected row.
+  createBtn.on('click', function(ev) {
+    ev.preventDefault();
+    row = table.rows({selected: true}).data()[0];
     if (!row) {
       return;
     }
@@ -121,7 +118,7 @@
         return;
       }
       $.hideModal(modal);
-      table.ajax.reload(null, false);
+      reload();
     });
   });
 
@@ -135,7 +132,7 @@
       $.apiCall('post', base + 'applyrules', {}, function(err) {
         applyBtn.prop('disabled', false);
         if (!err) {
-          table.ajax.reload(null, false);
+          reload();
         }
       });
     });

@@ -38,6 +38,12 @@ use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Webhook\Outbox;
 
+// A child that seals: the key directory, before boot, so init.php's own
+// default does not take the name (#3156).
+if ('' !== (string)getenv('EV_KEY_ROOT')) {
+    define('FOG_PKI_DIR', (string)getenv('EV_KEY_ROOT'));
+}
+
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 if ('1' === getenv('SNAP_CHILD')) {
@@ -63,6 +69,10 @@ if ('1' === getenv('SNAP_CHILD')) {
                 '',
                 ['imageID' => 1, 'description' => 'bulk-two']
             );
+            break;
+        case 'bulk-adpass':
+            // A sealed field (#3156): the same password, sealed again.
+            (new HostManager())->update(['id' => $ids], '', ['ADPass' => 'same-secret']);
             break;
         case 'hw-model-destroy':
             // The UI path: HardwareModel::destroy().
@@ -133,14 +143,14 @@ $pdo->exec("INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePar
 $req =static function ($method, $uri, $body = '') use ($db) {
     return wsafeRequest(__FILE__, $db, $method, $uri, $body);
 };
-$child = static function ($action, array $ids) use ($db) {
+$child = static function ($action, array $ids, array $env = []) use ($db) {
     return wsafeRequest(
         __FILE__,
         $db,
         'POST',
         '/fog/host',
         '',
-        ['EV_ACTION' => $action, 'EV_IDS' => implode(',', $ids)],
+        ['EV_ACTION' => $action, 'EV_IDS' => implode(',', $ids)] + $env,
         false
     );
 };
@@ -450,6 +460,29 @@ ksort($fieldsBy);
 $t->check(
     'a model delete names hardwareModelID on every host it held, and the Manual flag on the pinned one, got ' . json_encode($fieldsBy),
     [705 => ['hardwareModelID', 'hardwareModelManual'], 706 => ['hardwareModelID']] === $fieldsBy
+);
+
+// A sealed field (#3156) cannot be compared in SQL: each seal has its own
+// nonce. Writing the same AD password twice sends one event, not two.
+$keyRoot = (string)tempnam(sys_get_temp_dir(), 'fog-wev-key-');
+unlink($keyRoot);
+mkdir($keyRoot . '/secrets', 0700, true);
+file_put_contents($keyRoot . '/secrets/stored.key', bin2hex(random_bytes(32)) . "\n");
+register_shutdown_function(function () use ($keyRoot) {
+    @unlink($keyRoot . '/secrets/stored.key');
+    @rmdir($keyRoot . '/secrets');
+    @rmdir($keyRoot);
+});
+$before = $count();
+$child('bulk-adpass', [703], ['EV_KEY_ROOT' => $keyRoot]);
+$stored = (string)$pdo->query('SELECT `hostADPass` FROM `hosts` WHERE `hostID` = 703')->fetchColumn();
+$first = $count() - $before;
+$before = $count();
+$child('bulk-adpass', [703], ['EV_KEY_ROOT' => $keyRoot]);
+$t->check('a sealed field: the child sealed the value, got ' . substr($stored, 0, 12), \FOG\Util\StoredSecret::isSealed($stored));
+$t->check(
+    "a sealed field: the first write sends one event and the same value again sends none (got $first, then " . ($count() - $before) . ')',
+    1 === $first && $before === $count()
 );
 
 // A real model delete, on both paths: the foreign key clears the id, and

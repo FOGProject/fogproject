@@ -515,7 +515,7 @@ $t->check(
     // bulk actions post to their own subs. See
     // tests/apitoken-grid-and-scope.test.php for the full contract.
     'the central pane grid is wired in JS',
-    false !== strpos($paneJs, "$('#dataTable').registerTable(")
+    false !== strpos($paneJs, '$.registerListPage(')
     && false !== strpos($paneJs, 'sub=apitokenlist')
     && false !== strpos($paneJs, '#issuetoken')
 );

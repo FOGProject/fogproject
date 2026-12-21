@@ -645,6 +645,11 @@ const TABLE = [
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
     'RemoteSecret' => 'Util',
+    // Seals the stored credentials in the database under secrets/stored.key
+    // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:
+    // it reads through PkiSecret, and every entity and page that holds a
+    // credential calls it.
+    'StoredSecret' => 'Util',
     // Outbound webhooks (ADR 0051 section 6). Both are static. The outbox
     // extends FOGBase only for the database handle and the fault log, and
     // the box extends nothing (it calls FOGBase::aesencrypt()), so no RULES

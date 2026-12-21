@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Base\FOGBase;
 use FOG\Items\Setting;
+use FOG\Util\StoredSecret;
 
 /**
  * The entity tag of a stored object, the header tests, and the object lock.
@@ -111,6 +112,23 @@ class ETag extends FOGBase
         $key = self::getSetting(self::KEY_SETTING);
         if (empty($key)) {
             $key = bin2hex(random_bytes(32));
+            // A stored key that is sealed and does not open reads '' (#3156).
+            // It is never regenerated over: that would replace a key the
+            // right stored.key still opens. This request gets a key of its
+            // own and stores none, so the tags of this request agree.
+            // fetch_all, so a missing row is an empty list, not 'Array'.
+            $rows = (array)self::$DB->query(
+                sprintf(
+                    'SELECT `settingValue` FROM `globalSettings` '
+                    . 'WHERE `settingKey` = %s LIMIT 1',
+                    self::$DB->escape(self::KEY_SETTING)
+                )
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $raw = (string)($rows[0]['settingValue'] ?? '');
+            if (StoredSecret::isSealed(trim($raw))) {
+                self::$_key = $key;
+                return $key;
+            }
             (new Setting())
                 ->set('name', self::KEY_SETTING)
                 ->set('description', 'Auto-generated key for API ETags. Do not edit; changing it only invalidates outstanding ETags.')

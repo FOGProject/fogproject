@@ -20,6 +20,7 @@ use FOG\Items\Plugin;
 use FOG\Managers\PluginManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Plugin management page
@@ -671,6 +672,10 @@ class PluginManagement extends FOGPage
                 $serverFault = true;
                 throw new \Exception(_('Install plugins failed!'));
             }
+            // The sweep inside installdb() ran while installed was still 0,
+            // and it only reads installed plugins, so it skipped these.
+            // Run it again now that they count as installed (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'PLUGIN_INSTALL_SUCCESS';
             $msg = json_encode(

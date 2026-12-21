@@ -96,6 +96,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 
 $t = new FogChecks();
 $db = wsafeSetup();
@@ -471,6 +472,9 @@ $page = static function ($method, array $post, array $perms, $bound = false) {
     efdRequest('hardwaremodel', '', $post);
     // The sub the request names: addbundlePost -> addbundle.
     $GLOBALS['sub'] = strtolower(substr($method, 0, -4));
+    // The model of the URL, and the selected row ids of Remove selected.
+    $GLOBALS['id'] = 5;
+    $GLOBALS['filter_input_array_fixture']['remitems'] = $post['remitems'] ?? null;
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
     FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new GrantsBoundHooks() : new \FOG\Base\HookManager());
     $p = new GrantsPage();
@@ -523,18 +527,31 @@ foreach (
     $t->check("page: a caller with $label cannot grant: 403, got $status", 403 === $status && 1 === $pageGrants());
 }
 $gid = (int)$pdo->query('SELECT `hmbaID` FROM `hardwareModelBundleAssoc` WHERE `hmbaModelID` = 5')->fetchColumn();
-list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], $full, true);
+list($status, $body) = $page('deletebundlePost', ['remitems' => [$gid]], $full, true);
 $t->check('page: a bounded caller cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
-list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], ['bundle.view', 'hardwaremodel.view', 'hardwaremodel.edit']);
+list($status, $body) = $page('deletebundlePost', ['remitems' => [$gid]], ['bundle.view', 'hardwaremodel.view', 'hardwaremodel.edit']);
 $t->check('page: a caller with no bundle.edit cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
-list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], ['bundle.view', 'bundle.edit', 'hardwaremodel.view']);
+list($status, $body) = $page('deletebundlePost', ['remitems' => [$gid]], ['bundle.view', 'bundle.edit', 'hardwaremodel.view']);
 $t->check('page: a caller with no hardwaremodel.edit cannot remove a grant: 403, got ' . $status, 403 === $status && 1 === $pageGrants());
-list($status, $body) = $page('deletebundlePost', ['grantID' => 999999], $full);
+list($status, $body) = $page('deletebundlePost', ['remitems' => [999999]], $full);
 $t->check('page: removing an unknown grant is 404, got ' . $status, 404 === $status);
-list($status, $body) = $page('deletebundlePost', ['grantID' => 'abc'], $full);
-$t->check('page: a grantID that is not a whole number is 400, got ' . $status, 400 === $status);
-list($status, $body) = $page('deletebundlePost', ['grantID' => $gid], $full);
+list($status, $body) = $page('deletebundlePost', ['remitems' => ['abc']], $full);
+$t->check('page: an id that is not a whole number is 400, got ' . $status, 400 === $status);
+list($status, $body) = $page('deletebundlePost', ['remitems' => [$gid]], $full);
 $t->check('page: an allowed caller removes the grant: 200, got ' . $status, 200 === $status && 0 === $pageGrants());
+
+// The model list's Delete selected (A7) deletes the selected models.
+require_once __DIR__ . '/lib/base-filter-input-array-fixture.php';
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (6, 'M6'), (7, 'M7')");
+$pdo->exec('INSERT INTO `hardwareModelBundleAssoc` (`hmbaModelID`, `hmbaBundleID`) VALUES (6, 61)');
+$modelRows = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` IN (6, 7)')->fetchColumn();
+};
+// A bounded caller's Delete selected is refused by Route::deletemass() itself
+// (a 403 that ends the request), the same call the REST DELETE test above
+// drives, so it is not repeated here.
+list($status, $body) = $page('deletemulti', ['remitems' => [6, 7]], $full);
+$t->check('page: Delete selected by an unbounded caller deletes the models, got ' . $status . ' ' . json_encode($body), 200 === $status && 0 === $modelRows());
 
 // --- the host Bundles tab lists what the model grants ---------------------------
 // The card is read only, and renders from Resolver::modelBundleGrants(). Host

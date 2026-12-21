@@ -18,6 +18,7 @@ use FOG\Base\FOGController;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
+use FOG\Util\StoredSecret;
 
 /**
  * The host, image and snapin webhook events, written beside the change.
@@ -296,6 +297,68 @@ class EntityEvents extends FOGBase
             return self::_ids(array_column((array)$found, 'eventID'));
         } catch (\Throwable $e) {
             self::_fault('idsBefore', $e);
+            return [];
+        }
+    }
+
+    /**
+     * The ids where a sealed column's plain value differs from $plain.
+     *
+     * A sealed value (#3156) carries a random nonce, so a fresh seal never
+     * equals the stored one and SQL cannot compare them. This reads the
+     * stored values and compares them opened. Best effort, as idsBefore().
+     *
+     * @param string $table  The database table.
+     * @param string $idCol  The id column.
+     * @param string $col    The sealed column.
+     * @param string $where  The rows' filter, as idsBefore() takes it.
+     * @param array  $params The filter's bound values.
+     * @param mixed  $plain  The plain value the update writes.
+     *
+     * @return int[]
+     */
+    public static function idsWhereOpenedDiffers(
+        $table,
+        $idCol,
+        $col,
+        $where,
+        array $params,
+        $plain
+    ) {
+        try {
+            $where = is_scalar($where) ? (string)$where : '1=0';
+            $found = self::$DB->query(
+                sprintf(
+                    'SELECT `%s`.`%s` AS `eventID`, `%s`.`%s` AS `eventValue` FROM `%s`%s',
+                    $table,
+                    trim((string)$idCol),
+                    $table,
+                    trim((string)$col),
+                    $table,
+                    '' === trim((string)$where) ? '' : ' WHERE ' . $where
+                ),
+                [],
+                $params
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (self::$DB->error) {
+                throw new \RuntimeException(
+                    self::stripQueryDebug((string)self::$DB->error)
+                );
+            }
+            $ids = [];
+            foreach ((array)$found as $row) {
+                $stored = StoredSecret::open($row['eventValue']);
+                // The same rule as SQL <=>: NULL equals only NULL.
+                $same = (null === $stored || null === $plain)
+                    ? $stored === $plain
+                    : (string)$stored === (string)$plain;
+                if (!$same) {
+                    $ids[] = $row['eventID'];
+                }
+            }
+            return self::_ids($ids);
+        } catch (\Throwable $e) {
+            self::_fault('idsWhereOpenedDiffers', $e);
             return [];
         }
     }

@@ -22,6 +22,7 @@ use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
 
 /**
@@ -2692,6 +2693,13 @@ class OpenAPI extends FOGBase
                 ? self::_columnSchema($type)
                 : ['type' => 'string'];
             $schema['x-fog-column'] = $column;
+            // A sealed column grew to TEXT, but a client still sends the
+            // plain value: keep the limit the narrow column had (#3156).
+            if (!isset($schema['maxLength'])
+                && StoredSecret::plainLimit($table, $column) > 0
+            ) {
+                $schema['maxLength'] = StoredSecret::plainLimit($table, $column);
+            }
             if ('' === $type) {
                 $schema['description'] = _('No type information available for this column.');
             }
