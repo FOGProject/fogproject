@@ -3139,6 +3139,8 @@ class TaskManagement extends FOGPage
                     ]
                 );
                 $tasks = $tasks['tasks'];
+                // Every id first: one out of scope refuses the request.
+                Authorization::requirePageObjectScopeMass('task', (array)$tasks);
                 (new TaskManager())->cancel($tasks);
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
@@ -3194,6 +3196,10 @@ class TaskManagement extends FOGPage
                 );
                 $tasks = $tasks['tasks'];
                 $mtasks = $tasks;
+                Authorization::requirePageObjectScopeMass(
+                    'host',
+                    Route::rowHostIDs('multicastsession', (array)$mtasks)
+                );
                 $find = ['msID' => $mtasks];
                 $tasks = Route::getIds(
                     'multicastsessionassociation',
@@ -3255,6 +3261,10 @@ class TaskManagement extends FOGPage
                     ]
                 );
                 $tasks = $tasks['tasks'];
+                Authorization::requirePageObjectScopeMass(
+                    'host',
+                    Route::rowHostIDs('snapintask', (array)$tasks)
+                );
                 (new SnapinTaskManager())->cancel($tasks);
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
@@ -3309,6 +3319,10 @@ class TaskManagement extends FOGPage
                     ]
                 );
                 $tasks = $tasks['tasks'];
+                Authorization::requirePageObjectScopeMass(
+                    'host',
+                    Route::rowHostIDs('scheduledtask', (array)$tasks)
+                );
                 (new ScheduledTaskManager())->cancel($tasks);
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;

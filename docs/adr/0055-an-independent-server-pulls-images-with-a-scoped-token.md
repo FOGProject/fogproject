@@ -130,7 +130,7 @@ Both need `imagetransfer.pull`.
 
 | Route | Answer |
 |---|---|
-| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). |
+| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
 | `POST /api/v1/imagetransfer/{id}` | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
 
 **The grant route takes a Bearer API token only.** A session, basic auth or
@@ -401,7 +401,12 @@ the daemon runs one sweep per root, after both passes, with the union of
 both keep lists.
 
 When `riAuto = 1` and the source's generation is the one already pulled, the
-pass reads the list route only. It mints no grant.
+pass reads the list route only. An idle link can use `createdTime` from that
+list to fill a missing local capture time if the local generation and manifest
+still match the last successful pull. An older source can omit the field.
+This pass mints no grant and changes neither the image files nor the generation.
+**Pull now** still checks the remote manifest and can use the capture time in
+its grant. A new source generation continues to refresh the capture metadata.
 
 ### D9. An unreachable source is an expected state
 

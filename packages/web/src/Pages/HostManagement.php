@@ -933,6 +933,16 @@ class HostManagement extends FOGPage
         );
         $remitems = $items['remitems'];
         $pending = $items['pending'];
+        // Check every posted id before any write (site scope): one
+        // host out of scope refuses the whole request. These checks are
+        // separate blocks, ahead of the delete and the approve below, so that
+        // a delete cannot run before the approve ids are judged.
+        if (isset($_POST['confirmdel'])) {
+            Authorization::requirePageObjectScopeMass('host', (array)$remitems);
+        }
+        if (isset($_POST['approvepending'])) {
+            Authorization::requirePageObjectScopeMass('host', (array)$pending);
+        }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
                 'host',
@@ -1106,6 +1116,11 @@ class HostManagement extends FOGPage
                     'MULTI_REMOVE',
                     ['removing' => &$remitems]
                 );
+                // A MAC is judged by its host, one id out of scope refuses all.
+                Authorization::requirePageObjectScopeMass(
+                    'host',
+                    Route::rowHostIDs('macaddressassociation', (array)$remitems)
+                );
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1123,6 +1138,10 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
+                Authorization::requirePageObjectScopeMass(
+                    'host',
+                    Route::rowHostIDs('macaddressassociation', (array)$pending)
+                );
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1320,6 +1339,12 @@ class HostManagement extends FOGPage
             ['pending' => $flags]
         );
         $pending = array_map('intval', (array)($items['pending'] ?? []));
+        // An enrollment is bound to a host. Every row first: one host out of
+        // scope refuses the request, before any approve or deny.
+        Authorization::requirePageObjectScopeMass(
+            'host',
+            Route::rowHostIDs('agentenrollment', $pending)
+        );
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');

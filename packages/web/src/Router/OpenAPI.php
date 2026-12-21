@@ -8269,6 +8269,10 @@ class OpenAPI extends FOGBase
                 'id' => ['type' => 'integer'],
                 'name' => $string,
                 'generation' => ['type' => 'integer'],
+                'createdTime' => $string + [
+                    'description' => _('The original capture time in UTC (YYYY-MM-DD HH:MM:SS), '
+                        . 'when recorded and the current generation is transferable.')
+                ],
                 'size' => [
                     'type' => 'integer',
                     'description' => _('The sum of the file sizes of the '

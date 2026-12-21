@@ -19704,6 +19704,8 @@ msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
 #, fuzzy
 msgid "The original printer name is already in use."
 msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
+msgid "The original capture time in UTC (YYYY-MM-DD HH:MM:SS), when recorded and the current generation is transferable."
+msgstr ""
 
 msgid "The os key is missing or is not a string."
 msgstr ""
