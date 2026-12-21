@@ -36,7 +36,7 @@ $t->check(
     'Route::task() refuses a busy port lock with 503 server.busy and Retry-After',
     1 === preg_match(
         '/catch \(\\\\Exception \$e\) \{.*?MulticastSession::PORT_LOCK_BUSY === \$e->getCode\(\).*?'
-        . 'self::refuse\(\s*HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,\s*\'server\.busy\','
+        . '(?:self|Route\w*)::refuse\(\s*HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,\s*\'server\.busy\','
         . '.*?\[\'Retry-After: 1\'\]\s*\);\s*\}.*?HTTP_INTERNAL_SERVER_ERROR/s',
         $task
     )

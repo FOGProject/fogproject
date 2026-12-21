@@ -105,7 +105,7 @@ $t->check('both pages use the one builder', false !== strpos($deploy, 'self::mul
 
 // ---- the REST route --------------------------------------------------------
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
-$task = (string)substr($task, 0, (int)strpos($task, 'public static function create($class)') ?: 8000);
+$task = (string)substr($task, 0, (int)strpos($task, 'public static function _requireFound(') ?: 8000);
 $t->check('the route reads the field for a group only', 1 === preg_match('/\$class instanceof Group && isset\(\$task->splitByStorageGroup\)/', $task));
 $t->check('the route takes a boolean and refuses anything else with 400', 1 === preg_match('/FILTER_VALIDATE_BOOLEAN,\s+FILTER_NULL_ON_FAILURE\s+\);\s+if \(null === \$splitByStorageGroup\) \{\s+(?:self|Route\w*)::_sendCaught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task));
 $t->check('the route checks it outside the try, before the task type is read', (int)strpos($task, 'FILTER_NULL_ON_FAILURE') < (int)strpos($task, "Route::indiv('tasktype'") && (int)strpos($task, "Route::indiv('tasktype'") < (int)strpos($task, 'try {', (int)strpos($task, "Route::indiv('tasktype'")));

@@ -217,7 +217,7 @@ $t->check(
  * is reached through sendResponse() like everything else here.
  */
 $notCancellable = static function ($reason) {
-    $m = new \ReflectionMethod('FOG\Router\Route', '_notCancellable');
+    $m = new \ReflectionMethod('FOG\Router\RouteTasking', '_notCancellable');
     $m->setAccessible(true);
     try {
         $m->invoke(null, $reason);

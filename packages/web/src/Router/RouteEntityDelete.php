@@ -180,7 +180,7 @@ final class RouteEntityDelete extends FOGBase
     ) {
         RouteEntityWrite::_assertReferencesInScope(
             'host',
-            Route::_rowHosts($classname, $classVars, $row)
+            RouteTasking::_rowHosts($classname, $classVars, $row)
         );
         if (RouteEntityWrite::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(Route::GRANT_CLASS_FIELDS[$classname][1]);

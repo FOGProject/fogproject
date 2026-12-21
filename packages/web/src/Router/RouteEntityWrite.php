@@ -1942,7 +1942,7 @@ final class RouteEntityWrite extends FOGBase
             // A group task is judged by _assertScheduledEditInScope(): a
             // mixed group's task changes only name and description. Its
             // group is left out here, so a rename still passes.
-            $hosts = Route::_rowHosts($classname, $classVars, $class, false);
+            $hosts = RouteTasking::_rowHosts($classname, $classVars, $class, false);
             // The one a changed hop field would move the row to counts too.
             $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
             if (null !== $hop && isset($vars->$hop)) {
@@ -2011,7 +2011,7 @@ final class RouteEntityWrite extends FOGBase
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
             $class = Route::_newEntity($class, $id);
-            Route::_requireFound($class);
+            RouteTasking::_requireFound($class);
             if ('' !== $ifMatch) {
                 self::_requirePrecondition($class, $classname, $ifMatch);
             }
