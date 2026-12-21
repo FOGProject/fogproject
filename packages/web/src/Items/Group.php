@@ -256,12 +256,24 @@ class Group extends FOGController
         ) > 0;
     }
     /**
+     * Every member host id, unscoped.
+     *
+     * Route::rowHostIDs() judges a group scheduled task by each of these
+     * hosts, so one member outside the caller's sites refuses the write.
+     *
+     * @return int[]
+     */
+    public function memberHostIDs()
+    {
+        return $this->_uniqueMemberIDs();
+    }
+    /**
      * The group's member host ids, as unique positive ints.
      *
      * addHost() appends without a dedupe, so get('hosts') can list a member
-     * twice. Both targetHostIDs() and hasMembersOutsideScope() read this one
-     * list, so a member is never tasked twice and a repeat can never hide a
-     * member outside the scope (#2384).
+     * twice. targetHostIDs(), hasMembersOutsideScope() and memberHostIDs()
+     * read this one list, so a member is never tasked twice and a repeat can
+     * never hide a member outside the scope (#2384).
      *
      * @return int[]
      */
@@ -387,12 +399,20 @@ class Group extends FOGController
      */
     public function assertScheduleInScope()
     {
-        $this->assertNoMembersOutsideScope(
-            _(
-                'This group has hosts outside your sites. A scheduled task '
-                . 'runs on every member, so you cannot schedule one for this '
-                . 'group. Run the task now, or ask an administrator.'
-            )
+        $this->assertNoMembersOutsideScope($this->scheduleRefusalMessage());
+    }
+    /**
+     * The refusal text for a scheduled task on a group with a member outside
+     * the user's sites (#2384).
+     *
+     * @return string
+     */
+    public function scheduleRefusalMessage()
+    {
+        return _(
+            'This group has hosts outside your sites. A scheduled task '
+            . 'runs on every member, so you cannot schedule one for this '
+            . 'group. Run the task now, or ask an administrator.'
         );
     }
     /**

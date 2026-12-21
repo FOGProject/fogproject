@@ -28,12 +28,15 @@ FOG Project is an open-source network imaging and endpoint management system. It
 | Change | Base | Why |
 |---|---|---|
 | A bug fix, a security fix, a minor enhancement | `dev-branch` | Most users run `stable`. `dev-branch` feeds `stable`, so it carries only what cannot break the current line |
-| A feature, a major change, a new subsystem | the current `working-*` (`working-1.9` today) | The Beta line, tested before it becomes the next release |
+| A feature, a major change, a new subsystem | the current `working-*` | The Beta line, tested before it becomes the next release |
+
+The current Beta line is the newest `working-*` branch:
+`git branch -r --list 'origin/working-*' --sort=-version:refname | head -1`.
+FOGUpdater uses the same rule (#2043).
 
 `dev-branch` is the patch line for the release on `stable`. It is not tied to
-one version: after 1.6.0 it carried 1.6.x, then 1.7.x, and since 1.8.0
-(2026-12-17) it carries 1.8.x. `stable` is a store of `dev-branch`, so more
-people test the fixes.
+one version. `stable` is a store of `dev-branch`, so more people test the
+fixes.
 
 **Fixes flow forward by a merge-up.** `dev-branch` is merged into `working-*`
 with one pull request (`dev-branch` → `working-*`) after fixes land, so the
@@ -60,8 +63,15 @@ merge-up cannot run. Wanting to test the fix on `working-*` sooner is not that
 exception. In the last row of the table, the next merge-up still carries the
 commit; if it conflicts, keep `working-*`'s version.
 
-A milestone names the release a change ships in, not its base: a bug fix on the
-1.9 milestone still goes to `dev-branch`.
+A milestone names the release a change ships in, not its base: a bug fix on a
+future release's milestone still goes to `dev-branch`.
+
+### History
+
+Dated facts. They do not change.
+
+After 1.6.0 `dev-branch` carried 1.6.x, then 1.7.x, and since 1.8.0
+(2026-12-17) it carries 1.8.x.
 
 `working-1.6` was deleted on 2026-12-16, with its `frozen after 1.6.0`
 ruleset. Its last commit was `98ac5bb732`. The FOGUpdater change in #2043
@@ -78,6 +88,9 @@ out of date.
 1.8.0 was released on 2026-12-17 from `working-1.8`: `master`, `stable` and
 `dev-branch` fast-forwarded to its release merge (`95c91a0aff`, tag `1.8.0`).
 `working-1.9` was cut from the same commit and is the Beta line.
+
+The ruleset `long-lived branches: pull request gate` was named `working-1.6
+pull request gate`.
 
 ---
 
@@ -198,11 +211,21 @@ carrying `write-version-file.sh`.
 
 ### Long-lived branches are gated by a branch ruleset
 
-`working-1.6` is deleted (see **Feature development order**). Its gate, the
-ruleset `long-lived branches: pull request gate` (it was named `working-1.6
-pull request gate`), now covers `dev-branch`, `working-1.8` and `working-1.9`. This section
-records how the gate works. It was written for `working-1.6`, so its examples
-name that branch.
+The ruleset `long-lived branches: pull request gate` (see **History** under
+**Feature development order** for its old name) covers `dev-branch` and the
+`working-*` Beta line. This section records how the gate works. It was written
+for `working-1.6`, which is deleted, so its examples name that branch.
+
+Three rulesets gate the long-lived branches. `long-lived branches: no deletion`
+covers `refs/heads/working-*`. `working-* pull request gate` covers
+`refs/heads/working-*` with the pull request requirement and the required
+checks. `long-lived branches: pull request gate` keeps the merge queue and
+names `dev-branch` and the current Beta line by name, because GitHub refuses a
+wildcard ref on a ruleset with the merge queue enabled. So a new `working-*`
+branch is gated and protected from deletion the moment it is cut. Its merge
+queue starts only when its name is added to `long-lived branches: pull request
+gate`. That is the one step left to the release path. A required check must be
+listed in both gate rulesets.
 
 The ruleset gates a branch, so landing work there is not a plain `git push`:
 
@@ -220,14 +243,17 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   base + the entry and tests that. So the queue is not a version-bump
   mechanism — the version left git in GH-1510/GH-1513 — it is the thing that
   now catches a pull request whose base moved under it;
-- **seven checks must pass**: the six `fogproject / …` contexts (tests
-  (PHP 7.4), vendor, schema on mariadb:10.5, release pins resolve, upgrade
-  rehearsal, upgrade from stable) plus `phpstan`. The one database leg is the
-  `mariadb:10.5` floor, and it also runs every `FOG_TEST_DSN` test. PHP 8.3,
-  8.4 and 8.5, mariadb:11.8, mysql:8.0.13, mysql:8.0 and mysql:9 run nightly in
-  fog-workflows' `fogproject-nightly.yml`, with README badges, and in the
-  stable release gate. Run the other database legs yourself before a schema
-  pull request (see **Run the schema legs locally before a schema PR**).
+- **eight checks must pass**: the seven `fogproject / …` contexts (tests
+  (PHP 7.4), vendor, schema on mariadb:10.5, schema legs (mariadb:11.8,
+  mysql:8.0.13), release pins resolve, upgrade rehearsal, upgrade from stable)
+  plus `phpstan`. The `mariadb:10.5` floor also runs every `FOG_TEST_DSN`
+  test. A pull request that changes the schema also runs mariadb:11.8 and
+  mysql:8.0.13; `schema legs (mariadb:11.8, mysql:8.0.13)` always reports and
+  fails when any schema leg fails (see **The schema legs run in CI**). PHP
+  8.3, 8.4 and 8.5, mysql:8.0 and mysql:9 run nightly in fog-workflows'
+  `fogproject-nightly.yml`, with README badges, and in the stable release
+  gate. Which checks a pull request runs depends on its diff (see the path
+  filter below).
   `regenerate / …` is deliberately *not* required: it is skipped on
   fork PRs, and requiring it would leave those unmergeable.
   `fogproject / upgrade from stable` was added on 2026-10-28. It builds a real
@@ -242,12 +268,33 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   rehearsal RED, because the required-context list is the only thing the merge
   queue consults, and the stale baseline it left behind then failed every
   branch that came after it.
-- **the price is two full suite runs per pull request.** The required contexts
-  have to be reported against the merge-group ref as well, so `tests.yml`
-  triggers on both `pull_request` and `merge_group` and there is no way to
-  report a reduced set on the queue. When pull requests are merged one at a
-  time onto a quiet base — the normal case here — the queue run tests a tree
-  byte-identical to the one the pull request already tested.
+- **the price is two runs per pull request.** The required contexts have to
+  be reported against the merge-group ref as well, so `tests.yml` triggers on
+  both `pull_request` and `merge_group`. The path filter applies to both
+  runs. When pull requests are merged one at a time onto a quiet base — the
+  normal case here — the queue run tests a tree byte-identical to the one the
+  pull request already tested.
+- **a path filter picks the checks that run.** The `changes` job
+  in `.github/workflows/tests.yml` reads the diff (the pull request's
+  base...head, or the queue entry's base...head) and holds every filter in
+  one place. A check that does not apply still reports success or skipped, so
+  nothing parks. If the diff cannot be computed, everything runs.
+
+  | Changed files | What runs |
+  |---|---|
+  | Every file is documentation: `*.md` anywhere (not under `packages/web/vendor/`), `docs/**`, `LICENSE*`, `.github/ISSUE_TEMPLATE/**` | `tests (PHP 7.4)` runs only the tests that read documentation (`us-spelling`, `foreign-key-map`). Everything else is skipped |
+  | Anything under `.github/` other than an issue template (the filter included) | everything |
+  | Any other change | `tests (PHP 7.4)`, `schema on mariadb:10.5`, `phpstan` |
+  | The schema: `commons/schema*.php`, `commons/schema-named/**`, `src/Items/Schema.php`, `src/Db/SchemaReconciler.php`, `bin/schema-manifest.php`, `tests/*schema*`, `tests/lib/*schema*` | also mariadb:11.8 and mysql:8.0.13 |
+  | The schema, `bin/**`, `lib/**`, `packages/web/commons/**`, `src/{Base,Db,Router,Auth,Exception,Util,Hooks,Events}/**`, `SchemaUpdaterPage.php`, `SchemaManager.php`, `management/index.php`, `packages/web/vendor/**`, `tests/upgrade-*`, `tests/lib/rehearsal-*`, `tests/fixtures/upgrade-*` | also `upgrade rehearsal` and `upgrade from stable` |
+  | `composer.json`/`composer.lock` (root or `packages/web`), `packages/web/vendor/**`, `bin/psr4-scan.php` | also `vendor matches composer.lock` |
+  | `src/Base/System.php`, `lib/fog/system.class.php`, `lib/common/functions.sh` | also `release pins resolve` |
+
+  The nightly and the stable release gate do not use the filter: they still
+  run everything on every branch. So a change the filter misses (a model
+  class the upgrade gates happen to load, a database test that breaks only on
+  MySQL) fails at night, not on the pull request. When a test starts to read
+  a documentation file, add it to `DOC_TESTS` in the `changes` job.
 - **`fogproject / upgrade from stable` starts from a PINNED 1.5 commit**,
   `tests/fixtures/upgrade-from-15-stable.ref`, not the tip of `stable`. A
   required check must change only when the pull request does: reading the tip
@@ -266,32 +313,30 @@ Full reasoning: `docs/development/version-sync-automation.md` in `FOGProject/fog
 — note it predates GH-1510/GH-1513 and still describes the version as a synced,
 tracked value.
 
-### Run the schema legs locally before a schema PR
+### The schema legs run in CI
 
-A pull request gates on the `mariadb:10.5` floor only. The far side of the
-collation boundary (mariadb:11.8) and the MySQL floor (mysql:8.0.13) now fail
-only at night, after the merge. So when a change alters the schema (a step in
-a file in `commons/schema-named/`, or `commons/schema.php` / `commons/schema-expected.php`),
-run this before you open the pull request. A change that does not alter the
-schema does not need it: the PR's own 10.5 leg runs every database test.
+A pull request that changes the schema runs the schema leg on three servers:
+the `mariadb:10.5` floor, the far side of the collation boundary
+(mariadb:11.8) and the MySQL floor (mysql:8.0.13). The path filter decides it
+(see the table above). Each leg executes the schema and runs every
+`FOG_TEST_DSN` test. The required context
+`fogproject / schema legs (mariadb:11.8, mysql:8.0.13)` always reports: it
+fails when any schema leg fails, and passes when the schema did not change.
 
+Do not run anything locally before a schema pull request. `tests/prepush.sh`
+no longer checks for a local run.
+
+`tests/schema-local.sh` stays as an optional debug tool. Use it to reproduce
+a red leg, or to try another image, without a push:
 
 ```
-sh tests/schema-local.sh
+sh tests/schema-local.sh [image ...]
 ```
 
 It runs the same steps as the CI schema leg on mariadb:10.5.29, mariadb:11.8
-and mysql:8.0.13, each in a throwaway podman container. Name other images as
-arguments. Run it under a memory cap such as `capped` if you have one. Quote
-its summary lines in the pull request body. Run it with `sh`: the executable
-bit is not tracked.
-
-When every leg passes, the tree was clean (tracked and untracked) at the start
-and the end, and HEAD did not move, it writes `<tree hash> <images>` to
-`schema-local.pass` in the git directory. A dirty tree runs the tests but
-writes no stamp. A failed run removes the old stamp. `tests/prepush.sh` reads the
-stamp: on a branch that changes the schema, it fails until the stamp matches the
-committed tree. No git hook reads it.
+and mysql:8.0.13 by default, each in a throwaway podman container. Run it
+under a memory cap such as `capped` if you have one. Run it with `sh`: the
+executable bit is not tracked.
 
 ### Tests run in parallel — every test must stand alone
 

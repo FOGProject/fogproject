@@ -449,5 +449,3 @@ waiting on more detail from you.
 ### Attribution
 
 The initial draft is based on the [Atom project's contribution document](https://github.com/atom/atom/blob/master/CONTRIBUTING.md) as well as [Mozilla ScienceLab's information](https://mozillascience.github.io/working-open-workshop/contributing/) on this topic.
-</content>
-</invoke>
