@@ -28,12 +28,15 @@ FOG Project is an open-source network imaging and endpoint management system. It
 | Change | Base | Why |
 |---|---|---|
 | A bug fix, a security fix, a minor enhancement | `dev-branch` | Most users run `stable`. `dev-branch` feeds `stable`, so it carries only what cannot break the current line |
-| A feature, a major change, a new subsystem | the current `working-*` (`working-1.9` today) | The Beta line, tested before it becomes the next release |
+| A feature, a major change, a new subsystem | the current `working-*` | The Beta line, tested before it becomes the next release |
+
+The current Beta line is the newest `working-*` branch:
+`git branch -r --list 'origin/working-*' --sort=-version:refname | head -1`.
+FOGUpdater uses the same rule (#2043).
 
 `dev-branch` is the patch line for the release on `stable`. It is not tied to
-one version: after 1.6.0 it carried 1.6.x, then 1.7.x, and since 1.8.0
-(2026-12-17) it carries 1.8.x. `stable` is a store of `dev-branch`, so more
-people test the fixes.
+one version. `stable` is a store of `dev-branch`, so more people test the
+fixes.
 
 **Fixes flow forward by a merge-up.** `dev-branch` is merged into `working-*`
 with one pull request (`dev-branch` → `working-*`) after fixes land, so the
@@ -60,8 +63,15 @@ merge-up cannot run. Wanting to test the fix on `working-*` sooner is not that
 exception. In the last row of the table, the next merge-up still carries the
 commit; if it conflicts, keep `working-*`'s version.
 
-A milestone names the release a change ships in, not its base: a bug fix on the
-1.9 milestone still goes to `dev-branch`.
+A milestone names the release a change ships in, not its base: a bug fix on a
+future release's milestone still goes to `dev-branch`.
+
+### History
+
+Dated facts. They do not change.
+
+After 1.6.0 `dev-branch` carried 1.6.x, then 1.7.x, and since 1.8.0
+(2026-12-17) it carries 1.8.x.
 
 `working-1.6` was deleted on 2026-12-16, with its `frozen after 1.6.0`
 ruleset. Its last commit was `98ac5bb732`. The FOGUpdater change in #2043
@@ -78,6 +88,9 @@ out of date.
 1.8.0 was released on 2026-12-17 from `working-1.8`: `master`, `stable` and
 `dev-branch` fast-forwarded to its release merge (`95c91a0aff`, tag `1.8.0`).
 `working-1.9` was cut from the same commit and is the Beta line.
+
+The ruleset `long-lived branches: pull request gate` was named `working-1.6
+pull request gate`.
 
 ---
 
@@ -198,11 +211,21 @@ carrying `write-version-file.sh`.
 
 ### Long-lived branches are gated by a branch ruleset
 
-`working-1.6` is deleted (see **Feature development order**). Its gate, the
-ruleset `long-lived branches: pull request gate` (it was named `working-1.6
-pull request gate`), now covers `dev-branch`, `working-1.8` and `working-1.9`. This section
-records how the gate works. It was written for `working-1.6`, so its examples
-name that branch.
+The ruleset `long-lived branches: pull request gate` (see **History** under
+**Feature development order** for its old name) covers `dev-branch` and the
+`working-*` Beta line. This section records how the gate works. It was written
+for `working-1.6`, which is deleted, so its examples name that branch.
+
+Three rulesets gate the long-lived branches. `long-lived branches: no deletion`
+covers `refs/heads/working-*`. `working-* pull request gate` covers
+`refs/heads/working-*` with the pull request requirement and the required
+checks. `long-lived branches: pull request gate` keeps the merge queue and
+names `dev-branch` and the current Beta line by name, because GitHub refuses a
+wildcard ref on a ruleset with the merge queue enabled. So a new `working-*`
+branch is gated and protected from deletion the moment it is cut. Its merge
+queue starts only when its name is added to `long-lived branches: pull request
+gate`. That is the one step left to the release path. A required check must be
+listed in both gate rulesets.
 
 The ruleset gates a branch, so landing work there is not a plain `git push`:
 
