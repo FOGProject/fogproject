@@ -3232,6 +3232,9 @@ class ImageManagement extends FOGPage
      */
     public function sessionCancel()
     {
+        // A public page method: sub=sessionCancel dispatches straight to it,
+        // and FOGPageManager checks CSRF only for *Post, *Ajax and delete.
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         self::$HookManager->processEvent(
             'IMAGE_MULTICAST_TASK_CANCEL'
@@ -3246,6 +3249,11 @@ class ImageManagement extends FOGPage
                 ]
             );
             $tasks = $tasks['tasks'];
+            // Every session first: one out of scope refuses the request.
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('multicastsession', (array)$tasks)
+            );
             (new MulticastSessionManager())->cancel(
                 $tasks
             );
