@@ -169,7 +169,7 @@ jobs:
           # A pin needs a middle segment, so FOG_VERSION (a release's own
           # version constant) never matches. \x27 is the single quote.
           PIN_LINE='^[+-]\s*define\(\x27FOG_[A-Z]+(_[A-Z]+)*_VERSION\x27, \x27[^\x27]*\x27\);\s*$'
-          # A change is pin-only when EVERY changed file matches PINS and
+          # A change is pin-only when EVERY changed file matches PIN_FILES and
           # EVERY added or removed line in every patch matches PIN_LINE (a
           # bump such as v1.6.37 -> v1.6.38). It skips everything except
           # `release pins resolve`, which reads the pins, and these tests.
@@ -177,6 +177,11 @@ jobs:
           # line format. installer-udpcast-ipv6 reads FOG_UDPCAST_VERSION
           # through lib/common/config.sh and downloads that release.
           PIN_TESTS='tests/installer-udpcast-ipv6.test.sh'
+          # Only System.php can be pin-only. functions.sh also matches PINS,
+          # but its define('FOG_JPGRAPH_VERSION', ...) sits in a config
+          # template that the config-writer golden test pins, so a change
+          # there must run the suite.
+          PIN_FILES='^packages/web/src/Base/System\.php$'
 
           # ---- The diff. Any failure leaves the outputs empty: run all. ----
           case "$EVENT" in
@@ -221,7 +226,7 @@ jobs:
             docs_only=false all=false
           fi
 
-          # Pin-only: every file is a pin file AND every changed line in every
+          # Pin-only: every file matches PIN_FILES AND every changed line in every
           # patch is a pin line. Any doubt (a file without a patch, a jq
           # failure) leaves pin_only=false: the filter fails toward running
           # more. The API patch has no ---/+++ file header; a line that
@@ -230,7 +235,7 @@ jobs:
           # not changes.
           pin_only=false
           if [ "$all" = false ] && [ "$docs_only" = false ]; then
-            notpin=$(printf '%s\n' "$files" | grep -Ev -- "$PINS" || true)
+            notpin=$(printf '%s\n' "$files" | grep -Ev -- "$PIN_FILES" || true)
             if [ -z "$notpin" ]; then
               if badlines=$(printf '%s' "$resp" | PIN_LINE="$PIN_LINE" jq -r '
                   .files[]
