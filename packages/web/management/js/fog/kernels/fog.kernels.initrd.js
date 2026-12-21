@@ -13,7 +13,6 @@
     companionBlock = $('#companion-block'),
     companionNone = $('#companion-none'),
     companionCheck = $('#download-companion'),
-    rowButtonLabel = $.escapeHtml(downloadSelected.text()),
     dateData = {_: 'date', sort: 'created', type: 'created'},
     companionRows = [],
     request = null,
@@ -58,23 +57,14 @@
 
   var table = $('#dataTable').registerTable(onSelect, {
     data: [],
-    select: {style: 'single', selector: 'td:not(.fog-row-action)'},
+    select: {style: 'single'},
     order: defaultOrder(),
     columns: [
       {data: 'tag_name', render: $.fn.dataTable.render.text()},
       {data: 'version', responsivePriority: 2, render: $.fn.dataTable.render.text()},
       {data: 'arch', responsivePriority: 2},
       {data: 'type'},
-      {data: dateData},
-      {
-        data: null,
-        orderable: false,
-        searchable: false,
-        className: 'fog-row-action',
-        responsivePriority: 1,
-        defaultContent: '<button type="button" class="btn btn-primary btn-sm fog-row-download">'
-          + rowButtonLabel + '</button>'
-      }
+      {data: dateData}
     ],
     // Keep saved table preferences and migrate the old tag sort once.
     stateLoadParams: function(settings, data) {
@@ -167,14 +157,6 @@
   downloadSelected.on('click', function(e) {
     e.preventDefault();
     openDownload(table.row({selected: true}));
-  });
-  $('#dataTable').on('click', '.fog-row-download', function(e) {
-    e.preventDefault();
-    var tr = $(this).closest('tr');
-    if (tr.hasClass('child')) {
-      tr = tr.prev();
-    }
-    openDownload(table.row(tr));
   });
   confirmDownloadBtn.on('click', function(e) {
     e.preventDefault();

@@ -3190,6 +3190,15 @@ $.registerCreateAndAssociate = function(slug, table, opts) {
 // the rows (getSoftwareGrid). Every string rides on a data attribute of
 // #{slug}-i18n, because this script cannot call _().
 //
+// Why this grid is not built by $.fn.registerTable (rule R1 of the grid
+// consistency plan, exemption D9): its rows are ordered by hand. RowReorder
+// writes the dragged position into each row and redraws, so the table sorts
+// on that one field (orderFixed) and offers no header sort, search, paging or
+// column menu to fight it. The move handles and arrows are ordering handles,
+// not actions, so they are exempt from R2 too. The actions on the rows are
+// not: the Action select edits a field, and removing is Remove selected under
+// the rows, which asks once for every checked row.
+//
 // Nothing is written until Save. A change is a field on the row's data object:
 //   st      the Action the row will have: '' (inherit), 'present', 'absent'
 //   unlink  true when the link will be removed ("Stop managing")
@@ -3496,29 +3505,10 @@ $.registerSoftwareGrid = function(opts) {
       }
     });
   }
-  columns.push({
-    data: null,
-    defaultContent: '',
-    render: function(d, type, r) {
-      if (type !== 'display' || !canEdit || !r.linked || r.unlink) {
-        return '';
-      }
-      var html = '<button type="button" '
-        + 'class="btn btn-danger btn-sm float-start me-1 sw-remove">'
-        + $.escapeHtml(i18n.remove) + '</button>';
-      // A removed package keeps its link only to show the result. Offer to
-      // drop the link itself. The SAVED state decides (not an unsaved edit),
-      // and the status stays 'removed' only until the agent's next report:
-      // SoftwareSet::report() then overwrites it with 'converged'.
-      if (isHost && r.state === 'absent'
-        && (r.status === 'removed' || r.status === 'converged')) {
-        html += '<button type="button" '
-          + 'class="btn btn-outline-secondary btn-sm sw-remove-link">'
-          + $.escapeHtml(i18n.removeLink) + '</button>';
-      }
-      return html;
-    }
-  });
+  // No row-action column (R2 of the grid consistency plan): Remove selected
+  // under the rows is the one way to remove, for one row or many. A removed
+  // package that only keeps its link to show the result is dropped the same
+  // way, by answering "Stop managing".
 
   dt = grid.DataTable({
     data: [],
@@ -3708,14 +3698,6 @@ $.registerSoftwareGrid = function(opts) {
       redrawRow(tr);
     });
 
-    grid.on('click', '.sw-remove-link', function() {
-      var tr = $(this).closest('tr');
-      dt.row(tr).data().unlink = true;
-      dt.row(tr).data().sel = false;
-      redrawRow(tr);
-      updateBulk();
-    });
-
     grid.on('change', 'input.sw-sel', function() {
       dt.row($(this).closest('tr')).data().sel = this.checked;
       updateBulk();
@@ -3729,9 +3711,8 @@ $.registerSoftwareGrid = function(opts) {
       moveRow(dt.row($(this).closest('tr')).data(), 1);
     });
 
-    // Remove asks what should happen: uninstall, or stop managing. It asks
-    // for one row, or for every checked row, and the answer applies to all
-    // of them.
+    // Remove selected asks what should happen: uninstall, or stop managing.
+    // It asks about every checked row, and the answer applies to all of them.
     function askRemove(rows) {
       var names = $.map(rows, function(r) {
         return r.name;
@@ -3745,12 +3726,16 @@ $.registerSoftwareGrid = function(opts) {
         fill(i18n.removeText, {name: names.join(', ')})
         + (exclusive ? ' ' + i18n.removeExclusive : '')
       );
-      $('#' + slug + '-remove-stop').toggle(!exclusive);
+      // A package the host already removed has nothing left to uninstall, so
+      // dropping its link is still offered on an Exclusive host (the old
+      // Remove link button's rule).
+      var allGone = rows.length > 0 && rows.every(function(r) {
+        return 'absent' === r.state
+          && ('removed' === r.status || 'converged' === r.status);
+      });
+      $('#' + slug + '-remove-stop').toggle(!exclusive || allGone);
       removeModal.modal('show');
     }
-    grid.on('click', '.sw-remove', function() {
-      askRemove([dt.row($(this).closest('tr')).data()]);
-    });
     removeSelBtn.on('click', function() {
       var rows = [];
       dt.rows({order: 'applied'}).data().each(function(r) {

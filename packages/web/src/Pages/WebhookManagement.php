@@ -337,6 +337,9 @@ class WebhookManagement extends FOGPage
             _('Deliveries'),
             '<table class="table table-bordered table-striped" '
             . 'id="webhookDeliveriesTable"><thead><tr>'
+            // The select checkbox of "Redeliver selected": a row click opens
+            // the attempts, so a row is picked at its first cell.
+            . ($mayEdit ? '<th></th>' : '')
             . '<th>' . _('Event') . '</th>'
             . '<th>' . _('Type') . '</th>'
             . '<th>' . _('State') . '</th>'
@@ -345,14 +348,21 @@ class WebhookManagement extends FOGPage
             . '<th>' . _('Last Status') . '</th>'
             . '<th>' . _('Last Duration (ms)') . '</th>'
             . ($mayEdit ? '<th>' . _('Last Response') . '</th>' : '')
-            . '<th>' . _('Actions') . '</th>'
             . '</tr></thead><tbody></tbody></table>',
             self::makeButton(
                 'closeWebhookDeliveriesModal',
                 _('Close'),
                 'btn btn-outline-secondary float-start',
                 'data-bs-dismiss="modal"'
-            ),
+            )
+            // Below the rows (rule R2). The JS keeps it off until a dead or
+            // delivered delivery is selected.
+            . ($mayEdit ? self::makeButton(
+                'webhookRedeliverSelected',
+                _('Redeliver selected'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            ) : ''),
             '',
             'default',
             'modal-xl'
@@ -391,7 +401,6 @@ class WebhookManagement extends FOGPage
                     'edit' => _('Edit'),
                     'rotate' => _('Rotate secret'),
                     'test' => _('Test send'),
-                    'redeliver' => _('Redeliver'),
                     'paused' => _('Paused'),
                     'webhook' => _('Webhook'),
                     'webhookfailed' => _('Webhook Failed'),
@@ -770,24 +779,46 @@ class WebhookManagement extends FOGPage
         );
     }
     /**
-     * Sends a dead or delivered delivery again.
+     * Sends dead or delivered deliveries again.
+     *
+     * "Redeliver selected" posts remitems[] (the delivery ids) with the
+     * webhookid of the log it was selected in, and every id has to be one of
+     * that endpoint's: another endpoint's id answers 404 and changes nothing.
+     * A single "deliveryid" is still accepted.
      *
      * @return void
      */
     public function webhookredeliverPost()
     {
         $this->_webhookRequire('webhook.edit');
+        $many = self::postedRemItems();
+        $count = 1;
         try {
-            Endpoints::redeliver(
-                (int)filter_input(INPUT_POST, 'deliveryid', FILTER_VALIDATE_INT)
-            );
+            if ([] !== $many) {
+                $count = Endpoints::redeliverMany($many, self::_webhookID());
+            } else {
+                Endpoints::redeliver(
+                    (int)filter_input(
+                        INPUT_POST,
+                        'deliveryid',
+                        FILTER_VALIDATE_INT
+                    )
+                );
+            }
         } catch (\Exception $e) {
             $this->_webhookFail($e);
         }
         $this->_jsonExit(
             HTTPResponseCodes::HTTP_ACCEPTED,
             [
-                'msg' => _('The delivery is queued again.'),
+                'msg' => sprintf(
+                    ngettext(
+                        'The delivery is queued again.',
+                        '%d deliveries are queued again.',
+                        $count
+                    ),
+                    $count
+                ),
                 'title' => _('Webhook Delivery Queued')
             ]
         );
