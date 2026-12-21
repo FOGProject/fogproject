@@ -18083,6 +18083,9 @@ msgstr "このグループのスナップインの実行順序です。ホスト
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
 
+msgid "The original capture time in UTC (YYYY-MM-DD HH:MM:SS), when recorded and the current generation is transferable."
+msgstr ""
+
 msgid "The os key is missing or is not a string."
 msgstr ""
 

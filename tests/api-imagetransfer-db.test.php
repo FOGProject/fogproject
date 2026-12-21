@@ -129,6 +129,8 @@ $image->execute([3, 'nohttps-img', 'img3', 1, 1]);
 $image->execute([4, 'boxoff-img', 'img4', 1, 0]);
 // Image 5 is verified on node 3 (lowest id) and on node 5 (the master).
 $image->execute([5, 'order-img', 'img5', 1, 1]);
+$pdo->exec("UPDATE images SET imageDateTime = '2025-03-04 05:06:07' WHERE imageID = 1");
+$pdo->exec("UPDATE IGNORE images SET imageDateTime = '' WHERE imageID = 5");
 $assoc = $pdo->prepare('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (?, 1, 1)');
 foreach ([1, 2, 3, 4, 5] as $id) {
     $assoc->execute([$id]);
@@ -188,6 +190,12 @@ foreach ((array)($list['data'] ?? []) as $row) {
     $byID[$row['id']] = $row;
 }
 $t->check('v1 list: 200, got ' . $r['status'], 200 === $r['status']);
+$t->check(
+    'v1 list: only a transferable image with a capture time includes it, without a grant',
+    '2025-03-04 05:06:07' === ($byID[1]['createdTime'] ?? null)
+    && !array_key_exists('createdTime', $byID[2]) && !array_key_exists('createdTime', $byID[5])
+    && [] === $rows()
+);
 $t->check(
     'v1 list: only the images whose Allow remote pull box is ticked (4 is off), got '
     . implode(',', array_keys($byID)),

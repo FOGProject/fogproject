@@ -24,10 +24,10 @@ use FOG\Service\NodeWrites;
  * Two things report this and they must agree, so the vocabulary and the
  * comparison live here rather than at either reporting site:
  *
- *   - iPXE, via `${efi/SecureBoot}` and `${efi/SetupMode}` posted to
- *     boot.php. default.ipxe does not send them at present: the iPXE lookup
- *     hung some firmware (ADR 0029, amendment), so nothing reports them
- *     until fog-ipxe reads those variables directly.
+ *   - iPXE, on every PXE boot, via `${efi/SecureBoot}` and
+ *     `${efi/SetupMode}` posted by default.ipxe. fog-ipxe v2.0.0-fog.12
+ *     reads both directly, without the variable walk that hung some
+ *     firmware (ADR 0029, amendments).
  *   - FOS, via sbState() in usr/share/fog/lib/secureboot-funcs.sh: when the
  *     enrollment task reports, on the inventory post of a registration or
  *     an inventory task, and on the check-in at the start of every task

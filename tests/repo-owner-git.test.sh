@@ -171,7 +171,7 @@ is "$n" "0" "lib/common/update.sh: no plain git read on the checkout"
 is "$(grep -cE 'repoGit "\$\{FOG_git_path\}" (rev-parse|status|diff)' "$repo/lib/common/update.sh")" "3" "lib/common/update.sh: rev-parse, status and diff go through repoGit"
 n=$(grep -cE 'git -C "\$gitpath" (rev-parse|show)' "$repo/bin/revertupdate.sh")
 is "$n" "0" "bin/revertupdate.sh: no plain git read on the checkout"
-is "$(grep -cE 'repoGit "\$gitpath" (rev-parse|show)' "$repo/bin/revertupdate.sh")" "3" "bin/revertupdate.sh: rev-parse and both shows (System.php, schema-named.php) go through repoGit"
+is "$(grep -cE 'repoGit "\$gitpath" (rev-parse|show)' "$repo/bin/revertupdate.sh")" "4" "bin/revertupdate.sh: rev-parse and the three shows (System.php, schema-named.php, each schema-named/ step) go through repoGit"
 # Both get repoGit from functions.sh, so it must be loaded before their reads.
 for f in bin/updatefog.sh bin/revertupdate.sh; do
     fl=$(grep -m1 -n '^\. \.\./lib/common/functions\.sh' "$repo/$f" | cut -d: -f1)

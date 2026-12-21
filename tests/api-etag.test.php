@@ -74,7 +74,7 @@ $t->check('the 412 body is a problem document with the legacy error key', isset(
 $t->check('the 412 carries the current ETag', $tag === ($r['headers']['etag'] ?? ''));
 $t->check('the 412 changed nothing', 'before' === $name());
 $t->check('the 412 on the v1 prefix is a problem+json', 'application/problem+json' === wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/os/1', '{"name":"A"}', ['HTTP_IF_MATCH' => '"x"'])['type']);
-$t->check('a weak tag never matches If-Match', 412 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"A"}', ['HTTP_IF_MATCH' => 'W/' . $tag])['status']);
+$t->check('a weak copy of another tag answers 412', 412 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"A"}', ['HTTP_IF_MATCH' => 'W/"0123456789abcdef0123456789abcdef"'])['status'] && 'before' === $name());
 
 // If-Match match: 200 and the new tag.
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"A"}', ['HTTP_IF_MATCH' => $tag]);
@@ -84,6 +84,19 @@ $t->check('the change was made', 'A' === $name());
 $t->check('the answer carries a new ETag', 1 === preg_match('/^"[0-9a-f]{32}"$/', $newTag) && $newTag !== $tag);
 $t->check('the new tag is what a GET now sends', $newTag === ($get()['headers']['etag'] ?? ''));
 $t->check('the old tag no longer matches', 412 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"B"}', ['HTTP_IF_MATCH' => $tag])['status'] && 'A' === $name());
+
+// A web server that compresses the answer alters the tag (#3238): nginx
+// weakens it to W/"x", mod_deflate appends -gzip, mod_brotli appends -br. The
+// tag comes from the stored row, so each copy still names this version. Each
+// PUT writes the name the row already holds, so the tag does not move.
+$suffixed = function ($tag, $suffix) {
+    return substr($tag, 0, -1) . $suffix . '"';
+};
+foreach (['W/' . $newTag, $suffixed($newTag, '-gzip'), $suffixed($newTag, '-br'), 'W/' . $suffixed($newTag, '-gzip')] as $altered) {
+    $t->check("If-Match $altered (a compressed copy of the tag) answers 200", 200 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"A"}', ['HTTP_IF_MATCH' => $altered])['status']);
+}
+$t->check('a compressed copy of the old tag still answers 412', 412 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/os/1', '{"name":"B"}', ['HTTP_IF_MATCH' => $suffixed($tag, '-gzip')])['status'] && 'A' === $name());
+$t->check('If-None-Match with a -gzip copy of the tag answers 304', 304 === $get(['HTTP_IF_NONE_MATCH' => $suffixed($newTag, '-gzip')])['status']);
 
 // PATCH is the same handler as PUT (ADR 0050 section 9): the same If-Match rule,
 // on both prefixes and every spelling.

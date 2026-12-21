@@ -76,6 +76,7 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
+use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
@@ -325,6 +326,13 @@ class Route extends FOGBase
         'snapintask' => ['jobID', 'SnapinJob'],
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
+    /**
+     * The host id _rowHosts() names for a row it cannot trace to any host: a
+     * group task whose group is deleted or empty, a session with no task
+     * host. No site holds it (member tables are int(11)), so a bounded
+     * caller is refused, and a caller with no bound passes as before.
+     */
+    const UNPROVABLE_HOST = PHP_INT_MAX;
     /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
@@ -6746,6 +6754,17 @@ class Route extends FOGBase
     public static function agentEnrollmentDecide($id, $action)
     {
         $by = (string)self::$FOGUser->get('name');
+        // An enrollment is bound to a host: one out of the caller's sites is
+        // not theirs to decide (site scope). 404, as delete().
+        try {
+            self::_assertReferencesInScope(
+                'host',
+                self::rowHostIDs('agentenrollment', [$id])
+            );
+        } catch (\Exception $e) {
+            self::_sendCaughtFor($e, 'agentenrollment');
+            return;
+        }
         try {
             switch ((string)$action) {
                 case 'approve':
@@ -7528,7 +7547,7 @@ class Route extends FOGBase
             $where .= ' AND (' . $scope . ')';
         }
         $images = ContentToken::rows(
-            'SELECT `imageID`, `imageName`, `imageGeneration` FROM `images`'
+            'SELECT `imageID`, `imageName`, `imageGeneration`, `imageDateTime` FROM `images`'
             . $where . ' ORDER BY `imageID`',
             []
         );
@@ -7563,13 +7582,18 @@ class Route extends FOGBase
                 $nodes,
                 $pins
             );
-            $out[] = [
+            $item = [
                 'id' => $id,
                 'name' => (string)$row['imageName'],
                 'generation' => $generation,
                 'size' => $sizes[$id] ?? 0,
                 'transferable' => isset($node['offer']),
             ];
+            $createdTime = RemotePull::captureTime($row['imageDateTime']);
+            if ($item['transferable'] && null !== $createdTime) {
+                $item['createdTime'] = $createdTime;
+            }
+            $out[] = $item;
         }
         self::printer(
             V1Shape::envelope($out, 0, count($out), null, null),
@@ -11007,7 +11031,7 @@ class Route extends FOGBase
         $tag = self::_entityTag($entity, $classname);
         ETag::send($tag);
         if ('indiv' === $route
-            && ETag::matches(ETag::ifNoneMatch(), $tag, true)
+            && ETag::matches(ETag::ifNoneMatch(), $tag)
         ) {
             // No body. The headers set so far (ETag, FOG-Request-Id, the
             // rate limit headers) go out with the 304.
@@ -11033,7 +11057,7 @@ class Route extends FOGBase
     private static function _requirePrecondition($entity, $classname, $ifMatch)
     {
         $tag = self::_entityTag($entity, $classname);
-        if (ETag::matches($ifMatch, $tag, false)) {
+        if (ETag::matches($ifMatch, $tag)) {
             return;
         }
         ETag::send($tag);
@@ -12350,19 +12374,23 @@ class Route extends FOGBase
      * does (#2384).
      *
      * The task runs later on every member, with no user. On a group task
-     * for a group with a member outside the user's sites, an edit passes
-     * only when every changed field is a name, a description, a schedule
-     * field (type, time or cron), or isActive set to 0. Any other change
-     * (task type, image or other task parameters, hostID, isGroupTask,
-     * reactivating) is refused. A task that is not a group task after the
-     * edit passes.
+     * for a group with a member outside the user's sites (the stored group
+     * or the one the edit names), an edit passes only when every changed
+     * field is the name or the description. Any other change is refused with
+     * 403 and the #2384 message, and writes nothing: isActive in either
+     * direction, the schedule fields, the type, the image, the task
+     * parameters, hostID and isGroupTask. A group that is empty, deleted or
+     * unloadable counts as mixed for a bounded caller. A field sent with its
+     * stored value is not a change. A task that touches no group, and a
+     * caller with no bound, pass.
      *
      * @param object $class     the entity, after the body is applied
      * @param string $classname the lowercased class name
      * @param array  $classVars the reflected class variables
      * @param array  $before    _scheduledKey() before the body was applied
      *
-     * @throws \Exception code 403 when a member is outside the user's sites
+     * @throws \Exception code 403 when a mixed group's task changes a field
+     *                    other than name or description
      *
      * @return void
      */
@@ -12376,21 +12404,44 @@ class Route extends FOGBase
         if ([] === $now) {
             return;
         }
-        $allowed = [
-            'name', 'description', 'type', 'minute', 'hour', 'dayOfMonth',
-            'month', 'dayOfWeek', 'scheduleTime'
-        ];
+        $changed = false;
         foreach ($now as $field => $value) {
-            if (($before[$field] ?? null) === $value) {
-                continue;
+            if (($before[$field] ?? null) !== $value
+                && !in_array($field, ['name', 'description'], true)
+            ) {
+                $changed = true;
+                break;
             }
-            if (in_array($field, $allowed, true)
-                || ('isActive' === $field && !(int)$value)
+        }
+        if (!$changed) {
+            return;
+        }
+        // A caller with no bound is not judged.
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        // The stored group counts as well as the one the edit names: moving
+        // a mixed group's task to another group is a change to it.
+        $groups = [];
+        if ($class->isGroupBased()) {
+            $groups[] = (int)$class->get('hostID');
+        }
+        if ((int)($before['isGroupTask'] ?? 0)) {
+            $groups[] = (int)($before['hostID'] ?? 0);
+        }
+        foreach ($groups as $groupID) {
+            $group = new Group($groupID);
+            // A group that is empty, deleted or unloadable cannot be shown
+            // to be in scope, so it counts as mixed (as _rowHosts() does).
+            if ($group->isValid() && [] !== $group->memberHostIDs()
+                && !$group->hasMembersOutsideScope()
             ) {
                 continue;
             }
-            self::_assertScheduledGroupInScope($class, $classname);
-            return;
+            throw new \Exception(
+                $group->scheduleRefusalMessage(),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
         }
     }
     /**
@@ -12765,10 +12816,12 @@ class Route extends FOGBase
      * the caller's to change. Every class counts, by what _referenceNode()
      * says the stored field names, and the two classes whose host is one hop
      * away (HOST_HOP_FIELDS) count through the job or task they store. A
-     * stored group reference (a group scheduled task) is left to the old
-     * behavior. Same status and message
-     * as a reference to such a host. Re-sending a stored value is not a
-     * change.
+     * multicast session counts through every task host in it (_rowHosts()).
+     * A group scheduled task is not judged here: _assertScheduledEditInScope()
+     * decides what a PUT may change on it (name and description only, when
+     * the group has a member out of scope). Same status and
+     * message as a reference to such a host. Re-sending a stored value is
+     * not a change.
      *
      * @param object $class     the loaded row
      * @param string $classname the lowercased class name
@@ -12800,33 +12853,22 @@ class Route extends FOGBase
                 continue;
             }
             // A change. The stored host decides, not the one the body names.
-            foreach (array_keys($classVars['databaseFields']) as $ref) {
-                if ('host' === self::_referenceNode(
-                    $classname,
-                    $ref,
-                    (object)[],
-                    $class
-                )) {
-                    self::_assertReferencesInScope(
-                        'host',
-                        [(int)$class->get($ref)]
-                    );
-                }
-            }
-            // A host one hop away: the row stores a job or a task, and that
-            // one names the host. The stored one decides, and so does the
-            // one a changed field would move the row to.
+            // _rowHosts() names them all: a stored host, every member of a
+            // stored group (a group scheduled task), the host of a stored
+            // job or task, and every task host of a multicast session.
+            // A group task is judged by _assertScheduledEditInScope(): a
+            // mixed group's task changes only name and description. Its
+            // group is left out here, so a rename still passes.
+            $hosts = self::_rowHosts($classname, $classVars, $class, false);
+            // The one a changed hop field would move the row to counts too.
             $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop) {
-                $owners = [$class->get($hop)];
-                if (isset($vars->$hop)) {
-                    $owners[] = $vars->$hop;
-                }
-                self::_assertReferencesInScope(
-                    'host',
-                    self::_hopHostIDs($classname, $owners)
+            if (null !== $hop && isset($vars->$hop)) {
+                $hosts = array_merge(
+                    $hosts,
+                    self::_hopHostIDs($classname, [$vars->$hop])
                 );
             }
+            self::_assertReferencesInScope('host', $hosts);
             return;
         }
     }
@@ -12842,9 +12884,10 @@ class Route extends FOGBase
      * the in-process callers (the legacy client, a model's destroy(), a
      * group's remove methods) run with no bound user and must not be judged.
      * The row is loaded by its own id and its stored fields are read, with no
-     * site-scope fragment. A group scheduled task keeps its old behavior. The
-     * host or group object itself is not judged here: its own node is
-     * already scope-gated. A caller with no bound is not changed.
+     * site-scope fragment. A group scheduled task counts through every member
+     * of its group, and a multicast session through every task host in it
+     * (_rowHosts()). The host or group object itself is not judged here: its
+     * own node is already scope-gated. A caller with no bound is not changed.
      *
      * @param string $classname the lowercased class name
      * @param array  $classVars the class's field definitions
@@ -12860,25 +12903,10 @@ class Route extends FOGBase
         $classVars,
         $row
     ) {
-        $hosts = [];
-        foreach (array_keys($classVars['databaseFields']) as $ref) {
-            // A group task's hostID names a group: _referenceNode() says so.
-            if ('id' !== $ref
-                && 'host' === self::_referenceNode($classname, $ref, (object)[], $row)
-            ) {
-                $hosts[] = $row->get($ref);
-            }
-        }
-        // A host one hop away: the stored job or task names it.
-        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-        $hosts = self::_positiveIds($hosts);
-        if (null !== $hop) {
-            $hosts = array_merge(
-                $hosts,
-                self::_hopHostIDs($classname, [$row->get($hop)])
-            );
-        }
-        self::_assertReferencesInScope('host', $hosts);
+        self::_assertReferencesInScope(
+            'host',
+            self::_rowHosts($classname, $classVars, $row)
+        );
         if (self::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
@@ -14278,10 +14306,144 @@ class Route extends FOGBase
             );
         }
     }
+    /**
+     * The host ids a write on these rows reaches.
+     *
+     * A bulk cancel, approve or delete is a write, so the caller's scope
+     * decides it, as for a REST delete (#2708). The management pages pass
+     * the result to Authorization::requirePageObjectScopeMass('host', ...),
+     * and cancel() to _assertReferencesInScope(). The resolver is _rowHosts().
+     *
+     * @param string $classname the class, such as snapintask, scheduledtask,
+     *                          multicastsession, macaddressassociation or
+     *                          agentenrollment
+     * @param array  $ids       the ids the request names
+     *
+     * @return int[] host ids to judge, 0 left out
+     */
+    public static function rowHostIDs($classname, array $ids)
+    {
+        $classname = strtolower($classname);
+        $classVars = self::_classVars($classname);
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ids, 'is_scalar')) as $id) {
+            $hosts = array_merge(
+                $hosts,
+                self::_rowHosts(
+                    $classname,
+                    $classVars,
+                    self::_newEntity($classname, $id)
+                )
+            );
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * The host ids one loaded row reaches.
+     *
+     * The one resolver that rowHostIDs() (the bulk pages), delete(), the PUT
+     * edit rules and cancel() share. The row is loaded by its own id with no
+     * site-scope fragment, so another site's row is still read and judged.
+     * It names:
+     *  - each stored field that _referenceNode() says holds a host;
+     *  - for a group scheduled task, every member of its group;
+     *  - for a class whose host is one hop away (HOST_HOP_FIELDS), the host
+     *    of the stored job or task;
+     *  - for a multicast session, the host of every task in it.
+     * A group task whose group is deleted or empty, and a session with no
+     * task host, name UNPROVABLE_HOST: a bounded caller cannot be shown to
+     * reach them, and unprovable is denied, as SiteScope::inScope() does for
+     * a task. A caller with no bound passes it.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $row       the loaded row
+     * @param bool   $groups    false leaves a group task's group out: the PUT
+     *                          judges it in _assertScheduledEditInScope()
+     *
+     * @return int[] host ids, 0 left out
+     */
+    private static function _rowHosts($classname, $classVars, $row, $groups = true)
+    {
+        $hosts = [];
+        foreach (array_keys($classVars['databaseFields']) as $ref) {
+            if ('id' === $ref) {
+                continue;
+            }
+            $node = self::_referenceNode($classname, $ref, (object)[], $row);
+            if ('host' === $node) {
+                $hosts[] = (int)$row->get($ref);
+            } elseif ($groups && 'group' === $node && 'scheduledtask' === $classname) {
+                // A group task's hostID names a group: every member counts.
+                $group = new Group((int)$row->get($ref));
+                $members = $group->isValid() ? $group->memberHostIDs() : [];
+                $hosts = array_merge(
+                    $hosts,
+                    count($members) > 0 ? $members : [self::UNPROVABLE_HOST]
+                );
+            }
+        }
+        // A host one hop away: the stored job or task names it.
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        if (null !== $hop) {
+            $hosts = array_merge(
+                $hosts,
+                self::_hopHostIDs($classname, [$row->get($hop)])
+            );
+        }
+        if ('multicastsession' === $classname) {
+            $hosts = array_merge(
+                $hosts,
+                self::_sessionHostIDs((int)$row->get('id'))
+            );
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * The host of every task in a multicast session.
+     *
+     * A session stores no host. Its tasks are linked by taskMulticastSessionID
+     * and by multicastSessionsAssoc rows, and both are read here. Read with
+     * plain SQL by the session id, not through getIds(): that read applies
+     * the caller's scope (and a plugin's API_SCOPE_WHERE), which could drop
+     * another site's task and leave nothing to refuse, as _hopHostIDs()
+     * explains. A session with no task host, or a read that fails, names
+     * UNPROVABLE_HOST.
+     *
+     * @param int $sessionID the multicast session
+     *
+     * @return int[] host ids
+     */
+    private static function _sessionHostIDs($sessionID)
+    {
+        $res = self::$DB->query(
+            'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
+            . 'WHERE `taskMulticastSessionID` = :ms OR `taskID` IN ('
+            . 'SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msID` = :ms2)',
+            [],
+            ['ms' => $sessionID, 'ms2' => $sessionID]
+        );
+        if (false !== $res->error) {
+            return [self::UNPROVABLE_HOST];
+        }
+        $hosts = [];
+        foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            if ((int)($row['hid'] ?? 0) > 0) {
+                $hosts[] = (int)$row['hid'];
+            }
+        }
+        return count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST];
+    }
     public static function cancel($class, $id)
     {
         try {
             $classname = strtolower($class);
+            // The hosts the row reaches decide, as for delete() (#2708): a
+            // row out of scope answers 404 with the class's not-found body.
+            self::_assertReferencesInScope(
+                'host',
+                self::rowHostIDs($classname, [$id])
+            );
             $class = self::_newEntity($class, $id);
             // The states a task can be canceled FROM. This is the same
             // allowlist every "is this task live" test in the tree uses --
@@ -14404,7 +14566,9 @@ class Route extends FOGBase
                     $class->cancel();
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            // A 404 from the scope check answers the class's own not-found
+            // body.
+            self::_sendCaughtFor($e, $classname);
         }
     }
     /**
@@ -17297,7 +17461,10 @@ class Route extends FOGBase
                     'snapintask' => $snapinjobIDs,
                     'snapinjob' => $findWhere,
                     'task' => $findWhere,
-                    'scheduledtask' => $findWhere,
+                    // stGroupHostID holds a group ID when stIsGroup is 1,
+                    // so match host schedules only. Without the filter,
+                    // deleting host N deleted group N's schedules (#3206).
+                    'scheduledtask' => $findWhere + ['isGroupTask' => 0],
                     'hostautologout' => $findWhere,
                     'groupassociation' => $findWhere,
                     'snapinassociation' => $findWhere,
@@ -17319,7 +17486,11 @@ class Route extends FOGBase
                 $removeItems = [
                     'groupassociation' => $findWhere,
                     // The bundles the group grants (#2707).
-                    'groupbundleassociation' => $findWhere
+                    'groupbundleassociation' => $findWhere,
+                    // The group's own schedules. stGroupHostID holds a host
+                    // ID when stIsGroup is 0, so match group schedules only,
+                    // or deleting group N would delete host N's (#3208).
+                    'scheduledtask' => ['hostID' => $itemIDs, 'isGroupTask' => 1]
                 ];
                 break;
             case 'image':

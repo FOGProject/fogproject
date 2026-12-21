@@ -4973,14 +4973,12 @@ abstract class FOGPage extends FOGBase
     public function wakeEmUp()
     {
         // This is an inter-node relay (master -> storage nodes) that runs
-        // without a user session, so it is gated by the shared node secret
+        // without a user session, so it is gated by the node signature
         // rather than checkAuthAndCSRF. No browser flow calls it directly.
-        $provided = $_SERVER['HTTP_X_FOG_NODE_SECRET'] ?? null;
-        $secret = self::getSetting('FOG_NODE_SECRET');
-        if (empty($secret)
-            || !is_string($provided)
-            || !hash_equals($secret, $provided)
-        ) {
+        // FOGURLRequests signs every request to a FOG host with the node's
+        // own key (ADR 0063 D6). It was the shared FOG_NODE_SECRET, which a
+        // node on the read views cannot read, so every relay got 403 (#3168).
+        if (!self::validNodeSignature()) {
             http_response_code(403);
             return;
         }

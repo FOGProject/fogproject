@@ -8,6 +8,7 @@ bundleitem	(nothing)
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID
+group	scheduledtask	hostID,isGroupTask
 group	sitegroupmember	groupID
 groupassociation	(nothing)	
 groupbundleassociation	(nothing)	
@@ -29,7 +30,7 @@ host	moduleassociation	hostID
 host	nodefailure	hostID
 host	powermanagement	hostID
 host	printerassociation	hostID
-host	scheduledtask	hostID
+host	scheduledtask	hostID,isGroupTask
 host	sitehostmember	hostID
 host	snapinassociation	hostID
 host	snapinjob	hostID
