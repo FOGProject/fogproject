@@ -150,10 +150,13 @@ $t->check('Remote-only viewers see only remote metadata and rows', 200 === $code
 
 $setPermissions($verificationPermissions);
 [$code, $data] = $get();
-$t->check('Verification-only viewers see only verification metadata and rows', 200 === $code
-    && ['image-verification'] === array_keys(BackgroundOperationOverview::operations())
-    && ['image-verification'] === array_values(array_unique(array_column($data['rows'], 'operation'))));
-$nodeA = array_values(array_filter($data['rows'], function ($row) {
+$t->check('Image and storage viewers see verification and index data without remote sync', 200 === $code
+    && ['image-verification', 'chunk-index'] === array_keys(BackgroundOperationOverview::operations())
+    && ['image-verification', 'chunk-index'] === array_values(array_unique(array_column($data['rows'], 'operation'))));
+$verificationRows = array_filter($data['rows'], function ($row) {
+    return 'image-verification' === $row['operation'];
+});
+$nodeA = array_values(array_filter($verificationRows, function ($row) {
     return 'Verify Node A' === $row['destination'];
 }));
 $byImage = array_column($nodeA, null, 'image');
@@ -165,13 +168,13 @@ $t->check('Verification shows requested and unverified copies without a liveness
     && null === $pending['source'] && null === $pending['nextRun']
     && ImageIntegrity::NOT_VERIFIED === $unverified['status'] && null === $unverified['sourceGeneration']);
 // ivRequested 3 is SCHEDULED: automatic, so it is not an admin's request.
-$scheduled = array_values(array_filter($data['rows'], function ($row) {
+$scheduled = array_values(array_filter($verificationRows, function ($row) {
     return 'Verify Node B' === $row['destination'] && 'Queued workstation' === $row['image'];
 }));
 $t->check('A scheduled verification is not shown as requested',
     1 === count($scheduled) && false === $scheduled[0]['requested']);
 $t->check('Native generation comparison detects stale verification',
-    ImageIntegrity::STALE === array_column($data['rows'], 'status', 'destination')['Verify Node C']);
+    ImageIntegrity::STALE === array_column($verificationRows, 'status', 'destination')['Verify Node C']);
 $payload = json_encode($data);
 $t->check('Verification rows omit credentials and file diagnostics',
     false === strpos($payload, 'fixture-node-secret') && false === strpos($payload, 'fixture-private-diagnostic')

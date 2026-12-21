@@ -19,6 +19,7 @@ class BackgroundOperationOverview
     private const PROVIDERS = [
         'remote-image-sync' => RemoteSyncOverview::class,
         'image-verification' => ImageVerificationOverview::class,
+        'chunk-index' => ChunkIndexOverview::class,
     ];
 
     /**
