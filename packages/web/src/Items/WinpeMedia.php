@@ -63,7 +63,9 @@ class WinpeMedia extends FOGController
         'wimSHA256' => 'wpmWimSHA256',
         'wimSize' => 'wpmWimSize',
         'createdTime' => 'wpmCreatedTime',
-        'createdBy' => 'wpmCreatedBy'
+        'createdBy' => 'wpmCreatedBy',
+        // 1 when an administrator flagged the media for WIM imaging (#3029).
+        'wimImaging' => 'wpmWimImaging'
     ];
     /**
      * The hash and size keys are written on a new row only. After that only
@@ -335,6 +337,47 @@ class WinpeMedia extends FOGController
             }
         }
         return true;
+    }
+    /**
+     * The media a WIM task boots, or null when none can (#3029).
+     *
+     * The lowest id among the media that are flagged for WIM imaging and
+     * complete. A media swap empties the hashes first, so a media in the
+     * middle of a swap is not complete and is skipped. wimboot is an x86
+     * program and the shipped one is not a 32-bit UEFI program (#2969), so
+     * an ARM client or a 32-bit UEFI client gets null, as the boot menu
+     * hides a WinPE entry there. Null means the task is refused.
+     *
+     * @param bool $isArm Whether the client is ARM.
+     * @param bool $efi32 Whether the client boots 32-bit UEFI.
+     *
+     * @return WinpeMedia|null
+     */
+    public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
+    {
+        if ($isArm || $efi32) {
+            return null;
+        }
+        $q = self::$DB->link()->prepare(
+            'SELECT `wpmID` FROM `winpeMedia` '
+            . 'WHERE `wpmWimImaging` = 1 ORDER BY `wpmID`'
+        );
+        $q->execute();
+        $ids = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $q->closeCursor();
+        foreach ($ids as $id) {
+            // Each media is loaded and checked: a delete or a swap after
+            // the id list was read leaves no complete row, and the next
+            // flagged media is tried.
+            $media = new WinpeMedia((int)$id);
+            if ($media->isValid()
+                && $media->isComplete()
+                && 1 === (int)$media->get('wimImaging')
+            ) {
+                return $media;
+            }
+        }
+        return null;
     }
     /**
      * Records the hashes and sizes of stored files.

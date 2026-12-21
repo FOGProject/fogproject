@@ -2285,7 +2285,7 @@ return [
             ],
         ],
         'winpeMedia' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `winpeMedia` ( `wpmID` int(11) NOT NULL AUTO_INCREMENT, `wpmName` varchar(250) NOT NULL, `wpmDescription` longtext NOT NULL DEFAULT \'\', `wpmBcdSHA256` char(64) NOT NULL DEFAULT \'\', `wpmBcdSize` bigint(20) NOT NULL DEFAULT 0, `wpmSdiSHA256` char(64) NOT NULL DEFAULT \'\', `wpmSdiSize` bigint(20) NOT NULL DEFAULT 0, `wpmWimSHA256` char(64) NOT NULL DEFAULT \'\', `wpmWimSize` bigint(20) NOT NULL DEFAULT 0, `wpmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `wpmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`wpmID`), UNIQUE KEY `wpmName` (`wpmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `winpeMedia` ( `wpmID` int(11) NOT NULL AUTO_INCREMENT, `wpmName` varchar(250) NOT NULL, `wpmDescription` longtext NOT NULL DEFAULT \'\', `wpmBcdSHA256` char(64) NOT NULL DEFAULT \'\', `wpmBcdSize` bigint(20) NOT NULL DEFAULT 0, `wpmSdiSHA256` char(64) NOT NULL DEFAULT \'\', `wpmSdiSize` bigint(20) NOT NULL DEFAULT 0, `wpmWimSHA256` char(64) NOT NULL DEFAULT \'\', `wpmWimSize` bigint(20) NOT NULL DEFAULT 0, `wpmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `wpmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `wpmWimImaging` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`wpmID`), UNIQUE KEY `wpmName` (`wpmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wpmID' => 'int(11) NOT NULL',
                 'wpmName' => 'varchar(250) NOT NULL',
@@ -2298,6 +2298,7 @@ return [
                 'wpmWimSize' => 'bigint(20) NOT NULL DEFAULT 0',
                 'wpmCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
                 'wpmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+                'wpmWimImaging' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
     ],
