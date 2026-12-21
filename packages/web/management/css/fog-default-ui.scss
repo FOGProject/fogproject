@@ -159,7 +159,7 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 // only sticky itself below 768px (see the mobile chrome block further down),
 // where this card is also the widest thing on screen and worth the pin most.
 //
-// The z-index clears Bootstrap's own in-flow content but stays well below the
+// The z-index clears all in-flow content but stays well below the
 // modal/backdrop layer (1050+) and Select2's dropdown (1056 in the BS5 theme),
 // so an open dropdown from a tab still paints over the card rather than
 // disappearing behind it.
@@ -167,7 +167,9 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 #edit-info-card {
   position: sticky;
   top: 0;
-  z-index: 3;
+  // One over the sticky card actions (20, below): on a short window both can
+  // be pinned at once, and the record's name stays on top.
+  z-index: 21;
 }
 
 // AdminLTE 4 gives <main class="app-main"> `overflow: auto` for its
@@ -178,13 +180,111 @@ $fog-row-hover:           #eef4f9; // table-hover rows
 // moves, which looks exactly like sticky being ignored: measured on the host
 // edit page, the card's top went to -579px at scrollY 892.
 //
-// Neutralising that container only where the card exists is enough, and :has()
-// keeps it off every other page. Checked on the storage node and host edit
-// pages: document.scrollWidth is unchanged at 1280 either way, so main's
-// overflow-x was not holding anything in. Where :has() is unsupported the card
-// simply scrolls away as it did before -- no layout damage.
-.app-main:has(#edit-info-card) {
+// The sticky card actions below need the same fix on every page, so main is
+// neutralized everywhere, not only where the info card exists. The selector
+// repeats AdminLTE's own so it wins on source order, not by an !important.
+// Measured over all 182 sidebar and edit pages at 1600px: main never held any
+// overflow (main.scrollWidth == clientWidth, document.scrollWidth == the
+// window), so nothing that used to scroll inside main now scrolls the page.
+// Below 992px AdminLTE never set the overflow, so phones already ran this way.
+.layout-fixed[class*="sidebar-expand"] .app-main {
   overflow: visible;
+}
+
+// ---------------------------------------------------------------------------
+// Sticky card actions
+//
+// A card's action row -- the .card-footer with Update/Delete/Create, and the
+// .btn-actionbox under a grid -- sits at the bottom of its card. When the card
+// is taller than the window the user had to scroll to reach it. sticky with
+// bottom:0 pins the row to the bottom of the window while the card's end is
+// below the fold, and leaves it in its normal place once the end is on screen.
+// sticky never leaves its containing block, so the row can only travel inside
+// its own card: a card that fits the window (every list page, see
+// fogSizeScroller) does not change, and a card in a hidden tab is display:none.
+//
+// Which rows stick:
+//  - a card's own .card-footer with at least one child that is not a .modal.
+//    "Own" allows up to two wrappers between the card and the footer, as long
+//    as neither is a .card or a .modal: the Active Directory tabs put a
+//    <form> and a <div> there. A nested card's footer is that card's own.
+//    Association
+//    tabs park their modals in an otherwise empty footer under the grid's
+//    .btn-actionbox; that footer would pin on top of the actionbox.
+//  - every .btn-actionbox.
+//  - nothing inside a .modal: a modal is its own scroll box.
+//
+// The background is opaque (the card's own color under the cap tint) so the
+// content scrolling under a pinned row does not show through it. z-index 20
+// keeps it over all in-flow content -- a focused input-group field (5), the
+// was-validated states (3/4), the active or focused .page-link (3), a focused
+// accordion button (3), DataTables' processing box (10) -- and below
+// #edit-info-card (21), DataTables' responsive modal (100), dropdowns (1000),
+// select2 (1051), the modal layer (1050+) and toasts (1090).
+//
+// sticky makes the row a stacking context. A .modal emitted inside it would be
+// painted inside that context, under the backdrop (see #edit-info-card's
+// modals). So a row with an open modal in it drops back to static:
+// aria-modal is set by Bootstrap from the moment the modal is shown until it
+// is fully hidden, fade included; .show covers any modal opened another way.
+// The row is already at its in-flow place under the backdrop, so nothing
+// moves that the user can see.
+//
+// fog.common.js adds .fog-stuck while a row is pinned (an IntersectionObserver,
+// no scroll listener); that class only draws the edge that separates the row
+// from the content scrolling under it.
+// ---------------------------------------------------------------------------
+.app-main .card:not(.modal .card) {
+  > .card-footer,
+  > :not(.card, .modal) > .card-footer,
+  > :not(.card, .modal) > :not(.card, .modal) > .card-footer {
+    &:has(> :not(.modal)) {
+      position: sticky;
+      bottom: 0;
+      z-index: 20;
+      background-color: var(--bs-card-bg, var(--bs-body-bg));
+      background-image: linear-gradient(var(--bs-card-cap-bg), var(--bs-card-cap-bg));
+
+      // The same selector plus this :has(), so it is the more specific and
+      // wins. z-index goes too: .card is a flex container, and a flex item
+      // with a z-index is a stacking context even when it is static.
+      &:has(.modal[aria-modal="true"], .modal.show) {
+        position: static;
+        z-index: auto;
+      }
+    }
+  }
+}
+.app-main .btn-actionbox:not(.modal .btn-actionbox) {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background-color: var(--bs-card-bg, var(--bs-body-bg));
+  // The buttons are floats in a block, so the box itself was 0px tall and
+  // pinning it would pin nothing: its buttons would hang below the window.
+  // flow-root makes it contain them. The padding gives the pinned row room
+  // above and below the buttons; the margins are cut by the same amount, so
+  // the box takes exactly the space it took before and no card changes size.
+  display: flow-root;
+  padding-block: 0.5rem;
+  margin-top: calc(10px - 0.5rem);
+  margin-bottom: -0.5rem;
+
+  &:has(.modal[aria-modal="true"], .modal.show) {
+    position: static;
+    z-index: auto;
+  }
+}
+// Straight under a card-body, run the pinned row out to the card's edges, as
+// a footer does. The negative margin and the padding cancel, so the buttons
+// do not move.
+.app-main .card-body > .btn-actionbox:not(.modal .btn-actionbox) {
+  margin-inline: calc(-1 * var(--bs-card-spacer-x));
+  padding-inline: var(--bs-card-spacer-x);
+}
+// A shadow, not a border: a border would add 1px to the row each time it pins.
+.app-main .fog-stuck {
+  box-shadow: 0 -1px 0 var(--fog-hairline), 0 -6px 8px -6px rgba(var(--fog-ink), .35);
 }
 
 // Boxes: coherent radius + soft elevation instead of AdminLTE's flat 1px frame.
