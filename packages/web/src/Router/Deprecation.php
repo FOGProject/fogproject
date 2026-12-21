@@ -66,7 +66,19 @@ class Deprecation extends FOGBase
         }
         self::$_signaled[$item] = true;
         if (!headers_sent()) {
-            header('Deprecation: @' . (int)$since);
+            // One response carries one Deprecation date (RFC 9745). When
+            // several items are deprecated (plain HTTP, a legacy credential,
+            // a column key, an alias path), the earliest date is sent, in
+            // whatever order they are signaled (#3216).
+            $queued = null;
+            foreach (headers_list() as $line) {
+                if (1 === preg_match('/^Deprecation:\s*@(\d+)/i', $line, $m)) {
+                    $queued = (int)$m[1];
+                }
+            }
+            if (null === $queued || (int)$since < $queued) {
+                header('Deprecation: @' . (int)$since);
+            }
             if (null !== $sunsetHttpDate && '' !== $sunsetHttpDate) {
                 header('Sunset: ' . $sunsetHttpDate);
             }

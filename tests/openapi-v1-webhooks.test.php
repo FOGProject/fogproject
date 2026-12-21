@@ -79,7 +79,7 @@ $t->check(
         (new \ReflectionClassConstant(\FOG\Webhook\Endpoints::class, 'TEST_WIRE'))->getValue()
     ]
 );
-$t->check('v1 info.version moved to 1.1.0 and the unversioned one stays 1.0.0', '1.1.0' === $v1['info']['version'] && '1.0.0' === $old['info']['version']);
+$t->check('v1 info.version is 1.2.0 (#3216) and the unversioned one stays 1.0.0', '1.2.0' === $v1['info']['version'] && '1.0.0' === $old['info']['version']);
 
 // The header block of the sender.
 $senderSrc = (string)file_get_contents($root . 'Service/WebhookSender.php');

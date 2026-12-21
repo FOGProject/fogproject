@@ -143,6 +143,14 @@ class Route extends FOGBase
      */
     private static $_token = '';
     /**
+     * FOG_API_REFUSE_LEGACY_AUTH as read: '1' refuses Basic auth and the
+     * fog-api-token / fog-user-token pair (#3216). Anything else accepts
+     * them, as every release before it did.
+     *
+     * @var string
+     */
+    private static $_refuseLegacy = '0';
+    /**
      * The configured webroot in '/x/' form, e.g. '/fog/'.
      *
      * GH-529: every API route is registered under this, and it used to be the
@@ -212,6 +220,17 @@ class Route extends FOGBase
      * The page that says why and how to move to HTTPS.
      */
     const PLAIN_HTTP_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#https';
+    /**
+     * Basic auth and the legacy token pair are deprecated from this Unix
+     * time (2026-12-21T00:00:00Z), sent as the RFC 9745 Deprecation date
+     * (#3216).
+     */
+    const LEGACY_AUTH_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that names the replacement: a fog_ Bearer token or an OAuth
+     * client.
+     */
+    const LEGACY_AUTH_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api#bearer-token-recommended';
     /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
@@ -1634,14 +1653,16 @@ class Route extends FOGBase
             self::$_token,
             $webrootsetting,
             $allowHttp,
-            $trustedProxies
+            $trustedProxies,
+            self::$_refuseLegacy
         ) = self::getSetting(
             [
                 'FOG_API_ENABLED',
                 'FOG_API_TOKEN',
                 'FOG_WEB_ROOT',
                 'FOG_API_ALLOW_HTTP',
-                'FOG_API_TRUSTED_PROXIES'
+                'FOG_API_TRUSTED_PROXIES',
+                'FOG_API_REFUSE_LEGACY_AUTH'
             ]
         );
         /**
@@ -4849,6 +4870,10 @@ class Route extends FOGBase
      */
     private static function _testToken()
     {
+        // Both legacy callers (the constructor and export()) start here, so
+        // the gate cannot be skipped by a route that tests credentials
+        // itself.
+        self::_legacyCredentialGate();
         $passtoken = self::_headerToken('HTTP_FOG_API_TOKEN');
         // FOG_API_TOKEN holds the token's hash (#3169). apiTokenHash('') is
         // '', so an install with no token compares exactly as before.
@@ -5125,9 +5150,20 @@ class Route extends FOGBase
      */
     private static function _presentsApiCredential()
     {
-        if (null !== self::bearerCredential()) {
-            return true;
-        }
+        return null !== self::bearerCredential()
+            || self::_presentsLegacyCredential();
+    }
+    /**
+     * Whether the request carries Basic auth or either legacy token header.
+     *
+     * The same reading as _presentsApiCredential() without the Bearer test:
+     * the headers as sent, never decoded, never the database. A blank header
+     * is not a credential.
+     *
+     * @return bool
+     */
+    private static function _presentsLegacyCredential()
+    {
         foreach (['HTTP_FOG_API_TOKEN', 'HTTP_FOG_USER_TOKEN', 'PHP_AUTH_USER', 'PHP_AUTH_PW'] as $key) {
             if ('' !== trim(self::_serverVar($key))) {
                 return true;
@@ -5140,6 +5176,44 @@ class Route extends FOGBase
         }
 
         return false;
+    }
+    /**
+     * Signals, and on request refuses, Basic auth and the legacy token pair.
+     *
+     * Both are deprecated (#3216): Basic auth sends the account password on
+     * every call, and fog-user-token is stored in plain text (ADR 0027). A
+     * request that presents either gets the RFC 9745 Deprecation header and
+     * a Link to the page that names the replacement, whether or not the
+     * credential then works. With FOG_API_REFUSE_LEGACY_AUTH exactly '1' it
+     * answers 401 auth.legacy_refused instead, on both prefixes: a switch
+     * that left the unversioned spelling open would not turn anything off.
+     *
+     * The refusal tests nothing: no token lookup, no password check, no
+     * audit row and no failed sign-in count. It never says whether the
+     * credential was right, so it is no oracle, and the RFC 9745 log line in
+     * Deprecation::signal() is the record of who still uses it.
+     *
+     * @return void
+     */
+    private static function _legacyCredentialGate()
+    {
+        if (!self::_presentsLegacyCredential()) {
+            return;
+        }
+        Deprecation::signal(
+            'Basic auth or the fog-api-token/fog-user-token headers',
+            self::LEGACY_AUTH_DEPRECATED_SINCE,
+            null,
+            self::LEGACY_AUTH_DOCS
+        );
+        if ('1' !== trim((string)self::$_refuseLegacy)) {
+            return;
+        }
+        self::refuse(
+            HTTPResponseCodes::HTTP_UNAUTHORIZED,
+            'auth.legacy_refused',
+            _('This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token).')
+        );
     }
     /**
      * Whether the request carries a PHP session cookie.

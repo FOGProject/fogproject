@@ -140,10 +140,12 @@ class OpenAPI extends FOGBase
     const API_VERSION = '1.0.0';
     /**
      * The contract version of the v1 document. The minor moved for the
-     * additions of 1.7.2: `webhooks` and request examples. The unversioned
-     * document is frozen and keeps API_VERSION.
+     * additions of 1.7.2: `webhooks` and request examples. It moved again
+     * for the additions of #3216 (1.9): the deprecation marks, request ids
+     * from the caller, wider Idempotency-Key coverage and the entity events.
+     * The unversioned document is frozen and keeps API_VERSION.
      */
-    const API_VERSION_V1 = '1.1.0';
+    const API_VERSION_V1 = '1.2.0';
     /**
      * What an unversioned (frozen) timestamp looks like on the wire: the
      * MySQL text, not RFC 3339. A zero date is a valid value of it, and so is
@@ -1735,7 +1737,8 @@ class OpenAPI extends FOGBase
                     'Server-wide API token from FOG Configuration >',
                     'FOG Settings > API System. Sent base64 encoded --',
                     'the value shown in the UI is already encoded, so send',
-                    'it exactly as displayed rather than encoding it again.'
+                    'it exactly as displayed rather than encoding it again.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'fogUserToken' => [
@@ -1744,13 +1747,15 @@ class OpenAPI extends FOGBase
                 'name' => 'fog-user-token',
                 'description' => implode(' ', [
                     'Per-user API token from the API tab of a user with API',
-                    'access enabled. Same encoding note as fog-api-token.'
+                    'access enabled. Same encoding note as fog-api-token.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'basicAuth' => [
                 'type' => 'http',
                 'scheme' => 'basic',
-                'description' => _('A FOG username and password.')
+                'description' => _('A FOG username and password.') . ' '
+                    . self::_legacyAuthNote()
             ]
         ];
         if (self::$_v1) {
@@ -2187,6 +2192,19 @@ class OpenAPI extends FOGBase
                         $responses['403'] = [
                             'description' => _('Forbidden.') . ' ' . $tls
                         ];
+                    }
+                    // #3216: with FOG_API_REFUSE_LEGACY_AUTH on, Basic auth
+                    // and the legacy token pair answer 401. Only where the
+                    // operation already documents a 401: a public route
+                    // tests no credential, so it never refuses one.
+                    if (isset($responses['401'])) {
+                        $responses['401']['description'] = rtrim(
+                            (string)($responses['401']['description'] ?? ''),
+                            ' '
+                        ) . ' ' . _('Basic auth or the fog-api-token and '
+                            . 'fog-user-token headers answer '
+                            . '`auth.legacy_refused` when '
+                            . 'FOG_API_REFUSE_LEGACY_AUTH is on.');
                     }
                 }
                 // Every REST operation can be refused by a rate limit
@@ -5179,6 +5197,19 @@ class OpenAPI extends FOGBase
         ];
     }
 
+    /**
+     * The deprecation note on Basic auth and the legacy token pair (#3216).
+     * One msgid, so a translated description is translated whole.
+     *
+     * @return string
+     */
+    private static function _legacyAuthNote()
+    {
+        return _('Deprecated: a request that uses it gets a `Deprecation` '
+            . 'header and a `Link` to the migration page. '
+            . 'FOG_API_REFUSE_LEGACY_AUTH (off by default) refuses it with 401 '
+            . '`auth.legacy_refused`. Use bearerAuth or an OAuth client instead.');
+    }
     /**
      * One error response whose body is the Error schema.
      *
