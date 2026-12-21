@@ -216,6 +216,17 @@ The ruleset `long-lived branches: pull request gate` (see **History** under
 `working-*` Beta line. This section records how the gate works. It was written
 for `working-1.6`, which is deleted, so its examples name that branch.
 
+Three rulesets gate the long-lived branches. `long-lived branches: no deletion`
+covers `refs/heads/working-*`. `working-* pull request gate` covers
+`refs/heads/working-*` with the pull request requirement and the required
+checks. `long-lived branches: pull request gate` keeps the merge queue and
+names `dev-branch` and the current Beta line by name, because GitHub refuses a
+wildcard ref on a ruleset with the merge queue enabled. So a new `working-*`
+branch is gated and protected from deletion the moment it is cut. Its merge
+queue starts only when its name is added to `long-lived branches: pull request
+gate`. That is the one step left to the release path. A required check must be
+listed in both gate rulesets.
+
 The ruleset gates a branch, so landing work there is not a plain `git push`:
 
 - **changes arrive by pull request** — the rule that pins the merge method also
