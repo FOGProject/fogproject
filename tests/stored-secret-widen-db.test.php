@@ -65,8 +65,7 @@ file_put_contents(
     . "    ];\n"
     . "    protected \$sealedFields = ['token', 'note'];\n}\n"
 );
-// A second table whose widening fails: a non-unique index on the sealed
-// column has no prefix length, and TEXT cannot carry it.
+// A second table whose widening fails: its sealed column is a foreign key.
 file_put_contents(
     $itemDir . '/Widenblock.php',
     "<?php\nnamespace FOG\\Plugins\\Widenfix\\Items;\n"
@@ -165,12 +164,17 @@ $pdo->exec(
     . ' UNIQUE KEY wfComposite (wfOther, wfNote), KEY k_other (wfOther))'
 );
 $pdo->exec("INSERT INTO widenfix (wfToken, wfNote, wfOther) VALUES ('tok-1', 'note-1', 'o1')");
-// A table that cannot be widened: the non-unique index on the sealed column
-// has no prefix length, and TEXT cannot carry it. The UNIQUE index on it must
-// stay, because the drop and the widen are one statement.
+// A table that cannot be widened: the sealed column is the child of a foreign
+// key, and no server changes a foreign key column to TEXT (MySQL and MariaDB
+// both refuse it). The UNIQUE index on it must stay, because the drop and the
+// widen are one statement. A non-unique index on a TEXT column is not a
+// portable way to fail: MariaDB accepts it.
+$pdo->exec('CREATE TABLE widenparent (wpToken VARCHAR(255) NOT NULL, PRIMARY KEY (wpToken)) ENGINE=InnoDB');
+$pdo->exec("INSERT INTO widenparent (wpToken) VALUES ('blocked-1')");
 $pdo->exec(
     'CREATE TABLE widenblock (wbID INT NOT NULL AUTO_INCREMENT, wbToken VARCHAR(255) NOT NULL,'
-    . ' PRIMARY KEY (wbID), UNIQUE KEY uq_tok (wbToken), KEY k_tok (wbToken))'
+    . ' PRIMARY KEY (wbID), UNIQUE KEY uq_tok (wbToken),'
+    . ' FOREIGN KEY (wbToken) REFERENCES widenparent (wpToken)) ENGINE=InnoDB'
 );
 $pdo->exec("INSERT INTO widenblock (wbToken) VALUES ('blocked-1')");
 $pdo->exec(

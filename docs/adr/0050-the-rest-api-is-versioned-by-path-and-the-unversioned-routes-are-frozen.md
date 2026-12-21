@@ -19,6 +19,13 @@ what the route does; keeping 0 would make the frozen document false. No key,
 type, status code or required field changed. Existing nodes keep their value.
 The fixture was captured again with `--capture`.
 
+Amended 2026-12-21 (#3156): the `maxLength` of `Host.ADPass`, `Storagenode.pass`
+and `Storagenode.key` (and their `*Update` schemas) is removed from both
+documents. The named step `gh3156-seal-stored-secrets` widens those columns to
+TEXT, because a sealed value is longer than the plain one, so the column no
+longer limits the length. No type, status code or required field changed. The
+fixture was captured again with `--capture`.
+
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in
