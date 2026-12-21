@@ -92,11 +92,18 @@ $http = static function ($method, $url, array $headers = [], $body = '') {
         'timeout' => 15,
         'ignore_errors' => true,
         'follow_location' => 0,
+        // HTTP/1.1, as a real client speaks: nginx compresses only 1.1 by
+        // default (gzip_http_version), and PHP's wrapper sends 1.0.
+        'protocol_version' => 1.1,
     ]]);
     $response = @file_get_contents($url, false, $context);
     $status = 0;
     $out = [];
-    foreach ($http_response_header ?? [] as $line) {
+    // PHP 8.4 deprecates the magic variable for this function.
+    $lines = function_exists('http_get_last_response_headers')
+        ? (array)http_get_last_response_headers()
+        : $http_response_header;
+    foreach ($lines as $line) {
         if (1 === preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
             $status = (int)$m[1];
             continue;
