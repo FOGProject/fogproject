@@ -6,7 +6,7 @@
 // a second run changes nothing.
 return [
     'id' => 'gh3029-winpe-wim-imaging',
-    'requires' => ['gh2914-winpe-media', 'gh3259-snapin-hash-source'],
+    'requires' => ['gh2914-winpe-media', 'gh3128-storage-paths'],
     'run' => function (): array {
         // This file loads inside Schema, so self::$DB is the application's
         // handle, as in schema-named.php.

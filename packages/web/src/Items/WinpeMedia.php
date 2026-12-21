@@ -359,28 +359,17 @@ class WinpeMedia extends FOGController
             return null;
         }
         $q = self::$DB->link()->prepare(
-            'SELECT `wpmID`, `wpmBcdSHA256`, `wpmBcdSize`, `wpmSdiSHA256`, '
-            . '`wpmSdiSize`, `wpmWimSHA256`, `wpmWimSize` FROM `winpeMedia` '
+            'SELECT `wpmID` FROM `winpeMedia` '
             . 'WHERE `wpmWimImaging` = 1 ORDER BY `wpmID`'
         );
         $q->execute();
-        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+        $ids = $q->fetchAll(\PDO::FETCH_COLUMN);
         $q->closeCursor();
-        foreach ($rows as $row) {
-            $complete = self::valuesComplete(
-                [
-                    'bcd' => [$row['wpmBcdSHA256'], $row['wpmBcdSize']],
-                    'sdi' => [$row['wpmSdiSHA256'], $row['wpmSdiSize']],
-                    'wim' => [$row['wpmWimSHA256'], $row['wpmWimSize']]
-                ]
-            );
-            if (!$complete || (int)$row['wpmID'] < 1) {
-                continue;
-            }
-            // The model is loaded again and checked again: a delete or a
-            // swap between the list read and this load leaves no complete
-            // row, and the next flagged media is tried.
-            $media = new WinpeMedia((int)$row['wpmID']);
+        foreach ($ids as $id) {
+            // Each media is loaded and checked: a delete or a swap after
+            // the id list was read leaves no complete row, and the next
+            // flagged media is tried.
+            $media = new WinpeMedia((int)$id);
             if ($media->isValid()
                 && $media->isComplete()
                 && 1 === (int)$media->get('wimImaging')
