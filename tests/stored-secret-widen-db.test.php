@@ -189,7 +189,16 @@ FogTestHarness::setStatic($cls, 'logged', []);
 $t->check('the fixture column starts as varchar', 'varchar' === $meta('wfToken')[0]);
 $t->check('with a UNIQUE index on it', in_array('wfToken', $uniques(), true));
 
+// Count the lines the sweep writes, per message. The fault log has no
+// directory in this rig, so logFault() falls through to error_log().
+$errorLog = (string)tempnam(sys_get_temp_dir(), 'fog-widen-errlog-');
+$prevErrorLog = ini_set('error_log', $errorLog);
 $n = StoredSecret::sweep($spy);
+ini_set('error_log', (string)$prevErrorLog);
+$logLines = array_count_values(array_map(function ($line) {
+    return preg_replace('/^\[[^\]]*\]\s*/', '', $line);
+}, (array)file($errorLog, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)));
+@unlink($errorLog);
 
 $t->check('the sweep widens the NOT NULL column to text', ['text', 'NO'] === $meta('wfToken'));
 $t->check('and keeps a nullable column nullable', ['text', 'YES'] === $meta('wfNote'));
@@ -244,12 +253,31 @@ $t->check(
 $t->check('the sweep counts the plugin values', $n >= 2);
 $logged = array_keys((array)FogTestHarness::getStatic($cls, 'logged'));
 $t->check(
-    'each widen and the index drop log once',
+    'each widen and the index drop are marked as logged',
     in_array('widen-widenfix-wfToken', $logged, true)
     && in_array('widen-widenfix-wfNote', $logged, true)
     && in_array('unique-widenfix-wfToken', $logged, true)
     && in_array('unique-widenfix-wfComposite', $logged, true)
     && !in_array('widen-widenblock-wbToken', $logged, true)
+);
+// The keys above merge duplicates, so count the lines per message.
+$widenCounts = [];
+foreach ($logLines as $message => $count) {
+    if (false !== strpos($message, 'was widened to TEXT')
+        || false !== strpos($message, 'UNIQUE')
+    ) {
+        $widenCounts[$message] = $count;
+    }
+}
+$t->check(
+    'the sweep wrote widen and index lines (got ' . json_encode($logLines) . ')',
+    count($widenCounts) >= 4
+);
+$t->check(
+    'each widen and the index drop write exactly one line (got ' . json_encode($widenCounts) . ')',
+    [] === array_diff(array_values($widenCounts), [1])
+    && 1 === ($logLines['The column widenfix.wfToken was widened to TEXT for sealed values.'] ?? 0)
+    && 1 === ($logLines['The column widenfix.wfNote was widened to TEXT for sealed values.'] ?? 0)
 );
 
 $before = (array)$pdo->query('SELECT wfToken, wfNote FROM widenfix')->fetch(\PDO::FETCH_NUM);
