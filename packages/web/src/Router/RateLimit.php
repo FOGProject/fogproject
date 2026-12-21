@@ -69,7 +69,7 @@ use FOG\Base\FOGBase;
  * 20 req/s, which equals the 1200 per minute default exactly; an integration
  * that runs faster raises FOG_API_RATE_LIMIT_PER_MINUTE or sets it to 0.
  *
- * FAILED SIGN-INS. A 401 from _testToken(), _testBearer() or _testAuth() counts
+ * FAILED SIGN-INS. A 401 from RouteAuth::_testToken(), _testBearer() or _testAuth() counts
  * one failure for the caller's IP and the identity of each credential that
  * failed, but only when a credential was PRESENTED: the cases that write a
  * rejection row to the audit trail, plus a bad basic-auth user or password.

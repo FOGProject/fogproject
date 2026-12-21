@@ -97,7 +97,7 @@ $t->check(
 
 $t->check(
     'Route matches the prefix through that constant, not a literal',
-    false !== strpos($route, '$webrootbase . self::AGENT_ROUTE_SEGMENT')
+    false !== strpos($route, '$webrootbase . Route::AGENT_ROUTE_SEGMENT')
 );
 
 $t->check(

@@ -99,11 +99,11 @@ function runChild($case)
     switch ($case) {
         case 'auth-none':
         case 'auth-badtoken':
-            FogTestHarness::setStatic('Route', '_token', 'the-server-token');
-            FogTestHarness::callStatic('Route', '_testToken');
+            FogTestHarness::setStatic('RouteAuth', '_token', 'the-server-token');
+            FogTestHarness::callStatic('RouteAuth', '_testToken');
             break;
         case 'auth-bearer':
-            FogTestHarness::callStatic('Route', '_testBearer');
+            FogTestHarness::callStatic('RouteAuth', '_testBearer');
             break;
         case 'forbidden':
             Authorization::requireApiPermission('host.list', 'host', 0, 'probe');
@@ -509,7 +509,8 @@ foreach ($bodies as $name => $text) {
 //     so these two are pinned by shape.
 $web = dirname(__DIR__) . '/packages/web';
 $routeSrc = fogRouteSource();
-$ctor = substr($routeSrc, (int)strpos($routeSrc, 'public function __construct()'), 2500);
+// ADR 0066: the constructor runs the request gate, RouteAuth::_openRequest().
+$ctor = substr($routeSrc, (int)strpos($routeSrc, 'static function _openRequest()'), 2500);
 $t->check(
     'Route::__construct() sends FOG-Request-Id',
     false !== strpos($ctor, "header('FOG-Request-Id: ' . Problem::requestId())")

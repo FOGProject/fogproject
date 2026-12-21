@@ -2,12 +2,13 @@
 /**
  * The source text of the API router, for tests that read it as text.
  *
- * ADR 0066 split src/Router/Route.php into classes under src/Router/Api/.
- * A test that asserts something about "the router code" (a call it never
- * makes, a guard a handler runs) means all of it, so it reads this and not
- * Route.php alone. The Api classes come first: Route keeps a short
- * forwarder for each public method it moved, so a test that lifts a method
- * body by name finds the real body before the forwarder.
+ * ADR 0066 split src/Router/Route.php into classes beside it, each named
+ * Route<Concern> (src/Router/Route?*.php). A test that asserts something
+ * about "the router code" (a call it never makes, a guard a handler runs)
+ * means all of it, so it reads this and not Route.php alone. The
+ * Route<Concern> classes come first: Route keeps a short forwarder for each
+ * public method it moved, so a test that lifts a method body by name finds
+ * the real body before the forwarder.
  *
  * PHP version 7.4+
  *
@@ -19,7 +20,7 @@
  */
 
 /**
- * Every router source file: src/Router/Api/*.php in name order, then
+ * Every router source file: src/Router/Route?*.php in name order, then
  * src/Router/Route.php.
  *
  * @return string[] absolute paths
@@ -27,7 +28,7 @@
 function fogRouteFiles(): array
 {
     $router = dirname(__DIR__, 2) . '/packages/web/src/Router';
-    $files = glob($router . '/Api/*.php') ?: [];
+    $files = glob($router . '/Route?*.php') ?: [];
     sort($files);
     $files[] = $router . '/Route.php';
     return $files;
@@ -48,8 +49,9 @@ function fogRouteSource(): string
 }
 
 /**
- * The file that holds the real body of a router method: an Api class, or
- * Route.php when the method never moved. A Route forwarder does not count.
+ * The file that holds the real body of a router method: a Route<Concern>
+ * class, or Route.php when the method never moved. A Route forwarder does
+ * not count.
  *
  * @param string $name The method name.
  *

@@ -4206,10 +4206,10 @@ parameters:
 			path: packages/web/src/Router/Route.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_testBearer\(\) should return bool but return statement is missing\.$#'
+			message: '#^Method FOG\\Router\\RouteAuth\:\:_testBearer\(\) should return bool but return statement is missing\.$#'
 			identifier: return.missing
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteAuth.php
 
 		-
 			message: '#^Method FOG\\Router\\Route\:\:getsearchbody\(\) should return array but return statement is missing\.$#'

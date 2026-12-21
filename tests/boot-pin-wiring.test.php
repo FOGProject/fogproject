@@ -813,7 +813,7 @@ $t->check(
 // arguments of every ->createImagePackage( call by token, so a comma in a
 // comment or a nested call does not count.
 $packageArgCounts = [];
-foreach (glob($web . '/src/{*,*/*,Router/Api/*}.php', GLOB_BRACE) as $file) {
+foreach (glob($web . '/src/{*,*/*}.php', GLOB_BRACE) as $file) {
     $tokens = token_get_all((string)file_get_contents($file));
     $n = count($tokens);
     for ($i = 0; $i < $n - 2; $i++) {
@@ -845,8 +845,8 @@ foreach (glob($web . '/src/{*,*/*,Router/Api/*}.php', GLOB_BRACE) as $file) {
                 $seen = true;
             }
         }
-        // ADR 0066: a src/Router/Api class counts as the router.
-        $key = false !== strpos($file, '/src/Router/Api/') ? 'Route.php' : basename($file);
+        // ADR 0066: a Route<Concern> class counts as the router.
+        $key = preg_match('#/src/Router/Route\w+\.php$#', $file) ? 'Route.php' : basename($file);
         $packageArgCounts[$key][] = $seen ? $args + 1 : 0;
     }
 }

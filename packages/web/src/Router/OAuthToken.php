@@ -726,7 +726,7 @@ class OAuthToken extends FOGBase
      * recorded. The client id is a public value and is recorded only for a
      * client that exists: a presented id that matches no client is a
      * credential somebody typed, and is not written down (the rule
-     * Route::_testBearer() states for a bad token).
+     * RouteAuth::_testBearer() states for a bad token).
      *
      * @param string           $type    An Audit OAUTH_TOKEN_* constant.
      * @param string           $outcome An Audit outcome.

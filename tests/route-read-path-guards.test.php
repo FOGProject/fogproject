@@ -1215,7 +1215,7 @@ $routeSrc = fogRouteSource();
 // now Route::AGENT_ROUTE_SEGMENT, shared with DatabaseManager::init() so the
 // two places that recognize an agent route cannot drift. The closing paren
 // picks the dispatch site rather than the declaration above it.
-$agentBlockStart = strpos($routeSrc, 'self::AGENT_ROUTE_SEGMENT)');
+$agentBlockStart = strpos($routeSrc, 'Route::AGENT_ROUTE_SEGMENT)');
 $agentBlockEnd = false === $agentBlockStart ? false : strpos($routeSrc, '$isunauth = true;', $agentBlockStart);
 $agentBlock = (
     false === $agentBlockStart || false === $agentBlockEnd ?

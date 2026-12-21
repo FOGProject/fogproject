@@ -101,7 +101,7 @@ foreach ($mustCheck as $file => $methods) {
     $src = (string)file_get_contents($webroot . '/' . $file);
     foreach ($methods as $method) {
         if ('src/Router/Route.php' === $file) {
-            // ADR 0066: the body may live in a src/Router/Api class.
+            // ADR 0066: the body may live in a Route<Concern> class.
             $src = (string)file_get_contents(fogRouteFileOf($method));
         }
         // The method body: from its signature to the next method signature.
@@ -154,8 +154,8 @@ foreach ($it as $f) {
         continue;
     }
     $rel = substr($f->getPathname(), strlen($webroot) + 1);
-    // ADR 0066: a src/Router/Api class is the router, split by concern.
-    if (0 === strpos($rel, 'src/Router/Api/')) {
+    // ADR 0066: a Route<Concern> class is the router, split by concern.
+    if (preg_match('#^src/Router/Route\w+\.php$#', $rel)) {
         $rel = 'src/Router/Route.php';
     }
     $check(

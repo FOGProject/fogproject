@@ -179,7 +179,7 @@ $badBasic = [
 ];
 $t->check('a bad Bearer token answers 401 and counts', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status'] && 1 === $rows('f:%'));
 // An absent credential is a 401 but not an attempt: it writes no audit row and
-// must not count (Route::_testToken says so). Four kinds of nothing; a bare
+// must not count (RouteAuth::_testToken says so). Four kinds of nothing; a bare
 // Bearer header carries no token, so it is one of them.
 $auditBefore = $audit();
 $t->check('a bare Bearer header answers 401 and does not count', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer'], false)['status'] && 1 === $rows('f:%'));

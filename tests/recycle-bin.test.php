@@ -774,7 +774,7 @@ $t->check(
 
 $massMethod = new \ReflectionMethod(Route::class, 'deletemass');
 $massBody = implode('', array_slice(
-    explode("\n", $routeSrc),
+    explode("\n", (string)file_get_contents($massMethod->getFileName())),
     $massMethod->getStartLine() - 1,
     $massMethod->getEndLine() - $massMethod->getStartLine() + 1
 ));

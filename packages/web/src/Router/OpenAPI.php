@@ -1845,7 +1845,7 @@ class OpenAPI extends FOGBase
      * A Bearer token stands alone: it is a 512-bit random per-user secret.
      * The other two carry a weaker credential -- a legacy header pair, or a
      * human-chosen password -- and both keep the server-wide fog-api-token
-     * gate. See Route::_testBearer() for why that asymmetry is deliberate
+     * gate. See RouteAuth::_testBearer() for why that asymmetry is deliberate
      * rather than an oversight.
      *
      * Two entries in the list means OR, two keys inside one entry means AND.
