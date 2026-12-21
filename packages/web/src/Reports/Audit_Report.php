@@ -13,6 +13,8 @@
 
 namespace FOG\Reports;
 
+// Path-filter proof: an ordinary src/ change. This pull request is not merged.
+
 use FOG\Audit\AuditStats;
 use FOG\Audit\ReportWindow;
 use FOG\Pages\ReportManagement;
