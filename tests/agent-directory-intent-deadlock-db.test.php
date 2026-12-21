@@ -118,6 +118,7 @@ $t->check(
     'the worker answered 409 rejoin_deadlock_retry and left no open transaction',
     is_array($worker) && 'rejoin_deadlock_retry' === $worker['reason'] && 409 === $worker['code'] && false === $worker['in_transaction']
 );
+$t->check('InnoDB returned native deadlock error 1213 to the worker', 1213 === ($worker['mysql_code'] ?? null));
 // The boot notice about the session directory depends on the machine, not on the code under test.
 $err = preg_replace('/^FOG: session directory [^\n]*\n?/m', '', (string)$err);
 $t->check('the worker printed nothing to stderr', '' === trim((string)$err));

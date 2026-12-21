@@ -22,13 +22,23 @@ try {
 
     $reason = '';
     $code = 0;
+    $mysqlCode = null;
     try {
         FOG\Agent\DirectoryPlacementIntent::finish($ticket, true, 'ldap_success');
     } catch (\Throwable $e) {
         $reason = $e->getMessage();
         $code = $e->getCode();
+        $previous = $e->getPrevious();
+        if ($previous instanceof \PDOException) {
+            $mysqlCode = $previous->errorInfo[1] ?? null;
+        }
     }
-    echo json_encode(['reason' => $reason, 'code' => $code, 'in_transaction' => $pdo->inTransaction()]), "\n";
+    echo json_encode([
+        'reason' => $reason,
+        'code' => $code,
+        'mysql_code' => $mysqlCode,
+        'in_transaction' => $pdo->inTransaction()
+    ]), "\n";
     FogTestHarness::verdict(0);
 } catch (\Throwable $e) {
     fwrite(STDERR, json_encode(['class' => get_class($e), 'reason' => $e->getMessage()]) . "\n");
