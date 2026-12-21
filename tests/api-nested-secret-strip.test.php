@@ -34,6 +34,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 require_once __DIR__ . '/lib/route-source.php';
 FogTestHarness::boot('nested-secret-strip');
 // sensitiveFieldMap() fires API_SENSITIVE_FIELDS, and HookManager
@@ -45,10 +46,6 @@ use FOG\Router\Route;
 
 $failures = [];
 
-$nestedProp = new \ReflectionProperty('FOG\\Router\\Route', 'nestedClasses');
-$nestedProp->setAccessible(true);
-$emitProp = new \ReflectionProperty('FOG\\Router\\Route', 'emitClassname');
-$emitProp->setAccessible(true);
 
 /**
  * Runs the real emitter strip with a given nesting registry.
@@ -61,9 +58,8 @@ $emitProp->setAccessible(true);
  */
 function emit(array $nested, $emit, array $payload)
 {
-    global $nestedProp, $emitProp;
-    $nestedProp->setValue(null, $nested);
-    $emitProp->setValue(null, $emit);
+    fogScopeSet('nestedClasses', $nested);
+    fogScopeSet('emitClass', $emit);
     return (array) Route::stripSensitivePayload($payload);
 }
 
@@ -427,11 +423,11 @@ check(
 // whole file.
 $embedMethod = new \ReflectionMethod('FOG\\Router\\Route', 'embed');
 $embedMethod->setAccessible(true);
-$nestedProp->setValue(null, []);
+fogScopeSet('nestedClasses', []);
 
 $sn = new FOG\Items\StorageNode();
 $embedded = $embedMethod->invoke(null, 'task', 'storagenode', $sn);
-$recorded = $nestedProp->getValue();
+$recorded = fogScopeGet('nestedClasses');
 check(
     'embed() registers the child class under the parent and key',
     'storagenode' === ($recorded['task']['storagenode'] ?? null),
@@ -442,9 +438,9 @@ check('embed() still returns the serialized child', is_array($embedded));
 // Derived from the OBJECT, never from the key -- that is the property that
 // makes a wrong registration impossible, and the storagegroup grid's
 // masternode column depends on it.
-$nestedProp->setValue(null, []);
+fogScopeSet('nestedClasses', []);
 $embedMethod->invoke(null, 'storagegroup', 'masternode', new FOG\Items\StorageNode());
-$derived = $nestedProp->getValue();
+$derived = fogScopeGet('nestedClasses');
 check(
     'embed() derives the class from the object, not from the key name',
     'storagenode' === ($derived['storagegroup']['masternode'] ?? null),
@@ -453,7 +449,7 @@ check(
 
 // A relation that did not resolve is the #895 shape: get() on a string is
 // fatal. It must answer [] and register nothing.
-$nestedProp->setValue(null, []);
+fogScopeSet('nestedClasses', []);
 $none = $embedMethod->invoke(null, 'snapintask', 'snapinjob', 'a string');
 check(
     'embed() answers [] for a relation that did not resolve',
@@ -461,13 +457,13 @@ check(
 );
 check(
     'embed() registers nothing for a relation that did not resolve',
-    [] === $nestedProp->getValue()
+    [] === fogScopeGet('nestedClasses')
 );
 
 // The registration and the walk, end to end: no hand-seeded registry.
-$nestedProp->setValue(null, []);
+fogScopeSet('nestedClasses', []);
 $embedMethod->invoke(null, 'task', 'storagenode', $sn);
-$emitProp->setValue(null, 'task');
+fogScopeSet('emitClass', 'task');
 $endToEnd = (array) Route::stripSensitivePayload(
     [
         'id' => 1,
@@ -519,8 +515,8 @@ check(
     false === strpos($getterBody, 'self::stripSensitive(')
 );
 
-$nestedProp->setValue(null, []);
-$emitProp->setValue(null, '');
+fogScopeSet('nestedClasses', []);
+fogScopeSet('emitClass', '');
 
 if ($failures) {
     fwrite(

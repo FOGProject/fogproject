@@ -166,7 +166,7 @@ final class RouteSystem extends FOGBase
                 // and sendResponse() writes the bare string into a body
                 // labeled application/json. A generated client parses
                 // that and gets a syntax error instead of the reason.
-                RouteResponse::setErrorMessage(
+                Route::setErrorMessage(
                     _('Plugin not found'),
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
@@ -178,7 +178,7 @@ final class RouteSystem extends FOGBase
             // the other half of this, on `state`; see Route::edit().
             $blockers = Plugin::activationBlockers([$Plugin->get('id')]);
             if (count($blockers)) {
-                RouteResponse::setErrorMessage(
+                Route::setErrorMessage(
                     Route::_blockerReasons($blockers),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
@@ -203,7 +203,7 @@ final class RouteSystem extends FOGBase
                 && !method_exists($manager, 'schema')
                 && method_exists($manager, 'install')
             ) {
-                RouteResponse::setErrorMessage(
+                Route::setErrorMessage(
                     sprintf(
                         // translators: %s is the plugin name.
                         _('%s does not declare schema() migrations, so '
@@ -217,7 +217,7 @@ final class RouteSystem extends FOGBase
             }
             $Plugin->set('state', 1)->save();
             if (!$Plugin->installdb()) {
-                RouteResponse::setErrorMessage(
+                Route::setErrorMessage(
                     sprintf(
                         // translators: %s is the plugin name.
                         _('Failed to install %s'),
@@ -237,7 +237,7 @@ final class RouteSystem extends FOGBase
             RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
         } catch (\Exception $e) {
             Problem::logInternal($e, 'plugin install');
-            RouteResponse::setErrorMessage(
+            Route::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -576,7 +576,7 @@ final class RouteSystem extends FOGBase
         $node = new StorageNode($id);
         // A missing node read as 200 with an empty body. GH-1952.
         if (!$node->isValid()) {
-            RouteResponse::setErrorMessage(
+            Route::setErrorMessage(
                 _('Not found'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );

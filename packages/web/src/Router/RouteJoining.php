@@ -430,7 +430,7 @@ final class RouteJoining extends FOGBase
         // (null, false, "", 0, "0") stays the no-op it always was.
         if (isset($vars->hosts) && $vars->hosts && !is_array($vars->hosts)) {
             $message = _('hosts must be a list of host ids');
-            RouteResponse::setErrorMessage(
+            Route::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 RouteEntityWrite::_fieldProblem('hosts', 'validation.invalid', $message)
@@ -452,7 +452,7 @@ final class RouteJoining extends FOGBase
             }
             if (!$namesOk) {
                 $message = _('names must be a list of strings');
-                RouteResponse::setErrorMessage(
+                Route::setErrorMessage(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     RouteEntityWrite::_fieldProblem('names', 'validation.invalid', $message)

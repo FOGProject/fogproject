@@ -89,14 +89,15 @@ final class RouteListing extends FOGBase
      * allowed to use, which is a behavior decision and not part of moving
      * this block behind a name.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param array|null $pageVars The parsed page request, or null.
      *
      * @return array|null The same, clamped where it applies.
      */
-    public static function _clampExpandPage($pageVars)
+    public static function _clampExpandPage(ReadScope $scope, $pageVars)
     {
-        if (Route::currentGetterDepth() !== 0
-            || !Route::expandRequested()
+        if ($scope->getterDepth !== 0
+            || !$scope->expandRequested()
             || null === $pageVars
         ) {
             return $pageVars;
@@ -123,11 +124,12 @@ final class RouteListing extends FOGBase
      * apply (e.g. prevUrl on the first page). recordsTotal/recordsFiltered
      * keep their existing full-count meaning — the DataTables UI depends on it.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param array $pass_vars The resolved pagination request (start/length).
      *
      * @return void
      */
-    public static function paginate($pass_vars)
+    public static function paginate(ReadScope $scope, $pass_vars)
     {
         if (!isset(Route::$data['data']) || !is_array(Route::$data['data'])) {
             return;
@@ -149,7 +151,7 @@ final class RouteListing extends FOGBase
         }
         // For the v1 `page` block: where this page starts, and its size when
         // one applies (an unpaginated, uncapped list has none).
-        Route::$_v1Page = [
+        $scope->v1Page = [
             'start' => max(0, $start),
             'length' => $length > 0 ? $length : null
         ];
@@ -253,12 +255,13 @@ final class RouteListing extends FOGBase
     /**
      * Presents the equivalent of a universal search.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string   $item  The "search" term.
      * @param bool|int $limit Limit the results?
      *
      * @return void
      */
-    public static function unisearch($item = null, $limit = 0)
+    public static function unisearch(ReadScope $scope, $item = null, $limit = 0)
     {
         try {
             if (null === $item) {
@@ -356,7 +359,7 @@ final class RouteListing extends FOGBase
             // statement, so it wins over a hook listener. Only for the
             // dispatched route: FOGPage::unisearch() calls this in process.
             if ('unisearch' === (string)(Route::$matches['name'] ?? '')) {
-                RoutePrefixShim::_armV1('unisearch', '', $queried);
+                RoutePrefixShim::_armV1($scope, 'unisearch', '', $queried);
             }
         } catch (\Exception $e) {
             RouteResponse::_sendCaught($e);

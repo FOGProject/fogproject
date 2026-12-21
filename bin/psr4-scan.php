@@ -257,6 +257,9 @@ const TABLE = [
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
+    // ADR 0066: the state of one API read, passed to the read core as an
+    // argument. A plain object, so no ancestry rule places it. Router.
+    'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

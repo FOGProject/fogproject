@@ -75,9 +75,11 @@ final class RoutePreferences extends FOGBase
     /**
      * Lists the caller's saved filters for one grid, or saves one.
      *
+     * @param ReadScope $scope The scope of the read.
+     *
      * @return void
      */
-    public static function savedfilters()
+    public static function savedfilters(ReadScope $scope)
     {
         $userID = (int)self::$FOGUser->get('id');
         if ($userID < 1) {
@@ -108,6 +110,7 @@ final class RoutePreferences extends FOGBase
             // /api/v1 types `modified` as a list types a datetime
             // (scorecard row 13).
             RoutePrefixShim::_armV1(
+                $scope,
                 'savedfilters',
                 'savedfilter',
                 ['modified' => 'sfModifiedTime'],
@@ -145,6 +148,7 @@ final class RoutePreferences extends FOGBase
             'msg' => _('success')
         ];
         RoutePrefixShim::_armV1(
+            $scope,
             'savedfilters',
             'savedfilter',
             ['modified' => 'sfModifiedTime'],

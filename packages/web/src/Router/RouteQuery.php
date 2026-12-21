@@ -1074,11 +1074,12 @@ final class RouteQuery extends FOGBase
      * page. nextUrl and prevUrl carry the cursor and no start, firstUrl and
      * lastUrl are null, and the Link header follows from them.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param array $plan The _cursorPlan() answer.
      *
      * @return void
      */
-    public static function _cursorEnvelope($plan)
+    public static function _cursorEnvelope(ReadScope $scope, $plan)
     {
         $state = (array)(Route::$data['_cursor'] ?? []);
         unset(Route::$data['_cursor']);
@@ -1096,7 +1097,7 @@ final class RouteQuery extends FOGBase
             $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
         }
         // Cursor paging has no offset, so the v1 `page.start` is null.
-        Route::$_v1Page = ['start' => null, 'length' => (int)$plan['len']];
+        $scope->v1Page = ['start' => null, 'length' => (int)$plan['len']];
         Route::$data['recordsReturned'] = $rowCount;
         Route::$data['nextCursor'] = $next;
         Route::$data['prevCursor'] = $prev;

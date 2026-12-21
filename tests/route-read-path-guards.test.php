@@ -60,6 +60,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 require_once __DIR__ . '/lib/route-source.php';
 
 // ---------------------------------------------------------------------------
@@ -702,12 +703,8 @@ $t->check(
 // made Route::getItem() hand redacted objects to internal callers while
 // Route::getList() handed whole ones. See
 // tests/api-nested-secret-strip.test.php for the full set.
-$nestedProp = new \ReflectionProperty('FOG\\Router\\Route', 'nestedClasses');
-$nestedProp->setAccessible(true);
-$nestedProp->setValue(null, ['task' => ['storagenode' => 'storagenode']]);
-$emitClass = new \ReflectionProperty('FOG\\Router\\Route', 'emitClassname');
-$emitClass->setAccessible(true);
-$emitClass->setValue(null, 'task');
+fogScopeSet('nestedClasses', ['task' => ['storagenode' => 'storagenode']]);
+fogScopeSet('emitClass', 'task');
 
 $nestedOut = Route::stripSensitivePayload(
     [
@@ -735,8 +732,8 @@ $t->check(
 // The tier-1 carve-out must NOT follow the nesting. A host reached through
 // GET /host/{id} keeps its tier-1 fields; the same host reached as
 // task.host is a different request and keeps nothing.
-$nestedProp->setValue(null, ['task' => ['host' => 'host']]);
-$emitClass->setValue(null, 'task');
+fogScopeSet('nestedClasses', ['task' => ['host' => 'host']]);
+fogScopeSet('emitClass', 'task');
 $nestedHost = Route::stripSensitivePayload(
     [
         'id' => 1,
@@ -748,8 +745,8 @@ $t->check(
     'tier 1 does NOT survive in a nested position (task.host.sec_time)',
     !array_key_exists('sec_time', $nestedHost['host'])
 );
-$nestedProp->setValue(null, []);
-$emitClass->setValue(null, '');
+fogScopeSet('nestedClasses', []);
+fogScopeSet('emitClass', '');
 
 // The always-only pass drops tier 2 and leaves tier 1. Tier 1 is list-only
 // state (sec_time), not a secret. ADPass is tier 2 now: no client reads it
@@ -810,7 +807,7 @@ $t->check('list payload drops a plugin tier-2 field', !isset($row['biosexit']));
  * host.view (GHSA-q38j-qx5x-w25v). Pinned as a REQUIREMENT rather than
  * left as whatever falls out.
  */
-FogTestHarness::setStatic('Route', 'emitClassname', 'host');
+fogScopeSet('emitClass', 'host');
 $single = Route::stripSensitivePayload(
     [
         'id' => 1,
@@ -825,7 +822,7 @@ $t->check('single-entity payload keeps tier 1', isset($single['sec_time']));
 $t->check('single-entity payload drops host ADPass', !isset($single['ADPass']));
 $t->check('single-entity payload keeps a plugin tier-1 field', isset($single['kernelArgs']));
 $t->check('single-entity payload drops tier 2', !isset($single['biosexit']));
-FogTestHarness::setStatic('Route', 'emitClassname', '');
+fogScopeSet('emitClass', '');
 
 /*
  * And the EMITTER actually calls it. Everything above pins what

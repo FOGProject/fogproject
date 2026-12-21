@@ -389,6 +389,7 @@ final class RouteResponse extends FOGBase
     /**
      * Sets an error message.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string   $message The error message to pass.
      * @param bool|int $code    Send custom error code.
      * @param array    $extra   More body members, such as the problem `code`
@@ -396,10 +397,10 @@ final class RouteResponse extends FOGBase
      *
      * @return void
      */
-    public static function setErrorMessage($message, $code = false, $extra = [])
+    public static function setErrorMessage(ReadScope $scope, $message, $code = false, $extra = [])
     {
         Route::$data = ['error' => $message] + (array)$extra;
-        self::printer(Route::$data, $code);
+        self::printer($scope, Route::$data, $code);
         exit;
     }
     /**
@@ -452,12 +453,13 @@ final class RouteResponse extends FOGBase
     /**
      * Generates a default means to print data to screen.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param mixed    $data The data to print.
      * @param bool|int $code Send custom error code.
      *
      * @return void
      */
-    public static function printer($data, $code = false)
+    public static function printer(ReadScope $scope, $data, $code = false)
     {
         // Masking happens HERE and must not move into indiv()/getData(). The
         // web tier reads through getData() and depends on it staying unmasked:
@@ -465,13 +467,13 @@ final class RouteResponse extends FOGBase
         // the posted value to decide whether to write, so an absent 'value'
         // would leave $val empty, defeat the short-circuit and fall through to
         // writing. See fogconfigurationpage.page.php.
-        $data = RouteFieldPolicy::stripSensitivePayload($data);
+        $data = RouteFieldPolicy::stripSensitivePayload($scope, $data);
         // ?fields=, after the strip so it can only remove, never add back.
-        $data = RoutePrefixShim::_trimFields($data, $code);
+        $data = RoutePrefixShim::_trimFields($scope, $data, $code);
         self::emitLinkHeader($data);
         // /api/v1 only: the data-layer shapes of ADR 0050 section 9. After
         // the Link header, which is built from the unversioned list keys.
-        $data = RoutePrefixShim::_v1Shape($data, $code);
+        $data = RoutePrefixShim::_v1Shape($scope, $data, $code);
         $message = json_encode(
             $data,
             JSON_UNESCAPED_UNICODE

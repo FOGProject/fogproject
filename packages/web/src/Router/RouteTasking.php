@@ -231,7 +231,7 @@ final class RouteTasking extends FOGBase
             // Nothing was created. A 400 that names the groups, so an API
             // caller never gets a session that cannot reach some of its
             // hosts (#2313). Not a 409: this route answers none for tasks.
-            RouteResponse::setErrorMessage(
+            Route::setErrorMessage(
                 sprintf(
                     /* translators: %s is the sentence that names the storage
                        groups */
@@ -255,7 +255,7 @@ final class RouteTasking extends FOGBase
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
             Problem::logInternal($e, 'task create');
-            RouteResponse::setErrorMessage(
+            Route::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );

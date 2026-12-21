@@ -146,7 +146,7 @@ final class RouteImages extends FOGBase
         // the status by hand and leaving self::$data to the dispatcher does
         // not work: the dispatcher's own printer() call then sends 200 over
         // it.
-        RouteResponse::printer(
+        Route::printer(
             [
                 'id' => $issued['id'],
                 'pin' => $issued['pin'],
@@ -185,7 +185,7 @@ final class RouteImages extends FOGBase
         // Through printer(), as multicastSessionPin() does, for the same
         // reason: it ends the response, and a status set by hand is
         // overwritten by the dispatcher's own.
-        RouteResponse::printer(
+        Route::printer(
             [
                 'id' => $issued['id'],
                 'pin' => $issued['pin'],
@@ -210,7 +210,7 @@ final class RouteImages extends FOGBase
                 Problem::notFound('image')
             );
         }
-        RouteResponse::printer(
+        Route::printer(
             ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
             HTTPResponseCodes::HTTP_SUCCESS
         );
@@ -231,7 +231,7 @@ final class RouteImages extends FOGBase
                 Problem::notFound('image')
             );
         }
-        RouteResponse::printer(
+        Route::printer(
             ImageGenerations::listFor((int)$id),
             HTTPResponseCodes::HTTP_SUCCESS
         );
@@ -341,7 +341,7 @@ final class RouteImages extends FOGBase
             return;
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
-        RouteResponse::printer($body, $status);
+        Route::printer($body, $status);
     }
     /**
      * Answers a refusal of ImageGenerations: its exception code is the status.
@@ -642,7 +642,7 @@ final class RouteImages extends FOGBase
             }
             $out[] = $item;
         }
-        RouteResponse::printer(
+        Route::printer(
             V1Shape::envelope($out, 0, count($out), null, null),
             HTTPResponseCodes::HTTP_SUCCESS
         );
@@ -741,7 +741,7 @@ final class RouteImages extends FOGBase
         if (!headers_sent()) {
             header('Cache-Control: no-store');
         }
-        RouteResponse::printer(
+        Route::printer(
             [
                 'image' => $row,
                 'generation' => $generation,

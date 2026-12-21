@@ -45,7 +45,7 @@ $t->check(
 
 $body = '';
 if (preg_match(
-    '/function createSnapinWithFile\(\)\s*\{(.*?)\n    \}\n/s',
+    '/function createSnapinWithFile\(ReadScope \$scope\)\s*\{(.*?)\n    \}\n/s',
     $code,
     $m
 )) {

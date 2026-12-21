@@ -404,6 +404,30 @@ class Route extends FOGBase
      */
     public static $data = [];
     /**
+     * The scope of the read this request is running (ADR 0066).
+     *
+     * The only static that still holds read state, and private. The facades
+     * below pass it in, because plugins and pages call Route::getter() and
+     * Route::wantsExpand() with no scope to give. There is no public way to
+     * reach it: whoever holds it could widen a read or misdirect the
+     * secret strip (D3).
+     *
+     * @var ReadScope|null
+     */
+    private static $_scope = null;
+    /**
+     * The scope of the read this request is running, made on first use.
+     *
+     * @return ReadScope
+     */
+    private static function _scope()
+    {
+        if (null === self::$_scope) {
+            self::$_scope = new ReadScope();
+        }
+        return self::$_scope;
+    }
+    /**
      * True only for requests that entered through the REST API
      * (api/index.php constructs a Route; the web UI calls the static
      * helpers). Lets listeners tell a genuine REST call apart from a web
@@ -437,151 +461,6 @@ class Route extends FOGBase
      */
     public static $agentAuthReason = 'unknown_certificate';
     /**
-     * Requested relation-expansion tokens (lowercased) from ?expand=a,b,c.
-     *
-     * @var array
-     */
-    public static $expand = [];
-    /**
-     * True when ?expand=all was requested (expand every known relation).
-     *
-     * @var bool
-     */
-    public static $expandAll = false;
-    /**
-     * Re-entrancy guard so relation expansion stays depth-limited.
-     *
-     * @var int
-     */
-    protected static $expandDepth = 0;
-    /**
-     * Depth of the current getter() serialization stack. Non-zero means we are
-     * serializing an object (or one of its sub-objects) and any listem()/getter
-     * call is INTERNAL, not the entity the API route targeted. Expansion is
-     * gated on this being 0 so it only decorates the top-level request and
-     * never leaks into the many internal list/getter calls fired while
-     * serializing relations.
-     *
-     * @var int
-     */
-    protected static $getterDepth = 0;
-    /**
-     * How many getter calls deep the current answer is, for the listing
-     * code. Read-only outside Route (ADR 0066).
-     *
-     * @return int
-     */
-    public static function currentGetterDepth()
-    {
-        return self::$getterDepth;
-    }
-    /**
-     * Which serialized key of which class holds another entity.
-     *
-     * `parent class => [ key => child class ]`, recorded by embed() at the
-     * moment it serializes a nested object. It is not hand-maintained on
-     * purpose: the emitter has to know what class every nested object is in
-     * order to strip its secrets, and a table someone must remember to update
-     * whenever getter() gains an embed is a credential leak waiting for the
-     * one time they forget. Deriving it from the object being embedded means
-     * it cannot drift from the code that creates the nesting.
-     *
-     * Keyed by class rather than by path, so it stays small and applies
-     * wherever that parent appears -- a list row, a single GET, or nested
-     * inside something else.
-     *
-     * @var array
-     */
-    protected static $nestedClasses = [];
-    /**
-     * Set while count() is borrowing listem() to reach recordsFiltered. The
-     * row query and every per-row formatter are then skipped -- see the note
-     * in FOGManagerController::complex(). Refs GH-707.
-     *
-     * @var bool
-     */
-    protected static $countOnly = false;
-    /**
-     * Related objects already resolved while formatting the current grid.
-     *
-     * Keyed 'class:id'. Emptied at the top of every listem() call so it can
-     * never outlive one grid render: the services hold this class for their
-     * whole lifetime, and a cache that persisted between calls would keep
-     * serving an image or host by its old name until the daemon restarted.
-     *
-     * @var array
-     */
-    protected static $relCache = [];
-    /**
-     * Group memberships for the hosts on the grid page being rendered.
-     *
-     * Keyed host id => list of ['id' => int, 'name' => string], in the order
-     * assignment resolution walks the groups. Filled by ONE pair of queries
-     * in the Groups column's primer and read by its formatter -- the same
-     * per-page batching $relCache does for the foreign-key columns, and for
-     * the same reason: a lookup per row here is GH-707 again.
-     *
-     * Emptied at the top of every listem() call, exactly as $relCache is.
-     *
-     * @var array
-     */
-    protected static $hostGroupCache = [];
-    /**
-     * What each group on the grid page being rendered grants.
-     *
-     * Keyed group id => list of already-translated strings, one per kind of
-     * grant the group carries and none for a kind it does not. Filled by ONE
-     * query in the Grants column's primer and read by its formatter, on the
-     * same per-page batching rule as $relCache and $hostGroupCache.
-     *
-     * Emptied at the top of every listem() call, exactly as those are.
-     *
-     * @var array
-     */
-    protected static $groupGrantCache = [];
-    /**
-     * The names of the networks each iPXE menu entry is limited to (#2313),
-     * by entry id, for the Networks column of the menu grid. An entry with
-     * none has no key. Filled by ONE query in the column's primer, and
-     * emptied at the top of every listem() call, as $groupGrantCache is.
-     *
-     * @var array
-     */
-    protected static $menuNetworkCache = [];
-    /**
-     * The class the current API route is serving, recorded so printer() can
-     * strip secrets from a payload that does not name its own class.
-     *
-     * A list payload carries a '_lang' stamp, but a single-entity GET is a
-     * flat object with no such marker. Rather than add one -- which would
-     * change the documented response shape for every consumer -- the class is
-     * kept alongside the payload and read back at the emitter.
-     *
-     * @var string
-     */
-    protected static $emitClassname = '';
-    /**
-     * The class the payload in flight belongs to, for the field policy.
-     * Read-only outside Route: a writer could point the sensitive-field
-     * strip at a class with nothing to hide (ADR 0066).
-     *
-     * @return string
-     */
-    public static function emitClass()
-    {
-        return self::$emitClassname;
-    }
-    /**
-     * The nested-object class map, for the field policy's nested walk.
-     * Read-only outside Route, for the same reason as emitClass().
-     *
-     * @return array
-     */
-    public static function nestedClassMap()
-    {
-        return self::$nestedClasses;
-    }
-    /**
      * Maximum relation-expansion depth. Related objects are serialized with
      * plain getter() (no further expansion), so expansion is one level deep
      * and cannot recurse back onto the parent entity.
@@ -613,50 +492,6 @@ class Route extends FOGBase
      */
     const CURSOR_MAX_BYTES = 4096;
     /**
-     * The route being dispatched, when it is one that takes ?sort= and
-     * ?fields=: 'list' or 'indiv'. Null for every other route, so a nested
-     * in-process read never picks the request's sort or fields up. Set by
-     * captureOwnerScopeRead(), and only honored together with the
-     * $ownerScope answer of _takeOwnerScopeRead().
-     *
-     * @var string|null
-     */
-    private static $_queryRoute = null;
-    /**
-     * The ?fields= trim armed for the emitter, or null. Keys: kind
-     * ('list' or 'single'), class (lowercased) and keys (friendly names
-     * asked for). Consumed by printer().
-     *
-     * @var array|null
-     */
-    public static $_emitFields = null;
-    /**
-     * The /api/v1 data-layer shaping armed for the emitter, or null (ADR 0050
-     * section 9). Keys: kind ('list' or 'single'), class (lowercased), table
-     * and columns (a list's output key => database column). Only the
-     * dispatched list and single GET arm it, and the body after a create or
-     * an update; printer() applies it and clears it.
-     *
-     * @var array|null
-     */
-    public static $_v1Arm = null;
-    /**
-     * The class whose listem() the dispatched search, active or pendingmacs
-     * route is about to run, or null. listem() takes it once to arm the v1
-     * shaping of that read.
-     *
-     * @var string|null
-     */
-    private static $_v1Listing = null;
-    /**
-     * Where the list page the emitter is about to send starts and how long
-     * it is, for the v1 `page` block. Written by paginate() and
-     * _cursorEnvelope(); read only when $_v1Arm is armed.
-     *
-     * @var array
-     */
-    public static $_v1Page = ['start' => null, 'length' => null];
-    /**
      * Nesting depth of the getX() result wrappers.
      *
      * Non-zero means a caller below the HTTP boundary is on the stack, so
@@ -667,20 +502,6 @@ class Route extends FOGBase
      * @var int
      */
     public static $_rethrowDepth = 0;
-    /**
-     * Nesting depth of getIds() and getNames().
-     *
-     * Non-zero means ids() or names() serves an internal caller, so it reads
-     * neither the filter nor the column from the request body. Only the /ids
-     * and /names routes take them from the body. Without this, a body sent
-     * to any endpoint steered every such call made while serving it, such
-     * as the storage node path and address lists on the status endpoints
-     * and the client printer and group listings (GH-2203). A counter for the
-     * same re-entry reason as $_rethrowDepth.
-     *
-     * @var int
-     */
-    private static $_internalReadDepth = 0;
     /**
      * Fields stripped from list payloads only. A direct single-entity GET
      * still carries them.
@@ -1633,44 +1454,6 @@ class Route extends FOGBase
         return RouteQuery::takeRequestFilter();
     }
     /**
-     * The class of the REST read route being dispatched, or null (#2719).
-     *
-     * Set by the dispatcher for the list, count, names, ids, active, search
-     * and single-row GET routes, and consumed once by the first handler that reads that
-     * class. The row-owner boundary (_ownerScopeWhere(),
-     * _assertReadRowInScope()) applies only to that read. A nested,
-     * in-process read of the same class while serving the request -- a
-     * group's member check, the bundle lock's grantor count -- must still
-     * see every row, or the check that counts rows outside the caller's
-     * sites would never find one.
-     *
-     * @var string|null
-     */
-    private static $_ownerScopeClass = null;
-    /**
-     * True while the dispatched REST read of listem() or indiv(), or the web
-     * UI's group grid read (listemGrid()), builds its payload (#2725).
-     *
-     * listem() and indiv() set it from the same capture as the row-owner
-     * boundary, so only the route's own read narrows what it reports about
-     * related rows; listemGrid() sets it for the one grid read. It
-     * narrows two things: the ids expandRelations() adds, and the group
-     * list's `members` count. It narrows nothing else. In-process checks
-     * such as Group::hasMembersOutsideScope() and targetHostIDs() read
-     * get('hosts'), which is never narrowed. (Group::getHostCount() is
-     * narrowed for a bounded caller through count() and listem(), with or
-     * without this flag, and no site check uses it.)
-     *
-     * Only listem(), indiv() and listemGrid() set it, because only they
-     * build a payload with related rows. The other two _takeOwnerScopeRead() callers, ids()
-     * and names(), return flat lists of the class's own ids and names and
-     * have no relation or count to narrow. The row-owner boundary they
-     * apply is separate.
-     *
-     * @var bool
-     */
-    private static $_narrowRead = false;
-    /**
      * Records the class of a REST read route about to run (#2719).
      *
      * @param string $routeName The matched route's name.
@@ -1680,71 +1463,7 @@ class Route extends FOGBase
      */
     public static function captureOwnerScopeRead($routeName, $class)
     {
-        self::$_ownerScopeClass = null;
-        self::$_queryRoute = in_array($routeName, ['list', 'indiv'], true)
-            ? $routeName
-            : null;
-        self::$_emitFields = null;
-        self::$_v1Arm = null;
-        self::$_v1Page = ['start' => null, 'length' => null];
-        // The other list-envelope routes also get the v1 shape, but not
-        // sort, fields or cursor (ADR 0050 section 9). pendingmacs lists
-        // macaddressassociation, whatever class the path names.
-        self::$_v1Listing = in_array(
-            $routeName,
-            ['active', 'search', 'pendingmacs'],
-            true
-        )
-            ? ('pendingmacs' === $routeName
-                ? 'macaddressassociation'
-                : strtolower((string)$class))
-            : null;
-        // active and search answer through listem() too.
-        if (in_array(
-            $routeName,
-            ['list', 'count', 'names', 'ids', 'indiv', 'active', 'search'],
-            true
-        )) {
-            self::$_ownerScopeClass = strtolower((string)$class);
-        }
-    }
-    /**
-     * Whether this read is the dispatched REST read of $classname, once.
-     *
-     * @param string $classname The lowercased class name.
-     *
-     * @return bool
-     */
-    private static function _takeOwnerScopeRead($classname)
-    {
-        // getIds()/getNames() are in-process reads, never the route's own.
-        if (0 !== self::$_internalReadDepth
-            || null === self::$_ownerScopeClass
-            || strtolower((string)$classname) !== self::$_ownerScopeClass
-        ) {
-            return false;
-        }
-        self::$_ownerScopeClass = null;
-        return true;
-    }
-    /**
-     * Starts the narrowing of the related rows a dispatched read reports
-     * (#2725).
-     *
-     * It returns false when the flag is already on, so a nested read never
-     * clears the outer read's flag.
-     *
-     * @param bool $ownerScope What _takeOwnerScopeRead() answered.
-     *
-     * @return bool true when this call set it, so the caller clears it
-     */
-    private static function _beginNarrowRead($ownerScope)
-    {
-        if (!$ownerScope || self::$_narrowRead) {
-            return false;
-        }
-        self::$_narrowRead = true;
-        return true;
+        self::_scope()->beginRoute($routeName, $class);
     }
     /**
      * The related ids a dispatched read may report, or the input (#2725).
@@ -1761,7 +1480,7 @@ class Route extends FOGBase
      */
     private static function _narrowRelatedIDs($node, array $ids)
     {
-        if (!self::$_narrowRead || !SiteScope::isScopedNode($node)) {
+        if (!self::_scope()->isNarrow() || !SiteScope::isScopedNode($node)) {
             return $ids;
         }
         return RouteEntityWrite::_visibleMembers($node, $ids);
@@ -1782,14 +1501,14 @@ class Route extends FOGBase
      */
     public static function listemGrid($class, $whereItems = false)
     {
-        $set = self::_beginNarrowRead(
+        $set = self::_scope()->beginNarrow(
             'group' === strtolower((string)$class)
         );
         try {
             self::listem($class, $whereItems);
         } finally {
             if ($set) {
-                self::$_narrowRead = false;
+                self::_scope()->endNarrow();
             }
         }
     }
@@ -1808,7 +1527,7 @@ class Route extends FOGBase
      */
     private static function _narrowGroupListCounts($data)
     {
-        if (!self::$_narrowRead
+        if (!self::_scope()->isNarrow()
             || !isset($data['data'])
             || !is_array($data['data'])
         ) {
@@ -2902,7 +2621,7 @@ class Route extends FOGBase
      */
     public static function savedfilters()
     {
-        RoutePreferences::savedfilters();
+        RoutePreferences::savedfilters(self::_scope());
     }
     /**
      * Forwards to RoutePreferences::savedfilter().
@@ -3455,8 +3174,8 @@ class Route extends FOGBase
      */
     private static function _webhookPrintOne(array $row, $code)
     {
-        RoutePrefixShim::_armV1('single', 'webhookendpoint');
-        self::$emitClassname = 'webhookendpoint';
+        RoutePrefixShim::_armV1(self::_scope(), 'single', 'webhookendpoint');
+        self::_scope()->emitAs('webhookendpoint');
         self::printer($row, $code);
     }
     /**
@@ -3480,12 +3199,13 @@ class Route extends FOGBase
         self::paginate(['start' => $start, 'length' => $length]);
         $vars = self::_classVars($classname);
         RoutePrefixShim::_armV1(
+            self::_scope(),
             'list',
             $classname,
             (array)$vars['databaseFields'],
             (string)$vars['databaseTable']
         );
-        self::$emitClassname = $classname;
+        self::_scope()->emitAs($classname);
         self::printer(self::$data, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
@@ -4087,7 +3807,7 @@ class Route extends FOGBase
      */
     private static function _listExpandRows($listData, $class, $classname)
     {
-        if (self::$getterDepth !== 0
+        if (self::_scope()->getterDepth !== 0
             || !self::expandRequested()
             || !isset($listData['data'])
             || !is_array($listData['data'])
@@ -4158,23 +3878,18 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         // First, before any nested read of the same class (#2719).
-        $ownerScope = self::_takeOwnerScopeRead($class);
+        $ownerScope = self::_scope()->takeOwnerRead($class);
         // The related rows this read reports are narrowed too (#2725).
-        $narrowSet = self::_beginNarrowRead($ownerScope);
+        $narrowSet = self::_scope()->beginNarrow($ownerScope);
         // The dispatched search, active or pendingmacs read, once.
-        $v1Listing = null !== self::$_v1Listing
-            && 0 === self::$_internalReadDepth
-            && strtolower((string)$class) === self::$_v1Listing;
-        if ($v1Listing) {
-            self::$_v1Listing = null;
-        }
+        $v1Listing = self::_scope()->takeV1Listing($class);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
             }
             $pass_vars = RouteListing::_listPageVars($inputoverride);
             self::parseExpand();
-            $pass_vars = RouteListing::_clampExpandPage($pass_vars);
+            $pass_vars = RouteListing::_clampExpandPage(self::_scope(), $pass_vars);
             if (empty($orderby)) {
                 $orderby = 'name';
             }
@@ -4185,11 +3900,8 @@ class Route extends FOGBase
             );
 
             self::$data = [];
-            // Fresh per grid -- see $relCache and rel().
-            self::$relCache = [];
-            self::$hostGroupCache = [];
-            self::$groupGrantCache = [];
-            self::$menuNetworkCache = [];
+            // Fresh per grid -- see ReadScope::$relCache and rel().
+            self::_scope()->resetGridCaches();
             $classname = strtolower($class);
             $classman = self::getClass("{$classname}manager");
             $table = $classman->getTable();
@@ -4205,11 +3917,11 @@ class Route extends FOGBase
             $querySort = null;
             $cursorRaw = null;
             if ($ownerScope
-                && 'list' === self::$_queryRoute
-                && !self::$countOnly
+                && 'list' === self::_scope()->queryRoute()
+                && !self::_scope()->countOnly
             ) {
                 $querySort = RouteQuery::_requestSort($class);
-                RoutePrefixShim::_armFields($class, 'list');
+                RoutePrefixShim::_armFields(self::_scope(), $class, 'list');
                 $cursorRaw = self::queryParam('cursor');
             }
 
@@ -4255,10 +3967,11 @@ class Route extends FOGBase
                 $columns = RouteFieldPolicy::_hideSensitiveValueSearch($columns, $classVars);
             }
             // The v1 shaping of the dispatched list only, as ?fields= above.
-            if ((($ownerScope && 'list' === self::$_queryRoute) || $v1Listing)
-                && !self::$countOnly
+            if ((($ownerScope && 'list' === self::_scope()->queryRoute()) || $v1Listing)
+                && !self::_scope()->countOnly
             ) {
                 RoutePrefixShim::_armV1(
+                    self::_scope(),
                     'list',
                     $classname,
                     RoutePrefixShim::_v1ColumnMap($columns),
@@ -4308,7 +4021,7 @@ class Route extends FOGBase
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
             // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see $_ownerScopeClass.
+            // group (#2719). Not an in-process list: see ReadScope::takeOwnerRead().
             if ($ownerScope) {
                 $scopeWhere = RouteQuery::_andWhere(
                     $scopeWhere,
@@ -4326,7 +4039,7 @@ class Route extends FOGBase
                 $where,
                 $scopeWhere,
                 $orderby,
-                self::$countOnly,
+                self::_scope()->countOnly,
                 $querySort,
                 $opBindings,
                 null === $cursorPlan ? null : $cursorPlan['keyset']
@@ -4366,7 +4079,7 @@ class Route extends FOGBase
                 $classname
             );
             if (null !== $cursorPlan) {
-                RouteQuery::_cursorEnvelope($cursorPlan);
+                RouteQuery::_cursorEnvelope(self::_scope(), $cursorPlan);
             } else {
                 self::paginate(null !== $pass_vars ? $pass_vars : []);
             }
@@ -4374,7 +4087,7 @@ class Route extends FOGBase
             RouteResponse::_sendCaught($e);
         } finally {
             if ($narrowSet) {
-                self::$_narrowRead = false;
+                self::_scope()->endNarrow();
             }
         }
     }
@@ -5715,7 +5428,7 @@ class Route extends FOGBase
      */
     public static function paginate($pass_vars)
     {
-        RouteListing::paginate($pass_vars);
+        RouteListing::paginate(self::_scope(), $pass_vars);
     }
     /**
      * Forwards to RouteListing::pageUrl().
@@ -5752,11 +5465,11 @@ class Route extends FOGBase
         try {
             // GH-707: only recordsFiltered is wanted, so tell listem() to
             // answer with the count queries alone.
-            self::$countOnly = true;
+            self::_scope()->countOnly = true;
             try {
                 self::listem($class, $whereItems, $inputoverride, $operator, $orderby);
             } finally {
-                self::$countOnly = false;
+                self::_scope()->countOnly = false;
             }
             self::$data = ['total' => self::$data['recordsFiltered']];
         } catch (\Exception $e) {
@@ -5799,7 +5512,7 @@ class Route extends FOGBase
      */
     public static function unisearch($item = null, $limit = 0)
     {
-        RouteListing::unisearch($item, $limit);
+        RouteListing::unisearch(self::_scope(), $item, $limit);
     }
     /**
      * Forwards to RouteListing::search().
@@ -5828,7 +5541,7 @@ class Route extends FOGBase
      * here and not in runMatches(). The same $class is an identifier as well
      * as a class reference: every caller below computes
      * `$classname = strtolower($class)` first, and that string feeds
-     * listem()'s validation against $validClasses, $emitClassname, the HTML
+     * listem()'s validation against $validClasses, the emit class, the HTML
      * name=/id= attributes, and Authorization::resolveApiPermission().
      * $validClasses holds bare lowercase names, and 'fog\items\host' is not
      * a member of it -- the same trap FOGManagerController's __construct
@@ -5861,20 +5574,20 @@ class Route extends FOGBase
     public static function indiv($class, $id)
     {
         // First, before any nested read of the same class (#2719).
-        $ownerScope = self::_takeOwnerScopeRead($class);
+        $ownerScope = self::_scope()->takeOwnerRead($class);
         // The related rows this read reports are narrowed too (#2725).
-        $narrowSet = self::_beginNarrowRead($ownerScope);
+        $narrowSet = self::_scope()->beginNarrow($ownerScope);
         try {
             $classname = strtolower($class);
             // Recorded for printer(): a single-entity payload is flat and does
             // not name its own class.
-            self::$emitClassname = $classname;
+            self::_scope()->emitAs($classname);
             // ?fields= of the dispatched single GET only. Checked before the
             // entity is loaded, so an unknown key never reaches the database.
-            if ($ownerScope && 'indiv' === self::$_queryRoute) {
-                RoutePrefixShim::_armFields($classname, 'single');
+            if ($ownerScope && 'indiv' === self::_scope()->queryRoute()) {
+                RoutePrefixShim::_armFields(self::_scope(), $classname, 'single');
                 // And the v1 shaping of the same dispatched read.
-                RoutePrefixShim::_armV1('single', $classname);
+                RoutePrefixShim::_armV1(self::_scope(), 'single', $classname);
             }
             $class = self::_newEntity($class, $id);
             RouteTasking::_requireFound($class);
@@ -5920,7 +5633,7 @@ class Route extends FOGBase
             RouteResponse::_sendCaught($e);
         } finally {
             if ($narrowSet) {
-                self::$_narrowRead = false;
+                self::_scope()->endNarrow();
             }
         }
     }
@@ -5937,7 +5650,7 @@ class Route extends FOGBase
      */
     public static function edit($class, $id)
     {
-        RouteEntityWrite::edit($class, $id);
+        RouteEntityWrite::edit(self::_scope(), $class, $id);
     }
     /**
      * Forwards to RouteTasking::task().
@@ -6005,7 +5718,7 @@ class Route extends FOGBase
      */
     public static function create($class)
     {
-        RouteEntityWrite::create($class);
+        RouteEntityWrite::create(self::_scope(), $class);
     }
     /**
      * Forwards to RouteEntityWrite::createSnapinWithFile().
@@ -6017,7 +5730,7 @@ class Route extends FOGBase
      */
     public static function createSnapinWithFile()
     {
-        RouteEntityWrite::createSnapinWithFile();
+        RouteEntityWrite::createSnapinWithFile(self::_scope());
     }
     /**
      * Forwards to RouteEntityWrite::uploadSnapinFiles().
@@ -6147,7 +5860,7 @@ class Route extends FOGBase
      */
     public static function setErrorMessage($message, $code = false, $extra = [])
     {
-        RouteResponse::setErrorMessage($message, $code, $extra);
+        RouteResponse::setErrorMessage(self::_scope(), $message, $code, $extra);
     }
     /**
      * Forwards to RouteResponse::emitLinkHeader().
@@ -6186,7 +5899,7 @@ class Route extends FOGBase
      */
     public static function printer($data, $code = false)
     {
-        RouteResponse::printer($data, $code);
+        RouteResponse::printer(self::_scope(), $data, $code);
     }
     /**
      * Forwards to RouteFieldPolicy::stripSensitivePayload().
@@ -6199,7 +5912,7 @@ class Route extends FOGBase
      */
     public static function stripSensitivePayload($data)
     {
-        return RouteFieldPolicy::stripSensitivePayload($data);
+        return RouteFieldPolicy::stripSensitivePayload(self::_scope(), $data);
     }
     /**
      * Serializes one embedded entity and records what class it is.
@@ -6208,7 +5921,7 @@ class Route extends FOGBase
      * the point: stripSensitivePayload() strips secrets at the emitter, and
      * to do that on a NESTED object it has to know that class. getter() is
      * the only code that knows -- so it says so here, once, beside the
-     * embed itself, and the emitter reads it back out of $nestedClasses.
+     * embed itself, and the emitter reads it back out of the scope.
      *
      * The class is derived from the object rather than passed in, so an
      * embed cannot be registered under the wrong name and a new one cannot
@@ -6235,7 +5948,7 @@ class Route extends FOGBase
             return [];
         }
         $child = strtolower(FOGCore::shortName($obj));
-        self::$nestedClasses[$parentClass][$key] = $child;
+        self::_scope()->nest($parentClass, $key, $child);
         if (!$useGetter) {
             return (array) $obj->get();
         }
@@ -6258,7 +5971,7 @@ class Route extends FOGBase
      */
     public static function getter($classname, $class)
     {
-        self::$getterDepth++;
+        self::_scope()->getterDepth++;
         try {
             // qualify() before the test, because $classname is the BARE
             // lowercase name ('storagenode') everything on this router speaks,
@@ -6707,7 +6420,7 @@ class Route extends FOGBase
             // type guard above used to produce.
             return null;
         } finally {
-            self::$getterDepth--;
+            self::_scope()->getterDepth--;
         }
     }
     /**
@@ -6721,20 +6434,7 @@ class Route extends FOGBase
      */
     public static function parseExpand()
     {
-        self::$expand = [];
-        self::$expandAll = false;
-        self::$expandDepth = 0;
-        $raw = self::queryParam('expand');
-        if ($raw === null || $raw === false || $raw === '') {
-            return;
-        }
-        $tokens = array_filter(
-            array_map('trim', explode(',', strtolower((string)$raw)))
-        );
-        if (in_array('all', $tokens, true)) {
-            self::$expandAll = true;
-        }
-        self::$expand = array_values($tokens);
+        self::_scope()->parseExpand(self::queryParam('expand'));
     }
     /**
      * Forwards to RouteRequest::queryParam().
@@ -6756,7 +6456,7 @@ class Route extends FOGBase
      */
     public static function expandRequested()
     {
-        return self::$expandAll || !empty(self::$expand);
+        return self::_scope()->expandRequested();
     }
     /**
      * True when a specific relation token was requested (or ?expand=all).
@@ -6767,7 +6467,7 @@ class Route extends FOGBase
      */
     public static function wantsExpand($token)
     {
-        return self::$expandAll || in_array($token, self::$expand, true);
+        return self::_scope()->wantsExpand($token);
     }
     /**
      * Forwards to RouteFieldPolicy::sensitiveFieldMap().
@@ -6890,7 +6590,7 @@ class Route extends FOGBase
      * become a capped array plus companion `<token>_total`/`<token>_truncated`
      * keys. Related objects are serialized one level deep (no further
      * expansion). Their secrets are removed at the emitter like every other
-     * nested object's, via the class this records in $nestedClasses.
+     * nested object's, via the class this records in the scope.
      *
      * @param string $classname The entity classname.
      * @param object $class      The loaded entity object.
@@ -6903,14 +6603,14 @@ class Route extends FOGBase
         if (!is_array($data) || !self::expandRequested()) {
             return $data;
         }
-        if (self::$expandDepth >= self::EXPAND_MAX_DEPTH) {
+        if (self::_scope()->expandDepth >= self::EXPAND_MAX_DEPTH) {
             return $data;
         }
         $map = self::relationMap($classname);
         if (empty($map)) {
             return $data;
         }
-        self::$expandDepth++;
+        self::_scope()->expandDepth++;
         foreach ($map as $token => $rel) {
             if (!self::wantsExpand($token)) {
                 continue;
@@ -6933,8 +6633,7 @@ class Route extends FOGBase
                         // Registered, not stripped. Same rule as embed():
                         // the emitter removes secrets, and it can only do
                         // that on a related object if it knows the class.
-                        self::$nestedClasses[$classname][$token]
-                            = $rel['class'];
+                        self::_scope()->nest($classname, $token, $rel['class']);
                         $data[$token] = $g;
                     }
                 }
@@ -6965,7 +6664,7 @@ class Route extends FOGBase
                 }
                 $g = self::getter($rel['class'], $robj);
                 if (is_array($g)) {
-                    self::$nestedClasses[$classname][$token] = $rel['class'];
+                    self::_scope()->nest($classname, $token, $rel['class']);
                     $items[] = $g;
                 }
             }
@@ -6973,7 +6672,7 @@ class Route extends FOGBase
             $data[$token . '_total'] = $total;
             $data[$token . '_truncated'] = $truncated;
         }
-        self::$expandDepth--;
+        self::_scope()->expandDepth--;
         return $data;
     }
     /**
@@ -7045,7 +6744,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         // First, before any nested read of the same class (#2719).
-        $ownerScope = self::_takeOwnerScopeRead($class);
+        $ownerScope = self::_scope()->takeOwnerRead($class);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -7055,7 +6754,7 @@ class Route extends FOGBase
             $classVars = self::_classVars($class);
             // An internal getIds() call gets exactly the filter and column it
             // asked for. Only the /ids route reads them from the body. GH-2203.
-            $fromRequest = 0 === self::$_internalReadDepth;
+            $fromRequest = !self::_scope()->isInternalRead();
             $vars = $fromRequest ? RouteRequest::_requestBody() : null;
 
             if (empty($orderby)) {
@@ -7340,6 +7039,7 @@ class Route extends FOGBase
             // two-column call answers rows, not scalars, and is internal.
             if ($ownerScope && !is_array($getField)) {
                 RoutePrefixShim::_armV1(
+                    self::_scope(),
                     'ids',
                     $classname,
                     ['value' => $realFields[$getField] ?? ''],
@@ -7360,7 +7060,7 @@ class Route extends FOGBase
      * what made a large task list hang the page. The same ids repeat over and
      * over down a column, so resolve each distinct one once.
      *
-     * The cache lives only for the current listem() call -- see $relCache.
+     * The cache lives only for the current listem() call -- see ReadScope::$relCache.
      *
      * @param string $class The class to resolve.
      * @param mixed  $id    The id to resolve it by.
@@ -7370,10 +7070,10 @@ class Route extends FOGBase
     protected static function rel($class, $id)
     {
         $key = strtolower($class) . ':' . $id;
-        if (!array_key_exists($key, self::$relCache)) {
-            self::$relCache[$key] = self::getClass($class, $id);
+        if (!array_key_exists($key, self::_scope()->relCache)) {
+            self::_scope()->relCache[$key] = self::getClass($class, $id);
         }
-        return self::$relCache[$key];
+        return self::_scope()->relCache[$key];
     }
     /**
      * Resolves a whole column's worth of related objects up front.
@@ -7400,7 +7100,7 @@ class Route extends FOGBase
                 continue;
             }
             $key = strtolower($class) . ':' . $id;
-            if (array_key_exists($key, self::$relCache)) {
+            if (array_key_exists($key, self::_scope()->relCache)) {
                 continue;
             }
             $missing[$key] = $id;
@@ -7410,7 +7110,7 @@ class Route extends FOGBase
         }
         $objects = self::getClass($class)->loadMany(array_values($missing));
         foreach ($missing as $key => $id) {
-            self::$relCache[$key] = isset($objects[$id]) ?
+            self::_scope()->relCache[$key] = isset($objects[$id]) ?
                 $objects[$id] :
                 self::getClass($class)->set('id', $id);
         }
@@ -7431,7 +7131,7 @@ class Route extends FOGBase
      */
     private static function _primeHostGroups($hostIDs, $scopeWhere = '')
     {
-        self::$hostGroupCache = [];
+        self::_scope()->hostGroupCache = [];
         $ids = [];
         foreach ((array) $hostIDs as $id) {
             $id = (int) $id;
@@ -7472,7 +7172,7 @@ class Route extends FOGBase
                 if (!isset($memberships[$groupID])) {
                     continue;
                 }
-                self::$hostGroupCache[$hostID][] = [
+                self::_scope()->hostGroupCache[$hostID][] = [
                     'id' => $groupID,
                     'name' => (string) $row['groupName']
                 ];
@@ -7490,8 +7190,8 @@ class Route extends FOGBase
     {
         $hostID = isset($row['hostID']) ? (int) $row['hostID'] : 0;
 
-        return $hostID > 0 && isset(self::$hostGroupCache[$hostID])
-            ? self::$hostGroupCache[$hostID]
+        return $hostID > 0 && isset(self::_scope()->hostGroupCache[$hostID])
+            ? self::_scope()->hostGroupCache[$hostID]
             : [];
     }
     /**
@@ -7521,7 +7221,7 @@ class Route extends FOGBase
      */
     private static function _primeGroupGrants($groupIDs)
     {
-        self::$groupGrantCache = [];
+        self::_scope()->groupGrantCache = [];
         $ids = [];
         foreach ((array) $groupIDs as $id) {
             $id = (int) $id;
@@ -7572,7 +7272,7 @@ class Route extends FOGBase
                 continue;
             }
             foreach ($byKind[$kind] as $gid => $n) {
-                self::$groupGrantCache[$gid][] = sprintf(
+                self::_scope()->groupGrantCache[$gid][] = sprintf(
                     self::_grantLabel($kind, $n),
                     $n
                 );
@@ -7629,8 +7329,8 @@ class Route extends FOGBase
     {
         $groupID = isset($row['groupID']) ? (int) $row['groupID'] : 0;
 
-        return $groupID > 0 && isset(self::$groupGrantCache[$groupID])
-            ? self::$groupGrantCache[$groupID]
+        return $groupID > 0 && isset(self::_scope()->groupGrantCache[$groupID])
+            ? self::_scope()->groupGrantCache[$groupID]
             : [];
     }
     /**
@@ -7642,7 +7342,7 @@ class Route extends FOGBase
      */
     private static function _primeMenuNetworks($menuIDs)
     {
-        self::$menuNetworkCache = [];
+        self::_scope()->menuNetworkCache = [];
         $ids = [];
         foreach ((array) $menuIDs as $id) {
             $id = (int) $id;
@@ -7661,7 +7361,7 @@ class Route extends FOGBase
             . ' ORDER BY `nsName`'
         );
         foreach ($rows as $row) {
-            self::$menuNetworkCache[(int) $row['mid']][] = (string) $row['name'];
+            self::_scope()->menuNetworkCache[(int) $row['mid']][] = (string) $row['name'];
         }
     }
     /**
@@ -7675,8 +7375,8 @@ class Route extends FOGBase
     {
         $menuID = isset($row['pxeID']) ? (int) $row['pxeID'] : 0;
 
-        return $menuID > 0 && isset(self::$menuNetworkCache[$menuID])
-            ? self::$menuNetworkCache[$menuID]
+        return $menuID > 0 && isset(self::_scope()->menuNetworkCache[$menuID])
+            ? self::_scope()->menuNetworkCache[$menuID]
             : [];
     }
     /**
@@ -7979,11 +7679,11 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        self::$_internalReadDepth++;
+        self::_scope()->beginInternalRead();
         try {
             self::ids($class, $whereItems, $getField, $operator, $orderby);
         } finally {
-            self::$_internalReadDepth--;
+            self::_scope()->endInternalRead();
         }
         $data = self::$data;
         self::$data = '';
@@ -8017,7 +7717,7 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        self::$_internalReadDepth++;
+        self::_scope()->beginInternalRead();
         try {
             $data = self::asValue(
                 function () use ($class, $whereItems, $operator, $orderby) {
@@ -8025,7 +7725,7 @@ class Route extends FOGBase
                 }
             );
         } finally {
-            self::$_internalReadDepth--;
+            self::_scope()->endInternalRead();
         }
         if (is_object($data) && isset($data->data)) {
             $data = $data->data;
@@ -8507,7 +8207,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         // First, before any nested read of the same class (#2719).
-        $ownerScope = self::_takeOwnerScopeRead($class);
+        $ownerScope = self::_scope()->takeOwnerRead($class);
         try {
             header('Content-type: application/json');
             if (empty($operator)) {
@@ -8537,7 +8237,7 @@ class Route extends FOGBase
             $whereItems = self::handleWhereItems($whereItems, $classname);
             RouteQuery::_refuseOperators($whereItems);
             // Only the /names route reads a filter from the body. GH-2203.
-            if (0 === self::$_internalReadDepth
+            if (!self::_scope()->isInternalRead()
                 && count($whereItems ?: []) < 1
             ) {
                 $whereItems = self::getsearchbody($classname);
@@ -8609,7 +8309,7 @@ class Route extends FOGBase
             // row 13). Only the dispatched route: getNames() runs inside
             // another read and must not replace that read's own arm.
             if ($ownerScope) {
-                RoutePrefixShim::_armV1('names', $classname);
+                RoutePrefixShim::_armV1(self::_scope(), 'names', $classname);
             }
         } catch (\Exception $e) {
             RouteResponse::_sendCaught($e);

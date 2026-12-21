@@ -283,11 +283,12 @@ final class RouteFieldPolicy extends FOGBase
      * with neither, so it loses only the $sensitiveAlwaysFields tier. Every
      * secret is in that tier, so a single GET carries none of them.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param mixed $data The payload about to be encoded.
      *
      * @return mixed
      */
-    public static function stripSensitivePayload($data)
+    public static function stripSensitivePayload(ReadScope $scope, $data)
     {
         if (!is_array($data)) {
             return $data;
@@ -300,7 +301,7 @@ final class RouteFieldPolicy extends FOGBase
         // in the sensitive map. Stripping therefore did nothing at all on
         // that path while appearing to run.
         //
-        // Falling through to $emitClassname is right for it: a multi-entity
+        // Falling through to the scope's emit class is right for it: a multi-entity
         // payload has no single classname, and guessing one would strip the
         // wrong entity's fields. What keeps that safe is upstream -- the
         // unisearch query selects exactly two columns and each row is rebuilt
@@ -308,7 +309,7 @@ final class RouteFieldPolicy extends FOGBase
         // that ever selects more, this needs a per-entity pass, not a cast.
         $classname = isset($data['_lang']) && is_scalar($data['_lang'])
             ? strtolower((string)$data['_lang'])
-            : Route::emitClass();
+            : $scope->emitClass();
         if ('' === $classname) {
             return $data;
         }
@@ -316,18 +317,18 @@ final class RouteFieldPolicy extends FOGBase
             // List payload: both tiers, every row, and every entity nested
             // inside a row.
             foreach ($data['data'] as $i => $row) {
-                $data['data'][$i] = self::stripEntity($classname, $row, false);
+                $data['data'][$i] = self::stripEntity($scope, $classname, $row, false);
             }
             return $data;
         }
         // Single-entity payload: tier 2 at the top level. Its nested
         // entities lose both tiers -- see stripEntity().
-        return self::stripEntity($classname, $data, true);
+        return self::stripEntity($scope, $classname, $data, true);
     }
     /**
      * Strips one serialized entity, then everything nested inside it.
      *
-     * The nesting comes from Route::nestedClassMap(), which embed() and
+     * The nesting comes from ReadScope::nestedClasses(), which embed() and
      * expandRelations() fill in as they build the payload, so this knows what
      * class each nested object is without a hand-kept table to fall out of
      * date. Both the one-object and the many-objects shapes are handled: an
@@ -347,6 +348,7 @@ final class RouteFieldPolicy extends FOGBase
      * stack, and it sits well above the three levels anything reaches today
      * (task -> host -> inventory).
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname  The class this data is.
      * @param mixed  $data       The serialized entity.
      * @param bool   $alwaysOnly Tier 2 only, for the top-level single GET.
@@ -355,12 +357,14 @@ final class RouteFieldPolicy extends FOGBase
      * @return mixed
      */
     protected static function stripEntity(
+        ReadScope $scope,
         $classname,
         $data,
         $alwaysOnly = false,
         $depth = 0
     ) {
         return self::_walkNested(
+            $scope,
             $classname,
             $data,
             static function ($class, $entity, $top) use ($alwaysOnly) {
@@ -372,11 +376,12 @@ final class RouteFieldPolicy extends FOGBase
     }
     /**
      * Applies one per-entity step to an entity and to the entities nested in
-     * it, as $nestedClasses records them.
+     * it, as ReadScope::nestedClasses() records them.
      *
      * The one walk behind stripEntity() and _v1Entity(): the registry lookup,
      * the list test and the depth cap live here only.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string   $classname The class this data is.
      * @param mixed    $data      The serialized entity.
      * @param callable $each      (class, entity, isTop) => the entity.
@@ -384,14 +389,14 @@ final class RouteFieldPolicy extends FOGBase
      *
      * @return mixed
      */
-    public static function _walkNested($classname, $data, $each, $depth = 0)
+    public static function _walkNested(ReadScope $scope, $classname, $data, $each, $depth = 0)
     {
         if (!is_array($data) || $depth > Route::STRIP_MAX_DEPTH) {
             return $data;
         }
         $data = $each($classname, $data, 0 === $depth);
-        $nested = (array)(Route::nestedClassMap()[strtolower((string)$classname)]
-            ?? Route::nestedClassMap()[$classname]
+        $nested = (array)($scope->nestedClasses()[strtolower((string)$classname)]
+            ?? $scope->nestedClasses()[$classname]
             ?? []);
         foreach ($nested as $key => $child) {
             if (!isset($data[$key]) || !is_array($data[$key])) {
@@ -406,6 +411,7 @@ final class RouteFieldPolicy extends FOGBase
             if ($isList) {
                 foreach ($value as $j => $item) {
                     $value[$j] = self::_walkNested(
+                        $scope,
                         $child,
                         $item,
                         $each,
@@ -415,7 +421,7 @@ final class RouteFieldPolicy extends FOGBase
                 $data[$key] = $value;
                 continue;
             }
-            $data[$key] = self::_walkNested($child, $value, $each, $depth + 1);
+            $data[$key] = self::_walkNested($scope, $child, $value, $each, $depth + 1);
         }
         return $data;
     }
@@ -584,7 +590,7 @@ final class RouteFieldPolicy extends FOGBase
                         _('%s is maintained by the server and cannot be set'),
                         $key
                     );
-                    RouteResponse::setErrorMessage(
+                    Route::setErrorMessage(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
                         RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
@@ -610,7 +616,7 @@ final class RouteFieldPolicy extends FOGBase
             _('%s is maintained by the server and cannot be set'),
             $key
         );
-        RouteResponse::setErrorMessage(
+        Route::setErrorMessage(
             $message,
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
