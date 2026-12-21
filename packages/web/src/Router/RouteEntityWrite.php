@@ -343,7 +343,7 @@ final class RouteEntityWrite extends FOGBase
             // be checked as one id and stored as another. A caller with no
             // bound (scopedObjectIDs() null) keeps the old behavior, so an
             // admin or a site-less install sees no change.
-            if (!Route::_isWholeId($id)
+            if (!RouteJoining::_isWholeId($id)
                 && null !== Authorization::scopedObjectIDs($node)
             ) {
                 throw new \Exception(
@@ -1844,7 +1844,7 @@ final class RouteEntityWrite extends FOGBase
                 continue;
             }
             $id = $vars->$field;
-            if (null === $id || '' === $id || Route::_isWholeId($id)) {
+            if (null === $id || '' === $id || RouteJoining::_isWholeId($id)) {
                 continue;
             }
             throw new \Exception(

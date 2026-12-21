@@ -556,6 +556,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\RouteEntityDelete' => __DIR__ . '/../..' . '/src/Router/RouteEntityDelete.php',
         'FOG\\Router\\RouteEntityWrite' => __DIR__ . '/../..' . '/src/Router/RouteEntityWrite.php',
         'FOG\\Router\\RouteFieldPolicy' => __DIR__ . '/../..' . '/src/Router/RouteFieldPolicy.php',
+        'FOG\\Router\\RouteJoining' => __DIR__ . '/../..' . '/src/Router/RouteJoining.php',
         'FOG\\Router\\RouteListing' => __DIR__ . '/../..' . '/src/Router/RouteListing.php',
         'FOG\\Router\\RoutePrefixShim' => __DIR__ . '/../..' . '/src/Router/RoutePrefixShim.php',
         'FOG\\Router\\RouteQuery' => __DIR__ . '/../..' . '/src/Router/RouteQuery.php',
