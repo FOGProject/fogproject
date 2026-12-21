@@ -12,44 +12,31 @@
     valueInput = $('#fossecret-value'),
     addBtn = $('#fossecret-add'),
     replaceBtn = $('#fossecret-replace'),
-    deleteBtn = $('#deleteSelected'),
     base = '../management/index.php?node=' + Common.node + '&sub=';
 
   if (!form.length) {
     return;
   }
 
-  // Every column escapes: DataTables writes cell data as HTML.
-  function escaped(field) {
-    return {
-      data: field,
-      render: function(d, t) {
-        return t === 'display' ? $.escapeHtml(d === null ? '' : String(d)) : d;
-      }
-    };
-  }
-
-  function onSelect(selected) {
-    deleteBtn.prop('disabled', selected.count() === 0);
-  }
-
-  deleteBtn.prop('disabled', true);
-
-  var table = $('#dataTable').registerTable(onSelect, {
+  // Every column escapes: DataTables writes cell data as HTML. The standard
+  // list page does the Delete selected wiring: the confirm modal, then a post
+  // of the selected row ids (the names) to deletesecret, then a reload of the
+  // list.
+  var table = $.registerListPage({
     order: [[0, 'asc']],
     columns: [
-      escaped('name'),
-      escaped('variable'),
-      escaped('user'),
-      escaped('date')
+      $.escapedColumn('name'),
+      $.escapedColumn('variable'),
+      $.escapedColumn('user'),
+      $.escapedColumn('date')
     ],
     rowId: 'name',
-    processing: true,
+    url: base + 'getSecretList',
+    type: 'get',
     serverSide: false,
-    ajax: {
-      url: base + 'getSecretList',
-      type: 'get'
-    }
+    createModal: false,
+    reloadAfterDelete: true,
+    deleteOpts: {url: base + 'deletesecret', noun: 'secret'}
   });
 
   // Posts the name and the value, then clears the value box whatever the
@@ -75,21 +62,6 @@
   });
   replaceBtn.on('click', function() {
     save('editsecret', replaceBtn);
-  });
-  // The standard flow: $.deleteSelected opens the confirm modal, and posts
-  // the selected row ids (the names) to deletesecret only after the user
-  // confirms.
-  deleteBtn.on('click', function(e) {
-    e.preventDefault();
-    deleteBtn.prop('disabled', true);
-    $.deleteSelected(table, function(err) {
-      // The rows still exist and are selected when the delete did not run.
-      if (err) {
-        deleteBtn.prop('disabled', false);
-        return;
-      }
-      table.ajax.reload(null, false);
-    }, {url: base + 'deletesecret', noun: 'secret'});
   });
   form.on('submit', function(e) {
     e.preventDefault();

@@ -23,6 +23,7 @@ require_once __DIR__ . '/stub-buckets.php';
 // find FOG\Base\FOGBase and FOG\Items\Image.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 // service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
 // A task here has no node with serveHttps set, so no query or write runs. It
@@ -128,6 +129,8 @@ FOGBase::$settings = array_merge(
         'FOG_ADVANCED_MENU_LOGIN' => '0',
         'FOG_BOOT_EXIT_TYPE' => 'sanboot',
         'FOG_CAPTUREIGNOREPAGEHIBER' => '0',
+        // fos#283: ships on, so the stock kernel line has no captureautorepair=.
+        'FOG_CAPTURE_AUTO_REPAIR' => '1',
         'FOG_CAPTURERESIZEPCT' => '5',
         'FOG_CHANGE_HOSTNAME_EARLY' => '0',
         'FOG_DEBUG_SSH_KEYS' => '',
@@ -766,6 +769,7 @@ register_shutdown_function(
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"
                 . "use FOG\\Util\\FirmwareApproval;\n"
+                . "use FOG\\Util\\ImagingEngine;\n"
                 . $initBlock
                 . $mergeBlock
             );

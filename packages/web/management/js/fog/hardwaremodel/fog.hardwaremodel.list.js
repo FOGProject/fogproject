@@ -18,8 +18,14 @@
     return root.attr('data-' + key) || '';
   }
 
-  // Plain text an administrator typed, so every column escapes it.
-  var table = $('#dataTable').registerTable(null, {
+  var deleteBtn = $('#deleteSelected');
+  deleteBtn.prop('disabled', true);
+
+  // Plain text an administrator typed, so every column escapes it. Several
+  // rows can be selected: Delete selected sits below them.
+  var table = $('#dataTable').registerTable(function(selected) {
+    deleteBtn.prop('disabled', selected.count() === 0);
+  }, {
     order: [[0, 'asc']],
     columns: [
       {
@@ -39,11 +45,24 @@
     rowId: 'id',
     processing: true,
     serverSide: false,
-    select: false,
     ajax: {
       url: base + 'getModelList',
       type: 'get'
     }
+  });
+
+  // The server refuses a model that a bounded caller may not delete, and the
+  // refusal shows as the toast message. The grid is fed by ajax, so pull the
+  // rows again: the redraw $.deleteSelected does keeps the removed ones.
+  deleteBtn.on('click', function() {
+    deleteBtn.prop('disabled', true);
+    $.deleteSelected(table, function() {
+      // The button follows what is still selected: nothing after a delete,
+      // the same rows after a refusal.
+      table.ajax.reload(function() {
+        deleteBtn.prop('disabled', table.rows({selected: true}).count() === 0);
+      }, false);
+    }, {noun: t('noun')});
   });
 
   // One post per click. The server refuses a caller who lacks either

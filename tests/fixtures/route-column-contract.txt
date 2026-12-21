@@ -103,6 +103,11 @@ hardwaremodel	4	hwmDescription	description	-	-
 hardwaremodel	5	hwmCreatedTime	createdTime	f	-
 hardwaremodel	6	hwmCreatedBy	createdBy	-	-
 hardwaremodel	7	hwmFirmwarePolicy	firmwarePolicy	-	-
+hardwaremodelbundleassociation	0	hmbaID	id	-	-
+hardwaremodelbundleassociation	1	hmbaID	DT_RowId	f	-
+hardwaremodelbundleassociation	2	hmbaModelID	modelID	-	-
+hardwaremodelbundleassociation	3	hmbaBundleID	bundleID	-	-
+hardwaremodelbundleassociation	4	hmbaOSID	osID	-	-
 hardwaremodelrule	0	hwrID	id	-	-
 hardwaremodelrule	1	hwrID	DT_RowId	f	-
 hardwaremodelrule	2	hwrModelID	modelID	-	-
@@ -304,6 +309,7 @@ image	23	imageSectorSize	sectorsize	-	-
 image	24	imageGeneration	generation	-	-
 image	25	imageAllowRemotePull	allowRemotePull	-	-
 image	26	imageArchiveKeep	archiveKeep	-	-
+image	27	imageEngine	engine	-	-
 imageassociation	0	igaID	id	-	-
 imageassociation	1	igaID	DT_RowId	f	-
 imageassociation	2	igaImageID	imageID	-	-

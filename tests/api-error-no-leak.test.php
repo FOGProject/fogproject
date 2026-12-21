@@ -98,7 +98,9 @@ function runChild($case)
                 FogTestHarness::callStatic(
                     'Route',
                     '_deleteRows',
-                    [$classVars, ['id' => 1], 'AND', 'name']
+                    // The 5th argument is the event pre-read (#3216); an os
+                    // row has no events.
+                    [$classVars, ['id' => 1], 'AND', 'name', [null, [], []]]
                 );
             } catch (\Exception $e) {
                 // What deletemass()'s own catch does.

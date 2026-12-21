@@ -2260,11 +2260,51 @@ $.deleteSelected = function(table, cb, opts) {
  *   columnDefs  {Array}  optional per-column defs (omit to leave unset)
  *   order       {Array}  optional initial sort (DataTables default if omitted)
  *   rowId       {String} optional row-id source column (usually 'id')
+ *   url         {String} optional url the rows are fetched from, for a page
+ *                        that serves its grid from a sub of its own; default
+ *                        is this node's sub=list
+ *   noun        {String} optional word for the confirm button of Delete
+ *                        selected, for a node whose name reads badly
+ *                        ("hardwaremanufacturers"); default is the node
+ *
+ * Options below were added for the pages that rebuilt this skeleton by hand
+ * (grid consistency, #3203). Each is optional, and a caller that passes none
+ * of them behaves exactly as before.
+ *   type         {String}   ajax method of the row request; default 'post'
+ *   serverSide   {Boolean}  false for a grid that holds every row in the
+ *                           browser (client-side search, sort and paging);
+ *                           default true. The ?search= deep link is applied
+ *                           to server-side grids only, as it always was.
+ *   createModal  {Boolean}  false for a page with no create modal (no
+ *                           #createnew, #send or #create-form): the create
+ *                           wiring is skipped. Default true.
+ *   deleteButton {String}   selector of the "Delete selected" button, for a
+ *                           page whose id is not #deleteSelected (default
+ *                           '#deleteSelected')
+ *   deleteOpts   {Object}   options handed to $.deleteSelected: url, modal,
+ *                           confirmSel, node. noun above still applies when
+ *                           this does not set one.
+ *   reloadAfterDelete {Boolean} re-request the rows after a delete, for a
+ *                           grid fed by ajax whose cache would otherwise keep
+ *                           the deleted rows; default false
+ *   onSelect     {Function} onSelect(selected, table), called after the
+ *                           delete button is toggled, for the page's other
+ *                           selection-driven buttons. Also called when a
+ *                           delete finishes: with an empty selection after a
+ *                           success, with the still-selected rows after a
+ *                           refusal.
+ *   processTarget {String}  field selector given to processForm, for a create
+ *                           form that must only send its visible inputs
+ *   tableOpts    {Object}   any other registerTable option (createdRow,
+ *                           extraButtons, select, ...). The keys this
+ *                           function sets itself win over the same key here.
  * @return {DataTable}
  */
 $.registerListPage = function(opts) {
   opts = opts || {};
-  var deleteSelected = $('#deleteSelected'),
+  var deleteSelected = $(opts.deleteButton || '#deleteSelected'),
+    withCreate = opts.createModal !== false,
+    serverSide = opts.serverSide !== false,
     createnewBtn = $('#createnew'),
     createnewModal = $('#createnewModal'),
     createForm = $('#create-form'),
@@ -2275,15 +2315,17 @@ $.registerListPage = function(opts) {
   }
   disableButtons(true);
 
-  var tableOpts = {
+  var tableOpts = $.extend({}, opts.tableOpts || {}, {
     columns: opts.columns,
     processing: true,
-    serverSide: true,
+    serverSide: serverSide,
     ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=list',
-      type: 'post'
+      url: opts.url !== undefined ?
+        opts.url :
+        '../management/index.php?node=' + Common.node + '&sub=list',
+      type: opts.type || 'post'
     }
-  };
+  });
   if (opts.order !== undefined) {
     tableOpts.order = opts.order;
   }
@@ -2296,42 +2338,64 @@ $.registerListPage = function(opts) {
 
   var table = $('#dataTable').registerTable(function(selected) {
     disableButtons(selected.count() == 0);
+    if (typeof opts.onSelect === 'function') {
+      opts.onSelect(selected, table);
+    }
   }, tableOpts);
 
-  if (Common.search && Common.search.length > 0) {
+  if (serverSide && Common.search && Common.search.length > 0) {
     table.search(Common.search).draw();
   }
 
-  createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
-  createnewBtn.on('click', function(e) {
-    e.preventDefault();
-    createnewModal.modal('show');
-  });
-  createnewSendBtn.on('click', function(e) {
-    e.preventDefault();
-    // One request per click; re-enabled when the request completes.
-    if (createnewSendBtn.prop('disabled')) {
-      return;
-    }
-    createnewSendBtn.prop('disabled', true);
-    createForm.processForm(function(err) {
-      createnewSendBtn.prop('disabled', false);
-      if (err) {
+  if (withCreate) {
+    createnewModal.registerModal(
+      Common.createModalShow,
+      Common.createModalHide
+    );
+    createnewBtn.on('click', function(e) {
+      e.preventDefault();
+      createnewModal.modal('show');
+    });
+    createnewSendBtn.on('click', function(e) {
+      e.preventDefault();
+      // One request per click; re-enabled when the request completes.
+      if (createnewSendBtn.prop('disabled')) {
         return;
       }
-      table.draw(false);
-      $.hideModal(createnewModal);
+      createnewSendBtn.prop('disabled', true);
+      createForm.processForm(function(err) {
+        createnewSendBtn.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        table.draw(false);
+        $.hideModal(createnewModal);
+      }, opts.processTarget);
     });
-  });
+  }
   deleteSelected.on('click', function() {
     disableButtons(true);
+    var deleteOpts = $.extend({}, opts.deleteOpts || {});
+    if (opts.noun && deleteOpts.noun === undefined) {
+      deleteOpts.noun = opts.noun;
+    }
     $.deleteSelected(table, function(err) {
+      // A grid fed by ajax holds a cache that still has the deleted rows.
+      if (opts.reloadAfterDelete) {
+        table.ajax.reload(null, false);
+      }
       // if we couldn't delete the items, re-enable the buttons
       // as the rows still exist and are selected.
       if (err) {
         disableButtons(false);
       }
-    });
+      // The page's other selection buttons follow too: after a delete the
+      // rows are gone and nothing is selected; after a refusal the same rows
+      // are still selected.
+      if (typeof opts.onSelect === 'function') {
+        opts.onSelect(err ? table.rows({selected: true}) : table.rows([]), table);
+      }
+    }, $.isEmptyObject(deleteOpts) ? undefined : deleteOpts);
   });
 
   return table;
@@ -3126,6 +3190,15 @@ $.registerCreateAndAssociate = function(slug, table, opts) {
 // the rows (getSoftwareGrid). Every string rides on a data attribute of
 // #{slug}-i18n, because this script cannot call _().
 //
+// Why this grid is not built by $.fn.registerTable (rule R1 of the grid
+// consistency plan, exemption D9): its rows are ordered by hand. RowReorder
+// writes the dragged position into each row and redraws, so the table sorts
+// on that one field (orderFixed) and offers no header sort, search, paging or
+// column menu to fight it. The move handles and arrows are ordering handles,
+// not actions, so they are exempt from R2 too. The actions on the rows are
+// not: the Action select edits a field, and removing is Remove selected under
+// the rows, which asks once for every checked row.
+//
 // Nothing is written until Save. A change is a field on the row's data object:
 //   st      the Action the row will have: '' (inherit), 'present', 'absent'
 //   unlink  true when the link will be removed ("Stop managing")
@@ -3432,29 +3505,10 @@ $.registerSoftwareGrid = function(opts) {
       }
     });
   }
-  columns.push({
-    data: null,
-    defaultContent: '',
-    render: function(d, type, r) {
-      if (type !== 'display' || !canEdit || !r.linked || r.unlink) {
-        return '';
-      }
-      var html = '<button type="button" '
-        + 'class="btn btn-danger btn-sm float-start me-1 sw-remove">'
-        + $.escapeHtml(i18n.remove) + '</button>';
-      // A removed package keeps its link only to show the result. Offer to
-      // drop the link itself. The SAVED state decides (not an unsaved edit),
-      // and the status stays 'removed' only until the agent's next report:
-      // SoftwareSet::report() then overwrites it with 'converged'.
-      if (isHost && r.state === 'absent'
-        && (r.status === 'removed' || r.status === 'converged')) {
-        html += '<button type="button" '
-          + 'class="btn btn-outline-secondary btn-sm sw-remove-link">'
-          + $.escapeHtml(i18n.removeLink) + '</button>';
-      }
-      return html;
-    }
-  });
+  // No row-action column (R2 of the grid consistency plan): Remove selected
+  // under the rows is the one way to remove, for one row or many. A removed
+  // package that only keeps its link to show the result is dropped the same
+  // way, by answering "Stop managing".
 
   dt = grid.DataTable({
     data: [],
@@ -3644,14 +3698,6 @@ $.registerSoftwareGrid = function(opts) {
       redrawRow(tr);
     });
 
-    grid.on('click', '.sw-remove-link', function() {
-      var tr = $(this).closest('tr');
-      dt.row(tr).data().unlink = true;
-      dt.row(tr).data().sel = false;
-      redrawRow(tr);
-      updateBulk();
-    });
-
     grid.on('change', 'input.sw-sel', function() {
       dt.row($(this).closest('tr')).data().sel = this.checked;
       updateBulk();
@@ -3665,9 +3711,8 @@ $.registerSoftwareGrid = function(opts) {
       moveRow(dt.row($(this).closest('tr')).data(), 1);
     });
 
-    // Remove asks what should happen: uninstall, or stop managing. It asks
-    // for one row, or for every checked row, and the answer applies to all
-    // of them.
+    // Remove selected asks what should happen: uninstall, or stop managing.
+    // It asks about every checked row, and the answer applies to all of them.
     function askRemove(rows) {
       var names = $.map(rows, function(r) {
         return r.name;
@@ -3681,12 +3726,16 @@ $.registerSoftwareGrid = function(opts) {
         fill(i18n.removeText, {name: names.join(', ')})
         + (exclusive ? ' ' + i18n.removeExclusive : '')
       );
-      $('#' + slug + '-remove-stop').toggle(!exclusive);
+      // A package the host already removed has nothing left to uninstall, so
+      // dropping its link is still offered on an Exclusive host (the old
+      // Remove link button's rule).
+      var allGone = rows.length > 0 && rows.every(function(r) {
+        return 'absent' === r.state
+          && ('removed' === r.status || 'converged' === r.status);
+      });
+      $('#' + slug + '-remove-stop').toggle(!exclusive || allGone);
       removeModal.modal('show');
     }
-    grid.on('click', '.sw-remove', function() {
-      askRemove([dt.row($(this).closest('tr')).data()]);
-    });
     removeSelBtn.on('click', function() {
       var rows = [];
       dt.rows({order: 'applied'}).data().each(function(r) {
@@ -9164,3 +9213,62 @@ $.groupMemberCount = function(element, count, groupId, suffix, filter) {
     suffix: suffix
   });
 };
+
+// Sticky card actions: mark a card's action row while it is pinned to the
+// bottom of the window. The pinning itself is CSS (fog-default-ui.scss,
+// "Sticky card actions"); this only adds .fog-stuck, which draws the edge
+// between the pinned row and the content scrolling under it.
+//
+// An IntersectionObserver, not a scroll listener. Its root is the window less
+// its bottom pixel: a row pinned at bottom:0 then always has 1px outside the
+// root, so it reads as not fully visible, while a row resting at its normal
+// place inside the window reads as fully visible. Thresholds 0 and 1 report
+// both edges: a row coming into view already pinned, and a row coming to rest.
+// Pages and tabs arrive by AJAX, so a MutationObserver picks up new rows; the
+// scan is batched to one per frame, as DataTables redraws mutate a lot.
+(function() {
+  if (!window.IntersectionObserver || !window.MutationObserver) {
+    return;
+  }
+  var SEL = '.app-main .card-footer, .app-main .btn-actionbox';
+  var watched = new Set();
+  var io = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      var el = entry.target;
+      var root = entry.rootBounds;
+      var rect = entry.boundingClientRect;
+      // Only a row the CSS made sticky can be pinned: a modal-only footer,
+      // or a row whose open modal set it static, is never marked.
+      var stuck = !!root
+        && entry.intersectionRatio < 1
+        && rect.top < root.bottom
+        && rect.bottom > root.bottom
+        && 'sticky' === window.getComputedStyle(el).position;
+      el.classList.toggle('fog-stuck', stuck);
+    });
+  }, {rootMargin: '0px 0px -1px 0px', threshold: [0, 1]});
+  var queued = false;
+  function scan() {
+    queued = false;
+    watched.forEach(function(el) {
+      if (!el.isConnected) {
+        io.unobserve(el);
+        watched.delete(el);
+      }
+    });
+    document.querySelectorAll(SEL).forEach(function(el) {
+      if (!watched.has(el) && !el.closest('.modal')) {
+        watched.add(el);
+        io.observe(el);
+      }
+    });
+  }
+  function queue() {
+    if (!queued) {
+      queued = true;
+      window.requestAnimationFrame(scan);
+    }
+  }
+  new MutationObserver(queue).observe(document.documentElement, {childList: true, subtree: true});
+  queue();
+})();

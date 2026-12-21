@@ -100,8 +100,10 @@ $t->check(
 $t->check(
     '_testToken() returns on a match rather than inverting the compare',
     (bool)preg_match(
-        "/if \(hash_equals\(\(string\)self::\\\$_token, \(string\)"
-        . "\\\$passtoken\)\) \{\s*return;\s*\}/s",
+        // The presented token is hashed before the compare (#3169).
+        "/if \(hash_equals\(\s*\(string\)self::\\\$_token,\s*"
+        . "self::apiTokenHash\(\(string\)\\\$passtoken\)\s*\)\) "
+        . "\{\s*return;\s*\}/s",
         $tokenBody
     )
 );

@@ -107,6 +107,7 @@ class HostManagement extends FOGPage
         'trusted',
         'mok',
         'mok-pending',
+        'registration',
         'manual',
     ];
     /**
@@ -2870,12 +2871,9 @@ class HostManagement extends FOGPage
             ),
             // ASSERTED -- editable, and the three below are one record.
             //
-            // Enrollment happens three ways and only two of them can write
-            // this themselves: fog.enrollsb reports the db and MOK paths, and
-            // a technician at the machine with a USB stick reports nothing at
-            // all. Leaving these hand-editable is what makes the third path
-            // recordable; it is also why they carry less authority than the
-            // reported state above, not more.
+            // The enrollment task and registration can write these fields.
+            // A technician can also record a manual enrollment here. Keep
+            // this record separate from the boot observation above.
             self::makeLabel(
                 $labelClass,
                 'sbenrolled',
@@ -2900,7 +2898,7 @@ class HostManagement extends FOGPage
             ) => self::makeInput(
                 'form-control hostsbenrollvia-input',
                 'sbenrollvia',
-                'db, trusted, mok, mok-pending, manual',
+                'db, trusted, mok, mok-pending, registration, manual',
                 'text',
                 'sbenrollvia',
                 $sbEnrollVia,
@@ -3354,7 +3352,7 @@ class HostManagement extends FOGPage
             throw new \Exception(
                 _(
                     'Enrolled Via must be one of: db, trusted, mok, '
-                    . 'mok-pending, manual'
+                    . 'mok-pending, registration, manual'
                 )
             );
         }
@@ -5118,6 +5116,81 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-footer">';
         echo $orderButton;
+        echo '</div>';
+        echo '</div>';
+        $this->hostBundleModelGrants();
+    }
+    /**
+     * Prints the read-only card of the bundles the host's hardware model
+     * grants it (#3178).
+     *
+     * The list is Resolver::modelBundleGrants(), the query the resolution
+     * itself uses, so the card shows what the host gets after the OS
+     * condition. The card needs bundle.view. The model links to its page
+     * only with hardwaremodel.view.
+     *
+     * @return void
+     */
+    public function hostBundleModelGrants()
+    {
+        if (!Authorization::can('bundle.view')) {
+            return;
+        }
+        $hostID = (int)$this->obj->get('id');
+        $grants = Resolver::modelBundleGrants([$hostID])[$hostID] ?? [];
+        $bundleNames = [];
+        $modelNames = [];
+        if (count($grants) > 0) {
+            $bundleIDs = array_unique(array_column($grants, 'bundleID'));
+            foreach (Route::getList('bundle', ['id' => $bundleIDs]) as $item) {
+                $bundleNames[(int)$item->id] = (string)$item->name;
+            }
+            $modelIDs = array_unique(array_column($grants, 'modelID'));
+            foreach (
+                Route::getList('hardwaremodel', ['id' => $modelIDs]) as $item
+            ) {
+                $modelNames[(int)$item->id] = (string)$item->name;
+            }
+        }
+        $linkModel = Authorization::can('hardwaremodel.view');
+        echo '<div class="card card-primary card-outline" '
+            . 'id="host-bundle-model-grants">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Bundles from the hardware model'))
+            . '</h4></div>';
+        echo '<div class="card-body">';
+        if (count($grants) < 1) {
+            echo '<p class="form-text">'
+                . \Initiator::e(
+                    _('This host gets no bundles from a hardware model.')
+                )
+                . '</p>';
+        } else {
+            echo '<table class="table table-sm" '
+                . 'id="host-bundle-model-grants-table"><thead><tr><th>'
+                . \Initiator::e(_('Bundle')) . '</th><th>'
+                . \Initiator::e(_('Hardware model'))
+                . '</th></tr></thead><tbody>';
+            foreach ($grants as $grant) {
+                $bundleID = $grant['bundleID'];
+                $modelID = $grant['modelID'];
+                $modelName = $modelNames[$modelID] ?? '';
+                echo '<tr><td>'
+                    . self::entityLink(
+                        'bundle',
+                        $bundleID,
+                        $bundleNames[$bundleID] ?? ''
+                    )
+                    . '</td><td>'
+                    . (
+                        $linkModel
+                        ? self::entityLink('hardwaremodel', $modelID, $modelName)
+                        : \Initiator::e($modelName)
+                    )
+                    . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
         echo '</div>';
         echo '</div>';
     }

@@ -174,3 +174,30 @@ The maintainer directed this change on 2026-12-14.
 - OAuth client create, rotate and enable for another user follow it too.
 - `APIToken::generate()` enforces the rule as a backstop.
 - The REST API needs no gate. `user.token` is server-owned, so a write that changes it is refused.
+
+### 2026-12-21: the legacy schemes are deprecated, and an administrator can refuse them (#3216)
+
+The maintainer directed this change on 2026-12-21. It reverses "nothing is
+deprecated" in the Decision for Basic auth and the legacy token pair. A Bearer
+token and an OAuth client are the replacements.
+
+- A request that presents Basic auth, `fog-api-token` or `fog-user-token` gets
+  `Deprecation: @1797811200` (2026-12-21, RFC 9745) and
+  `Link: <docs api#bearer-token-recommended>; rel="deprecation"`. The signal
+  is sent whether or not the credential then works. Each use writes the
+  `FOG API deprecated` log line (ADR 0050 section 4), so an administrator can
+  find the scripts that still use it.
+- No `Sunset` header: no removal date is decided.
+- `FOG_API_REFUSE_LEGACY_AUTH` is a 1/0 setting in API System, off by default
+  (named step `gh3216-refuse-legacy-api-auth`). Exactly `1` answers 401
+  `auth.legacy_refused` on both prefixes. The unversioned prefix is included:
+  a switch that left `/fog/host` open while it closed `/fog/api/v1/host`
+  would turn nothing off.
+- The refusal runs at the top of `Route::_testToken()`, the first test of
+  both legacy callers (the constructor and `export()`). It looks up no token,
+  checks no password, writes no audit row and counts no failed sign-in. So it
+  is no oracle: it says only that the scheme is off.
+- A request that sends a Bearer token is judged as a Bearer token. Its legacy
+  headers are ignored, as before, and get no signal.
+- Off, nothing changes: every existing client gets the status and body it got
+  before, plus the two headers.

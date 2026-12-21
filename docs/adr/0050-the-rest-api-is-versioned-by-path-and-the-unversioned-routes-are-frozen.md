@@ -11,6 +11,106 @@ in 1.7.2. v1 is frozen from 1.7.2 on.
 Amended 2026-12-14: v1 also types the values of names, ids, unisearch and
 saved filters (scorecard row 13). See the amendment below.
 
+Amended 2026-12-18 (#3043): the documented `default` of `serveHttps` on
+`Storagenode` and `StoragenodeUpdate` changes from 0 to 1 in both documents.
+The named step `gh3043-serve-https-default` moved the column default, so a
+create that omits `serveHttps` now gets 1 on every route. The document states
+what the route does; keeping 0 would make the frozen document false. No key,
+type, status code or required field changed. Existing nodes keep their value.
+The fixture was captured again with `--capture`.
+
+Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated,
+and so is the unversioned prefix on every scheme. See the amendments below.
+
+## Amended 2026-12-21 — `Idempotency-Key` on every state-changing POST (#3216)
+
+Section 9 gave `Idempotency-Key` to the generic create and the task create.
+The dispatcher now reads it on every core POST that changes state, on both
+prefixes. `Route::IDEMPOTENT_POST_ROUTES` lists them: join, import,
+createwithfile, uploadsnapinfiles, plugin install, image restore and verify,
+the lease import, webhook test and redeliver, the enrollment decision, the
+seat removal, saved filters, user preferences and the two settings-cache
+routes.
+
+`Route::IDEMPOTENT_POST_EXCLUDED` lists the rest, each with its reason. Some
+routes answer a secret: a token, a PIN, a transfer credential or a webhook
+signing secret. These never read the key, because the replay store keeps the
+answer body. The agent and FOS channels keep their own protocol. A test fails
+a new core POST route that is in neither list. A plugin registers its routes
+under its own names, so core cannot list them. A plugin POST route does not
+read the key. A way for a plugin to opt in is left for later.
+
+A multipart body gives `php://input` no bytes, so its fingerprint is the form
+fields plus each file's field, name, size and SHA-256. One key sent with
+another file is a 422 mismatch, not a replay. The files are hashed only when
+the request sends a key.
+
+The v1 document names the header, and its 400, 409, 422 and 503, on each POST
+operation of these routes. The unversioned document is frozen and does not.
+
+## Amended 2026-12-21 — the unversioned prefix is deprecated over HTTPS too (#3216)
+
+The maintainer directed this change on 2026-12-21. It reverses the
+provisional call in section 2 ("not marked deprecated in 1.x") and the first
+open question. The answers do not change: the routes stay frozen.
+
+- Every unversioned answer carries `Deprecation`, a
+  `Link: <<webroot>api/v1/<same path>>; rel="successor-version"` and a
+  `Link` rel="deprecation" to the versioning page. Before, only plain HTTP
+  carried a Deprecation header.
+- The date is `@1797811200` (2026-12-21). Over plain HTTP the earlier
+  plain-HTTP date (`@1797206400`) stands.
+- No `Sunset`: no removal date is decided.
+- No log line, unlike section 4. The web interface calls these routes on
+  every page, so a line per call would bury the lines that find a script.
+- Not the agent or FOS channels: they carry their own version.
+
+**One date per answer.** A response can deprecate several things at once: the
+prefix, plain HTTP, a legacy credential, a column key, an alias path. RFC 9745
+allows one `Deprecation` value. `Deprecation::signal()` and the prefix both
+keep the earliest date queued on the answer, whatever order they run in. Each
+item keeps its own `Link` rel="deprecation".
+
+The unversioned document says so in its description and in `servers[]`
+("Unversioned (frozen, deprecated) contract").
+
+## Amended 2026-12-21 — one canonical path per operation (#3216)
+
+The maintainer directed this change on 2026-12-21. No path is removed, and no
+answer changes. Every alias answers as before, on both prefixes, plus three
+signals from section 4: `Deprecation: @1797811200`, a `Link` rel="deprecation"
+to `api-versioning#duplicate-paths`, and one `FOG API deprecated` log line. A
+fourth header names the replacement: `Link: <canonical>; rel="successor-version"`
+(RFC 5829). The canonical path is always under `/api/v1`, on either prefix.
+A response has one successor Link. On the unversioned prefix the alias Link
+replaces the prefix's same-path Link, which would name the alias again. No
+`Sunset`: no date is decided.
+
+| Operation | Canonical | Deprecated spellings |
+|---|---|---|
+| Create | `POST /{class}` | `/create`, `/new` |
+| Update | `PUT` or `PATCH /{class}/{id}` | `/update`, `/edit` |
+| Delete | `DELETE /{class}/{id}` | `/delete`, `/remove` |
+| List | `GET /{class}` | `/list`, `/all` |
+| Filter | `?filter=` | the trailing `{whereItems}` segment of list, count and names |
+| Active tasks | `GET /{class}/current` | `/active` |
+| Search everything | `/unisearch?q=` | `/search`, `/unisearch/{item}/{limit}` |
+
+The signal is sent after the permission and scope gates, so a refused caller
+learns nothing about the route table. It is sent before the handler, so the
+answer does not depend on it.
+
+`/{class}/ids/{whereItems}/{getField}` is not deprecated. Its field name has
+no query spelling, so it has no canonical form yet. That is a v2 input.
+
+**The document.** Section 7 collapses aliases into one described path, and
+that does not change. A described path per alias adds eight operations per
+class. A code generator emits each one. So each canonical operation lists
+its aliases in a new extension, `x-fog-deprecated-aliases`, and its
+description says they are deprecated. The one alias that is a described path,
+`/unisearch/{item}`, carries `deprecated: true`. Both are new keys, so the
+frozen unversioned document allows them.
+
 ## Amended 2026-12-14 — two more unversioned status changes, and a v1 405
 
 Tom approved both status changes on 2026-12-14. They extend the exception in
@@ -239,6 +339,17 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   v1 `info.version` is `1.1.0`: the additions are the 3.1 dialect, a
   top-level `webhooks` (ADR 0051 Decision 6) and request examples. The
   API Documentation page keeps rendering the unversioned document.
+
+- Amended for #3224: the API Documentation page offers both API versions
+  through Swagger UI's definition selector and defaults to API v1. The
+  selector switches contracts and the server URL used by Try it out.
+  The page renders v1 using an OpenAPI 3.0.3 representation at
+  `<webroot>api/v1/system/openapi/ui` from the same generator to avoid
+  the 3.1 resolver cost. The UI links the
+  canonical OpenAPI 3.1.0 document, which includes webhook definitions.
+  The canonical v1 document and the frozen unversioned document retain
+  their formats and URLs. See [API Documentation](../development/api-documentation.md)
+  for browser integration and verification.
 
 ### 8. The 2.0 stance
 
@@ -513,7 +624,7 @@ are the fixes of #2740 and #2741.
 
 | Question | Provisional call |
 |---|---|
-| When do the unversioned routes get a `Deprecation` header? | With the first 2.0 beta, never in 1.x |
+| When do the unversioned routes get a `Deprecation` header? | ~~With the first 2.0 beta, never in 1.x~~ Answered 2026-12-21 (#3216): now, on every scheme, with no Sunset |
 | Does 2.0 serve v1? | Yes, the generic classes and task create and cancel; size it first |
 | `info.version` 1.0.0, or start at the FOG minor (1.6.0)? | 1.0.0: the contract and the release move independently |
 | Should `servers[0]` be v1, which moves regenerated fog-sdk clients to the new status codes? | Yes. fog-sdk is for new integrations |

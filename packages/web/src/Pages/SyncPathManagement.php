@@ -22,6 +22,7 @@ use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageSource;
+use FOG\Util\BackgroundOperationOverview;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1159,6 +1160,20 @@ class SyncPathManagement extends FOGPage
             $seen[$n['group']] = true;
             $groupOptions[] = [$n['group'], $n['groupName']];
         }
+        $operations = BackgroundOperationOverview::operations();
+        if ($operations) {
+            echo '<div class="nav nav-tabs mb-3" role="tablist">'
+                . '<button class="nav-link active" id="syncpath-storage-tab" type="button"'
+                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-storage-pane"'
+                . ' aria-controls="syncpath-storage-pane" aria-selected="true">'
+                . \Initiator::e(_('Sync Items and Snapins')) . '</button>'
+                . '<button class="nav-link" id="syncpath-operations-tab" type="button"'
+                . ' role="tab" data-bs-toggle="tab" data-bs-target="#syncpath-operations-pane"'
+                . ' aria-controls="syncpath-operations-pane" aria-selected="false">'
+                . \Initiator::e(_('Background Operations')) . '</button></div>'
+                . '<div class="tab-content"><div class="tab-pane active" id="syncpath-storage-pane"'
+                . ' role="tabpanel" aria-labelledby="syncpath-storage-tab">';
+        }
         echo self::renderOverviewShell(
             [
                 'slug' => 'syncpath',
@@ -1193,9 +1208,94 @@ class SyncPathManagement extends FOGPage
                 ]
             ]
         );
+        if ($operations) {
+            echo '</div>';
+            $this->_operationsOverviewPane($operations);
+            echo '</div>';
+        }
         // Once, here, not in the pane: the pane is replaced on every
         // selection. The list the Nodes in Sync and Problems counts open.
         echo self::overviewListModal(['storagenode']);
+    }
+
+    /**
+     * The read-only snapshot for the background operations tab.
+     *
+     * @return never
+     */
+    public function getOverviewBackgroundOperations()
+    {
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        if (!BackgroundOperationOverview::operations()) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, '{}');
+        }
+        $snapshot = BackgroundOperationOverview::snapshot();
+        if (null === $snapshot) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, '{}');
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE)
+        );
+    }
+
+    /**
+     * Render the background operations tab.
+     *
+     * @param array $operations Authorized operation metadata.
+     *
+     * @return void
+     */
+    private function _operationsOverviewPane(array $operations)
+    {
+        $i18n = [
+            'operations' => $operations,
+            'yes' => _('Yes'),
+            'no' => _('No'),
+            'disabled' => _('Disabled'),
+            'unreachable' => _('Unreachable since %s'),
+            'loading' => _('Loading background operations…'),
+            'loadFail' => _('Unable to load background operations.'),
+            'empty' => _('No background operations are visible.'),
+            'noMatches' => _('No background operations match.'),
+            'truncated' => sprintf(
+                _('Showing up to %d rows per operation. Metadata limits may leave some states unknown. Filters apply to the displayed snapshot.'),
+                BackgroundOperationOverview::ROW_LIMIT
+            )
+        ];
+        echo '<div class="tab-pane" id="syncpath-operations-pane" role="tabpanel"'
+            . ' aria-labelledby="syncpath-operations-tab" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n)) . '">'
+            . '<div class="card"><div class="card-body">'
+            . '<div class="row g-2 mb-3"><div class="col-md-5">'
+            . '<label for="syncpath-operations-search" class="form-label">'
+            . \Initiator::e(_('Search by image, source or destination')) . '</label>'
+            . '<input type="search" class="form-control" id="syncpath-operations-search">'
+            . '</div><div class="col-md-4"><label for="syncpath-operations-type" class="form-label">'
+            . \Initiator::e(_('Operation')) . '</label>'
+            . '<select class="form-select" id="syncpath-operations-type"><option value="">'
+            . \Initiator::e(_('All operations')) . '</option>';
+        foreach ($operations as $operation => $metadata) {
+            echo '<option value="' . \Initiator::e($operation) . '">'
+                . \Initiator::e($metadata['label']) . '</option>';
+        }
+        echo '</select></div><div class="col-md-3">'
+            . '<label for="syncpath-operations-status" class="form-label">'
+            . \Initiator::e(_('Status')) . '</label>'
+            . '<select class="form-select" id="syncpath-operations-status"><option value="">'
+            . \Initiator::e(_('All statuses')) . '</option></select></div></div>'
+            . '<p class="small text-muted" role="status"></p>'
+            . '<div class="table-responsive"><table class="table table-sm table-striped mb-0">'
+            . '<thead><tr>';
+        foreach ([
+            _('Operation'), _('Source'), _('Destination'), _('Image'),
+            _('Recorded Generation'), _('Current Local Generation'), _('Status'),
+            _('Requested'), _('Automatic'), _('Last Attempt'), _('Last Success'), _('Details')
+        ] as $label) {
+            echo '<th scope="col">' . \Initiator::e($label) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table></div></div></div></div>';
     }
 
     /**

@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Base\Page;
 use FOG\Items\Setting;
+use FOG\Util\WebLogo;
 
 // Not an entry point: this is the page shell, included by Page::render()
 // with the application already booted, which is what makes the self::
@@ -42,6 +43,25 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 // isLoggedIn() returns a User, not a bool; see its docblock.
 $isLoggedIn = self::$FOGUser->isLoggedIn()->isValid();
+$webLogo = $isLoggedIn ? WebLogo::url() : '';
+// The brand text names the product in the title. Empty drops the suffix.
+// Signed-in pages only: the login page discloses nothing an admin set.
+$brandTitle = $isLoggedIn ? WebLogo::brandTitle(WebLogo::brandText()) : _('FOG Project');
+// Server identity (#3044): signed-in pages only, so the login page discloses
+// nothing about this server before authentication.
+$serverIdentity = $isLoggedIn ? \FOG\Base\FOGPage::serverIdentity() : null;
+// The header stripe and the badge style, built once. serverIdentity() has
+// already validated the color to #rrggbb or ''.
+$identityStripe = $identityBadge = '';
+$identityBadgeClass = ' text-bg-secondary';
+if ($serverIdentity && $serverIdentity['color'] !== '') {
+    $identityStripe = ' style="border-top: 4px solid '
+        . \Initiator::e($serverIdentity['color']) . '"';
+    $identityBadge = ' style="background-color: '
+        . \Initiator::e($serverIdentity['color']) . '; color: '
+        . \Initiator::e($serverIdentity['textColor']) . '"';
+    $identityBadgeClass = '';
+}
 $ulang = htmlspecialchars($_SESSION['FOG_LANG'] ?? '', ENT_QUOTES, 'UTF-8');
 
 // Dark mode: Bootstrap 5 / AdminLTE 4 native theming keys off data-bs-theme on
@@ -99,7 +119,8 @@ ob_start();
     <meta name="theme-color" content="#367fa9"/>
     <meta name="csrf-token" content="<?= htmlspecialchars(CSRF::token(), ENT_QUOTES, 'UTF-8'); ?>"/>
     <link rel="shortcut icon" href="../favicon.ico"/>
-    <title><?= htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . ' | ' . _('FOG Project'); ?></title>
+    <?php // #3044: the server label leads the title when signed in, so browser tabs tell servers apart.?>
+    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . \Initiator::e(WebLogo::titleSuffix($brandTitle)); ?></title>
     <?php
     // Process CSS event hooks
     self::$HookManager->processEvent('CSS', ['stylesheets' => &$this->stylesheets]);
@@ -109,7 +130,7 @@ foreach ((array)$this->stylesheets as $stylesheet) {
 unset($this->stylesheets);
 ?>
 </head>
-<body class="<?= $isLoggedIn ? 'layout-fixed sidebar-expand-lg bg-body-tertiary' : 'login-page'; ?>">
+<body class="<?= $isLoggedIn ? 'layout-fixed sidebar-expand-lg bg-body-tertiary' : 'login-page'; ?><?= $webLogo !== '' ? ' sidebar-mini' : ''; ?>">
     <!-- FOG Management only works when JavaScript is enabled. -->
     <noscript>
         <div id="noscriptMessage">
@@ -215,7 +236,8 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
     <?php if ($isLoggedIn): ?>
     <div class="app-wrapper">
         <!-- Header Navigation -->
-        <nav class="app-header navbar navbar-expand bg-body">
+        <?php // #3044: a stripe in the server color tops the header. The color is validated to #rrggbb by serverIdentity().?>
+        <nav class="app-header navbar navbar-expand bg-body"<?= $identityStripe; ?>>
             <div class="container-fluid">
                 <ul class="navbar-nav">
                     <li class="nav-item">
@@ -224,8 +246,14 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <i class="fas fa-bars"></i>
                         </a>
                     </li>
-                    <li class="nav-item d-none d-md-block">
-                        <a href="../management/index.php" class="nav-link"><b>FOG</b> <?= _('Project'); ?></a>
+                    <?php // #3044: label badge (when set), then host and IP. It replaces a "FOG Project" link that duplicated the sidebar brand, and links to the dashboard so the header keeps a home link while the sidebar is collapsed.?>
+                    <li class="nav-item d-flex align-items-center">
+                        <a href="../management/index.php" class="nav-link d-flex align-items-center fog-server-identity" data-label="<?= \Initiator::e($serverIdentity['label']); ?>">
+                            <?php if ($serverIdentity['label'] !== ''): ?>
+                            <span class="badge<?= $identityBadgeClass; ?>"<?= $identityBadge; ?>><?= \Initiator::e($serverIdentity['label']); ?></span>
+                            <?php endif; ?>
+                            <span class="text-body-secondary small ms-2 d-none d-md-inline"><?= \Initiator::e($serverIdentity['host'] . ($serverIdentity['ip'] !== '' ? ' (' . $serverIdentity['ip'] . ')' : '')); ?></span>
+                        </a>
                     </li>
                 </ul>
                 <ul class="navbar-nav ms-auto">
@@ -406,12 +434,14 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
             <!-- SIDEBAR NAVIGATION -->
             <aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
                 <div class="sidebar-brand">
-                    <a href="../management/index.php" class="brand-link">
-                        <span class="brand-text fw-light"><b>FOG</b> <?= _('Project'); ?></span>
+                    <?php // #3157: the organization logo takes the place of the brand text; with no logo, FOG_WEB_BRAND_TEXT shows (empty hides it).?>
+                    <?php $brandHtml = WebLogo::sidebarBrand($webLogo, WebLogo::brandText()); ?>
+                    <a href="../management/index.php" class="brand-link"<?= strpos($brandHtml, 'brand-text') === false ? ' aria-label="' . \Initiator::e($brandTitle !== '' ? $brandTitle : _('FOG Project')) . '"' : ''; ?>>
+                        <?= $brandHtml; ?>
                     </a>
                 </div>
                 <div class="sidebar-wrapper">
-                    <div class="user-panel p-2">
+                    <div class="user-panel p-2 fog-sidebar-expanded-control">
                         <?php if (Authorization::can(Authorization::resolvePagePermission('user', 'edit', false))): ?>
                         <a href="../management/index.php?node=user&sub=edit&id=<?= self::$FOGUser->get('id'); ?>" class="fog-user ajax-page-link d-block">
                             <?= htmlspecialchars(self::$FOGUser->getDisplayName(), ENT_QUOTES, 'UTF-8'); ?>
@@ -422,7 +452,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                         </span>
                         <?php endif; ?>
                     </div>
-                    <div class="p-2">
+                    <div class="p-2 fog-sidebar-expanded-control">
                         <?= FOGPage::makeFormTag('sidebar-form', 'universal-search-form', '../../fog/unisearch', 'post', 'application/x-www-form-urlencoded', true); ?>
                             <select id="universal-search-select" class="form-control" name="search" data-placeholder="<?= _('Search') . '...'; ?>"></select>
                         </form>

@@ -644,7 +644,14 @@ if ($broken) {
  * secret escaped. 'expectHook' reads the BOOT_ITEM_NEW_SETTINGS payload;
  * 'expectLine' / 'refuteLine' match against the emitted script.
  */
+$wimDeploy = $scenarios['task-deploy'];
+$wimDeploy['host']['task']['image']['engine'] = 'wim';
 $checks = [
+    'a stored WIM task refuses the FOS chain' => [
+        'scenario' => $wimDeploy,
+        'expectLine' => ['WIM imaging through WinPE is not available yet.'],
+        'refuteLine' => ['type=down', 'img=testimage'],
+    ],
     'webroot reaches plugins as the bare form' => [
         'scenario' => [
             'hooks' => true,

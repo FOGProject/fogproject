@@ -114,6 +114,13 @@ class Authorization extends FOGBase
         // the alias.
         'kernels' => 'settings',
         'secureboot' => 'settings',
+        // Manufacturers moved out of the Hardware Models page into a node of
+        // their own, so the grid, the edit page and the aliases follow the
+        // shared list and edit pages. It maps onto the SAME gate the old
+        // `manufacturers` subs resolved to, so the move changes nobody's
+        // access: no permission node of its own, and
+        // SUB_OVERRIDES['hardwaremodel'] decides every sub of both nodes.
+        'hardwaremanufacturer' => 'hardwaremodel',
         // Boot PINs moved out of the About page into a node of its own. The
         // page node is plural so that FOGPage's ucfirst(node).'Manager' never
         // finds BootPinManager. The permission node is `bootpin`, whose
@@ -280,6 +287,7 @@ class Authorization extends FOGBase
             '' => 'remoteserver.view',
             'list' => 'remoteserver.view',
             'getremoteserverlist' => 'remoteserver.view',
+            'getversioninformation' => 'remoteserver.view',
             'getremoteimages' => 'remoteserver.view',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
@@ -294,6 +302,16 @@ class Authorization extends FOGBase
             'accept' => 'remoteserver.edit',
             'unlink' => 'remoteserver.edit',
             'pick' => 'remoteserver.edit',
+            // The Test Fix buttons (#3043). Each handler also refuses
+            // without the permission of its own write: settings.edit or
+            // storagenode.edit.
+            'fixreplication' => 'remoteserver.edit',
+            'fixservehttps' => 'remoteserver.edit',
+            'fixchunkindex' => 'remoteserver.edit',
+            // The replication token card (#3043). The page needs
+            // remoteserver.view. The handler also refuses without
+            // user.create, imagetransfer.pull, group.view and host.view.
+            'replicationtoken' => 'remoteserver.view',
             'deleteserver' => 'remoteserver.delete'
         ],
         // The Hardware Models page (#2651, ADR 0056 D9). Every sub the page
@@ -311,23 +329,47 @@ class Authorization extends FOGBase
             'getmodellist' => 'hardwaremodel.view',
             'getrulelist' => 'hardwaremodel.view',
             'getmodelhosts' => 'hardwaremodel.view',
+            // The Bundles tab (#3178). Each write sub also calls
+            // HardwareModelBundleAssociation::assertChangeable().
+            'getbundlelist' => 'hardwaremodel.view',
+            'addbundle' => 'hardwaremodel.edit',
+            'deletebundle' => 'hardwaremodel.edit',
+            // The old Manufacturers page, now a redirect to the
+            // hardwaremanufacturer node (the keys below are shared by it).
             'manufacturers' => 'hardwaremodel.view',
-            'getmanufacturerlist' => 'hardwaremodel.view',
+            // The list grid of the hardwaremanufacturer page, and the aliases
+            // tab of one manufacturer. The naming convention gave both the
+            // view verb on this node before (a get* sub). They are listed
+            // because the node is shared now and the gate test requires
+            // every public sub to be listed.
+            'getlist' => 'hardwaremodel.view',
+            'getaliaslist' => 'hardwaremodel.view',
             'unassigned' => 'hardwaremodel.view',
             'getunassignedlist' => 'hardwaremodel.view',
             'add' => 'hardwaremodel.create',
+            // The create form of the hardwaremanufacturer list page. The
+            // naming convention gave an add* sub the create verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'addmodal' => 'hardwaremodel.create',
             'addrule' => 'hardwaremodel.create',
-            'addmanufacturer' => 'hardwaremodel.create',
+            // The alias tab posts here and to deletealias, never to the edit
+            // POST, so adding an alias stays a create and removing one
+            // stays a delete.
             'addalias' => 'hardwaremodel.create',
+            // Renaming a manufacturer is the edit POST of its General tab.
             'edit' => [
                 'GET' => 'hardwaremodel.view',
                 'POST' => 'hardwaremodel.edit'
             ],
-            'editmanufacturer' => 'hardwaremodel.edit',
             'applyrules' => 'hardwaremodel.edit',
             'delete' => 'hardwaremodel.delete',
+            // The bulk delete of the hardwaremanufacturer list page. The
+            // naming convention gave a delete* sub the delete verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'deletemulti' => 'hardwaremodel.delete',
             'deleterule' => 'hardwaremodel.delete',
-            'deletemanufacturer' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
@@ -676,6 +718,7 @@ class Authorization extends FOGBase
         // it. Declared here rather than left to the unknown-route fallback
         // so the intent is recorded.
         'openapi' => null,
+        'openapiForUi' => null,
         'openapiSwaggerAlias' => null,
         // fog-agent enrollment: public by construction (the caller is asking
         // for its credential), and it decides nothing an admin did not
@@ -694,6 +737,9 @@ class Authorization extends FOGBase
         'agentrenew' => null,                // fog-agent: same gate
         'agentresult' => null,               // fog-agent: same gate
         'agentpayload' => null,              // fog-agent: same gate
+        // FOS imaging progress: public in the router, gated by the report
+        // token of the host's task in the handler (#2549).
+        'fostaskprogress' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
@@ -714,6 +760,8 @@ class Authorization extends FOGBase
         // new imagetransfer.pull node, and both answer 404 off /api/v1.
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
+        'peerversioninformation' => 'imagetransfer.pull',
+        'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
@@ -931,6 +979,10 @@ class Authorization extends FOGBase
         'bundleitem' => 'bundle',
         'groupbundleassociation' => 'bundle',
         'bundleassociation' => 'bundle',
+        // A hardware model's grant (#3178): gated on bundle.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelBundleAssociation::assertChangeable()).
+        'hardwaremodelbundleassociation' => 'bundle',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The
@@ -1057,6 +1109,7 @@ class Authorization extends FOGBase
             'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
             'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
             'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
+            'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware (one approval flashes the whole fleet)'),
             'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
             'task' => _('Tasks'),
@@ -1265,6 +1318,7 @@ class Authorization extends FOGBase
             // it, as for `software`: only a holder of '*' has it until an
             // administrator grants it.
             'imagetransfer' => ['pull'],
+            'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.
             // No schema step seeds it: only a holder of '*' has it until an
@@ -1913,6 +1967,21 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
+        // The shared grid can be opened with a supported view grant.
+        if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
+            foreach (\FOG\Items\RecycleBin::types() as $type) {
+                $permission = $type['node'] . '.view';
+                if (self::can($permission)) {
+                    return $permission;
+                }
+            }
+            return 'ipxe.view';
+        }
+        if ('recyclebin' === $node
+            && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)
+        ) {
+            return self::_recycleBinPermission('recyclebinrestore' === $sub);
+        }
         $globals = self::GLOBAL_SUB_OVERRIDES;
         if (isset($globals[$sub])) {
             return $globals[$sub];
@@ -2015,6 +2084,51 @@ class Authorization extends FOGBase
         $map = self::REPORT_NODES;
 
         return $map[$name] ?? 'report';
+    }
+    /**
+     * The permission a Recently Deleted restore or purge needs, from the
+     * type of the selected deletedObjects row.
+     *
+     * Restore creates an object, so it needs `<type>.create`. A purge needs
+     * `<type>.delete`. The type comes from the row itself, never from the
+     * request, and only a type in RecycleBin::types() resolves. A missing
+     * row, a bad ID or an unknown type resolves to a permission no role can
+     * hold, as an unregistered page node does.
+     *
+     * @param bool $restore true for a restore, false for a purge
+     *
+     * @return string
+     */
+    private static function _recycleBinPermission($restore)
+    {
+        $deny = 'unmapped.recyclebin';
+        $ids = filter_input(
+            INPUT_POST,
+            'remitems',
+            FILTER_VALIDATE_INT,
+            FILTER_REQUIRE_ARRAY
+        );
+        if (!is_array($ids) || 1 !== count($ids) || (int)reset($ids) < 1) {
+            return $deny;
+        }
+        try {
+            $res = self::$DB->query(
+                'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
+                [],
+                [':id' => (int)reset($ids)]
+            );
+            $row = false === $res->error
+                ? $res->fetch(\PDO::FETCH_ASSOC)->get()
+                : null;
+        } catch (\Exception $e) {
+            return $deny;
+        }
+        $type = is_array($row) ? (string)($row['doType'] ?? '') : '';
+        $types = \FOG\Items\RecycleBin::types();
+        if (!isset($types[$type])) {
+            return $deny;
+        }
+        return $types[$type]['node'] . ($restore ? '.create' : '.delete');
     }
     /**
      * Map a base sub name to an action by naming convention.
@@ -2227,6 +2341,7 @@ class Authorization extends FOGBase
         'bandwidth' => ['GET'],
         'unisearch' => ['GET', 'POST'],
         'openapi' => ['GET'],
+        'openapiForUi' => ['GET'],
         'openapiSwaggerAlias' => ['GET']
     ];
     /**
@@ -3001,16 +3116,7 @@ class Authorization extends FOGBase
             );
         }
         $node = strtolower(trim((string)$node));
-        $allowed = true;
-        self::$HookManager->processEvent(
-            'OBJECT_SCOPE_CHECK',
-            [
-                'node' => $node,
-                'id' => $id,
-                'userID' => (int)$userID,
-                'allowed' => &$allowed
-            ]
-        );
+        $allowed = self::_scopeHookAllows($node, $id, (int)$userID);
         // Core's site boundary, applied after the event and combined with
         // AND. Skipped when a listener has already denied -- deny is deny,
         // and there is no reason to spend the query.
@@ -3029,6 +3135,52 @@ class Authorization extends FOGBase
         }
         return (bool)$allowed;
     }
+    /**
+     * Applies the host's archived site membership before it has a live row.
+     *
+     * A plugin WHERE predicate needs a live object. An unrelated live row
+     * reusing an archived ID cannot stand in for the archived host.
+     *
+     * @param int   $id    the archived host ID
+     * @param array $sites site IDs saved with the host
+     *
+     * @return bool
+     */
+    public static function archivedHostInScope($id, array $sites)
+    {
+        if (self::_isUnrestricted()) {
+            return true;
+        }
+        if (self::_hasNoPrincipal()) {
+            return false;
+        }
+        $userID = (int)self::$FOGUser->get('id');
+        if (($sites || SiteScope::sitesInUse()) && !SiteScope::isUnscoped($userID)
+            && !array_intersect($sites, SiteScope::userSiteIDs($userID))
+        ) {
+            return false;
+        }
+        return self::_scopeHookAllows('host', $id, $userID)
+            && null === self::_pluginScopeWhere('host', '`hosts`.`hostID`', $userID)
+            && null === self::_pluginScopeIDs('host', $userID);
+    }
+
+    /** Asks the object scope hook for a decision. */
+    private static function _scopeHookAllows($node, $id, $userID)
+    {
+        $allowed = true;
+        self::$HookManager->processEvent(
+            'OBJECT_SCOPE_CHECK',
+            [
+                'node' => $node,
+                'id' => $id,
+                'userID' => (int)$userID,
+                'allowed' => &$allowed
+            ]
+        );
+        return (bool)$allowed;
+    }
+
     /**
      * The object ids a user may see for a listed node, or null when the
      * list needs no narrowing at all.

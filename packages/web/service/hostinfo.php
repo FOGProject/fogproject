@@ -24,6 +24,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImagingEngine;
 
 /**
  * Hostinfo returns the host information
@@ -110,6 +111,9 @@ try {
     $Task->set('host', FOGCore::$Host);
     $TaskType = $Task->getTaskType();
     $Image = $Task->getImage();
+    if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
+        ImagingEngine::assertAllowed($Image, $TaskType->isMulticast());
+    }
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
@@ -133,6 +137,7 @@ try {
                 $MulticastSession,
                 $Image
             );
+            ImagingEngine::assertAllowed($Image, true);
             if ($Image !== $TaskImage) {
                 $Task->save();
             }

@@ -174,6 +174,11 @@ function installResponder($db, array &$world, array &$calls)
         foreach ($params as $name => $value) {
             $bare[ltrim((string)$name, ':')] = $value;
         }
+        if (0 === strpos($sql, 'SELECT `pID` FROM `printers`')) {
+            return in_array((int)($bare['id'] ?? 0), [3, 5], true)
+                ? ['pID' => (int)$bare['id']]
+                : [];
+        }
         // The scope: SiteScope's own queries.
         if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
             return ['cnt' => 0];
@@ -1823,7 +1828,7 @@ $ownWorld = [
 ];
 list($line, $writes) = restCall('delete', 'host', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant',
+    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'bundleAssoc')
     && 1 <= deletesFrom($writes, 'hosts')

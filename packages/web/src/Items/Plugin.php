@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Plugin class.
@@ -1266,6 +1267,8 @@ class Plugin extends FOGController
                 ? (bool)$manager->install()
                 : true;
             NodeReadSchema::rebuildQuietly(self::$DB->link());
+            // The plugin's own sealed fields are in the sweep (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             return $done;
         }
         $applied = (int)$this->get('schema');
@@ -1274,6 +1277,7 @@ class Plugin extends FOGController
             $this->set('schema', $res['applied'])->save();
         }
         NodeReadSchema::rebuildQuietly(self::$DB->link());
+        StoredSecret::sweepQuietly(self::$DB->link());
         return $res['error'] === null;
     }
     /**

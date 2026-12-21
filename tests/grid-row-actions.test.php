@@ -1,0 +1,315 @@
+<?php
+/**
+ * Row actions move out of the rows (grid consistency plan, rules R2 and R3).
+ *
+ * A grid with per-row action buttons used to hold them in a column. Every one
+ * of those grids now selects rows, and the action sits below the rows: the
+ * destructive one on the left, the commit on the right. This pins, by source
+ * shape, that:
+ *
+ *   - the software tab (host, group, bundle) has no Remove or Remove link
+ *     button in a row, keeps Remove selected, and draws Link and Create in
+ *     the card footer, not in the header above the rows; its exemption from
+ *     registerTable (D9) is written down at the grid;
+ *   - Active tasks has Force start selected, with no Force Start column;
+ *   - Multicast sessions has Request PIN below the rows, on a single-select
+ *     grid, with no Boot PIN column;
+ *   - Kernels and initrds have no Download button in a row;
+ *   - DHCP leases have Reserve selected and Create host from selected below
+ *     the rows, and no button in a row;
+ *   - Boot PINs have Reveal PIN below the rows;
+ *   - Plugins show "Update available" as a badge, and Apply pending updates
+ *     below the rows is the one way to apply them;
+ *   - the webhook delivery log has Redeliver selected below the rows, over a
+ *     checkbox column, and no Redeliver button in a row.
+ *
+ * Exempt by decision D9 and D16, and so NOT checked here: the software tab's
+ * drag handles and move arrows (ordering handles, not actions), the iPXE menu
+ * order arrows, the snapin order arrows, the agent-activity toggle and the
+ * MAC description inline edit.
+ *
+ * Usage: php tests/grid-row-actions.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+$root = dirname(__DIR__) . '/packages/web/';
+$src = static function ($path) use ($root) {
+    return (string)file_get_contents($root . $path);
+};
+/**
+ * The body of one method, to its closing brace at class indent.
+ *
+ * @param string $source The class source.
+ * @param string $name   The method name.
+ *
+ * @return string
+ */
+function rowActionsBody($source, $name)
+{
+    if (1 !== preg_match('/function ' . preg_quote($name, '/') . '\(.*?\n    \}\n/s', $source, $m)) {
+        return '';
+    }
+
+    return $m[0];
+}
+
+$t = new FogChecks();
+$common = $src('management/js/fog/fog.common.js');
+$render = $src('src/Base/FOGPageRender.php');
+
+// ---- software tab -----------------------------------------------------------
+$sw = $common;
+$a = strpos($sw, '$.registerSoftwareGrid = function');
+$b = strpos($sw, '$.registerCreateAndSelect = function');
+$sw = false === $a || false === $b ? '' : substr($sw, $a, $b - $a);
+$t->check('the software grid source was found', strlen($sw) > 1000);
+$t->check(
+    'the software grid draws no Remove and no Remove link button in a row',
+    false === strpos($sw, 'sw-remove"')
+    && false === strpos($sw, 'sw-remove-link')
+    && false === strpos($sw, "'.sw-remove'")
+    && false === strpos($sw, 'i18n.removeLink')
+);
+$t->check(
+    'Remove selected is the one way to remove, and it asks once for every checked row',
+    false !== strpos($sw, 'removeSelBtn.on(')
+    && false !== strpos($sw, 'askRemove(rows)')
+);
+$swDoc = substr($common, 0, (int)strpos($common, '$.registerSoftwareGrid = function'));
+$swDoc = substr($swDoc, (int)strrpos($swDoc, '// $.registerSoftwareGrid(opts)'));
+$t->check(
+    'the exemption from registerTable (D9) is written at the grid, with its reason',
+    false !== strpos($swDoc, 'exemption D9')
+    && false !== strpos($swDoc, 'orderFixed')
+    && false !== strpos($swDoc, 'ordering handles')
+);
+$grid = rowActionsBody($render, 'renderSoftwareGrid');
+$t->check('renderSoftwareGrid() was found', strlen($grid) > 1000);
+$t->check(
+    'the software card has no .card-tools header buttons above the rows',
+    false === strpos($grid, 'card-tools')
+);
+$footer = (string)substr($grid, (int)strpos($grid, "echo '<div class=\"card-footer\">'"));
+$t->check(
+    'Link and Create are emitted in the card footer, after Save and before Remove selected',
+    false !== strpos($footer, 'echo $buttons;')
+    && strpos($footer, "\"\$tabSlug-save\"") < strpos($footer, 'echo $buttons;')
+    && strpos($footer, 'echo $buttons;') < strpos($footer, "\"\$tabSlug-remove-selected\"")
+);
+$t->check(
+    'Link software is a secondary button, so Save is the one primary of the right cluster',
+    1 === preg_match("/\"\\\$tabSlug-link\",\s*_\('Link software'\),\s*'btn btn-secondary float-end'/", $grid)
+);
+$t->check(
+    'the software grid has no trailing empty action header',
+    false === strpos($grid, "\$heads[] = '';")
+);
+
+// ---- tasks ------------------------------------------------------------------
+$taskJs = $src('management/js/fog/task/fog.task.list.js');
+$taskPhp = $src('src/Pages/TaskManagement.php');
+$t->check(
+    'Active tasks has no Force start button in a row and no Force Start column',
+    false === strpos($taskJs, 'btn btn-sm btn-warning')
+    && false === strpos($taskJs, "'.force-start'")
+    && false === strpos(rowActionsBody($taskPhp, '_activePane'), 'Force Start')
+);
+$t->check(
+    'Force start selected sits in the pane buttons, for task.task, secondary',
+    1 === preg_match(
+        "/'active' === \\\$sub && Authorization::can\('task\.task'\).*?'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
+        rowActionsBody($taskPhp, '_paneButtons')
+    )
+);
+$t->check(
+    'the JS forces only selected tasks that are forceable, one request each',
+    false !== strpos($taskJs, 'function forceableRows(selected)')
+    && false !== strpos($taskJs, "'.force-start-selected'")
+    && 1 === preg_match('/\(function next\(i\)/', $taskJs)
+);
+$t->check(
+    'Multicast sessions has no Request PIN button in a row and no Boot PIN column',
+    false === strpos($taskJs, "'<button type=\"button\" class=\"btn btn-sm btn-primary '")
+    && false === strpos(rowActionsBody($taskPhp, '_multicastPane'), 'Boot PIN')
+    && false === strpos($taskJs, "columns.push({data: 'id', orderable: false})")
+);
+$t->check(
+    'Request PIN is below the multicast rows, for task.task, and the grid still selects several for Cancel',
+    1 === preg_match(
+        "/'activemulticast' === \\\$sub && Authorization::can\('task\.task'\).*?'request-pin-' \. \\\$suffix,\s*_\('Request PIN'\)/s",
+        rowActionsBody($taskPhp, '_paneButtons')
+    )
+    && 1 === preg_match("/registerTable\(paneOnSelect\(pane\), \{\s*\/\/[^\n]*\s*select: \{style: 'multi\+shift'\}/", $taskJs)
+);
+
+// ---- kernels and initrds ----------------------------------------------------
+foreach (['kernel', 'initrd'] as $role) {
+    $js = $src("management/js/fog/kernels/fog.kernels.$role.js");
+    $t->check(
+        "the $role grid holds no Download button in a row",
+        false === strpos($js, 'fog-row-download')
+        && false === strpos($js, 'fog-row-action')
+        && false === strpos($js, 'rowButtonLabel')
+    );
+}
+$kernelPhp = $src('src/Pages/KernelManagement.php');
+$t->check(
+    'the download view has five columns, not six',
+    1 === preg_match("/_\('Date'\)\s*\];\s*\\\$this->attributes = \[\[\], \[\], \[\], \[\], \[\]\];/", $kernelPhp)
+);
+
+// ---- DHCP leases ------------------------------------------------------------
+$leaseJs = $src('management/js/fog/network/fog.network.netleases.js');
+$netPhp = rowActionsBody($src('src/Pages/NetworkManagement.php'), 'netleases');
+$t->check(
+    'the lease grid selects one row and holds no button',
+    false !== strpos($leaseJs, "select: {style: 'single'}")
+    && false === strpos($leaseJs, '<button')
+    && false === strpos($leaseJs, '<a class="btn')
+);
+$t->check(
+    'Reserve selected is primary and Create host from selected is secondary, both below the rows',
+    1 === preg_match("/'leaseReserve',\s*_\('Reserve selected'\),\s*'btn btn-primary float-end'/", $netPhp)
+    && 1 === preg_match("/'leaseCreateHost',\s*_\('Create host from selected'\),\s*'btn btn-secondary float-end'/", $netPhp)
+    && 1 === preg_match("/'dataTable',\s*\\\$buttons,/", $netPhp)
+);
+$t->check(
+    'the lease table has seven columns: no Reserve and no Create host header',
+    false === strpos($netPhp, "_('Reserve'),")
+    && false === strpos($netPhp, "_('Create host')\n")
+    && 1 === preg_match("/_\('FOG host'\)\s*\];/", $netPhp)
+);
+
+// ---- boot PINs --------------------------------------------------------------
+$pinJs = $src('management/js/fog/bootpins/fog.bootpins.list.js');
+$pinPhp = $src('src/Pages/BootPinManagement.php');
+$t->check(
+    'the Boot PINs grid holds no Reveal button in a row',
+    false === strpos($pinJs, 'bootpin-reveal') && false === strpos($pinJs, '<button')
+);
+$t->check(
+    'Reveal PIN is a primary button below the rows, off until one revealable PIN is selected',
+    false !== strpos($pinPhp, "'bootpinReveal',")
+    && false !== strpos($pinPhp, "'btn btn-primary float-end'")
+    && false !== strpos($pinJs, 'selected.count() === 1')
+    && false !== strpos($pinJs, '!row.canReveal')
+);
+
+// ---- plugins ----------------------------------------------------------------
+$plugJs = $src('management/js/fog/plugin/fog.plugin.list.js');
+$t->check(
+    'Update available is a badge, not a button, and no row handler applies it',
+    false === strpos($plugJs, 'plugin-update-btn')
+    && false !== strpos($plugJs, 'badge text-bg-warning"')
+);
+$t->check(
+    'Apply pending updates is the one way to apply them, below the rows',
+    false !== strpos($src('src/Pages/PluginManagement.php'), "_('Apply pending updates')")
+    && false !== strpos($plugJs, 'updateBtn.on(')
+);
+
+// ---- webhook edit page and deliveries ---------------------------------------
+// The row buttons (Deliveries, Edit, Rotate, Test) moved to the edit page
+// (sub=edit): General (Update, Test send), Secret (Rotate) and Deliveries
+// (Redeliver selected). A viewer without webhook.edit keeps a read-only View
+// deliveries below the rows.
+$whList = $src('management/js/fog/webhooks/fog.webhooks.list.js');
+$whEditJs = $src('management/js/fog/webhooks/fog.webhooks.edit.js');
+$whPhp = $src('src/Pages/WebhookManagement.php');
+$whEdit = (string)substr($whPhp, (int)strpos($whPhp, 'public function edit()'), 1800);
+$t->check(
+    'the webhook list holds no button in a row and no Actions column',
+    false === strpos($whList, 'webhook-act')
+    && false === strpos($whList, 'btn-sm')
+    && false === strpos($whPhp, "_('Actions')")
+    && false === strpos($whPhp, "'webhookEditModal'")
+);
+$t->check(
+    'the list name links to sub=edit, only when the server says canEdit',
+    false !== strpos($whList, "'edit&id=' + (parseInt(row.id, 10) || 0)")
+    && false !== strpos($whList, '!row.canEdit')
+);
+$t->check(
+    'the webhook list keeps Delete selected (remitems) and the page keeps its gate',
+    false !== strpos($whList, "url: base + 'webhookdelete'")
+    && false !== strpos($whPhp, "_webhookRequire('webhook.delete')")
+);
+$t->check(
+    'edit() asks for webhook.edit itself, before it looks the id up',
+    false !== strpos($whEdit, "Authorization::can('webhook.edit')")
+    && strpos($whEdit, "Authorization::can('webhook.edit')") < strpos($whEdit, 'Endpoints::find(')
+);
+$t->check(
+    'the edit page has the General, Secret and Deliveries tabs',
+    1 === preg_match("/'id' => 'webhook-general'.*'id' => 'webhook-secret'.*'id' => 'webhook-deliveries'/s", $whEdit)
+);
+$t->check(
+    'every edit-page action posts to the sub its row button posted to',
+    false !== strpos($whEditJs, "base + 'webhookedit'")
+    && false !== strpos($whEditJs, "base + 'webhooktest'")
+    && false !== strpos($whEditJs, "base + 'webhookrotate'")
+    && false !== strpos($whEditJs, "base + 'webhookredeliver'")
+    && false !== strpos($whEditJs, "base + 'webhookdeliveries'")
+);
+$t->check(
+    'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
+    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end me-2'/", $whPhp)
+);
+$t->check(
+    'Rotate secret is a button on the Secret tab, behind a confirm modal',
+    false !== strpos($whPhp, "'webhook-rotate'")
+    && false !== strpos($whEditJs, "rotateModal.modal('show')")
+);
+$t->check(
+    'View deliveries is below the rows, for a viewer without webhook.edit only, with the read-only modal',
+    1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$buttons \.= self::makeButton\(\s*'webhookViewDeliveries'/", $whPhp)
+    && 1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$modals \.= self::makeModal\(\s*'webhookDeliveriesModal'/", $whPhp)
+    && false !== strpos($whList, "viewBtn.prop('disabled', selected.count() !== 1)")
+);
+$t->check(
+    'the read-only log has no select column, no response column and no Redeliver',
+    false === strpos($whList, 'select-checkbox')
+    && false === strpos($whList, 'lastResponse')
+    && false === strpos($whList, 'webhookredeliver')
+);
+$t->check(
+    'the delivery log holds no Redeliver button in a row',
+    false === strpos($whEditJs, 'webhook-redeliver')
+    && false === strpos($whEditJs, 'texts.redeliver')
+    && false === strpos($whPhp, "'redeliver' =>")
+);
+$t->check(
+    'the delivery log selects at a checkbox cell, so a row click still opens the attempts',
+    false !== strpos($whEditJs, "selector: 'td:first-child'")
+    && false !== strpos($whEditJs, "className: 'select-checkbox'")
+    && false !== strpos($whEditJs, "closest('td.select-checkbox')")
+);
+$t->check(
+    'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
+    1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
+    && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
+);
+$logTable = (string)substr(
+    $whPhp,
+    (int)strpos($whPhp, 'private static function _deliveriesTable'),
+    1200
+);
+$t->check(
+    'the log has no Actions header, and a leading checkbox header only for webhook.edit',
+    strlen($logTable) > 200
+    && false === strpos($logTable, "_('Actions')")
+    && false !== strpos($logTable, "(\$withEdit ? '<th></th>' : '')")
+);
+// The gates of the edit page are driven by tests/webhook-edit-page-gate.test.php.
+
+$t->finish();

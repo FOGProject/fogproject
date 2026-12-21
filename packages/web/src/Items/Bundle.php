@@ -178,7 +178,8 @@ class Bundle extends FOGController
      * the bundle is outside their sites.
      *
      * True when any granting group is outside the user's group scope or has
-     * a member outside their sites, or any granting host is outside them.
+     * a member outside their sites, or any granting host is outside them, or
+     * (for a user bounded to sites) any hardware model grants the bundle.
      * assertNewItemInScope() uses it, so a page that warns and the write
      * that refuses cannot disagree. One query per grant table: the group
      * members are read for every granting group at once, then compared with
@@ -195,6 +196,13 @@ class Bundle extends FOGController
         }
         $scope = Authorization::scopedObjectIDs('host');
         $groupScope = Authorization::scopedObjectIDs('group');
+        // A hardware model grant reaches every host of the model, in every
+        // site (#3178), so a bounded caller never holds such a bundle.
+        if (null !== $scope
+            && HardwareModelBundleAssociation::bundleHasGrants($bundleID)
+        ) {
+            return true;
+        }
         if (null !== $scope || null !== $groupScope) {
             $groupIDs = self::positiveIntIds(
                 Route::getIds(
@@ -282,22 +290,26 @@ class Bundle extends FOGController
         ) {
             return $this;
         }
-        foreach ($itemIDs as $itemID) {
-            $this->assertNewItemInScope($type, $itemID);
+        $save = function () use ($bundleID, $type, $itemIDs) {
+            $insert_values = [];
+            foreach ($itemIDs as $itemID) {
+                $this->assertNewItemInScope($type, $itemID);
+                $insert_values[] = [$bundleID, (string)$type, $itemID];
+            }
+            // An existing item's order and state survive insertBatch's upsert.
+            (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $insert_values);
+            return $this->_appendItemSequence();
+        };
+        if (BundleItem::TYPE_PRINTER === $type) {
+            return self::$DB->transaction(static function () use ($itemIDs, $save) {
+                sort($itemIDs, SORT_NUMERIC);
+                foreach ($itemIDs as $itemID) {
+                    Printer::lockForBundleAssignment($itemID);
+                }
+                return $save();
+            });
         }
-        $insert_values = [];
-        foreach ($itemIDs as $itemID) {
-            $insert_values[] = [$bundleID, (string)$type, $itemID];
-        }
-        // sequence and state are deliberately NOT in the field list:
-        // insertBatch upserts on the unique key and would overwrite the
-        // order and the state of an item the bundle already holds.
-        (new BundleItemManager())
-            ->insertBatch(
-                ['bundleID', 'type', 'itemID'],
-                $insert_values
-            );
-        return $this->_appendItemSequence();
+        return $save();
     }
     /**
      * Removes items of one type from the bundle.

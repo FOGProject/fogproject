@@ -3,6 +3,7 @@ architecture	(nothing)
 bundle	bundleassociation	bundleID
 bundle	bundleitem	bundleID
 bundle	groupbundleassociation	bundleID
+bundle	hardwaremodelbundleassociation	bundleID
 bundleassociation	(nothing)	
 bundleitem	(nothing)	
 filedeletequeue	(nothing)	
@@ -16,6 +17,7 @@ groupsoftwareassociation	(nothing)
 hardwaremanufacturer	(nothing)	
 hardwaremanufactureralias	(nothing)	
 hardwaremodel	(nothing)	
+hardwaremodelbundleassociation	(nothing)	
 hardwaremodelrule	(nothing)	
 history	(nothing)	
 hookevent	(nothing)	
@@ -63,6 +65,7 @@ oui	(nothing)
 plugin	(nothing)	
 powermanagement	(nothing)	
 printer	bundleitem	itemID,type
+printer	groupprinterassociation	printerID
 printer	printerassociation	printerID
 printerassociation	(nothing)	
 pxemenuoptions	(nothing)	
