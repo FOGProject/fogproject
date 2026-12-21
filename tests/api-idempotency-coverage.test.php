@@ -68,7 +68,7 @@ foreach (['oauthtoken', 'agenttokenmint', 'imagepin', 'multicastsessionpin', 'im
 foreach (['join', 'classimport', 'snapinCreateWithFile', 'imagerestore', 'networkleaseimport'] as $named) {
     $t->check("the brief's '$named' reads the key", isset($in[$named]));
 }
-$t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*self::_idempotencyBegin\(\);/', $src));
+$t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*(?:self|Route\w*)::_idempotencyBegin\(\);/', $src));
 
 // 2. The multipart fingerprint. --------------------------------------------
 $body = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_idempotencyBody');
