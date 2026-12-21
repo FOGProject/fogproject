@@ -45,6 +45,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('openapi-contract-routes');
 FogTestHarness::fakeDb();
@@ -235,7 +236,7 @@ $dispatcher = \FOG\Router\Route::newDispatcher(
 $registered = $recording->recorded;
 $parser = new \FOG\Router\LongestFirstRouteParser();
 
-$routeSource = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$routeSource = fogRouteSource();
 $verbs = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options'];
 $t = new FogChecks();
 $counts = [];

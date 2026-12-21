@@ -43,6 +43,7 @@ use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('firmware-approval');
 $db = FogTestHarness::fakeDb();
@@ -517,7 +518,7 @@ $t->check(
     !in_array('firmwaredecision', $valid, true) && !in_array('firmwareoffer', $valid, true)
         && !in_array('firmwaredecisions', $valid, true) && !in_array('firmwareoffers', $valid, true)
 );
-$routeSrc = $src('src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $t->check(
     'Route.php names neither class',
     false === stripos($routeSrc, 'firmwaredecision') && false === stripos($routeSrc, 'firmwareoffer')

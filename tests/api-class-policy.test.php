@@ -38,6 +38,7 @@ use FOG\Router\OpenAPI;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('api-class-policy');
 FogTestHarness::fakeDb();
@@ -611,9 +612,7 @@ $t->check(
 // DELETEMASS_API cleanup calls Route::deletemass() directly. It never goes
 // through a route, and it does not consult the policy, so a plugin's
 // removeItems target on a read-delete-only class still works.
-$route = file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 $start = strpos($route, 'foreach ((array)$removeItems as $item => &$vals)');
 $t->check('found the removeItems cascade loop', false !== $start);
 $loop = substr($route, (int)$start, 200);

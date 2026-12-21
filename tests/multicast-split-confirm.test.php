@@ -28,6 +28,7 @@
 use FOG\Exception\MulticastSplitRequired;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('multicast-split-confirm');
 $db = FogTestHarness::fakeDb();
@@ -40,7 +41,7 @@ $read = function ($file) use ($root) {
 $group = $read('src/Pages/GroupManagement.php');
 $host = $read('src/Pages/HostManagement.php');
 $render = $read('src/Base/FOGPageRender.php');
-$route = $read('src/Router/Route.php');
+$route = fogRouteSource();
 $common = $read('management/js/fog/fog.common.js');
 // The group task form loader moved from fog.group.edit.js to fog.common.js
 // ($.openGroupTaskForm), so the edit and Overview pages share it.

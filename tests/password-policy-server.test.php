@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('password-policy-server');
 $db = FogTestHarness::fakeDb();
@@ -137,9 +138,7 @@ $t->check(
     false !== strpos($pw, 'PasswordPolicy::error($password)')
         && strpos($pw, 'PasswordPolicy::error($password)') < strpos($pw, "->set('password', \$password)")
 );
-$route = $strip(file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-));
+$route = $strip(fogRouteSource());
 $body = policyMethodBody($route, 'create');
 $assert = strpos($body, 'self::_assertUserPassword($classname, $vars);');
 $apply = strpos($body, 'self::_applyCreateFields(');

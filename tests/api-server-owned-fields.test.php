@@ -84,6 +84,7 @@ if (!defined('FOG_PLUGIN_DIR')) {
 }
 
 require_once $init;
+require_once __DIR__ . '/lib/route-source.php';
 new Initiator();
 
 /** Route fires hooks on these paths; nothing else about it is needed. */
@@ -360,7 +361,7 @@ foreach ($cases as $case => $spec) {
  * 4. Both entry points are wired to it, and edit() no longer re-sets what
  *    the body did not send.
  */
-$route = file_get_contents($webroot . '/src/Router/Route.php');
+$route = fogRouteSource();
 
 $bodyOf = function ($src, $needle) {
     $start = strpos($src, $needle);

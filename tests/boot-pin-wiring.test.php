@@ -34,6 +34,7 @@ use FOG\Auth\Authorization;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('boot-pin-wiring');
 FogTestHarness::fakeDb();
@@ -46,7 +47,7 @@ $src = function ($rel) use ($web) {
 $schema = $src('commons/schema.php');
 $menuSrc = $src('src/Boot/IpxeBootMenu.php');
 $pinSrc = $src('src/Items/BootPin.php');
-$routeSrc = $src('src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
 // The Boot PINs page moved to its own node; the PIN settings stayed with the
@@ -812,7 +813,7 @@ $t->check(
 // arguments of every ->createImagePackage( call by token, so a comma in a
 // comment or a nested call does not count.
 $packageArgCounts = [];
-foreach (glob($web . '/src/{*,*/*}.php', GLOB_BRACE) as $file) {
+foreach (glob($web . '/src/{*,*/*,Router/Api/*}.php', GLOB_BRACE) as $file) {
     $tokens = token_get_all((string)file_get_contents($file));
     $n = count($tokens);
     for ($i = 0; $i < $n - 2; $i++) {
@@ -844,7 +845,9 @@ foreach (glob($web . '/src/{*,*/*}.php', GLOB_BRACE) as $file) {
                 $seen = true;
             }
         }
-        $packageArgCounts[basename($file)][] = $seen ? $args + 1 : 0;
+        // ADR 0066: a src/Router/Api class counts as the router.
+        $key = false !== strpos($file, '/src/Router/Api/') ? 'Route.php' : basename($file);
+        $packageArgCounts[$key][] = $seen ? $args + 1 : 0;
     }
 }
 $wide = [];

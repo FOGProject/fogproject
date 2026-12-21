@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('recycle-bin');
 $db = FogTestHarness::fakeDb();
@@ -691,7 +692,7 @@ $t->check('discard: removes the copy with no audit row', [] === binGet('bin') &&
 
 // ---- E: the delete paths --------------------------------------------------
 $web = $root . '/packages/web';
-$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
 $blockAfter = function ($src, $needle) {
     $at = strpos($src, $needle);

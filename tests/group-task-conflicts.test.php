@@ -28,6 +28,7 @@ use FOG\Base\FOGCore;
 use FOG\Items\Group;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('group-task-conflicts');
 $db = FogTestHarness::fakeDb();
@@ -130,7 +131,7 @@ check('no hosts, no conflict', [] === (new Group())->set('hosts', [])->getTaskCo
 $root = dirname(__DIR__) . '/packages/web';
 $groupSrc = file_get_contents($root . '/src/Items/Group.php');
 $page = file_get_contents($root . '/src/Pages/GroupManagement.php');
-$route = file_get_contents($root . '/src/Router/Route.php');
+$route = fogRouteSource();
 $openapi = file_get_contents($root . '/src/Router/OpenAPI.php');
 $common = file_get_contents($root . '/management/js/fog/fog.common.js');
 // The group task form loader is $.openGroupTaskForm() in fog.common.js,

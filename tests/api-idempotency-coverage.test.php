@@ -25,6 +25,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 use FOG\Router\Route;
 
@@ -37,7 +38,7 @@ $t = new FogChecks();
 FogTestHarness::boot('api-idempotency-coverage');
 
 // 1. Every POST route name is sorted. -------------------------------------
-$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$src = fogRouteSource();
 preg_match_all(
     '/_registerRoute\(\s*\$r,\s*\'([A-Z|]+)\',\s*[^;]*?\[__CLASS__,\s*\'\w+\'\],\s*\'(\w+)\'\s*\)/s',
     $src,

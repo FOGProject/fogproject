@@ -23,6 +23,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -439,7 +440,7 @@ foreach (['countPrincipal', 'countAnonymous', 'refuseBlockedSource', 'authFailed
 }
 $t->check('every limiter gate is documented @return void: none can report "authenticated"', $void);
 $t->check('the limiter never binds or reads the acting user', 1 !== preg_match('/FOGUser/', $source));
-$route = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$route = fogRouteSource();
 $check = strpos($route, 'RateLimit::refuseBlockedSource(');
 $tests = strpos($route, 'if (!self::_testBearer())');
 $t->check('the failed-sign-in check sits before the first credential test', false !== $check && false !== $tests && $check < $tests);

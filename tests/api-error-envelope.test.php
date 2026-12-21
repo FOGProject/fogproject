@@ -36,6 +36,7 @@ use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $childCase = null;
 foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
@@ -507,7 +508,7 @@ foreach ($bodies as $name => $text) {
 //     uncaught Throwable. Route::__construct() cannot run without a server,
 //     so these two are pinned by shape.
 $web = dirname(__DIR__) . '/packages/web';
-$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $ctor = substr($routeSrc, (int)strpos($routeSrc, 'public function __construct()'), 2500);
 $t->check(
     'Route::__construct() sends FOG-Request-Id',

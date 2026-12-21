@@ -26,14 +26,13 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('route-created-status');
 
 $t = new FogChecks();
 
-$src = file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-);
+$src = fogRouteSource();
 // Comments here name the very calls being searched for, so every check reads
 // a comment-stripped copy.
 $code = preg_replace('#/\*.*?\*/#s', '', $src);

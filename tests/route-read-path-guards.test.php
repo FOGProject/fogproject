@@ -60,6 +60,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 // ---------------------------------------------------------------------------
 // Child mode.
@@ -1209,7 +1210,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 //     inference from a missing user, exactly what _hasNoPrincipal's comment
 //     rules out. The whole dispatch block is anchored so a rewrite of either
 //     half is a visible failure here rather than a silent policy change.
-$routeSrc = (string)file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 // Anchored on the constant rather than the literal it holds: the prefix is
 // now Route::AGENT_ROUTE_SEGMENT, shared with DatabaseManager::init() so the
 // two places that recognize an agent route cannot drift. The closing paren

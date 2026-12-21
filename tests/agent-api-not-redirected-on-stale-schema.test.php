@@ -43,6 +43,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('agent-api-not-redirected-on-stale-schema');
@@ -81,7 +83,7 @@ function codeOf($path)
 }
 
 $dbm = codeOf($root . '/src/Db/DatabaseManager.php');
-$route = codeOf($root . '/src/Router/Route.php');
+$route = implode('', array_map('codeOf', fogRouteFiles()));
 
 // ------------------------------------------------------- the one definition
 

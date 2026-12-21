@@ -26,10 +26,12 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 
-$route = file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 $openapi = file_get_contents($web . '/src/Router/OpenAPI.php');
 
 $fails = [];

@@ -30,6 +30,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 $root = dirname(__DIR__);
@@ -180,7 +181,7 @@ $t->check(
         $cfg
     )
 );
-$route = $read($web . '/Router/Route.php');
+$route = fogRouteSource();
 $t->check(
     'the canary is a sensitive setting for REST',
     false !== strpos($route, "'FOG_STORED_SECRET_CHECK',")

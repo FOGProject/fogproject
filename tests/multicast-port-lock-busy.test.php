@@ -19,6 +19,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('multicast-port-lock-busy');
 FogTestHarness::fakeDb();
@@ -28,7 +29,7 @@ $root = dirname(__DIR__) . '/packages/web/src';
 
 // Route::task(): the busy branch sits inside the generic catch, before the
 // 500.
-$route = (string)file_get_contents($root . '/Router/Route.php');
+$route = fogRouteSource();
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
 $task = (string)substr($task, 0, (int)strpos($task, 'public static function createdTaskIDs') ?: 12000);
 $t->check(
