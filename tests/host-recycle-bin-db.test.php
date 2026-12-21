@@ -27,6 +27,53 @@ if ('1' === getenv('SNAP_CHILD')) {
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     $_SESSION['_csrf_token'] = 'test-token';
+    $hookMode = (string)getenv('BIN_PLUGIN_HOOK');
+    if ('' !== $hookMode) {
+        $manager = new \ReflectionProperty(FOGBase::class, 'HookManager');
+        $manager->setAccessible(true);
+        $hooks = $manager->getValue();
+        $hooks->register('RECYCLEBIN_CAPTURE', static function ($args) use ($hookMode) {
+            if ('host' !== $args['type']) {
+                return;
+            }
+            global $DB;
+            $value = $DB->query('SELECT payload FROM syntheticSideEffect WHERE hostID = :id', [], [':id' => $args['id']])
+                ->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$value) {
+                return;
+            }
+            $args['extra']['synthetic'] = $value['payload'];
+            if ('refuse-capture' === $hookMode) {
+                throw new \RuntimeException('synthetic capture veto', 409);
+            }
+        });
+        $hooks->register('DELETEMASS_API', static function ($args) {
+            if ('host' !== $args['classname']) {
+                return;
+            }
+            global $DB;
+            foreach ($args['itemIDs'] as $id) {
+                $DB->query('DELETE FROM syntheticSideEffect WHERE hostID = :id', [], [':id' => $id]);
+            }
+        });
+        if ('missing' !== $hookMode) {
+            $hooks->register('RECYCLEBIN_RESTORE', static function ($args) use ($hookMode) {
+                if ('host' !== $args['type'] || !isset($args['extra']['synthetic'])) {
+                    return;
+                }
+                global $DB;
+                $DB->query(
+                    'INSERT INTO syntheticSideEffect (hostID,payload) VALUES (:id,:payload)',
+                    [],
+                    [':id' => $args['id'], ':payload' => $args['extra']['synthetic']]
+                );
+                if ('refuse-restore' === $hookMode) {
+                    throw new \RuntimeException('synthetic restore veto', 409);
+                }
+                $args['handled'][] = 'synthetic';
+            });
+        }
+    }
     $id = (int)getenv('BIN_HOST');
     switch ($action) {
         case 'model':
@@ -179,5 +226,80 @@ wsafeConcurrent(__FILE__, $db, [
 $t->check('parallel restore consumes the archive once',
     !$bin(106) && 1 === $count('SELECT COUNT(*) FROM hosts WHERE hostID=106')
     && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='host.restored' AND alSubjectID=106"));
+
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Granting site'),(20,'Other site')");
+$pdo->exec("INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)");
+$pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (107,'allowed-archive'),(108,'other-archive')");
+$pdo->exec("INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,107),(20,107),(20,108)");
+$pdo->exec("INSERT INTO groups (groupID,groupName) VALUES (112,'out of scope group')");
+$pdo->exec("INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (20,112)");
+$pdo->exec("INSERT INTO groupMembers (gmHostID,gmGroupID) VALUES (107,112)");
+$status('allowed host archive fixture', 200, $api(107));
+$status('out-of-scope host archive fixture', 200, $api(108));
+$inScope = $bin(107);
+$outOfScope = $bin(108);
+$grants = ['BIN_GRANTS' => 'host.view,host.create,host.delete'];
+$r = $page('list', 'type=host', $grants);
+$t->check('host listing uses archived site membership',
+    200 === $r['status'] && false !== strpos($r['body'], 'allowed-archive')
+    && false === strpos($r['body'], 'other-archive'));
+$status('host create permission is required', 403,
+    $page('restore', "remitems[]=$inScope", ['BIN_GRANTS' => 'host.view']));
+$status('archive outside current sites cannot be purged', 403,
+    $page('purge', "remitems[]=$outOfScope", $grants));
+$status('archive outside current sites cannot be restored', 403,
+    $page('restore', "remitems[]=$outOfScope", $grants));
+$status('archive inside current sites can be restored', 200,
+    $page('restore', "remitems[]=$inScope", $grants));
+$t->check('partial host restore skips out-of-scope group and site links',
+    $bin(108) === $outOfScope && !$bin(107)
+    && 10 === $count('SELECT SUM(shmSiteID) FROM siteHostMembers WHERE shmHostID=107')
+    && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=107'));
+
+// The fixture uses the actual plugin declarations with synthetic content
+// and no installed plugin or plugin-specific recycle bin handler.
+$pdo->exec('CREATE TABLE location (lID INT PRIMARY KEY) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE locationAssoc (laID INT PRIMARY KEY, laLocationID INT, laHostID INT,'
+    . ' CONSTRAINT fk_locationAssoc_laLocationID FOREIGN KEY (laLocationID) REFERENCES location (lID) ON DELETE CASCADE,'
+    . ' CONSTRAINT fk_locationAssoc_laHostID FOREIGN KEY (laHostID) REFERENCES hosts (hostID) ON DELETE CASCADE)'
+    . ' ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE syntheticSideEffect (hostID INT PRIMARY KEY, payload VARCHAR(60)) ENGINE=InnoDB');
+$pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (109,'plugin-root'),(110,'missing-owner')");
+$pdo->exec('INSERT INTO location (lID) VALUES (31),(32)');
+$pdo->exec('INSERT INTO locationAssoc VALUES (41,31,109),(42,32,110)');
+$pdo->exec("INSERT INTO syntheticSideEffect VALUES (109,'synthetic payload')");
+$status('capture hook can refuse the host deletion', 400,
+    $page('single', '', ['BIN_HOST' => '109', 'BIN_PLUGIN_HOOK' => 'refuse-capture']));
+$t->check('capture hook refusal leaves the host and side effect live',
+    !$bin(109) && 1 === $count('SELECT COUNT(*) FROM hosts WHERE hostID=109')
+    && 1 === $count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
+$status('host with declared plugin rows and shared hook data is deleted', 200,
+    $page('single', '', ['BIN_HOST' => '109', 'BIN_PLUGIN_HOOK' => 'success']));
+$t->check('schema removed the plugin row and the delete hook removed its side effect',
+    $bin(109) > 0 && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41')
+    && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
+$pluginArchive = $bin(109);
+$status('restore fails closed when the side-effect handler is missing', 409,
+    $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'missing']));
+$status('restore hook refusal rolls back plugin and core rows', 409,
+    $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'refuse-restore']));
+$t->check('failed restore retains the archive and leaves every write rolled back',
+    $bin(109) === $pluginArchive && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=109')
+    && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41')
+    && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
+$status('restore declared plugin row and shared hook data', 200,
+    $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'success']));
+$t->check('restored plugin relation retains its original identity and both parents',
+    !$bin(109) && 1 === $count('SELECT COUNT(*) FROM locationAssoc WHERE laID=41 AND laLocationID=31 AND laHostID=109')
+    && 'synthetic payload' === $scalar('SELECT payload FROM syntheticSideEffect WHERE hostID=109'));
+
+$status('delete host with plugin dependency for the missing-owner case', 200, $api(110));
+$pdo->exec('DELETE FROM location WHERE lID=32');
+$id = $bin(110);
+$r = $page('restore', "remitems[]=$id");
+$status('restore can skip a missing plugin owner', 200, $r);
+$t->check('skipped plugin owner is reported without recreating the missing row',
+    false !== strpos($r['body'], 'location dependency #32') && !$bin(110)
+    && !$count('SELECT COUNT(*) FROM locationAssoc WHERE laID=42'));
 
 $t->finish();

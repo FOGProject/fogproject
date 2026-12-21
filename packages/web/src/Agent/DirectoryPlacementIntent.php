@@ -366,12 +366,17 @@ class DirectoryPlacementIntent extends FOGBase
         if (!$ids) {
             return [];
         }
-        $rows = self::_rows(
-            self::$DB->link(),
-            'SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN (' . self::_statusList(self::REVIEW) . ') AND dpiHostID IN ('
+        $query = self::$DB->query(
+            'SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('
+            . self::_statusList(self::REVIEW) . ') AND dpiHostID IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ')',
+            [],
             $ids
-        );
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to verify pending directory placement');
+        }
+        $rows = (array)$query->get();
         return array_map('intval', array_column($rows, 'dpiHostID'));
     }
 

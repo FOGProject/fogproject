@@ -18004,6 +18004,8 @@ class Route extends FOGBase
      * @param string $operator   The operator for the SQL. AND is default.
      * @param string $orderby    The order the filter is applied in.
      *
+     * @param bool   $archiveTopLevel false only for internal rollback cleanup.
+     *
      * @return object|null the query result, or null when _sendCaught() has
      *                     already answered the request
      */
@@ -18011,7 +18013,8 @@ class Route extends FOGBase
         $class,
         $whereItems = [],
         $operator = 'AND',
-        $orderby = 'name'
+        $orderby = 'name',
+        $archiveTopLevel = true
     ) {
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
@@ -18031,7 +18034,7 @@ class Route extends FOGBase
             $classVars = self::_classVars($class);
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
-            $archive = self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
             $archivePrinters = $archive && 'printer' === $classname;
             $vars = self::_requestBody();
 

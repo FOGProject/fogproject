@@ -65,10 +65,9 @@ class HostSnapshot extends FOGBase
         if (!Authorization::objectInScope('host', $id)) {
             throw new \RuntimeException(_('The host is outside your sites.'), 403);
         }
-        $tables = [];
-        foreach (self::LINKS as $table => $definition) {
-            $tables[$table] = RowSnapshot::matching($table, [$definition[0] => $id]);
-        }
+        $tables = RowSnapshot::captureTables($id, array_map(static function (array $relation) {
+            return $relation[0];
+        }, self::LINKS));
         $omitted = [];
         foreach (self::RUNTIME as $table => $definition) {
             $column = $definition[0];
@@ -92,19 +91,9 @@ class HostSnapshot extends FOGBase
     /** Tests the archived scope independently of any live row using the ID. */
     public static function inScope(array $snapshot)
     {
-        if (Authorization::can('*')) {
-            return true;
-        }
-        $actor = (int)(self::$FOGUser ? self::$FOGUser->get('id') : 0);
-        if ($actor < 1) {
-            return false;
-        }
+        $id = (int)($snapshot['root']['row']['hostID'] ?? 0);
         $sites = array_column((array)($snapshot['tables']['siteHostMembers'] ?? []), 'shmSiteID');
-        if (!$sites && !SiteScope::sitesInUse()) {
-            return true;
-        }
-        return SiteScope::isUnscoped($actor)
-            || (bool)array_intersect($sites, SiteScope::userSiteIDs($actor));
+        return $id > 0 && Authorization::archivedHostInScope($id, $sites);
     }
 
     /** Restores the host and those links whose other parent is still usable. */
@@ -134,44 +123,57 @@ class HostSnapshot extends FOGBase
             $existing = RowSnapshot::matching('hosts', [$column => $value]);
             if ($existing) {
                 throw new \RuntimeException(
-                    sprintf(_('The original host ID or name conflicts with live host #%d.'), $existing[0]['hostID']),
+                    Authorization::objectInScope('host', (int)$existing[0]['hostID'])
+                        ? sprintf(_('The original host ID or name conflicts with live host #%d.'), $existing[0]['hostID'])
+                        : _('The original host ID or name is already in use.'),
                     409
                 );
             }
         }
         RowSnapshot::insert('hosts', $row);
-        foreach (self::LINKS as $table => $definition) {
-            foreach ($snapshot['tables'][$table] ?? [] as $link) {
-                if ((int)($link[$definition[0]] ?? 0) !== $id) {
-                    throw new \RuntimeException(_('The snapshot contains an invalid host assignment.'), 409);
-                }
-                if (isset($definition[1])) {
-                    list(, $foreign, $ownerTable, $ownerKey, $node) = $definition;
-                    $owner = (int)$link[$foreign];
-                    if (!self::_parent($ownerTable, $ownerKey, $node, $owner, $report)) {
-                        continue;
-                    }
-                }
-                if ('hostMAC' === $table) {
-                    $existing = RowSnapshot::matching($table, ['hmMAC' => $link['hmMAC']]);
-                    if ($existing) {
-                        throw new \RuntimeException(
-                            sprintf(_('A saved MAC address already belongs to live host #%d.'), $existing[0]['hmHostID']),
-                            409
-                        );
-                    }
-                }
-                if ('printerAssoc' === $table) {
-                    $link['paAppliedAt'] = null;
-                    $link['paError'] = '';
-                }
-                RowSnapshot::insert($table, $link);
+        RowSnapshot::restoreTables(
+            $id,
+            $snapshot['tables'] ?? [],
+            array_map(static function (array $relation) {
+                return $relation[0];
+            }, self::LINKS),
+            static function ($table, array $link) use (&$report) {
+                return self::_prepareLink($table, $link, $report);
             }
-        }
+        );
         if (!Authorization::objectInScope('host', $id)) {
             throw new \RuntimeException(_('The restored host would be outside your sites.'), 403);
         }
         return $report;
+    }
+
+    /** Applies host-specific parent, MAC and printer rules to a dependent row. */
+    private static function _prepareLink($table, array $link, array &$report)
+    {
+        $definition = self::LINKS[$table];
+        if (isset($definition[1])) {
+            list(, $foreign, $ownerTable, $ownerKey, $node) = $definition;
+            if (!self::_parent($ownerTable, $ownerKey, $node, (int)$link[$foreign], $report)) {
+                return null;
+            }
+        }
+        if ('hostMAC' === $table) {
+            $existing = RowSnapshot::matching($table, ['hmMAC' => $link['hmMAC']]);
+            if ($existing) {
+                $owner = (int)$existing[0]['hmHostID'];
+                throw new \RuntimeException(
+                    Authorization::objectInScope('host', $owner)
+                        ? sprintf(_('A saved MAC address already belongs to live host #%d.'), $owner)
+                        : _('A saved MAC address is already in use.'),
+                    409
+                );
+            }
+        }
+        if ('printerAssoc' === $table) {
+            $link['paAppliedAt'] = null;
+            $link['paError'] = '';
+        }
+        return $link;
     }
 
     /** Locks an existing parent and reports dependencies that cannot be used. */
@@ -182,11 +184,22 @@ class HostSnapshot extends FOGBase
             return false;
         }
         if (!Authorization::objectInScope($node, $id)
-            || ('site' === $node && !self::inScope(['tables' => ['siteHostMembers' => [['shmSiteID' => $id]]]]))
+            || ('site' === $node && !self::_siteInScope($id))
         ) {
             $report['skipped'][] = ['type' => $node, 'id' => $id, 'reason' => 'scope'];
             return false;
         }
         return true;
     }
+
+    /** Checks whether the actor can reattach the host to this specific site. */
+    private static function _siteInScope($id)
+    {
+        if (Authorization::can('*')) {
+            return true;
+        }
+        $actor = (int)self::$FOGUser->get('id');
+        return SiteScope::isUnscoped($actor) || in_array($id, SiteScope::userSiteIDs($actor), true);
+    }
+
 }

@@ -66,11 +66,17 @@ class RecycleBin extends FOGBase
      */
     public static function types()
     {
-        return [
-            self::TYPE_HOST => ['node' => 'host', 'label' => _('Host')],
-            self::TYPE_PRINTER => ['node' => 'printer', 'label' => _('Printer')],
-            self::TYPE_MENU => ['node' => 'ipxe', 'label' => _('iPXE Menu Item')]
+        $labels = [
+            self::TYPE_PRINTER => _('Printer'),
+            self::TYPE_MENU => _('iPXE Menu Item'),
+            self::TYPE_HOST => _('Host')
         ];
+        $types = [];
+        foreach ($labels as $class => $label) {
+            $permission = Authorization::resolveApiPermission('delete', $class);
+            $types[$class] = ['node' => strstr($permission, '.', true), 'label' => $label];
+        }
+        return $types;
     }
     /**
      * The MySQL error for a table that does not exist.
@@ -192,15 +198,19 @@ class RecycleBin extends FOGBase
             return;
         }
         if (self::TYPE_HOST === $type) {
-            self::_store($type, (int)$row['hostID'], $row['hostName'], HostSnapshot::capture($row));
-            return;
+            $id = (int)$row['hostID'];
+            $name = $row['hostName'];
+            $snapshot = HostSnapshot::capture($row);
+        } else {
+            $id = (int)$row['pxeID'];
+            $name = $row['pxeName'];
+            $tables = RowSnapshot::captureTables(
+                $id,
+                ['pxeMenuScopes' => 'pmsMenuID', 'pxeMenuPasswords' => 'pmpMenuID']
+            );
+            $snapshot = RowSnapshot::encode('pxeMenu', $row, $tables);
         }
-        $id = (int)$row['pxeID'];
-        $tables = [
-            'pxeMenuScopes' => RowSnapshot::matching('pxeMenuScopes', ['pmsMenuID' => $id]),
-            'pxeMenuPasswords' => RowSnapshot::matching('pxeMenuPasswords', ['pmpMenuID' => $id])
-        ];
-        self::_store($type, $id, $row['pxeName'], RowSnapshot::encode('pxeMenu', $row, $tables));
+        self::_store($type, $id, $name, RowSnapshot::captureExtensions($type, $id, $snapshot));
     }
 
     /** Records deletion only after the root and its dependencies are gone. */
@@ -283,6 +293,7 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = HostSnapshot::restore($hostID, (string)$row['doName'], $snapshot);
+                RowSnapshot::restoreExtensions(self::TYPE_HOST, $hostID, $snapshot, $report);
             }
             self::$DB->query(
                 'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
@@ -364,7 +375,12 @@ class RecycleBin extends FOGBase
         self::_requirePrinterScope($id);
         $name = $row['pAlias'];
         $snapshot = PrinterSnapshot::capture($row);
-        self::_store(self::TYPE_PRINTER, $id, $name, $snapshot);
+        self::_store(
+            self::TYPE_PRINTER,
+            $id,
+            $name,
+            RowSnapshot::captureExtensions(self::TYPE_PRINTER, $id, $snapshot)
+        );
         self::_auditPrinter('deleted', $id, $name, 'delete');
         self::logHistory(
             sprintf('Printer ID: %d Name: %s has been successfully destroyed.', $id, $name),
@@ -527,6 +543,8 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
+                $snapshot = (array)json_decode($row['doSnapshot'], true);
+                RowSnapshot::restoreExtensions(self::TYPE_PRINTER, $printerID, $snapshot, $report);
             }
             self::$DB->query(
                 'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
@@ -885,6 +903,8 @@ class RecycleBin extends FOGBase
                 'pmpSetAt' => $password['setAt'] ?? null
             ] + (isset($password['id']) ? ['pmpID' => $password['id']] : []));
         }
+        $report = ['skipped' => []];
+        RowSnapshot::restoreExtensions(self::TYPE_MENU, $menuID, (array)json_decode($rows[0]['doSnapshot'], true), $report);
         self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => $doID]);
         self::_auditMenu(Audit::IPXEMENU_RESTORED, $menuID, $name, 'create', 'restored from Recently Deleted');
         return [

@@ -355,7 +355,7 @@ class PXEMenuOptions extends FOGController
         }
         $removed = false;
         try {
-            $removed = (bool)$copy->destroy();
+            $removed = (bool)$copy->destroyGenerated();
         } catch (\Exception $e) {
             $removed = false;
         }
@@ -394,7 +394,7 @@ class PXEMenuOptions extends FOGController
         }
         $removed = false;
         try {
-            $removed = (bool)$copy->destroy();
+            $removed = (bool)$copy->destroyGenerated();
         } catch (\Exception $e) {
             $removed = false;
         }
@@ -410,6 +410,17 @@ class PXEMenuOptions extends FOGController
             _('Copying the password failed, so the clone was removed.')
         );
     }
+    /**
+     * Removes an unfinished clone or an entry owned by a registration profile.
+     *
+     * @return bool|object
+     */
+    public function destroyGenerated()
+    {
+        self::assertNoItemsLeftBehind([(int)$this->get('id')]);
+        return parent::destroy();
+    }
+
     /**
      * The name a copy of this item takes.
      *
@@ -611,7 +622,7 @@ class PXEMenuOptions extends FOGController
      *
      * @throws \InvalidArgumentException when items sit in this submenu
      *
-     * @return bool
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
@@ -622,6 +633,9 @@ class PXEMenuOptions extends FOGController
         $value = $this->get($key);
         if (null === $value || '' === $value || ('id' === $key && (int)$value < 1)) {
             return false;
+        }
+        if ('id' === $key) {
+            self::assertNoItemsLeftBehind([(int)$value]);
         }
         Route::asValue(static function () use ($key, $value) {
             Route::deletemass('pxemenuoptions', [$key => [$value]]);

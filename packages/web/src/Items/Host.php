@@ -386,7 +386,7 @@ class Host extends FOGController
      * @param string $key the key to remove
      *
      * @throws Exception
-     * @return object
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {

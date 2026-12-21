@@ -61,6 +61,15 @@ $world = [
 
 $db->responder = function ($sql, $params) use (&$calls, &$world) {
     $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+    if (0 === strpos($sql, 'SELECT * FROM `hosts`') && false !== strpos($sql, 'FOR UPDATE')) {
+        $rows = [];
+        foreach ($params as $key => $value) {
+            if (0 === strpos(ltrim((string)$key, ':'), 'where_0') && is_numeric($value)) {
+                $rows[] = ['hostID' => (int)$value, 'hostName' => 'host-' . $value];
+            }
+        }
+        return $rows;
+    }
     if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
         return ['cnt' => 0];
     }
