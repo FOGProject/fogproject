@@ -18069,6 +18069,9 @@ msgstr "Ordre d'application des logiciels de ce groupe : l'hôte applique d'abo
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "Ordre d'exécution des snapins de ce groupe. L'hôte exécute d'abord ses propres composants, puis ceux autorisés ici, dans cet ordre. L'ordre d'exécution ne change que si l'option « Interrompre la séquence des snapins en cas d'échec » est activée pour la tâche."
 
+msgid "The original capture time in UTC (YYYY-MM-DD HH:MM:SS), when recorded and the current generation is transferable."
+msgstr ""
+
 msgid "The os key is missing or is not a string."
 msgstr ""
 
