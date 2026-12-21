@@ -630,6 +630,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',
         'FOG\\Util\\UpdateInformation' => __DIR__ . '/../..' . '/src/Util/UpdateInformation.php',
         'FOG\\Util\\WinpeSshTransport' => __DIR__ . '/../..' . '/src/Util/WinpeSshTransport.php',
+        'FOG\\Util\\WebLogo' => __DIR__ . '/../..' . '/src/Util/WebLogo.php',
         'FOG\\Util\\WinpeStore' => __DIR__ . '/../..' . '/src/Util/WinpeStore.php',
         'FOG\\Util\\WinpeTransport' => __DIR__ . '/../..' . '/src/Util/WinpeTransport.php',
         'FOG\\Webhook\\Endpoints' => __DIR__ . '/../..' . '/src/Webhook/Endpoints.php',

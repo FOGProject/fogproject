@@ -195,6 +195,7 @@ const TABLE = [
     // WinPE boot media (#2914). The store is static and extends nothing; the
     // transport is its SFTP boundary (an interface and its one adapter). No
     // RULES ancestry rule places any of them. Util: no entity, no page.
+    'WebLogo' => 'Util',
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
