@@ -252,6 +252,64 @@ class Route extends FOGBase
      */
     const UNVERSIONED_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning';
     /**
+     * The POST routes, by route name, that read Idempotency-Key in the
+     * dispatcher (#3216). create and task read it themselves.
+     *
+     * Every core POST route name is in this list or in
+     * IDEMPOTENT_POST_EXCLUDED, and tests/api-idempotency-coverage.test.php
+     * fails a new one that is in neither.
+     *
+     * @var array<string, true>
+     */
+    const IDEMPOTENT_POST_ROUTES = [
+        'join' => true,
+        'classimport' => true,
+        'snapinCreateWithFile' => true,
+        'uploadSnapinFiles' => true,
+        'pluginInstall' => true,
+        'imagerestore' => true,
+        'imageverify' => true,
+        'networkleaseimport' => true,
+        'webhooktest' => true,
+        'webhookredeliver' => true,
+        'agentenrollmentdecide' => true,
+        'agentseatremove' => true,
+        'savedfilters' => true,
+        'userpref' => true,
+        'settingsCacheFlush' => true,
+        'settingsCacheRefresh' => true,
+    ];
+    /**
+     * The POST routes that do not read Idempotency-Key in the dispatcher,
+     * and why. A replay stores the answer body, so a route whose answer
+     * carries a secret is never replayed.
+     *
+     * Core routes only. A plugin registers its routes under its own names,
+     * so a plugin POST route is in neither list and does not read the key.
+     *
+     * @var array<string, string>
+     */
+    const IDEMPOTENT_POST_EXCLUDED = [
+        'create' => 'reads it in Route::create()',
+        'task' => 'reads it in Route::task()',
+        'oauthtoken' => 'answers an access token',
+        'agenttokenmint' => 'answers a token',
+        'imagepin' => 'answers a boot PIN',
+        'multicastsessionpin' => 'answers a boot PIN',
+        'imagetransfergrant' => 'answers a transfer credential',
+        'webhookcreate' => 'answers the signing secret (ADR 0051)',
+        'webhookrotate' => 'answers the signing secret (ADR 0051)',
+        'agentpeerapproval' => 'read-only',
+        'unisearch' => 'read-only search',
+        'agentenroll' => 'agent channel (/agent/v1), its own protocol',
+        'agentidentitycheck' => 'agent channel (/agent/v1), its own protocol',
+        'agentrejoinstart' => 'agent channel (/agent/v1), its own protocol',
+        'agentpoll' => 'agent channel (/agent/v1), its own protocol',
+        'agentrenew' => 'agent channel (/agent/v1), its own protocol',
+        'agentresult' => 'agent channel (/agent/v1), its own protocol',
+        'fostaskprogress' => 'FOS channel (/fos/v1), its own protocol',
+    ];
+    /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
      * is not versioned. Computed once in the constructor. Every auth test
@@ -4920,6 +4978,16 @@ class Route extends FOGBase
             // After the permission and scope gates, so a refused caller is
             // not told about a canonical path (#3216).
             self::_signalDuplicatePath();
+            // #3216: Idempotency-Key on every state-changing POST, not only
+            // create and task (which call it themselves).
+            if ('POST' === self::$reqmethod
+                && array_key_exists(
+                    (string)(self::$matches['name'] ?? ''),
+                    self::IDEMPOTENT_POST_ROUTES
+                )
+            ) {
+                self::_idempotencyBegin();
+            }
             $args = array_values(self::$matches['params']);
             // Capture ?filter= for the route about to run. Done HERE, in
             // the dispatcher, because this is the only place that knows the
@@ -11327,8 +11395,53 @@ class Route extends FOGBase
         Idempotency::begin(
             'POST',
             self::$_logicalRequestPath,
-            self::_rawRequestBody(),
+            self::_idempotencyBody(),
             $v1Base
+        );
+    }
+    /**
+     * The body an Idempotency-Key fingerprint hashes.
+     *
+     * The raw body. PHP gives php://input no bytes for multipart/form-data,
+     * so for an upload (createwithfile, import, uploadsnapinfiles) the body
+     * is the form fields and, per file, its field, name, size and SHA-256.
+     * Without that, one key sent with two different files is the same
+     * request and replays the first answer (#3216). The files are hashed
+     * only when the request sends a key.
+     *
+     * @return string
+     */
+    private static function _idempotencyBody()
+    {
+        $raw = self::_rawRequestBody();
+        if ('' !== $raw
+            || (empty($_FILES) && empty($_POST))
+            || null === self::requestHeader(Idempotency::SERVER_KEY)
+        ) {
+            return $raw;
+        }
+        $form = $_POST;
+        ksort($form);
+        $files = [];
+        foreach ($_FILES as $field => $file) {
+            $names = (array)($file['name'] ?? []);
+            $sizes = (array)($file['size'] ?? []);
+            foreach ((array)($file['tmp_name'] ?? []) as $i => $tmp) {
+                $files[] = [
+                    (string)$field,
+                    (string)($names[$i] ?? ''),
+                    (int)($sizes[$i] ?? 0),
+                    is_string($tmp) && is_uploaded_file($tmp)
+                        ? (string)hash_file('sha256', $tmp)
+                        : ''
+                ];
+            }
+        }
+        sort($files);
+
+        return "multipart\n" . (string)json_encode(
+            ['form' => $form, 'files' => $files],
+            JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
         );
     }
     /**

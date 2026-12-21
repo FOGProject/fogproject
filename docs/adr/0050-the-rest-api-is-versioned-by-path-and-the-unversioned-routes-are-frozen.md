@@ -22,6 +22,32 @@ The fixture was captured again with `--capture`.
 Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated,
 and so is the unversioned prefix on every scheme. See the amendments below.
 
+## Amended 2026-12-21 — `Idempotency-Key` on every state-changing POST (#3216)
+
+Section 9 gave `Idempotency-Key` to the generic create and the task create.
+The dispatcher now reads it on every core POST that changes state, on both
+prefixes. `Route::IDEMPOTENT_POST_ROUTES` lists them: join, import,
+createwithfile, uploadsnapinfiles, plugin install, image restore and verify,
+the lease import, webhook test and redeliver, the enrollment decision, the
+seat removal, saved filters, user preferences and the two settings-cache
+routes.
+
+`Route::IDEMPOTENT_POST_EXCLUDED` lists the rest, each with its reason. Some
+routes answer a secret: a token, a PIN, a transfer credential or a webhook
+signing secret. These never read the key, because the replay store keeps the
+answer body. The agent and FOS channels keep their own protocol. A test fails
+a new core POST route that is in neither list. A plugin registers its routes
+under its own names, so core cannot list them. A plugin POST route does not
+read the key. A way for a plugin to opt in is left for later.
+
+A multipart body gives `php://input` no bytes, so its fingerprint is the form
+fields plus each file's field, name, size and SHA-256. One key sent with
+another file is a 422 mismatch, not a replay. The files are hashed only when
+the request sends a key.
+
+The v1 document names the header, and its 400, 409, 422 and 503, on each POST
+operation of these routes. The unversioned document is frozen and does not.
+
 ## Amended 2026-12-21 — the unversioned prefix is deprecated over HTTPS too (#3216)
 
 The maintainer directed this change on 2026-12-21. It reverses the

@@ -172,6 +172,13 @@ class OpenAPI extends FOGBase
     private static $_v1 = false;
 
     /**
+     * The internal key _op() sets on an operation whose route reads
+     * Idempotency-Key in the dispatcher (#3216). Never in a document.
+     *
+     * @var string
+     */
+    const IDEMPOTENT_MARK = '_fogIdempotent';
+    /**
      * Builds the whole document.
      *
      * The document served under /api/v1 describes the v1 data layer: its
@@ -2197,6 +2204,33 @@ class OpenAPI extends FOGBase
                     continue;
                 }
                 $responses = $op['responses'];
+                if (isset($op[self::IDEMPOTENT_MARK])) {
+                    unset($paths[$path][$verb][self::IDEMPOTENT_MARK]);
+                    // v1 only: the unversioned responses are frozen. The
+                    // unversioned routes read the key too.
+                    if (self::$_v1 && 'post' === $verb) {
+                        $paths[$path][$verb]['parameters'] = array_merge(
+                            $op['parameters'] ?? [],
+                            [['$ref' => '#/components/parameters/IdempotencyKey']]
+                        );
+                        foreach (
+                            [
+                                '400' => ltrim(self::_idempotencyKeyInvalid()),
+                                '409' => ltrim(self::_idempotencyInProgress()),
+                                '422' => self::_idempotencyKeyReused(),
+                                '503' => self::_idempotencyStoreUnavailable(),
+                            ] as $status => $text
+                        ) {
+                            if (isset($responses[$status])) {
+                                $responses[$status]['description'] = rtrim(
+                                    (string)($responses[$status]['description'] ?? '')
+                                ) . ' ' . $text;
+                            } else {
+                                $responses += self::_errorResponse((string)$status, $text);
+                            }
+                        }
+                    }
+                }
                 if (!isset($responses['500'])) {
                     $responses['500'] = [
                         'description' => _('An internal error. The body '
@@ -4213,6 +4247,12 @@ class OpenAPI extends FOGBase
         $tokenScope = Authorization::tokenScopeFor($routeName);
         if (null !== $tokenScope) {
             $op['x-fog-token-scope'] = $tokenScope;
+        }
+        // #3216: the dispatcher reads Idempotency-Key on these routes. A
+        // marker only: _problemResponses() knows the method, adds the
+        // header to the POST operation, and removes the marker from all.
+        if (array_key_exists($routeName, Route::IDEMPOTENT_POST_ROUTES)) {
+            $op[self::IDEMPOTENT_MARK] = true;
         }
         return $op;
     }
