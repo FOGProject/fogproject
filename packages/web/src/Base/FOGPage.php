@@ -2827,6 +2827,13 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
                     }
+                    // Set hardware model (#3205): the same seam. It acts on
+                    // the ticked rows, so it sits left beside Mass edit.
+                    if (method_exists($this, 'hardwareModelActions')) {
+                        $hwm = $this->hardwareModelActions();
+                        $actionbox .= $hwm['button'];
+                        $modals .= $hwm['modal'];
+                    }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
                     // stays generic: a page that can task its selection says
