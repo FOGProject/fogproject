@@ -79,6 +79,169 @@ on:
   merge_group:
 
 jobs:
+  # THE PATH FILTER: which required checks this diff needs (2026-12-21).
+  #
+  # Every filter is in this one job, so the next person edits one list. The
+  # jobs below read its outputs. A required check that does not apply still
+  # REPORTS (success or skipped), or the pull request parks on "Expected --
+  # waiting for status to be reported"; fog-workflows' fogproject-tests.yml
+  # handles that per job (see PATH FILTERS there).
+  #
+  # FAIL TOWARD RUNNING. Each output is `true` or `false`, and the consumers
+  # test `!= 'false'`. If this job fails, or cannot compute the diff, every
+  # output is empty and everything runs. Only a proven `false` skips.
+  #
+  # The diff is the pull request's (base...head) or the queue entry's (queue
+  # base...queue head), from the compare API. The API lists at most 300 files;
+  # at 300 or more, or with no files at all, everything runs.
+  #
+  # The nightly (fog-workflows fogproject-nightly.yml) and the stable release
+  # gate do not pass through this job, so they still run everything on every
+  # branch.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      suite_tests: ${{ steps.filter.outputs.suite_tests }}
+      phpstan: ${{ steps.filter.outputs.phpstan }}
+      db_floor: ${{ steps.filter.outputs.db_floor }}
+      schema: ${{ steps.filter.outputs.schema }}
+      upgrade: ${{ steps.filter.outputs.upgrade }}
+      vendor: ${{ steps.filter.outputs.vendor }}
+      pins: ${{ steps.filter.outputs.pins }}
+    steps:
+      - name: Classify the changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          # ---- THE FILTERS. Extended regular expressions over repo paths. ----
+
+          # Documentation. A change is docs-only when EVERY file matches this.
+          # packages/web/vendor/ is never docs: the vendor check compares its
+          # whole content, a README included.
+          DOCS='\.md$|^docs/|^LICENSE[^/]*$|^\.github/ISSUE_TEMPLATE/'
+          NOT_DOCS='^packages/web/vendor/'
+          # Tests that READ documentation: us-spelling scans docs/, CLAUDE.md
+          # and AGENTS.md; foreign-key-map pins two counts in docs/. A
+          # docs-only change runs these instead of the whole suite. Add a test
+          # here when it starts reading a documentation file.
+          DOC_TESTS='tests/us-spelling.test.php tests/foreign-key-map.test.php'
+
+          # CI configuration, this filter included. Any match runs everything.
+          ALL='^\.github/'
+
+          # The schema: the steps, the expected manifest, the runner and the
+          # reconciler, the manifest generator, and the schema tests. Runs the
+          # mariadb:11.8 and mysql:8.0.13 legs.
+          SCHEMA='^packages/web/commons/schema[^/]*\.php$|^packages/web/commons/schema-named/|^packages/web/src/Items/Schema\.php$|^packages/web/src/Db/SchemaReconciler\.php$|^bin/schema-manifest\.php$|^tests/[^/]*schema[^/]*$|^tests/lib/[^/]*schema[^/]*$'
+
+          # The upgrade rehearsal and upgrade from stable. Both boot the
+          # application (commons/init.php, the autoloader, Config, the
+          # DatabaseManager) and run the schema updater: the rehearsal through
+          # bin/upgrade-rehearsal.php, upgrade from stable through
+          # management/index.php?node=schema under Apache, with a config
+          # rendered from lib/common/functions.sh. So: the schema, the
+          # installer and updater shell, commons/, the boot and database
+          # classes, the updater page, vendor/ (the autoloader), and the two
+          # harnesses with their fixtures. A model class the boot happens to
+          # load is not listed; the nightly covers that.
+          UPGRADE="$SCHEMA"'|^bin/|^lib/|^packages/web/commons/|^packages/web/src/(Base|Db|Router|Auth|Exception|Util|Hooks|Events)/|^packages/web/src/Pages/SchemaUpdaterPage\.php$|^packages/web/src/Managers/SchemaManager\.php$|^packages/web/management/index\.php$|^packages/web/vendor/|^tests/upgrade-|^tests/lib/rehearsal-|^tests/fixtures/upgrade-'
+
+          # vendor matches composer.lock: the composer files, vendor/, and
+          # the PSR-4 scanner.
+          VENDOR='^composer\.(json|lock)$|^packages/web/composer\.(json|lock)$|^packages/web/vendor/|^bin/psr4-scan\.php$'
+
+          # release pins resolve: the files the job reads the pins from.
+          PINS='^packages/web/src/Base/System\.php$|^packages/web/lib/fog/system\.class\.php$|^lib/common/functions\.sh$'
+
+          # ---- The diff. Any failure leaves the outputs empty: run all. ----
+          case "$EVENT" in
+            pull_request) base=$PR_BASE head=$PR_HEAD ;;
+            merge_group) base=$MG_BASE head=$MG_HEAD ;;
+            *) echo "Event $EVENT: no diff to filter. Everything runs."; exit 0 ;;
+          esac
+          if [ -z "$base" ] || [ -z "$head" ]; then
+            echo "::warning::No base or head SHA. Everything runs."
+            exit 0
+          fi
+          # Renames list both paths: moving a file out of a filtered path is
+          # a change to that path.
+          if ! files=$(gh api "repos/$REPO/compare/$base...$head" \
+                --jq '.files[] | .filename, (.previous_filename // empty)'); then
+            echo "::warning::The compare API failed. Everything runs."
+            exit 0
+          fi
+          files=$(printf '%s\n' "$files" | sed '/^$/d' | sort -u)
+          n=$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)
+          if [ "$n" -eq 0 ] || [ "$n" -ge 300 ]; then
+            echo "::warning::$n changed files (none, or the API cap). Everything runs."
+            exit 0
+          fi
+          printf 'Changed files (%s):\n%s\n' "$n" "$files"
+
+          # matches RE: does any changed file match? Read to the end (no -q).
+          matches() { printf '%s\n' "$files" | grep -E -- "$1" >/dev/null; }
+          bool() { if "$@"; then echo true; else echo false; fi; }
+
+          nondocs=$(printf '%s\n' "$files" | grep -Ev -- "$DOCS" || true)
+          vendordocs=$(printf '%s\n' "$files" | grep -E -- "$NOT_DOCS" || true)
+          # ALL is checked on the non-docs files, so an issue template or a
+          # .md file under .github/ stays documentation.
+          if printf '%s\n' "$nondocs" | grep -E -- "$ALL" >/dev/null; then
+            # Everything runs. Write `true` for every output.
+            docs_only=false all=true
+          elif [ -z "$nondocs" ] && [ -z "$vendordocs" ]; then
+            docs_only=true all=false
+          else
+            docs_only=false all=false
+          fi
+
+          if [ "$all" = true ]; then
+            suite_tests= phpstan=true db_floor=true schema=true upgrade=true vendor=true pins=true
+          elif [ "$docs_only" = true ]; then
+            suite_tests=$DOC_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=false
+          else
+            suite_tests= phpstan=true db_floor=true
+            schema=$(bool matches "$SCHEMA")
+            upgrade=$(bool matches "$UPGRADE")
+            vendor=$(bool matches "$VENDOR")
+            pins=$(bool matches "$PINS")
+          fi
+          {
+            echo "suite_tests=$suite_tests"
+            echo "phpstan=$phpstan"
+            echo "db_floor=$db_floor"
+            echo "schema=$schema"
+            echo "upgrade=$upgrade"
+            echo "vendor=$vendor"
+            echo "pins=$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+          {
+            echo '### Path filter'
+            echo ''
+            echo "| check | runs |"
+            echo "|---|---|"
+            echo "| tests (PHP 7.4) | ${suite_tests:-whole suite} |"
+            echo "| phpstan | $phpstan |"
+            echo "| schema on mariadb:10.5 | $db_floor |"
+            echo "| schema on mariadb:11.8, mysql:8.0.13 | $schema |"
+            echo "| upgrade rehearsal, upgrade from stable | $upgrade |"
+            echo "| vendor matches composer.lock | $vendor |"
+            echo "| release pins resolve | $pins |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # Regenerates the derived files -- PSR2 formatting and the gettext catalogue
   # -- on this pull request, and pushes one commit to its head branch. All of
   # the logic is in fog-workflows; what lives here is the POLICY of which pull
@@ -168,6 +331,7 @@ jobs:
     # `fogproject / vendor matches composer.lock`, `fogproject / schema on
     # mariadb:10.5`, `fogproject / release pins resolve`,
     # `fogproject / upgrade rehearsal` and `fogproject / upgrade from stable`
+    # and `fogproject / schema legs (mariadb:11.8, mysql:8.0.13)` (2026-12-21)
     # -- plus `phpstan`, which is an inline job below and
     # so carries no prefix. `fogproject / upgrade from dev-branch` reports too
     # and is advisory on purpose (see that job in fog-workflows).
@@ -183,7 +347,10 @@ jobs:
     # own docblock in fog-workflows argues the case ("a gate nobody can fail is
     # the thing these jobs exist to stop"); it is now one that can be failed.
     name: fogproject
-    needs: regen
+    # `changes` is the path filter. If it fails, its outputs are empty and
+    # every input below resolves to "run", and `!cancelled()` lets this job
+    # run anyway.
+    needs: [regen, changes]
 
     # Two separate things, and the `!cancelled()` half is the one that stops
     # this wedging the repository:
@@ -225,6 +392,14 @@ jobs:
       # full matrix runs nightly in fog-workflows (fogproject-nightly.yml),
       # with README badges, and in the stable release gate.
       full_matrix: false
+      # The path filter (the `changes` job). `!= 'false'` so an empty
+      # output, from a failed filter, runs the check.
+      suite_tests: ${{ needs.changes.outputs.suite_tests }}
+      run_db_floor: ${{ needs.changes.outputs.db_floor != 'false' }}
+      run_schema_legs: ${{ needs.changes.outputs.schema != 'false' }}
+      run_upgrade: ${{ needs.changes.outputs.upgrade != 'false' }}
+      run_vendor: ${{ needs.changes.outputs.vendor != 'false' }}
+      run_pins: ${{ needs.changes.outputs.pins != 'false' }}
 
   # Static analysis. Fails only on errors this pull request ADDS -- everything
   # the tree reported when it was introduced is captured in
@@ -268,12 +443,16 @@ jobs:
   # stops that baseline quietly growing again.
   phpstan:
     name: phpstan
-    needs: regen
+    needs: [regen, changes]
     # Same pair as `suite:` above, including the pushed guard, and for the same
     # reason -- see the note there. This job runs php-cs-fixer's output through
     # static analysis, so testing a tree regen is about to replace is the same
     # waste here as it is there.
-    if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' }}
+    #
+    # The third term is the path filter: a docs-only change skips this job.
+    # It has no matrix, so the skipped job keeps the name `phpstan` and the
+    # ruleset counts `skipped` as success.
+    if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' && needs.changes.outputs.phpstan != 'false' }}
     runs-on: ubuntu-latest
 
     # Read-only. This job never writes to the repository -- unlike regen, which
