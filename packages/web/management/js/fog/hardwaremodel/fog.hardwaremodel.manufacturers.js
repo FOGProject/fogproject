@@ -58,6 +58,12 @@
         // Responsive folds the other columns first, so the actions stay in
         // the row.
         responsivePriority: 1,
+        // The grid's own width pass does not see button width, and the cell
+        // clip rule cut the buttons off (#3204). The column gets a fixed
+        // width that holds the three buttons on one line. The row stays one
+        // line high: a scrolling grid needs a uniform row height.
+        className: 'fog-row-action text-nowrap',
+        width: '16rem',
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
           return '<button type="button" class="btn btn-sm btn-danger me-1 '
