@@ -751,8 +751,19 @@ class HardwareManufacturerManagement extends FOGPage
      */
     public function delete()
     {
+        // The 405 is written inline, as FOGPage::delete() does. The helper
+        // for it makes a body read as a dispatch anchor to
+        // ajax-subs-are-dispatchable, which then wants a deletePost().
         if ('POST' !== strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')) {
-            self::methodNotAllowed();
+            header('Content-type: application/json');
+            http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
+            echo json_encode(
+                [
+                    'error' => _('Method Not Allowed'),
+                    'title' => _('Delete Fail')
+                ]
+            );
+            exit;
         }
         self::checkAuthAndCSRF();
         self::$HookManager->processEvent(
