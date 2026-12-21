@@ -1828,7 +1828,7 @@ $ownWorld = [
 ];
 list($line, $writes) = restCall('delete', 'host', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant',
+    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'bundleAssoc')
     && 1 <= deletesFrom($writes, 'hosts')

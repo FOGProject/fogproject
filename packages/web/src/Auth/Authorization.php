@@ -114,6 +114,13 @@ class Authorization extends FOGBase
         // the alias.
         'kernels' => 'settings',
         'secureboot' => 'settings',
+        // Manufacturers moved out of the Hardware Models page into a node of
+        // their own, so the grid, the edit page and the aliases follow the
+        // shared list and edit pages. It maps onto the SAME gate the old
+        // `manufacturers` subs resolved to, so the move changes nobody's
+        // access: no permission node of its own, and
+        // SUB_OVERRIDES['hardwaremodel'] decides every sub of both nodes.
+        'hardwaremanufacturer' => 'hardwaremodel',
         // Boot PINs moved out of the About page into a node of its own. The
         // page node is plural so that FOGPage's ucfirst(node).'Manager' never
         // finds BootPinManager. The permission node is `bootpin`, whose
@@ -327,23 +334,42 @@ class Authorization extends FOGBase
             'getbundlelist' => 'hardwaremodel.view',
             'addbundle' => 'hardwaremodel.edit',
             'deletebundle' => 'hardwaremodel.edit',
+            // The old Manufacturers page, now a redirect to the
+            // hardwaremanufacturer node (the keys below are shared by it).
             'manufacturers' => 'hardwaremodel.view',
-            'getmanufacturerlist' => 'hardwaremodel.view',
+            // The list grid of the hardwaremanufacturer page, and the aliases
+            // tab of one manufacturer. The naming convention gave both the
+            // view verb on this node before (a get* sub). They are listed
+            // because the node is shared now and the gate test requires
+            // every public sub to be listed.
+            'getlist' => 'hardwaremodel.view',
+            'getaliaslist' => 'hardwaremodel.view',
             'unassigned' => 'hardwaremodel.view',
             'getunassignedlist' => 'hardwaremodel.view',
             'add' => 'hardwaremodel.create',
+            // The create form of the hardwaremanufacturer list page. The
+            // naming convention gave an add* sub the create verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'addmodal' => 'hardwaremodel.create',
             'addrule' => 'hardwaremodel.create',
-            'addmanufacturer' => 'hardwaremodel.create',
+            // The alias tab posts here and to deletealias, never to the edit
+            // POST, so adding an alias stays a create and removing one
+            // stays a delete.
             'addalias' => 'hardwaremodel.create',
+            // Renaming a manufacturer is the edit POST of its General tab.
             'edit' => [
                 'GET' => 'hardwaremodel.view',
                 'POST' => 'hardwaremodel.edit'
             ],
-            'editmanufacturer' => 'hardwaremodel.edit',
             'applyrules' => 'hardwaremodel.edit',
             'delete' => 'hardwaremodel.delete',
+            // The bulk delete of the hardwaremanufacturer list page. The
+            // naming convention gave a delete* sub the delete verb on this
+            // node before. It is listed because the node is shared now and
+            // the gate test requires every public sub to be listed.
+            'deletemulti' => 'hardwaremodel.delete',
             'deleterule' => 'hardwaremodel.delete',
-            'deletemanufacturer' => 'hardwaremodel.delete',
             'deletealias' => 'hardwaremodel.delete'
         ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
@@ -1940,9 +1966,15 @@ class Authorization extends FOGBase
         $rawSub = (string)$sub;
         $node = strtolower(trim((string)$node));
         $sub = strtolower(trim((string)$sub));
-        // The shared grid can be opened with either supported view grant.
+        // The shared grid can be opened with a supported view grant.
         if ('recyclebin' === $node && in_array($sub, ['', 'index', 'list', 'recyclebinlist'], true)) {
-            return self::can('printer.view') ? 'printer.view' : 'ipxe.view';
+            foreach (\FOG\Items\RecycleBin::types() as $type) {
+                $permission = $type['node'] . '.view';
+                if (self::can($permission)) {
+                    return $permission;
+                }
+            }
+            return 'ipxe.view';
         }
         if ('recyclebin' === $node
             && in_array($sub, ['recyclebinrestore', 'recyclebinpurge'], true)
@@ -3082,16 +3114,7 @@ class Authorization extends FOGBase
             );
         }
         $node = strtolower(trim((string)$node));
-        $allowed = true;
-        self::$HookManager->processEvent(
-            'OBJECT_SCOPE_CHECK',
-            [
-                'node' => $node,
-                'id' => $id,
-                'userID' => (int)$userID,
-                'allowed' => &$allowed
-            ]
-        );
+        $allowed = self::_scopeHookAllows($node, $id, (int)$userID);
         // Core's site boundary, applied after the event and combined with
         // AND. Skipped when a listener has already denied -- deny is deny,
         // and there is no reason to spend the query.
@@ -3110,6 +3133,52 @@ class Authorization extends FOGBase
         }
         return (bool)$allowed;
     }
+    /**
+     * Applies the host's archived site membership before it has a live row.
+     *
+     * A plugin WHERE predicate needs a live object. An unrelated live row
+     * reusing an archived ID cannot stand in for the archived host.
+     *
+     * @param int   $id    the archived host ID
+     * @param array $sites site IDs saved with the host
+     *
+     * @return bool
+     */
+    public static function archivedHostInScope($id, array $sites)
+    {
+        if (self::_isUnrestricted()) {
+            return true;
+        }
+        if (self::_hasNoPrincipal()) {
+            return false;
+        }
+        $userID = (int)self::$FOGUser->get('id');
+        if (($sites || SiteScope::sitesInUse()) && !SiteScope::isUnscoped($userID)
+            && !array_intersect($sites, SiteScope::userSiteIDs($userID))
+        ) {
+            return false;
+        }
+        return self::_scopeHookAllows('host', $id, $userID)
+            && null === self::_pluginScopeWhere('host', '`hosts`.`hostID`', $userID)
+            && null === self::_pluginScopeIDs('host', $userID);
+    }
+
+    /** Asks the object scope hook for a decision. */
+    private static function _scopeHookAllows($node, $id, $userID)
+    {
+        $allowed = true;
+        self::$HookManager->processEvent(
+            'OBJECT_SCOPE_CHECK',
+            [
+                'node' => $node,
+                'id' => $id,
+                'userID' => (int)$userID,
+                'allowed' => &$allowed
+            ]
+        );
+        return (bool)$allowed;
+    }
+
     /**
      * The object ids a user may see for a listed node, or null when the
      * list needs no narrowing at all.

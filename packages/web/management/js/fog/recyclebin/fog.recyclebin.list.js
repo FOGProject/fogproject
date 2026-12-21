@@ -16,10 +16,13 @@
     ipxe: function(action) {
       return page + 'ipxe&sub=recentlydeleted' + action;
     },
-    printer: function(action) {
-      return page + 'recyclebin&sub=recyclebin' + action;
-    }
+    host: sharedEndpoint,
+    printer: sharedEndpoint
   };
+
+  function sharedEndpoint(action) {
+    return page + 'recyclebin&sub=recyclebin' + action;
+  }
 
   function endpoint(row, action) {
     return endpoints[row.node] ? endpoints[row.node](action) : null;
