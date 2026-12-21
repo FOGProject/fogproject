@@ -119,6 +119,64 @@ function fogNodeKeyConnect($root)
     );
 }
 
+/**
+ * Makes StoredSecret (#3156) usable without booting FOG.
+ *
+ * FOG_NODE_API_KEY is stored sealed, so --show must open it and --set must
+ * seal it. StoredSecret needs only the key file under FOG_PKI_DIR, the
+ * autoloader and the canary. A small autoloader maps FOG\<Bucket>\<Class> to
+ * src/<Bucket>/<Class>.php, and the canary is read here with this script's
+ * own handle, so nothing else is loaded.
+ *
+ * @param string $root The web root of the FOG install.
+ * @param PDO    $db   The database handle.
+ *
+ * @return string|null The StoredSecret class name, or null when this web
+ *                     root is a release that has none (the value is then
+ *                     plain, as that release stores it).
+ */
+function fogNodeKeyStoredSecret($root, $db)
+{
+    $root = rtrim($root, '/');
+    $class = 'FOG\\Util\\StoredSecret';
+    if (!is_file($root . '/src/Util/StoredSecret.php')) {
+        return null;
+    }
+    if (!defined('DS')) {
+        define('DS', DIRECTORY_SEPARATOR);
+    }
+    $paths = $root . '/commons/fogpaths.php';
+    if (is_readable($paths)) {
+        require_once $paths;
+    }
+    if (!defined('FOG_BASE_DIR')) {
+        define('FOG_BASE_DIR', '/opt/fog');
+    }
+    if (!defined('FOG_PKI_DIR')) {
+        define('FOG_PKI_DIR', FOG_BASE_DIR . DS . 'pki');
+    }
+    spl_autoload_register(
+        function ($name) use ($root) {
+            if (0 !== strpos($name, 'FOG\\')) {
+                return;
+            }
+            $file = $root . '/src/'
+                . str_replace('\\', '/', substr($name, 4)) . '.php';
+            if (is_file($file)) {
+                require_once $file;
+            }
+        }
+    );
+    $stmt = $db->prepare(
+        'SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = ?'
+    );
+    $stmt->execute(['FOG_STORED_SECRET_CHECK']);
+    $canary = (string)$stmt->fetchColumn();
+    // This script boots no FOG, so usable() cannot read the setting.
+    $class::useCanary($canary);
+    return $class;
+}
+
 $roots = [
     '/var/www/html/fog',
     '/var/www/fog',
@@ -197,6 +255,9 @@ if ($root === '') {
 }
 
 $db = fogNodeKeyConnect($root);
+// The class that seals and opens the value (#3156), or null on a release
+// that stores it plain.
+$sealer = fogNodeKeyStoredSecret($root, $db);
 
 if (null === $set) {
     $stmt = $db->prepare(
@@ -205,6 +266,18 @@ if (null === $set) {
     $stmt->execute(['FOG_NODE_API_KEY']);
     $row = $stmt->fetch(\PDO::FETCH_ASSOC);
     $value = $row ? trim((string)$row['settingValue']) : '';
+    if (null !== $sealer && $sealer::isSealed($value)) {
+        // Opened for the one reason this prints it: to compare or copy.
+        $value = trim((string)$sealer::open($value));
+        if ($value === '') {
+            fwrite(
+                STDERR,
+                "FOG_NODE_API_KEY is sealed and stored.key does not open it.\n"
+                . "Restore /etc/fog/pki/secrets/stored.key, or set a new key.\n"
+            );
+            exit(1);
+        }
+    }
     if ($value === '') {
         fwrite(STDOUT, "FOG_NODE_API_KEY: (not set)\n");
         fwrite(
@@ -225,6 +298,16 @@ if (null === $set) {
 // INSERT ... ON DUPLICATE KEY UPDATE rather than an UPDATE, because the row
 // is normally absent on the machine that needs this run -- see the header.
 // The UNIQUE KEY on settingKey is what makes the upsert well defined.
+// The key is stored sealed (#3156) when this release has a stored.key.
+$stored = $set;
+if (null !== $sealer) {
+    try {
+        $stored = $sealer::seal($set);
+    } catch (\InvalidArgumentException $e) {
+        fwrite(STDERR, 'The key was refused: ' . $e->getMessage() . "\n");
+        exit(1);
+    }
+}
 $stmt = $db->prepare(
     'INSERT INTO `globalSettings` '
     . '(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) '
@@ -237,7 +320,7 @@ $stmt->execute(
         'Shared secret FOG signs its own server-to-server requests with. '
         . 'On a peer running its own database this must match the Node API '
         . 'Signing Key held in the master storage node record for this peer.',
-        $set,
+        $stored,
         'FOG Storage Nodes',
     ]
 );
@@ -250,7 +333,12 @@ $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 // Read back rather than trusting the write: this is the whole point of the
 // utility, and a silent no-op here would look identical to success and then
 // fail later as an unexplained 401 on the node.
-if (!$row || trim((string)$row['settingValue']) !== $set) {
+// The stored text is opened first: a sealed value differs on every write.
+$landed = $row ? trim((string)$row['settingValue']) : '';
+if (null !== $sealer) {
+    $landed = trim((string)$sealer::open($landed));
+}
+if (!$row || $landed !== $set) {
     fwrite(STDERR, "The key did not land. Nothing has been changed.\n");
     exit(1);
 }

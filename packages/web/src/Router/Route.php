@@ -86,6 +86,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
 use FOG\Util\WebLogo;
 use FOG\Webhook\Endpoints;
@@ -1092,6 +1093,9 @@ class Route extends FOGBase
         // password offline, which is what keying the tag prevents.
         // SENSITIVE_SETTING_PATTERN does not cover the name.
         'FOG_API_ETAG_KEY',
+        // StoredSecret::CANARY_SETTING (#3156), as a literal for the same
+        // reason: a sealed known text, so it is never offered over REST.
+        'FOG_STORED_SECRET_CHECK',
     ];
     /**
      * Settings the pattern catches that are not credentials.
@@ -11994,14 +11998,20 @@ class Route extends FOGBase
                     self::_fieldProblem($property, 'validation.invalid', $problem)
                 );
             }
-            if (!preg_match(
+            if (preg_match(
                 '/^(?:var)?char\((\d+)\)/i',
                 self::columnType($table, (string)$column),
                 $m
             )) {
-                continue;
+                $max = (int)$m[1];
+            } else {
+                // A sealed column grew to TEXT (#3156), but the API keeps
+                // the limit of the plain value the column held before.
+                $max = StoredSecret::plainLimit($table, (string)$column);
+                if ($max < 1) {
+                    continue;
+                }
             }
-            $max = (int)$m[1];
             if (mb_strlen((string)$stored, 'UTF-8') <= $max) {
                 continue;
             }
@@ -14437,6 +14447,10 @@ class Route extends FOGBase
             // generic edit route refuses this column for exactly that
             // reason -- see Route::$serverOwnedFields.
             $Plugin->set('installed', 1)->save();
+            // The sweep inside installdb() ran while installed was still 0,
+            // and it only reads installed plugins, so it skipped this one.
+            // Run it again now that the plugin counts as installed (#3156).
+            StoredSecret::sweepQuietly(DatabaseManager::getLink());
             self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
         } catch (\Exception $e) {
             Problem::logInternal($e, 'plugin install');
@@ -17370,7 +17384,45 @@ class Route extends FOGBase
         } else {
             $rows = is_array($data) ? $data : [];
         }
+        // An internal caller reads the plain credential (#3156). The API
+        // emitters (listem(), indiv()) stay sealed and stripped.
+        foreach ($rows as $at => $row) {
+            $rows[$at] = self::_openSealedRow($class, $row);
+        }
         return self::objectify($rows);
+    }
+    /**
+     * Opens the sealed fields of one row an internal caller reads (#3156).
+     *
+     * @param string $class The class the row belongs to.
+     * @param mixed  $row   The row, keyed by the friendly names.
+     *
+     * @return mixed the row, with its sealed fields open
+     */
+    private static function _openSealedRow($class, $row)
+    {
+        if (!is_array($row)) {
+            return $row;
+        }
+        if ('setting' === strtolower((string)$class)) {
+            if (isset($row['value'], $row['name'])
+                && StoredSecret::isSecretSetting(trim((string)$row['name']))
+            ) {
+                $row['value'] = StoredSecret::open($row['value']);
+            }
+            return $row;
+        }
+        try {
+            $vars = self::_classVars((string)$class);
+        } catch (\Throwable $e) {
+            return $row;
+        }
+        foreach ((array)($vars['sealedFields'] ?? []) as $field) {
+            if (isset($row[$field])) {
+                $row[$field] = StoredSecret::open($row[$field]);
+            }
+        }
+        return $row;
     }
     /**
      * Builds the object graph json_decode() would have produced, without the
@@ -17444,7 +17496,7 @@ class Route extends FOGBase
         }
         // getter() builds an associative array; hand back the object graph so
         // call sites read the same as the json_decode() form they replace.
-        return self::objectify($data);
+        return self::objectify(self::_openSealedRow($class, $data));
     }
     /**
      * Runs any router call as a value rather than as a response.

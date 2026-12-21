@@ -142,6 +142,15 @@ class StorageNode extends FOGController
         'pass'
     ];
     /**
+     * The fields stored sealed (#3156).
+     *
+     * @var array
+     */
+    protected $sealedFields = [
+        'pass',
+        'key'
+    ];
+    /**
      * Additional fields.
      *
      * @var array

@@ -627,6 +627,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\SharedHostValues' => __DIR__ . '/../..' . '/src/Util/SharedHostValues.php',
         'FOG\\Util\\ShellScriptCheck' => __DIR__ . '/../..' . '/src/Util/ShellScriptCheck.php',
         'FOG\\Util\\StorageScripts' => __DIR__ . '/../..' . '/src/Util/StorageScripts.php',
+        'FOG\\Util\\StoredSecret' => __DIR__ . '/../..' . '/src/Util/StoredSecret.php',
         'FOG\\Util\\SyncPathRules' => __DIR__ . '/../..' . '/src/Util/SyncPathRules.php',
         'FOG\\Util\\Timer' => __DIR__ . '/../..' . '/src/Util/Timer.php',
         'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',

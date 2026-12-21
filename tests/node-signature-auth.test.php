@@ -166,6 +166,11 @@ $nodeSigAsNode = eval(
     . ' \FOG\Service\FOGService::$node = $node;'
     . ' \FOG\Service\NodeCredsCache::$own = $own; };'
 );
+// The lifted methods open a sealed ngmKey with the short name that FOGBase
+// imports (#3156); the probe has no `use`, so the name is aliased.
+// A plain value passes through open() before it touches any other class.
+require_once dirname(__DIR__) . '/packages/web/src/Util/StoredSecret.php';
+class_alias('FOG\Util\StoredSecret', 'StoredSecret');
 eval(
     'class NodeSigProbe {'
     . ' const NODE_API_KEY_SETTING = ' . $consts['NODE_API_KEY_SETTING'] . ';'

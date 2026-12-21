@@ -24,6 +24,7 @@ use FOG\Net\CertExpiry;
 use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Presents the home/dashboard page.
@@ -253,6 +254,7 @@ class DashboardPage extends FOGPage
         }
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
+        self::_storedSecretNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -986,6 +988,36 @@ class DashboardPage extends FOGPage
                     . 'keeping them is what you want.')
             ),
             'warning',
+            true,
+            true
+        );
+    }
+    /**
+     * Warns an admin that stored.key is missing, or is another server's key,
+     * while sealed values exist (#3156). No banner before the first sweep
+     * sealed anything.
+     *
+     * @return void
+     */
+    private static function _storedSecretNotice()
+    {
+        try {
+            // The canary row exists once the sweep sealed anything, in the
+            // core or in a plugin. One settings read, and no scan of the
+            // columns that hold sealed values.
+            if (!StoredSecret::hasCanary() || StoredSecret::usable()) {
+                return;
+            }
+        } catch (\Throwable $ex) {
+            // The check cannot tell: no banner.
+            return;
+        }
+        self::displayAlert(
+            _('Stored secret key missing or wrong'),
+            \Initiator::e(
+                _('AD joins, LDAP binds, storage-node logins fail. Restore /etc/fog/pki/secrets/stored.key.')
+            ),
+            'danger',
             true,
             true
         );
