@@ -389,13 +389,50 @@ class RemotePull extends FOGBase
         if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX) {
             $out['size'] = $image['size'];
         }
-        if (is_string($image['createdTime'] ?? null)) {
-            $when = \DateTime::createFromFormat('!Y-m-d H:i:s', $image['createdTime']);
-            if (false !== $when && $when->format('Y-m-d H:i:s') === $image['createdTime']) {
-                $out['createdTime'] = $image['createdTime'];
-            }
+        $createdTime = self::captureTime($image['createdTime'] ?? null);
+        if (null !== $createdTime) {
+            $out['createdTime'] = $createdTime;
         }
         return $out;
+    }
+    /**
+     * Validates a capture time in the format shared by the list and grant.
+     *
+     * @param mixed $value The source's UTC imageDateTime.
+     *
+     * @return string|null The original value if it fits a portable SQL TIMESTAMP.
+     */
+    public static function captureTime($value): ?string
+    {
+        if (!is_string($value)
+            || $value < '1970-01-01 00:00:01' || $value > '2038-01-19 03:14:07'
+            || false !== strpos($value, "\0")
+        ) {
+            return null;
+        }
+        $when = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+        return false !== $when && $when->format('Y-m-d H:i:s') === $value ? $value : null;
+    }
+    /**
+     * Fills a missing capture time after checking the granted generation.
+     * Called by the main server inside the remote pull's finish transaction.
+     *
+     * @param int   $imageID    The local image.
+     * @param int   $generation Its local generation.
+     * @param mixed $value      The capture time in the grant.
+     *
+     * @return void
+     */
+    public static function backfillGrantedCaptureTime(int $imageID, int $generation, $value): void
+    {
+        $createdTime = self::captureTime($value);
+        if (null !== $createdTime) {
+            self::write(
+                'UPDATE `images` SET `imageDateTime` = :created '
+                . 'WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . self::noDateSql('`imageDateTime`'),
+                [':created' => $createdTime, ':id' => $imageID, ':g' => $generation]
+            );
+        }
     }
     /**
      * Whether a picked image may be stored under a local path.
@@ -865,8 +902,18 @@ class RemotePull extends FOGBase
         $auto = 1 === (int)$link['riAuto']
             && !$failedHere
             && (null === $link['riRemoteGeneration'] || $generation !== (int)$link['riRemoteGeneration']);
-        // An auto image at the source's generation, idle: list only.
+        // An idle auto link can fill in a missing capture time from the list.
         if (!$resume && 1 !== (int)$link['riPullRequested'] && !$auto) {
+            if (RemoteImage::STATE_IDLE === $state && 1 === (int)$link['riAuto']
+                && null !== $link['riLastSuccess'] && null !== $link['riRemoteGeneration']
+                && ($listed['generation'] ?? null) === (int)$link['riRemoteGeneration']
+                && true === ($listed['transferable'] ?? null)
+            ) {
+                $createdTime = self::captureTime($listed['createdTime'] ?? null);
+                if (null !== $createdTime) {
+                    $this->_backfillCaptureTime($link, $createdTime);
+                }
+            }
             return;
         }
         if (empty($listed['transferable'])) {
@@ -932,6 +979,47 @@ class RemotePull extends FOGBase
         );
         $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
         $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+    }
+    /**
+     * Fills a missing capture time for the copy left by the last pull.
+     *
+     * @param array  $link        The completed remote link.
+     * @param string $createdTime The validated source capture time.
+     *
+     * @return void
+     */
+    private function _backfillCaptureTime(array $link, string $createdTime): void
+    {
+        $imageID = (int)$link['riLocalImageID'];
+        $generation = (int)$link['riLocalGeneration'];
+        $missing = self::noDateSql('`images`.`imageDateTime`');
+        if ([] === self::rows(
+            'SELECT `imageID` FROM `images` WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . $missing,
+            [':id' => $imageID, ':g' => $generation]
+        ) || null !== self::conflict($link, $generation, $this->localManifest($imageID, $generation))) {
+            return;
+        }
+        // A capture, link change, or metadata edit can happen during the pass.
+        self::write(
+            'UPDATE `images` JOIN `remoteImages` ON `riLocalImageID` = `imageID` '
+            . 'JOIN `remoteServers` ON `rsID` = `riRemoteServerID` '
+            . 'SET `imageDateTime` = :created WHERE `imageID` = :image AND `riID` = :link '
+            . 'AND `rsEnabled` = 1 AND `rsID` = :server AND `riRemoteImageID` = :source '
+            . 'AND `riState` = :idle AND `riAuto` = 1 AND `riPullRequested` = 0 AND `riLastSuccess` IS NOT NULL '
+            . 'AND `riRemoteGeneration` = :remote AND `riLocalGeneration` = :local '
+            . 'AND `imageGeneration` = `riLocalGeneration` AND `riManifestSha256` = :manifest AND ' . $missing,
+            [
+                ':created' => $createdTime,
+                ':image' => $imageID,
+                ':link' => (int)$link['riID'],
+                ':server' => (int)$link['riRemoteServerID'],
+                ':source' => (int)$link['riRemoteImageID'],
+                ':idle' => RemoteImage::STATE_IDLE,
+                ':remote' => (int)$link['riRemoteGeneration'],
+                ':local' => $generation,
+                ':manifest' => (string)$link['riManifestSha256']
+            ]
+        );
     }
     /**
      * The generation of a local image.
