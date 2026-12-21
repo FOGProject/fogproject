@@ -6626,10 +6626,11 @@ class HostManagement extends FOGPage
      */
     private function _otherTagFields($labelClass, $other1, $other2)
     {
+        [$l1, $l2] = self::otherTagLabels();
         $fields = [];
         foreach ([1 => $other1, 2 => $other2] as $n => $value) {
             $name = 'other' . $n;
-            $label = 1 === $n ? _('Other Tag #1') : _('Other Tag #2');
+            $label = \Initiator::e($n === 1 ? $l1 : $l2);
             $fields[self::makeLabel($labelClass, $name, $label)]
                 = self::makeInput(
                     'form-control',

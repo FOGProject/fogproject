@@ -300,6 +300,25 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 'checked'
             ),
+            // A NAS or other storage that runs no FOG software. The FOG
+            // server measures image sizes and lists files on it over SFTP.
+            self::makeLabel(
+                $labelClass,
+                'isExternal',
+                _('External storage')
+            ) => self::makeInput(
+                'storagenodeisexternal-input',
+                'isExternal',
+                '',
+                'checkbox',
+                'isExternal',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ''
+            ),
             self::makeLabel(
                 $labelClass,
                 'graphcolor',
@@ -679,6 +698,7 @@ class StorageNodeManagement extends FOGPage
         );
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
+        $isExternal = (int)(null !== filter_input(INPUT_POST, 'isExternal'));
         $isMaster = (int)isset($_POST['isMaster']);
         $storagegroupID = (int)trim(
             (string)filter_input(INPUT_POST, 'storagegroupID')
@@ -750,6 +770,7 @@ class StorageNodeManagement extends FOGPage
                 ->set('helloInterval', $helloInterval)
                 ->set('interface', $interface)
                 ->set('isGraphEnabled', $isgren)
+                ->set('isExternal', $isExternal)
                 ->set('isEnabled', $isen)
                 ->set('user', $user)
                 ->set('pass', $pass)
@@ -968,6 +989,13 @@ class StorageNodeManagement extends FOGPage
         } else {
             $isgren = '';
         }
+        $isExternal = null !== filter_input(INPUT_POST, 'isExternal') ?:
+            $this->obj->get('isExternal');
+        if ($isExternal) {
+            $isExternal = ' checked';
+        } else {
+            $isExternal = '';
+        }
         if ($isen) {
             $isen = ' checked';
         } else {
@@ -1183,6 +1211,25 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $isgren . self::fogField('isGraphEnabled')
+            ),
+            // A NAS or other storage that runs no FOG software. The FOG
+            // server measures image sizes and lists files on it over SFTP.
+            self::makeLabel(
+                $labelClass,
+                'isExternal',
+                _('External storage')
+            ) => self::makeInput(
+                'storagenodeisexternal-input',
+                'isExternal',
+                '',
+                'checkbox',
+                'isExternal',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $isExternal . self::fogField('isExternal')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1717,6 +1764,7 @@ class StorageNodeManagement extends FOGPage
         );
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
+        $isExternal = (int)(null !== filter_input(INPUT_POST, 'isExternal'));
         $isMaster = (int)isset($_POST['isMaster']);
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
@@ -1821,6 +1869,7 @@ class StorageNodeManagement extends FOGPage
             ->set('helloInterval', $helloInterval)
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
+            ->set('isExternal', $isExternal)
             ->set('serveHttps', $serveHttps)
             ->set('pullHttps', $pullHttps)
             ->set('acceptUpload', $acceptUpload)
