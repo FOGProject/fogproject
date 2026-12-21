@@ -17979,6 +17979,9 @@ msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpier
 msgid "The order this group's snapins run in. A host runs its own snapins first, then the ones granted here, in this order. Order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task."
 msgstr "Kolejność uruchamiania pakietów tej grupy. Komputer uruchamia najpierw własne pakiety, następnie przyznane grupie w podanej kolejności. Kolejność wpływa na wykonanie tylko przy włączonej opcji „Przerwij sekwencję pakietów w razie błędu”."
 
+msgid "The original capture time in UTC (YYYY-MM-DD HH:MM:SS), when recorded and the current generation is transferable."
+msgstr ""
+
 msgid "The os key is missing or is not a string."
 msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 
