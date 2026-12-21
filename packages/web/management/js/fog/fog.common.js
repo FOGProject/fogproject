@@ -2260,6 +2260,12 @@ $.deleteSelected = function(table, cb, opts) {
  *   columnDefs  {Array}  optional per-column defs (omit to leave unset)
  *   order       {Array}  optional initial sort (DataTables default if omitted)
  *   rowId       {String} optional row-id source column (usually 'id')
+ *   url         {String} optional url the rows are fetched from, for a page
+ *                        that serves its grid from a sub of its own; default
+ *                        is this node's sub=list
+ *   noun        {String} optional word for the confirm button of Delete
+ *                        selected, for a node whose name reads badly
+ *                        ("hardwaremanufacturers"); default is the node
  * @return {DataTable}
  */
 $.registerListPage = function(opts) {
@@ -2280,7 +2286,9 @@ $.registerListPage = function(opts) {
     processing: true,
     serverSide: true,
     ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=list',
+      url: opts.url !== undefined ?
+        opts.url :
+        '../management/index.php?node=' + Common.node + '&sub=list',
       type: 'post'
     }
   };
@@ -2331,7 +2339,7 @@ $.registerListPage = function(opts) {
       if (err) {
         disableButtons(false);
       }
-    });
+    }, opts.noun ? {noun: opts.noun} : undefined);
   });
 
   return table;
