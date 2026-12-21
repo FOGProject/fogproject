@@ -58,17 +58,25 @@
         // Responsive folds the other columns first, so the actions stay in
         // the row.
         responsivePriority: 1,
+        // The grid's own width pass does not see button width, and the cell
+        // clip rule cut the buttons off (#3204). The column gets a fixed
+        // width that holds the three buttons side by side. In a language
+        // with longer labels the buttons wrap onto a second line, never
+        // out of the cell.
+        className: 'fog-row-action',
+        width: '18rem',
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
-          return '<button type="button" class="btn btn-sm btn-danger me-1 '
+          return '<div class="d-flex flex-wrap gap-1">'
+            + '<button type="button" class="btn btn-sm btn-danger '
             + 'hardwaremanufacturer-delete" data-id="' + id + '">'
             + e(t('remove')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary me-1 '
+            + '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
             + e(row.name) + '">' + e(t('rename')) + '</button>'
             + '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremanufacturer-alias" data-id="' + id + '">'
-            + e(t('add-alias')) + '</button>';
+            + e(t('add-alias')) + '</button></div>';
         }
       }
     ],
