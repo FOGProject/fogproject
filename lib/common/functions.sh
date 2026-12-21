@@ -1472,6 +1472,8 @@ registerStorageNode() {
     # ${DB_password}.)
     storageNodeExists=$(_nodeExistsReply)
     echo "Done"
+    local filesystemUUID=
+    filesystemUUID=$(findmnt -rn -o UUID --target "$STORAGE_image_share_path" 2>/dev/null) || filesystemUUID=
     if [[ $storageNodeExists != exists ]]; then
         [[ -z $maxClients ]] && maxClients=10
         # See _nodeRegistrationName: registering under a hostname rather than an
@@ -1496,7 +1498,7 @@ registerStorageNode() {
         local groupArg=()
         [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
         # The password goes on stdin (--pass=-), not in the argument list.
-        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}")
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}" --filesystemUUID="$filesystemUUID")
         regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is
@@ -1510,6 +1512,14 @@ registerStorageNode() {
         fi
     else
         echo " * Node is registered"
+        if [[ -n $filesystemUUID ]]; then
+            dots "Recording the node's image filesystem UUID"
+            if regbody=$(_runMaintenanceScript create_update_node.php newNode --ip="$NET_fog_server_ip" --path="$STORAGE_image_share_path" --filesystemUUID="$filesystemUUID"); then
+                echo "Done"
+            else
+                _reportNodeStepFailure 1 "$regbody" "the image filesystem UUID was not recorded"
+            fi
+        fi
     fi
 }
 updateStorageNodeCredentials() {

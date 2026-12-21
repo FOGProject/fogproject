@@ -1,0 +1,174 @@
+<?php
+/**
+ * Named storage pool migration and transactional placement tests.
+ *
+ * PHP version 7.4+
+ */
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP storage paths DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/edit-field-db.php';
+
+use FOG\Items\Image;
+use FOG\Items\StorageNode;
+use FOG\Util\StoragePaths;
+
+$pdo = efdBoot('storage_paths');
+$t = new FogChecks();
+$pdo->exec('DROP TABLE IF EXISTS imageOnNode');
+$pdo->exec('DROP TABLE IF EXISTS storageNodePaths');
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'first'), (2, 'second')");
+$pdo->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, "
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (1, 'native', 1, '/legacy/images/', '/ftp/images', '192.0.2.10', 0, 'test'), "
+    . "(2, 'external', 1, '/nas', '/nas-ftp', '192.0.2.20', 1, 'test'), "
+    . "(3, 'peer', 2, '/peer', '/peer', '192.0.2.30', 0, 'test')"
+);
+$pdo->exec(
+    "INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID) VALUES "
+    . "(1, 'implicit', 'implicit', 1, 1), (2, 'explicit', 'explicit', 1, 1), "
+    . "(3, 'other-group', 'other-group', 1, 1), (4, 'new-image', 'new-image', 1, 1), (5, 'archived', 'archived', 1, 1)"
+);
+$pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (1, 1), (2, 1), (3, 2)');
+$pdo->exec('INSERT INTO imageVerifications (ivImageID, ivNodeID) VALUES (5, 1)');
+$step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3128-storage-paths.php';
+$run = static function () use ($pdo, $step) {
+    foreach ($step['run']() as $statement) {
+        if (is_callable($statement)) {
+            $statement();
+        } else {
+            $pdo->exec($statement);
+        }
+    }
+};
+$run();
+$run();
+$t->check('migration is repeatable and backfills exactly one default per node', 3 === (int)$pdo->query(
+    'SELECT COUNT(*) FROM storageNodePaths WHERE snpDefault = 1'
+)->fetchColumn());
+$t->check('upgrade does not invent an image placement', 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode')->fetchColumn());
+
+$node = new StorageNode(1);
+$external = new StorageNode(2);
+$image = new Image(1);
+$explicit = new Image(2);
+$t->check('legacy image root and distinct alias are preserved before UUID registration',
+    ['path' => '/legacy/images/', 'ftppath' => '/ftp/images'] === StoragePaths::resolve($image, $node));
+$t->check('external uses its single legacy pool with a distinct alias',
+    ['path' => '/nas', 'ftppath' => '/nas-ftp'] === StoragePaths::resolve($image, $external));
+$t->check('do not record UUID for a different path', !StoragePaths::recordInstallerUuid('192.0.2.10', '/wrong', 'abcd-1234'));
+$t->check('record UUID from native installer on matching path', StoragePaths::recordInstallerUuid('192.0.2.10', '/legacy/images', 'ABCD-1234'));
+$t->check('external UUID is ignored', !StoragePaths::recordInstallerUuid('192.0.2.20', '/nas', 'abcd-1234'));
+$t->check('a later report cannot replace the original UUID', !StoragePaths::recordInstallerUuid('192.0.2.10', '/legacy/images', 'abcd-5678'));
+$t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
+    'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
+)->fetchColumn());
+
+// Analyze the real editor through its base class. Several tests declare
+// unrelated StorageNode stubs that PHPStan sees in the same pass.
+/** @var \FOG\Base\FOGController $editor */
+$editor = (new \ReflectionClass(StorageNode::class))->newInstance(1);
+$editor->set('path', '/edited/images');
+$t->check('editing the node path saves', (bool)$editor->save());
+$t->check('resolver returns the edited image root and the existing alias',
+    ['path' => '/edited/images', 'ftppath' => '/ftp/images'] === StoragePaths::resolve($image, $node));
+$t->check('editing the image root clears its UUID', null === $pdo->query(
+    'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1 AND snpDefault = 1'
+)->fetchColumn());
+$t->check('registration accepts the edited root', StoragePaths::recordInstallerUuid('192.0.2.10', '/edited/images', 'abcd-4321'));
+
+$pdo->exec("CREATE TRIGGER refuse_default_edit BEFORE UPDATE ON storageNodePaths "
+    . "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated default edit failure'");
+$editor->set('ftppath', '/edited/ftp');
+$t->check('pool edit failure fails the node save', false === $editor->save());
+$t->check('pool edit failure rolls back the legacy alias', '/ftp/images' === (new StorageNode(1))->get('ftppath'));
+$pdo->exec('DROP TRIGGER refuse_default_edit');
+$t->check('the same object can retry the failed edit', (bool)$editor->save());
+$t->check('alias-only editing updates the resolver and clears the UUID',
+    ['path' => '/edited/images', 'ftppath' => '/edited/ftp'] === StoragePaths::resolve($image, $node)
+    && null === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1 AND snpDefault = 1')->fetchColumn());
+$t->check('an unchanged save retains the recorded UUID',
+    StoragePaths::recordInstallerUuid('192.0.2.10', '/edited/images', 'abcd-4321')
+    && (bool)$editor->set('path', '/edited/images')->save()
+    && 'abcd-4321' === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1 AND snpDefault = 1')->fetchColumn());
+
+StoragePaths::assertFilesystem('/no-such-fixture', null);
+try {
+    StoragePaths::assertFilesystem('/no-such-fixture', 'abcd-1234');
+    $t->check('recorded UUID cannot be bypassed when the filesystem is unavailable', false);
+} catch (\RuntimeException $e) {
+    $t->check('recorded UUID cannot be bypassed when the filesystem is unavailable', strpos($e->getMessage(), '/no-such-fixture') !== false);
+}
+try {
+    StoragePaths::addPool(2, '/nas-extra', 'abcd-5678');
+    $t->check('no second external pool', false);
+} catch (\RuntimeException $e) {
+    $t->check('no second external pool', true);
+}
+try {
+    StoragePaths::addPool(1, '/edited/images/nested', 'abcd-5678');
+    $t->check('nested pool refused', false);
+} catch (\RuntimeException $e) {
+    $t->check('nested pool refused', true);
+}
+$old = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
+$new = StoragePaths::addPool(1, '/new-pool', 'abcd-5678');
+$separate = StoragePaths::addPool(1, '/separate-pool', 'abcd-9012');
+$pdo->exec("INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (2, 1, $separate)");
+$pdo->exec("UPDATE storageNodePaths SET snpFtpPath = '/separate-ftp' WHERE snpID = $separate");
+try {
+    $pdo->exec("DELETE FROM storageNodePaths WHERE snpID = $separate");
+    $t->check('database refuses deletion of an occupied pool', false);
+} catch (\PDOException $e) {
+    $t->check('database refuses deletion of an occupied pool', 1451 === (int)($e->errorInfo[1] ?? 0));
+}
+$t->check('the image still resolves to its assigned pool and alias',
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
+
+$pdo->exec("CREATE TRIGGER refuse_default_switch BEFORE UPDATE ON storageNodePaths "
+    . "FOR EACH ROW BEGIN IF NEW.snpID = $new AND NEW.snpDefault = 1 THEN SIGNAL SQLSTATE '45000' "
+    . "SET MESSAGE_TEXT = 'simulated default switch failure'; END IF; END");
+try {
+    StoragePaths::changeDefault(1, $new);
+    $t->check('default switch fault is surfaced', false);
+} catch (\PDOException $e) {
+    $t->check('default switch fault is surfaced', '45000' === $e->getCode());
+}
+$t->check('failed switch rolls back inserted placement', 1 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode')->fetchColumn());
+$t->check('failed switch rolls back default', $old === (int)$pdo->query(
+    'SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1 AND snpDefault = 1'
+)->fetchColumn());
+$pdo->exec('DROP TRIGGER refuse_default_switch');
+StoragePaths::changeDefault(1, $new);
+StoragePaths::changeDefault(1, $new);
+$t->check('implicit image is explicitly preserved on its old root and alias',
+    ['path' => '/edited/images', 'ftppath' => '/edited/ftp'] === StoragePaths::resolve($image, $node));
+$t->check('existing explicit assignment is preserved',
+    ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
+$t->check('known copy outside the current group stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(5), $node)['path']);
+$t->check('new unassigned image follows the new default', '/new-pool' === StoragePaths::resolve(new Image(4), $node)['path']);
+$t->check('another group keeps independent placement', '/peer' === StoragePaths::resolve(new Image(3), new StorageNode(3))['path']);
+$t->check('editing the legacy fields leaves a separately promoted default intact',
+    (bool)$editor->set('path', '/later/images')->set('ftppath', '/later/ftp')->save()
+    && ['path' => '/new-pool', 'ftppath' => '/new-pool'] === StoragePaths::resolve(new Image(4), $node)
+    && 'abcd-5678' === $pdo->query("SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpID = $new")->fetchColumn());
+$t->check('unrelated image received no assignment', 0 === (int)$pdo->query(
+    'SELECT COUNT(*) FROM imageOnNode WHERE ionImageID = 3'
+)->fetchColumn());
+$pdo->exec("UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = $old");
+try {
+    StoragePaths::resolve($image, $node);
+    $t->check('disabled explicit pool never falls back to default', false);
+} catch (\RuntimeException $e) {
+    $t->check('disabled explicit pool never falls back to default', strpos($e->getMessage(), '/edited/images') !== false);
+}
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 2 AND ionNodeID = 1');
+try {
+    StoragePaths::resolve($explicit, $node);
+    $t->check('moving copy refuses new use', false);
+} catch (\RuntimeException $e) {
+    $t->check('moving copy refuses new use', strpos($e->getMessage(), 'being moved') !== false);
+}
+$t->finish();

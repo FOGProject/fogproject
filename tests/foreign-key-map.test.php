@@ -369,6 +369,10 @@ $expected = [
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
     'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
