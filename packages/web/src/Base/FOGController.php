@@ -2339,6 +2339,16 @@ abstract class FOGController extends FOGBase
      */
     public function destroy($key = 'id')
     {
+        // #3158: a deletable type deletes by id through Route::deletemass(),
+        // the one path that runs the delete guards, the cascade map and
+        // DELETEMASS_API. Any other key keeps the direct DELETE below.
+        $short = strtolower(self::shortName($this));
+        $funnelKey = $key ?: 'id';
+        if ('id' === $this->key($funnelKey)
+            && in_array($short, self::DESTROY_THROUGH_DELETEMASS, true)
+        ) {
+            return $this->_destroyThroughDeleteMass($short);
+        }
         try {
             if (empty($key)) {
                 $key = 'id';
@@ -2427,43 +2437,10 @@ abstract class FOGController extends FOGBase
                     $explained ?? (string) self::$DB->error
                 );
             }
-            // #3216: read before any other query replaces the count. Image
-            // and Snapin delete through Route::deletemass() first and then
-            // call here, so a DELETE that removed nothing announces nothing:
-            // the event was sent once, by Route::_deleteRows().
+            // #3216: read before any other query replaces the count, so a
+            // DELETE that removed nothing announces nothing.
             $removed = (int) self::$DB->affectedRows();
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText('has been successfully destroyed');
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-                // ADR 0021 Decision 7: a delete writes a header carrying
-                // subjectType/subjectID/subjectLabel and NO auditChange rows.
-                // The header is the only record a delete leaves, so without
-                // this it says that somebody exercised host.delete and not
-                // which host -- and the row is gone, so nothing can recover
-                // it afterward. Identified here rather than at the gate
-                // because this is where the label is still in hand, and it
-                // reads the same two fields the history line above does so
-                // the two cannot disagree.
-                Audit::identify(
-                    strtolower(self::shortName($this)),
-                    (int)$this->get('id'),
-                    (string)$this->get('name')
-                );
-            }
+            $this->_logDestroyed();
             // #3216: the row is gone. Best effort: it never throws.
             if (null !== $eventKey && $removed > 0) {
                 EntityEvents::deleted(
@@ -2473,47 +2450,165 @@ abstract class FOGController extends FOGBase
                 );
             }
         } catch (\Exception $e) {
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText(
-                    'has failed to destroy',
-                    $e->getMessage()
-                );
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-            }
-            $msg = sprintf(
-                '%s: %s: %s, %s: %s, %s: %s, %s: %s',
-                _('Destroy failed'),
-                _('Class'),
-                self::shortName($this),
-                _('Table'),
-                $this->databaseTable,
-                _('ID'),
-                $this->get('id'),
-                _('Error'),
-                $e->getMessage()
-            );
-            self::debug($msg);
-            // Same sink as save()'s, for the same reason.
-            self::logFault($msg);
+            $this->_logDestroyFailed($e->getMessage());
 
             return false;
         }
 
         return $this;
+    }
+    /**
+     * The classes whose destroy() by id goes through Route::deletemass()
+     * (#3158). Host, printer and the iPXE menu item override destroy() to
+     * do the same.
+     *
+     * @var string[]
+     */
+    const DESTROY_THROUGH_DELETEMASS = [
+        'bundle',
+        'group',
+        'hardwaremanufacturer',
+        'hardwaremodel',
+        'image',
+        'module',
+        'regprofile',
+        'role',
+        'site',
+        'snapin',
+        'software',
+        'storagegroup',
+        'storagenode',
+        'syncpath',
+        'user',
+        'usergroup'
+    ];
+    /**
+     * Deletes this object through Route::deletemass(), at depth 0 when the
+     * caller is not itself in a delete.
+     *
+     * deletemass() deletes the row, its cascade and its plugin rows, and
+     * sends the webhook event. A refusal (a guard, a foreign key) throws
+     * with its status and sentence, as a guard in destroy() always did. A
+     * fault in the database answers false, as the direct DELETE did.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @throws \InvalidArgumentException When the delete is refused.
+     *
+     * @return bool|object false when the delete failed, $this otherwise
+     */
+    private function _destroyThroughDeleteMass($short)
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            $this->_logDestroyFailed(_('Operation field not set') . ': id');
+            return false;
+        }
+        try {
+            // asValue(): a failure throws here rather than ending the
+            // request, so this method decides what the caller gets.
+            Route::asValue(static function () use ($short, $id) {
+                Route::deletemass($short, ['id' => [$id]]);
+            });
+        } catch (\Exception $e) {
+            // The body deletemass() would have answered. A server fault
+            // carries a `server.*` code (Problem::internalBody()).
+            $body = json_decode($e->getMessage(), true);
+            $text = is_array($body) && is_string($body['error'] ?? null)
+                ? $body['error']
+                : $e->getMessage();
+            $this->_logDestroyFailed($text);
+            if (is_array($body)
+                && 0 === strpos((string)($body['code'] ?? ''), 'server.')
+            ) {
+                return false;
+            }
+            // A refusal of the request, with the status deletemass() would
+            // have answered: the class the guards and the page handlers
+            // already treat as a client error.
+            throw new \InvalidArgumentException($text, (int)$e->getCode(), $e);
+        }
+        $this->_logDestroyed();
+
+        return $this;
+    }
+    /**
+     * Writes the History row and the audit subject of a delete that landed.
+     *
+     * @return void
+     */
+    private function _logDestroyed()
+    {
+        if ($this->_isLogTable()) {
+            return;
+        }
+        $msg = $this->_historyText('has been successfully destroyed');
+        // ADR 0020 phase 3: the frame beside the prose. The subject is this
+        // object -- its class, its id and its name -- and it is read here
+        // rather than at the writer because this is where all three are in
+        // hand. Same two fields the sentence above uses, so the row and its
+        // prose cannot disagree.
+        self::logHistory(
+            $msg,
+            [
+                'type' => History::TYPE_DELETE,
+                'subjectType' => strtolower(self::shortName($this)),
+                'subjectID' => (int)$this->get('id'),
+                'subjectLabel' => (string)$this->get('name')
+            ]
+        );
+        // ADR 0021 Decision 7: a delete writes a header carrying
+        // subjectType/subjectID/subjectLabel and NO auditChange rows. The
+        // header is the only record a delete leaves, so without this it says
+        // that somebody exercised host.delete and not which host -- and the
+        // row is gone, so nothing can recover it afterward. Identified here
+        // rather than at the gate because this is where the label is still
+        // in hand, and it reads the same two fields the history line above
+        // does so the two cannot disagree.
+        Audit::identify(
+            strtolower(self::shortName($this)),
+            (int)$this->get('id'),
+            (string)$this->get('name')
+        );
+    }
+    /**
+     * Writes the History row and the fault log of a delete that failed.
+     *
+     * @param string $error What went wrong.
+     *
+     * @return void
+     */
+    private function _logDestroyFailed($error)
+    {
+        if (!$this->_isLogTable()) {
+            $msg = $this->_historyText('has failed to destroy', $error);
+            // ADR 0020 phase 3: the frame beside the prose, as in
+            // _logDestroyed().
+            self::logHistory(
+                $msg,
+                [
+                    'type' => History::TYPE_DELETE_FAILED,
+                    'subjectType' => strtolower(self::shortName($this)),
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ]
+            );
+        }
+        $msg = sprintf(
+            '%s: %s: %s, %s: %s, %s: %s, %s: %s',
+            _('Destroy failed'),
+            _('Class'),
+            self::shortName($this),
+            _('Table'),
+            $this->databaseTable,
+            _('ID'),
+            $this->get('id'),
+            _('Error'),
+            $error
+        );
+        self::debug($msg);
+        // Same sink as save()'s, for the same reason.
+        self::logFault($msg);
     }
     /**
      * Get's the relevant common key if available.

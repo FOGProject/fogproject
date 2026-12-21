@@ -393,11 +393,8 @@ class Bundle extends FOGController
         // Repeats deletemass()'s check on purpose: a path that skips
         // deletemass is still refused.
         $this->assertItemsChangeable();
-        // Funnel cleanup through the single cascade authority: the bundle
-        // case in Route::deletemass removes the items and both kinds of
-        // grant, and deletemass also deletes the bundle row. The trailing
-        // parent::destroy() is a harmless no-op that keeps the history.
-        Route::deletemass('bundle', ['id' => $this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), whose
+        // bundle case removes the items and every kind of grant (#3158).
         return parent::destroy($key);
     }
 }

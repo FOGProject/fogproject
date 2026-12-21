@@ -3275,6 +3275,10 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
+            // Before the files are queued: deletemass() refuses a protected
+            // image or snapin, and a queued file goes whether or not the row
+            // does (#3158).
+            Route::assertNoneProtected($this->childClass, (array)$remitems);
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
                 switch ($this->childClass) {
                     case 'Snapin':

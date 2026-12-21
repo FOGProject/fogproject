@@ -125,11 +125,8 @@ class Group extends FOGController
         // which the request's group scope can narrow, so this is the check
         // that holds for the page delete whatever that scope drops.
         self::assertDeleteInScope([$this->get('id')]);
-        // Funnel cleanup through the single cascade authority (the group case in
-        // Route::deletemass removes groupassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the group row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('group', ['id' => $this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), which
+        // removes the group, its cascade and fires DELETEMASS_API (#3158).
         return parent::destroy($field);
     }
     /**

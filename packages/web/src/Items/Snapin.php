@@ -17,7 +17,6 @@ use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
-use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
@@ -123,67 +122,6 @@ class Snapin extends FOGController
         'storagegroups',
         'path'
     ];
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        $find = ['snapinID' => $this->get('id')];
-        $snapinJobIDs = Route::getIds(
-            'snapintask',
-            $find,
-            'jobID'
-        );
-        Route::deletemass(
-            'snapintask',
-            $find
-        );
-        $snapinJobIDs = Route::getIds(
-            'snapinjob',
-            [
-                'id' => $snapinJobIDs,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
-        );
-        $sjIDs = [];
-        foreach ((array)$snapinJobIDs as &$sjID) {
-            $jobCount = Route::getCount(
-                'snapintask',
-                ['jobID' => $sjID]
-            );
-            if ($jobCount > 0) {
-                continue;
-            }
-            $sjIDs[] = $sjID;
-        }
-        if (count($sjIDs ?: [])) {
-            (new SnapinJobManager())->cancel($sjIDs);
-        }
-        Route::deletemass(
-            'snapingroupassociation',
-            $find
-        );
-        Route::deletemass(
-            'snapinassociation',
-            $find
-        );
-        // Its items in bundles (#2707), by type: biItemID has no FK.
-        Route::deletemass(
-            'bundleitem',
-            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SNAPIN]
-        );
-
-        return parent::destroy($key);
-    }
     /**
      * Stores data into the database.
      *

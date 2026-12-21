@@ -167,9 +167,9 @@ class HardwareModel extends FOGController
      * host a person pinned to the model would hold "no model, never
      * automatic". A deleted model is not a choice of "none", so the flag is
      * cleared. It runs after the delete, and only for the hosts that now hold
-     * no model: if the delete fails, no host changes. Route::deletemass() and
-     * destroy() both call this, so the REST delete and the model delete hold
-     * the same rule.
+     * no model: if the delete fails, no host changes. Route::deletemass()
+     * calls this, and the REST delete and the model destroy() both reach it
+     * (#3158), so both hold the same rule.
      *
      * It also sends the `host.updated` events of the delete (#3216). The
      * foreign key cleared hardwareModelID on every host of $clearedIDs.
@@ -231,29 +231,6 @@ class HardwareModel extends FOGController
             $fields[$id][] = 'hardwareModelManual';
         }
         EntityEvents::updatedEach('host', $fields);
-    }
-    /**
-     * Removes the model. Its rules and bundle grants go with it, and the
-     * hosts that held it return to automatic once the delete has landed.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        HardwareModelBundleAssociation::assertModelsDeletable(
-            [(int)$this->get('id')]
-        );
-        $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
-        $cleared = self::modelHostIDs([(int)$this->get('id')]);
-        $result = parent::destroy($key);
-        // FOGController::destroy() answers false for a delete that failed.
-        if (false !== $result) {
-            self::releaseHosts($pinned, $cleared);
-            self::dropOrphanRules();
-        }
-        return $result;
     }
     /**
      * Removes the rules and bundle grants whose model is gone.

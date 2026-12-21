@@ -166,26 +166,6 @@ class Software extends FOGController
         return in_array($state, self::STATES, true) ? $state : null;
     }
     /**
-     * Removes the entry and everything that hangs off it.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        $find = ['softwareID' => $this->get('id')];
-        Route::deletemass('softwareassociation', $find);
-        Route::deletemass('groupsoftwareassociation', $find);
-        Route::deletemass('softwarestatus', $find);
-        // Its items in bundles (#2707), by type: biItemID has no FK.
-        Route::deletemass(
-            'bundleitem',
-            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SOFTWARE]
-        );
-        return parent::destroy($key);
-    }
-    /**
      * Loads the directly assigned hosts.
      *
      * @return void

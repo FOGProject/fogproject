@@ -386,6 +386,18 @@ $db->responder = function ($sql, $params) use ($syncRows, $inserts, $nodeRow) {
         $inserts->last = $params;
         return null;
     }
+    // A read by id: Route::deletemass() resolves the ids, and the built-in
+    // guard reads their paths (#3158). Before the row load, whose pattern
+    // matches this statement too.
+    if (preg_match('/^\s*SELECT\s+`(spID|spPath)`\s+FROM\s+`syncPaths`\s+WHERE\s+`spID`\s+IN/', $sql, $m)) {
+        $out = [];
+        foreach ($params as $value) {
+            if (isset($syncRows[(int)$value])) {
+                $out[] = [$m[1] => $syncRows[(int)$value][$m[1]]];
+            }
+        }
+        return $out;
+    }
     if (preg_match('/FROM `syncPaths`\s+WHERE `spID`/', $sql)) {
         $id = (int)($params[':id'] ?? 0);
         return $syncRows[$id] ?? [];
@@ -560,24 +572,29 @@ $t->check(
     )
 );
 
-// destroy(): a built-in row is refused, and nothing is deleted.
+// destroy(): a built-in row is refused, and nothing is deleted. The guard is
+// in Route::deletemass() (#3158), so the refusal comes back as the 400 it
+// answers.
 $db->log = [];
+$code = 0;
 try {
     (new FOG\Items\SyncPath(7))->destroy();
     $destroyed = 'no refusal';
-} catch (\InvalidArgumentException $e) {
+} catch (\Exception $e) {
     $destroyed = $e->getMessage();
+    $code = (int)$e->getCode();
 }
 $t->check(
-    'destroy() refuses a built-in item',
+    'destroy() refuses a built-in item with a 400',
     false !== strpos($destroyed, 'A built-in sync item cannot be deleted')
+    && 400 === $code
     && !preg_grep('/^\s*DELETE\b/i', $db->log)
 );
 $db->log = [];
 $gone = (new FOG\Items\SyncPath(9))->destroy();
 $t->check(
     'destroy() removes an administrator\'s item and its storage group rows',
-    true === $gone
+    $gone instanceof FOG\Items\SyncPath
     && preg_grep('/^\s*DELETE\b.*`syncPaths`/is', $db->log)
     && preg_grep('/^\s*DELETE\b.*`syncPathGroupAssoc`/is', $db->log)
 );

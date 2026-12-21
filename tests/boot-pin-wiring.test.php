@@ -1564,12 +1564,13 @@ $t->check(
     'the Boot PINs page text names an image as well as a multicast session',
     false !== strpos(methodBody($pinPage, 'index'), 'Every PIN requested for a multicast session or an image.')
 );
-// Deleting an image revokes its PINs, in the image case of the shared cascade.
+// Deleting an image revokes its PINs, in the image case of the pre-delete
+// effects (#3158), which run before the cascade map removes the rows.
 $t->check(
-    'the image delete cascade revokes the image PINs before the rows go',
+    'the image delete revokes the image PINs before the rows go',
     1 === preg_match(
-        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
-        methodBody($routeSrc, '_removeItemsFor')
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);/s",
+        methodBody($routeSrc, '_preDeleteEffectsFor')
     )
 );
 

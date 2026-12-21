@@ -941,10 +941,19 @@ foreach (['ui-single' => '1', 'ui-mass' => '1,2'] as $path => $ids) {
         $t->check("UI production depth ($path, $who): the emitted status is {$case[1]} [$status]", $case[1] === $status);
         if (403 === $case[1]) {
             $json = json_decode(trim(preg_replace('/\nEFT-STATUS=\d+\s*$/', '', $out)), true);
+            // The single delete reaches the router through destroy(), which
+            // hands the refusal back to the page (#3158): the page's body,
+            // with the router's status and sentence. The mass delete calls
+            // the router itself, which ends the request.
             $t->check(
-                "UI production depth ($path): the emitted body is the problem document [" . trim($out) . ']',
-                is_array($json) && 'auth.forbidden' === ($json['code'] ?? '')
-                && false !== strpos((string)($json['detail'] ?? ''), EFT_DELETE_REFUSAL)
+                "UI production depth ($path): the emitted body carries the refusal [" . trim($out) . ']',
+                is_array($json) && (
+                    'ui-single' === $path
+                    ? 'Delete Fail' === ($json['title'] ?? '')
+                        && false !== strpos((string)($json['error'] ?? ''), EFT_DELETE_REFUSAL)
+                    : 'auth.forbidden' === ($json['code'] ?? '')
+                        && false !== strpos((string)($json['detail'] ?? ''), EFT_DELETE_REFUSAL)
+                )
             );
             $t->check("UI production depth ($path): nothing was deleted [" . json_encode($rIDs()) . ']', [1, 2] === $rIDs());
             $t->check(

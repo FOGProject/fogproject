@@ -111,6 +111,11 @@ function worldWith(array $over = [])
                     'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
+            // Snapin 6, unprotected: Snapin::destroy() deletes through
+            // Route::deletemass(), which reads the row first (#3158).
+            'snapins' => [
+                ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],

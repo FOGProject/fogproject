@@ -100,7 +100,7 @@ softwareassociation	(nothing)
 softwarestatus	(nothing)	
 storagegroup	(nothing)	
 storagenode	(nothing)	
-syncpath	(nothing)	
+syncpath	syncpathassociation	syncpathID
 syncpathassociation	(nothing)	
 task	(nothing)	
 tasklog	(nothing)	
