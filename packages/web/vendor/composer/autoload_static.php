@@ -555,6 +555,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\RouteAuth' => __DIR__ . '/../..' . '/src/Router/RouteAuth.php',
         'FOG\\Router\\RouteFieldPolicy' => __DIR__ . '/../..' . '/src/Router/RouteFieldPolicy.php',
         'FOG\\Router\\RoutePrefixShim' => __DIR__ . '/../..' . '/src/Router/RoutePrefixShim.php',
+        'FOG\\Router\\RouteQuery' => __DIR__ . '/../..' . '/src/Router/RouteQuery.php',
         'FOG\\Router\\RouteRequest' => __DIR__ . '/../..' . '/src/Router/RouteRequest.php',
         'FOG\\Router\\RouteResponse' => __DIR__ . '/../..' . '/src/Router/RouteResponse.php',
         'FOG\\Router\\V1Shape' => __DIR__ . '/../..' . '/src/Router/V1Shape.php',

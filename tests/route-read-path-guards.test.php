@@ -1241,11 +1241,11 @@ $t->check(
 $payload = ['data' => [['id' => 1], ['id' => 2]], 'recordsTotal' => 2, 'recordsFiltered' => 2];
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['*']]);
 Route::$data = $payload;
-FogTestHarness::callStatic('Route', '_applySiteScope', ['host']);
+FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
 $t->check('_applySiteScope leaves a null scope byte-identical', Route::$data === $payload);
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['host.view']]);
 Route::$data = $payload;
-FogTestHarness::callStatic('Route', '_applySiteScope', ['host']);
+FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
 $t->check('_applySiteScope empties an [] scope', Route::$data['data'] === []);
 Route::$data = [];
 

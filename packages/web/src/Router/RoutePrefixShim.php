@@ -92,7 +92,7 @@ final class RoutePrefixShim extends FOGBase
         if (null === $raw || '' === trim($raw)) {
             return;
         }
-        $items = Route::_checkedKeyList($raw, $class, false);
+        $items = RouteQuery::_checkedKeyList($raw, $class, false);
         if (count($items) < 1) {
             return;
         }

@@ -147,7 +147,7 @@ function runChild($case)
             );
             break;
         case 'filter':
-            FogTestHarness::callStatic('Route', '_assertFilterKeys', [['bogus' => 1], 'os']);
+            FogTestHarness::callStatic('RouteQuery', '_assertFilterKeys', [['bogus' => 1], 'os']);
             break;
         case 'uncoded':
             Route::sendResponse(406, json_encode(['error' => 'Refused for a reason']));

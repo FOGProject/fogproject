@@ -4194,16 +4194,16 @@ parameters:
 			path: packages/web/src/Router/Route.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_buildSql\(\) should return array but return statement is missing\.$#'
+			message: '#^Method FOG\\Router\\RouteQuery\:\:_buildSql\(\) should return array but return statement is missing\.$#'
 			identifier: return.missing
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteQuery.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_buildSql\(\) should return array but returns string\.$#'
+			message: '#^Method FOG\\Router\\RouteQuery\:\:_buildSql\(\) should return array but returns string\.$#'
 			identifier: return.type
 			count: 2
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteQuery.php
 
 		-
 			message: '#^Method FOG\\Router\\RouteAuth\:\:_testBearer\(\) should return bool but return statement is missing\.$#'
@@ -4232,8 +4232,14 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$array \(list\<mixed\>\) of array_values is already a list, call has no effect\.$#'
 			identifier: arrayValues.list
-			count: 2
+			count: 1
 			path: packages/web/src/Router/Route.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<mixed\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: packages/web/src/Router/RouteQuery.php
 
 		-
 			message: '#^Parameter \#1 \$class of static method FOG\\Router\\RouteFieldPolicy\:\:_refuseServerOwned\(\) expects object, null given\.$#'
