@@ -523,6 +523,7 @@ return array(
     'FOG\\Router\\RouteImages' => $baseDir . '/src/Router/RouteImages.php',
     'FOG\\Router\\RouteJoining' => $baseDir . '/src/Router/RouteJoining.php',
     'FOG\\Router\\RouteListing' => $baseDir . '/src/Router/RouteListing.php',
+    'FOG\\Router\\RoutePreferences' => $baseDir . '/src/Router/RoutePreferences.php',
     'FOG\\Router\\RoutePrefixShim' => $baseDir . '/src/Router/RoutePrefixShim.php',
     'FOG\\Router\\RouteQuery' => $baseDir . '/src/Router/RouteQuery.php',
     'FOG\\Router\\RouteRequest' => $baseDir . '/src/Router/RouteRequest.php',

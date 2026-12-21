@@ -69,7 +69,7 @@ if (!preg_match('#array_key_exists\(\s*\'value\',\s*\$decoded\s*\)#', $handler))
 
 // Nothing supplied must refuse, and refuse before reaching store().
 if (!preg_match(
-    '#if\s*\(!\$supplied\)\s*\{\s*self::sendResponse\(\s*HTTPResponseCodes::HTTP_BAD_REQUEST#s',
+    '#if\s*\(!\$supplied\)\s*\{\s*(?:self|Route\w*)::sendResponse\(\s*HTTPResponseCodes::HTTP_BAD_REQUEST#s',
     $handler
 )) {
     $fails[] = 'userpref() does not answer 400 when no value was supplied';

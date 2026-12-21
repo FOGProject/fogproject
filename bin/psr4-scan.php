@@ -254,6 +254,7 @@ const TABLE = [
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
     'RouteAgent' => 'Router',
+    'RoutePreferences' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

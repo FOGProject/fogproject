@@ -560,6 +560,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\RouteImages' => __DIR__ . '/../..' . '/src/Router/RouteImages.php',
         'FOG\\Router\\RouteJoining' => __DIR__ . '/../..' . '/src/Router/RouteJoining.php',
         'FOG\\Router\\RouteListing' => __DIR__ . '/../..' . '/src/Router/RouteListing.php',
+        'FOG\\Router\\RoutePreferences' => __DIR__ . '/../..' . '/src/Router/RoutePreferences.php',
         'FOG\\Router\\RoutePrefixShim' => __DIR__ . '/../..' . '/src/Router/RoutePrefixShim.php',
         'FOG\\Router\\RouteQuery' => __DIR__ . '/../..' . '/src/Router/RouteQuery.php',
         'FOG\\Router\\RouteRequest' => __DIR__ . '/../..' . '/src/Router/RouteRequest.php',
