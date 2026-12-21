@@ -5521,6 +5521,47 @@ function fogFetchIfShort(dt, waited) {
   dt.draw(false);
 }
 /**
+ * Re-measure a Scroller table without a redraw, and say whether it needs one.
+ *
+ * Scroller sizes its scroll body from heights.row * the record count, and it
+ * writes that height only during a draw. measure(false) takes a new row height
+ * but leaves the body at the height from the old one. A grid whose first
+ * measure saw the 33 px "No data" row, or that was drawn in a hidden tab, then
+ * keeps a body shorter than its 43 px button rows, and the last row is cut off
+ * (#3210: 99 px of body for 129 px of rows).
+ *
+ * So the answer is true only when the table has rows and its body height does
+ * not match the row height. A matching height needs no draw, which keeps the
+ * measure(false) calls in fogSizeScroller() free of the redraws #1486 removed.
+ *
+ * @param {object} dt  the DataTables API for the table
+ *
+ * @return {bool} true when the caller must redraw
+ */
+function fogMeasureScroller(dt) {
+  var settings = dt.settings()[0],
+    scroller = settings ? settings.oScroller : null,
+    heights,
+    want;
+  dt.scroller.measure(false);
+  if (!scroller || !scroller.dom || !scroller.dom.force ||
+    !dt.rows().count()
+  ) {
+    return false;
+  }
+  // Compare the body height Scroller wrote with the one the current row
+  // height asks for, not the row height before and after this call. Scroller
+  // runs its own measure(false) on init, after the first rows are drawn, so by
+  // the time this runs the row height has often changed already while the
+  // body still has the old height. The formula is Scroller's _scrollForce().
+  heights = scroller.s.heights;
+  want = Math.min(heights.row * dt.page.info().recordsDisplay, 1e6);
+  if (want <= heights.row) {
+    want = heights.row;
+  }
+  return Math.abs(parseFloat(scroller.dom.force.style.height) - want) > 0.5;
+}
+/**
  * Measure a table's natural column widths the cheap way.
  *
  * This is a like-for-like replacement for DataTables Responsive's own
@@ -5683,6 +5724,15 @@ function fogMemoizeResponsiveMeasure() {
       i;
     // No table to sign: fall through untouched rather than guess.
     if (!node) {
+      return original.apply(this, arguments);
+    }
+    // A table in a hidden tab measures every column as 0 px wide. Do not keep
+    // that answer: when the tab is shown, the markup is the same, so a cached
+    // 0 would tell Responsive that every column fits, and none would fold
+    // (#3210: the Rules tab at 375 px, 507 px of table in a 267 px body,
+    // until a window resize dropped the cache).
+    if (!node.offsetWidth) {
+      this._fogSignature = null;
       return original.apply(this, arguments);
     }
     footer = dt.table().footer();
@@ -5906,15 +5956,20 @@ function fogSizeScroller(dt, release) {
   // same 86 rows and ~2.4s before the grid settled, against 22ms of server
   // time. Measured 2026-08-29 on 10.255.20.1.
   //
-  // The only thing measure() changes that a redraw is needed for is the page
+  // measure() changes two things a redraw is needed for. One is the page
   // length: viewportRows * displayBuffer, derived from the height just set. So
   // measure without redrawing, and redraw only when the new height genuinely
   // asks for MORE rows than are already loaded. A shorter viewport needs none
-  // -- the rows for it are already there.
+  // -- the rows for it are already there. The other is the row height: a new
+  // one reaches the scroll body only through a draw, so redraw when the body
+  // height does not match it (fogMeasureScroller(), #3210). That draw also
+  // takes the new page length, so it replaces the fetch check. This is also
+  // the path that fixes a grid drawn in a hidden tab once the tab is shown.
   if (dt.scroller && typeof dt.scroller.measure === 'function') {
     var lenBefore = dt.page.len();
-    dt.scroller.measure(false);
-    if (dt.page.len() > lenBefore) {
+    if (fogMeasureScroller(dt)) {
+      dt.draw(false);
+    } else if (dt.page.len() > lenBefore) {
       fogFetchIfShort(dt);
     }
   }
@@ -6889,6 +6944,25 @@ $.fn.registerTable = function(onSelect, opts) {
     // Size the scroll body to fill the available height now, deferred so the
     // table is laid out in the DOM first.
     setTimeout(function() { fogSizeScroller(table); }, 0);
+    // Measure the row height again on the first draw that has rows (#3210).
+    // Scroller first measures the "No data" or "Loading" row, which is shorter
+    // than a row with buttons. A grid that loads empty gets its first rows
+    // from an Add, long after the sizing passes above, so this handler stays
+    // bound until rows exist and then removes itself. Every later draw costs
+    // only the count. A hidden grid is left to the tab-shown sizing pass.
+    table.on('draw.dt.fogRowHeight', function() {
+      if (!table.rows().count()) {
+        return;
+      }
+      table.off('draw.dt.fogRowHeight');
+      setTimeout(function() {
+        if ($(table.table().container()).is(':visible') &&
+          fogMeasureScroller(table)
+        ) {
+          table.draw(false);
+        }
+      }, 0);
+    });
   }
 
   if (onSelect !== undefined && typeof(onSelect) === 'function') {
