@@ -101,9 +101,7 @@ class ImageSize extends FOGItemScanner
      * Images are also measured on a master that is another machine.
      *
      * A group mastered by a separate storage node or a NAS never has its
-     * srvsize re-measured otherwise: only a fresh capture sets it. Snapin
-     * hashes stay local, because a remote sha512 reads whole files over the
-     * network every pass.
+     * srvsize re-measured otherwise: only a fresh capture sets it.
      *
      * @return bool
      */

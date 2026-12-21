@@ -102,7 +102,12 @@ class Snapin extends FOGController
         'anon3' => 'sAnon3',
         // How many reboot_rerun answers the snapin may get (schema 493).
         // Last, so a headerless CSV keeps the positions it had.
-        'rerunLimit' => 'sRerunLimit'
+        'rerunLimit' => 'sRerunLimit',
+        // What the stored hash of a remote-master snapin was read from
+        // (#3259), so an unchanged file is not read again. After rerunLimit,
+        // so a headerless CSV keeps the positions it had.
+        'fileMtime' => 'sFileMtime',
+        'fileSource' => 'sFileSource'
     ];
     /**
      * The required fields.
