@@ -52,6 +52,8 @@ const ALLOWED = [
         . 'are collapsed to one documented spelling each.',
 ];
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $routeFile = $root . '/packages/web/src/Router/Route.php';
 $specFile = $root . '/packages/web/src/Router/OpenAPI.php';
@@ -63,7 +65,7 @@ foreach ([$routeFile, $specFile] as $file) {
     }
 }
 
-$routeSrc = (string)file_get_contents($routeFile);
+$routeSrc = fogRouteSource();
 $specSrc = (string)file_get_contents($specFile);
 
 // Only defineRoutes(), so a handler array written anywhere else in the

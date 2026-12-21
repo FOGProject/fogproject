@@ -23,6 +23,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -178,7 +179,7 @@ $badBasic = [
 ];
 $t->check('a bad Bearer token answers 401 and counts', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer nope'], false)['status'] && 1 === $rows('f:%'));
 // An absent credential is a 401 but not an attempt: it writes no audit row and
-// must not count (Route::_testToken says so). Four kinds of nothing; a bare
+// must not count (RouteAuth::_testToken says so). Four kinds of nothing; a bare
 // Bearer header carries no token, so it is one of them.
 $auditBefore = $audit();
 $t->check('a bare Bearer header answers 401 and does not count', 401 === $get('/fog/os/1', ['HTTP_AUTHORIZATION' => 'Bearer'], false)['status'] && 1 === $rows('f:%'));
@@ -439,7 +440,7 @@ foreach (['countPrincipal', 'countAnonymous', 'refuseBlockedSource', 'authFailed
 }
 $t->check('every limiter gate is documented @return void: none can report "authenticated"', $void);
 $t->check('the limiter never binds or reads the acting user', 1 !== preg_match('/FOGUser/', $source));
-$route = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$route = fogRouteSource();
 $check = strpos($route, 'RateLimit::refuseBlockedSource(');
 $tests = strpos($route, 'if (!self::_testBearer())');
 $t->check('the failed-sign-in check sits before the first credential test', false !== $check && false !== $tests && $check < $tests);

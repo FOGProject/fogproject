@@ -25,6 +25,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 use FOG\Router\Route;
 
@@ -37,7 +38,7 @@ $t = new FogChecks();
 FogTestHarness::boot('api-idempotency-coverage');
 
 // 1. Every POST route name is sorted. -------------------------------------
-$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$src = fogRouteSource();
 preg_match_all(
     '/_registerRoute\(\s*\$r,\s*\'([A-Z|]+)\',\s*[^;]*?\[__CLASS__,\s*\'\w+\'\],\s*\'(\w+)\'\s*\)/s',
     $src,
@@ -67,10 +68,10 @@ foreach (['oauthtoken', 'agenttokenmint', 'imagepin', 'multicastsessionpin', 'im
 foreach (['join', 'classimport', 'snapinCreateWithFile', 'imagerestore', 'networkleaseimport'] as $named) {
     $t->check("the brief's '$named' reads the key", isset($in[$named]));
 }
-$t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*self::_idempotencyBegin\(\);/', $src));
+$t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*(?:self|Route\w*)::_idempotencyBegin\(\);/', $src));
 
 // 2. The multipart fingerprint. --------------------------------------------
-$body = new \ReflectionMethod(Route::class, '_idempotencyBody');
+$body = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_idempotencyBody');
 $body->setAccessible(true);
 $fp = static function (array $post, array $files, $key = 'k') use ($body) {
     $_POST = $post;

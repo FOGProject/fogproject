@@ -26,10 +26,12 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 
-$route = file_get_contents($web . '/src/Router/Route.php');
+$route = fogRouteSource();
 $openapi = file_get_contents($web . '/src/Router/OpenAPI.php');
 
 $fails = [];
@@ -59,7 +61,7 @@ if (!preg_match(
     $route,
     $helper
 )) {
-    $fails[] = 'Route::_notCancellable() does not exist, so the 409s are'
+    $fails[] = 'RouteTasking::_notCancellable() does not exist, so the 409s are'
         . ' hand-rolled at each call site';
 } elseif (false === strpos($helper[1], 'HTTP_CONFLICT')
     || false === strpos($helper[1], 'json_encode')

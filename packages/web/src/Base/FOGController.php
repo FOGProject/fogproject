@@ -2430,7 +2430,7 @@ abstract class FOGController extends FOGBase
             // #3216: read before any other query replaces the count. Image
             // and Snapin delete through Route::deletemass() first and then
             // call here, so a DELETE that removed nothing announces nothing:
-            // the event was sent once, by Route::_deleteRows().
+            // the event was sent once, by RouteEntityDelete::_deleteRows().
             $removed = (int) self::$DB->affectedRows();
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText('has been successfully destroyed');

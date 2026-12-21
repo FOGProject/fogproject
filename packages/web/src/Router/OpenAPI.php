@@ -1856,7 +1856,7 @@ class OpenAPI extends FOGBase
      * A Bearer token stands alone: it is a 512-bit random per-user secret.
      * The other two carry a weaker credential -- a legacy header pair, or a
      * human-chosen password -- and both keep the server-wide fog-api-token
-     * gate. See Route::_testBearer() for why that asymmetry is deliberate
+     * gate. See RouteAuth::_testBearer() for why that asymmetry is deliberate
      * rather than an oversight.
      *
      * Two entries in the list means OR, two keys inside one entry means AND.
@@ -2084,11 +2084,11 @@ class OpenAPI extends FOGBase
      * Whether /{class}/search/{item} can return anything for this class.
      *
      * An entity whose model has no `name` field has nothing to match on and
-     * nothing to label a result with, so Route::_searchRows() returns null
+     * nothing to label a result with, so RouteListing::_searchRows() returns null
      * for it and the route answers an empty set. Documenting search there
      * advertises an operation the server cannot honor.
      *
-     * The test is deliberately the same isset() Route::_searchRows()
+     * The test is deliberately the same isset() RouteListing::_searchRows()
      * applies, against the same reflected $databaseFields, rather than a
      * list of class names written out here. $validClasses is mutated at
      * runtime by the API_VALID_CLASSES hook, so a hand-kept list would
@@ -5623,7 +5623,7 @@ class OpenAPI extends FOGBase
      * The extra 400 cause of an edit of a storage node (scorecard row 63).
      * It starts with a space, to follow the text before it.
      *
-     * Route::_assertStorageNodePassword() refuses an edit that changes the
+     * RouteEntityWrite::_assertStorageNodePassword() refuses an edit that changes the
      * address, user, SSH port or FTP port with no new non-empty password, as
      * the edit page does. The bulk edit applies the same rule per node.
      *
@@ -5644,7 +5644,7 @@ class OpenAPI extends FOGBase
     /**
      * The extra 400 cause for the two classes the password rules touch.
      *
-     * Route::_assertUserPassword() refuses a user password that breaks the
+     * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
      * that no password matches (#2514). Other classes have neither.
      *

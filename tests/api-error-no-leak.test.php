@@ -75,11 +75,11 @@ function runChild($case)
 
     switch ($case) {
         case 'pdo':
-            FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException(PROBE_SQL)]);
+            FogTestHarness::callStatic('RouteResponse', '_sendCaught', [new \PDOException(PROBE_SQL)]);
             break;
         case 'error':
             FogTestHarness::callStatic(
-                'Route',
+                'RouteResponse',
                 '_sendCaught',
                 [new \TypeError('Argument 1 passed to /opt/fog/x.php must be int ' . PROBE_SQL)]
             );
@@ -96,7 +96,7 @@ function runChild($case)
             $classVars = FogTestHarness::callStatic('Route', '_classVars', ['os']);
             try {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteEntityDelete',
                     '_deleteRows',
                     // The 5th argument is the event pre-read (#3216); an os
                     // row has no events.
@@ -104,7 +104,7 @@ function runChild($case)
                 );
             } catch (\Exception $e) {
                 // What deletemass()'s own catch does.
-                FogTestHarness::callStatic('Route', '_sendCaught', [$e]);
+                FogTestHarness::callStatic('RouteResponse', '_sendCaught', [$e]);
             }
             break;
         case 'snapin':
@@ -115,7 +115,7 @@ function runChild($case)
             break;
         case 'agent':
             echo FogTestHarness::callStatic(
-                'Route',
+                'RouteAgent',
                 '_agentMessage',
                 [new \RuntimeException(PROBE_PATH, 503)]
             ) . "\n";
@@ -139,8 +139,8 @@ function runChild($case)
                 $code->setAccessible(true);
             }
             $code->setValue($pdo, 'HY000');
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 400]) . "\n";
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 404]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 400]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 404]) . "\n";
             break;
         case 'refusal':
             Route::sendResponse(409, json_encode(['error' => 'A storage node still refers to it.']));
