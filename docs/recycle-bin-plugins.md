@@ -17,13 +17,13 @@ Use the enabled foreign keys in `commons/schema-constraints.php`. A plugin uses 
 
 The engine locks each row while it copies it, and keeps each row once by table and primary key. It counts the rows of `work` keys and of the runtime classes in `omitted` and does not restore them. It never copies a credential table, and it strips credential columns. When the installed keys or a table cannot be read, the delete is refused and nothing is deleted.
 
-A row of the cascade map needs an owner: a filter term whose values are the deleted ids. A plugin row also needs a declared key to the deleted object. A row without them is counted in `unrestorable` and reported on restore. A plugin that must keep such a row uses the side-effect events below. Core resolves the polymorphic `bundleItems.biItemID` by `biType`.
+A row of the cascade map needs an owner: a filter term whose values are the deleted ids. A plugin row also needs a declared key to the deleted object. A row without them is counted in `unrestorable` and reported on restore. In a bulk delete, a row that no one deleted object owns is counted on each of them. A plugin that must keep such a row uses the side-effect events below. Core resolves the polymorphic `bundleItems.biItemID` by `biType`.
 
 Use `SET NULL` for a surviving reference. The engine records the surviving rows that such a key clears. A restore points a row back only when the row is still clear and the caller can see it, and reports the others. Use `RESTRICT` for a deletion guard. Neither declares a dependent row for recreation.
 
 ## Restore
 
-The object comes back with its original id. Each unique key must be free: a live holder that the caller can see is named. A missing `SET NULL` parent of the object is cleared and reported. A missing `RESTRICT` parent refuses the restore. A dependent row needs a restored owner and live parents that the caller can see. Otherwise the engine skips the row and reports the reason. The declaration alone cannot establish that a scoped caller may reattach a separate owner. A duplicate key refuses the whole restore.
+The engine checks the saved copy against the installed declarations again before it writes. A table, key or link that a declaration does not allow refuses the restore. The object comes back with its original id. Each unique key must be free: a live holder that the caller can see is named. A missing `SET NULL` parent of the object is cleared and reported. A missing `RESTRICT` parent refuses the restore. A dependent row needs a restored owner and live parents that the caller can see. Otherwise the engine skips the row and reports the reason. The declaration alone cannot establish that a scoped caller may reattach a separate owner. A duplicate key refuses the whole restore.
 
 The scope check reads the object's saved site membership from the snapshot. It never tests a live row that reuses the id.
 

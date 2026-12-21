@@ -119,6 +119,15 @@ foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.ph
         // Not every declared key fits the scratch schema.
     }
 }
+// The point-back checks below need these keys. Without them the delete
+// clears nothing and the checks would pass for the wrong reason.
+$installedKeys = $pdo->query(
+    'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()'
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'setup: the SET NULL keys the point-back checks need are installed',
+    [] === array_diff(['fk_hosts_hostArchID', 'fk_hosts_hostHardwareModelID', 'fk_images_imageArchID'], $installedKeys)
+);
 
 $api = static function ($class, $id) use ($db) {
     if ('syncpath' === $class) {
@@ -128,19 +137,15 @@ $api = static function ($class, $id) use ($db) {
     }
     return wsafeRequest(__FILE__, $db, 'DELETE', '/fog/' . $class . '/' . $id);
 };
-$page = static function ($action, $body = '', array $more = []) use ($db) {
-    return wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', $body, [
-        'BIN_ACTION' => $action,
-        'HTTP_X_CSRF_TOKEN' => 'test-token',
-        'CONTENT_TYPE' => 'application/x-www-form-urlencoded'
-    ] + $more, false);
-};
 $pageHeaders = static function ($action, array $more = []) {
     return [
         'BIN_ACTION' => $action,
         'HTTP_X_CSRF_TOKEN' => 'test-token',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded'
     ] + $more;
+};
+$page = static function ($action, $body = '', array $more = []) use ($db, $pageHeaders) {
+    return wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', $body, $pageHeaders($action, $more), false);
 };
 $rows = static function ($table, $where) use ($pdo) {
     return $pdo->query('SELECT * FROM `' . $table . '` WHERE ' . $where . ' ORDER BY 1')
@@ -159,10 +164,10 @@ $audits = static function ($type, $id) use ($pdo) {
     $q->execute([$type, (int)$id]);
     return (int)$q->fetchColumn();
 };
-$status = static function ($label, $wanted, array $response) use ($t) {
+$status = static function ($label, $code, array $response) use ($t) {
     $t->check(
         $label . ' (' . $response['status'] . ' ' . substr($response['body'], 0, 300) . ')',
-        $response['status'] === $wanted
+        $response['status'] === $code
     );
 };
 

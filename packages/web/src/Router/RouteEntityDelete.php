@@ -1234,6 +1234,10 @@ final class RouteEntityDelete extends FOGBase
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.
                         $preRead = Route::_eventPreReadIds($table, $ids);
+                        // The copy's locking reads follow the guards' plain
+                        // reads. On MariaDB 11.6+ a row changed in between
+                        // raises error 1020, which refuses the whole delete:
+                        // it fails closed, and nothing is deleted.
                         foreach ($rows as $row) {
                             RecycleBin::capture($classname, $row);
                         }

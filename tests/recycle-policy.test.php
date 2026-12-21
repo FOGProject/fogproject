@@ -114,6 +114,12 @@ $t->check(
     'image' === $registry['os']['node'] && 'ipxe' === $registry['keysequence']['node']
     && 'hardwaremodel' === $registry['hardwaremanufacturer']['node']
 );
+$t->check(
+    'A: the node scope judges the node\'s own class only, so an os id is never asked about as an image id',
+    !RecyclePolicy::scopedById($registry['os']) && !RecyclePolicy::scopedById($registry['keysequence'])
+    && RecyclePolicy::scopedById($registry['bundle']) && RecyclePolicy::scopedById(['node' => 'image'])
+    && RecyclePolicy::scopedById(['class' => 'host', 'node' => 'host'])
+);
 $manifest = require $root . '/packages/web/commons/schema-expected.php';
 $t->check(
     'A: every credential table and column names a core table',

@@ -311,7 +311,7 @@ class RecyclePolicy extends FOGBase
             foreach (self::routedClasses() as $class) {
                 $entry = self::_classEntry($class);
                 if (null !== $entry && !isset(self::$_tables[$entry['table']])) {
-                    self::$_tables[$entry['table']] = ['class' => $class] + $entry;
+                    self::$_tables[$entry['table']] = $entry;
                 }
             }
         }
@@ -402,7 +402,7 @@ class RecyclePolicy extends FOGBase
      *
      * @return string
      */
-    public static function pluginOf($class)
+    private static function _pluginOf($class)
     {
         $fqcn = (string)(\Initiator::pluginShortMap()[strtolower((string)$class)] ?? '');
         if (!preg_match('/^FOG\\\\Plugins\\\\([^\\\\]+)\\\\/', $fqcn, $match)) {
@@ -412,14 +412,55 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * Drops what this request read, for a test that changes the classes.
+     * Whether the node's per-object scope speaks about this class's ids.
      *
-     * @return void
+     * Several classes share a node: os, imagetype and architecture are
+     * governed by `image`, keysequence and pxemenuoptions by `ipxe`. An
+     * OBJECT_SCOPE_CHECK listener or a plugin list boundary on that node
+     * judges the node's own class by id. Asking it about an os id would
+     * judge an unrelated image with the same number. Such a class has no
+     * per-object scope: the <node>.<action> permission is the whole rule.
+     *
+     * @param array $entry a registry() or tableEntry() entry
+     *
+     * @return bool
      */
-    public static function forget()
+    public static function scopedById(array $entry)
     {
-        self::$_registry = null;
-        self::$_tables = null;
+        $class = (string)($entry['class'] ?? '');
+        $node = (string)($entry['node'] ?? '');
+        // An entry that does not name its class keeps the node's scope.
+        return '' === $class || $class === $node || !in_array($node, self::routedClasses(), true);
+    }
+
+    /**
+     * Whether the caller may see a live object of this entry.
+     *
+     * @param array $entry a registry() or tableEntry() entry
+     * @param int   $id    the object id
+     *
+     * @return bool
+     */
+    public static function inScope(array $entry, $id)
+    {
+        return !self::scopedById($entry)
+            || Authorization::objectInScope((string)$entry['node'], (int)$id);
+    }
+
+    /**
+     * Whether the caller may see an archived object of this entry, judged
+     * from its snapshot only.
+     *
+     * @param array $entry a registry() entry
+     * @param int   $id    the archived object id
+     * @param array $sites the site ids saved with the object
+     *
+     * @return bool
+     */
+    public static function archivedInScope(array $entry, $id, array $sites)
+    {
+        return !self::scopedById($entry)
+            || Authorization::archivedObjectInScope((string)$entry['node'], (int)$id, $sites);
     }
 
     /**
@@ -434,6 +475,11 @@ class RecyclePolicy extends FOGBase
         try {
             $vars = Route::_classVars($class);
         } catch (\Throwable $e) {
+            if (in_array($class, self::ACTIVATED, true)) {
+                // Dropping an activated type from the registry would let
+                // its delete go ahead with no copy. Refuse instead.
+                throw $e;
+            }
             return null;
         }
         $table = (string)($vars['databaseTable'] ?? '');
@@ -443,11 +489,12 @@ class RecyclePolicy extends FOGBase
         }
         $permission = (string)Authorization::resolveApiPermission('delete', $class);
         return [
+            'class' => (string)$class,
             'node' => (string)strstr($permission, '.', true),
             'table' => $table,
             'key' => $key,
             'name' => (string)($vars['databaseFields']['name'] ?? $key),
-            'plugin' => self::pluginOf($class)
+            'plugin' => self::_pluginOf($class)
         ];
     }
 

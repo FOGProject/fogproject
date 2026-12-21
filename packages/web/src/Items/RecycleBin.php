@@ -70,7 +70,7 @@ class RecycleBin extends FOGBase
     {
         $types = [];
         foreach (RecyclePolicy::activeTypes() as $class => $entry) {
-            $types[$class] = ['node' => $entry['node'], 'label' => $entry['label']];
+            $types[$class] = ['class' => $class, 'node' => $entry['node'], 'label' => $entry['label']];
         }
         return $types;
     }
@@ -241,7 +241,12 @@ class RecycleBin extends FOGBase
         if (!RecyclePolicy::isGeneric($type)) {
             return;
         }
-        $pending = self::$_pending[$type] ?? [];
+        // Only this delete's roots: a delete that a guard refused after
+        // its capture leaves its roots behind, and they must not ride along.
+        $pending = array_intersect_key(
+            self::$_pending[$type] ?? [],
+            array_flip(array_map('intval', $ids))
+        );
         unset(self::$_pending[$type]);
         $entry = RecyclePolicy::registry()[$type];
         foreach (RowSnapshot::captureMap($entry, $pending, $ids, $map) as $id => $json) {
@@ -346,7 +351,7 @@ class RecycleBin extends FOGBase
             }
             $objectID = (int)$row['doObjectID'];
             $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
-            if (!Authorization::archivedObjectInScope($entry['node'], $objectID, $sites)) {
+            if (!RecyclePolicy::archivedInScope($entry, $objectID, $sites)) {
                 throw new \RuntimeException(_('The saved item is outside your scope.'), 403);
             }
             $report = PrinterSnapshot::emptyReport();
@@ -704,7 +709,7 @@ class RecycleBin extends FOGBase
             $sites = $sited
                 ? RecyclePolicy::membershipSites($entry['node'], (array)json_decode((string)$row['doSnapshot'], true))
                 : [];
-            if (!Authorization::archivedObjectInScope($entry['node'], (int)$row['doObjectID'], $sites)) {
+            if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
                 continue;
             }
             $result[] = self::_listRow($row, $entry['label']) + ['objectType' => $type];

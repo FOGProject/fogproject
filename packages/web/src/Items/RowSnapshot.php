@@ -378,6 +378,12 @@ class RowSnapshot extends FOGBase
                     ? (1 === count($pending) ? (int)key($pending) : 0)
                     : (int)($dependent[$column] ?? 0);
                 if (!isset($pending[$owner])) {
+                    // The delete removes the row, but no one root owns it.
+                    // Count it on every root, so no report hides it.
+                    foreach (array_keys($pending) as $id) {
+                        $pending[$id]['state']['unrestorable'][$table]
+                            = ($pending[$id]['state']['unrestorable'][$table] ?? 0) + 1;
+                    }
                     continue;
                 }
                 if (null !== $kind) {
@@ -477,6 +483,7 @@ class RowSnapshot extends FOGBase
         $tables = $snapshot['tables'];
         $edges = $snapshot['edges'];
         $relations = self::_relations();
+        self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
         $live = [];
         // 1. Locks. The unique keys of the root first.
         $keys = RecyclePolicy::uniqueKeys($table) ?: [[$entry['key']]];
@@ -524,7 +531,7 @@ class RowSnapshot extends FOGBase
         foreach ($holders as list($columns, $holder)) {
             $holderID = (int)($holder[$entry['key']] ?? 0);
             throw new \RuntimeException(
-                Authorization::objectInScope($entry['node'], $holderID)
+                RecyclePolicy::inScope($entry, $holderID)
                     ? sprintf(
                         _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
                         self::_label($table),
@@ -603,6 +610,53 @@ class RowSnapshot extends FOGBase
     }
 
     /** The enabled declarations, by constraint name, core and plugin. */
+    /**
+     * Refuses a snapshot whose tables, columns or links the engine would
+     * not have written. The names in a stored copy are data: a forged or
+     * stale entry must not choose which table a restore writes to.
+     *
+     * A dependent table links to a declared parent by a declared key, or
+     * to the root by the root's key (a cascade map row). A cleared row
+     * names a declared SET NULL key on the root.
+     */
+    private static function _assertShape(array $entry, array $tables, array $edges, array $affected, array $relations)
+    {
+        $declared = [];
+        foreach ($relations as $rel) {
+            $declared[$rel['child']][$rel['column']][] = [$rel['parent'], $rel['pcolumn'], $rel['action']];
+        }
+        $bad = static function () {
+            throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+        };
+        foreach ($tables as $child => $rows) {
+            foreach ((array)($edges[$child] ?? []) as $column => $parent) {
+                if (!is_array($parent) || 2 !== count($parent)) {
+                    $bad();
+                }
+                $parent = array_values($parent);
+                $ok = false;
+                foreach ($declared[$child][$column] ?? [] as $rel) {
+                    $ok = $ok || ($rel[0] === $parent[0] && $rel[1] === $parent[1]);
+                }
+                $ok = $ok || ($parent[0] === $entry['table'] && $parent[1] === $entry['key']
+                    && (RecyclePolicy::isCoreTable((string)$child) || isset($declared[$child])));
+                if (!$ok) {
+                    $bad();
+                }
+            }
+        }
+        foreach ($affected as $item) {
+            $ok = false;
+            foreach ($declared[(string)($item['table'] ?? '')][(string)($item['column'] ?? '')] ?? [] as $rel) {
+                $ok = $ok || ($rel[0] === $entry['table'] && $rel[1] === ($item['pcolumn'] ?? null)
+                    && 'SET NULL' === $rel[2]);
+            }
+            if (!$ok) {
+                $bad();
+            }
+        }
+    }
+
     private static function _relations(): array
     {
         $map = [];
@@ -796,7 +850,7 @@ class RowSnapshot extends FOGBase
             // A table no class reads has no node to judge it by.
             return Authorization::can('*');
         }
-        return Authorization::objectInScope($entry['node'], (int)$id);
+        return RecyclePolicy::inScope($entry, (int)$id);
     }
 
     /**
