@@ -467,7 +467,8 @@ $cases['REST delete scheduledtask: unbound caller deletes the mixed group task']
     $restRow(1, 'restdelete', 'scheduledtask', 4), false, $all('scheduled', [4]), [],
 ];
 // A PUT on a group task whose group has a member out of scope changes only the
-// name and the description (Tom 2026-12-21); anything else is 404. A field
+// name and the description; anything else is 403 with the group refusal
+// message, as POST scheduledtask answers. A field
 // re-sent with its stored value is not a change. The full REST path is pinned
 // in tests/group-schedule-grant-refusal.test.php.
 $sched = static function ($user, $id, array $body) use ($restRow) {
