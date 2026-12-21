@@ -45,7 +45,8 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 $isLoggedIn = self::$FOGUser->isLoggedIn()->isValid();
 $webLogo = $isLoggedIn ? WebLogo::url() : '';
 // The brand text names the product in the title. Empty drops the suffix.
-$brandTitle = WebLogo::brandTitle();
+// Signed-in pages only: the login page discloses nothing an admin set.
+$brandTitle = $isLoggedIn ? WebLogo::brandTitle(WebLogo::brandText()) : _('FOG Project');
 // Server identity (#3044): signed-in pages only, so the login page discloses
 // nothing about this server before authentication.
 $serverIdentity = $isLoggedIn ? \FOG\Base\FOGPage::serverIdentity() : null;
@@ -119,7 +120,7 @@ ob_start();
     <meta name="csrf-token" content="<?= htmlspecialchars(CSRF::token(), ENT_QUOTES, 'UTF-8'); ?>"/>
     <link rel="shortcut icon" href="../favicon.ico"/>
     <?php // #3044: the server label leads the title when signed in, so browser tabs tell servers apart.?>
-    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . ($brandTitle !== '' ? ' | ' . \Initiator::e($brandTitle) : ''); ?></title>
+    <title><?= ($serverIdentity && $serverIdentity['label'] !== '' ? \Initiator::e($serverIdentity['label']) . ' · ' : '') . htmlspecialchars($this->pageTitle, ENT_QUOTES, 'UTF-8') . \Initiator::e(WebLogo::titleSuffix($brandTitle)); ?></title>
     <?php
     // Process CSS event hooks
     self::$HookManager->processEvent('CSS', ['stylesheets' => &$this->stylesheets]);
@@ -434,7 +435,7 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
             <aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
                 <div class="sidebar-brand">
                     <?php // #3157: the organization logo takes the place of the brand text; with no logo, FOG_WEB_BRAND_TEXT shows (empty hides it).?>
-                    <?php $brandHtml = WebLogo::sidebarBrand($webLogo, (string)\FOG\Base\FOGBase::getSetting(WebLogo::BRAND_SETTING)); ?>
+                    <?php $brandHtml = WebLogo::sidebarBrand($webLogo, WebLogo::brandText()); ?>
                     <a href="../management/index.php" class="brand-link"<?= strpos($brandHtml, 'brand-text') === false ? ' aria-label="' . \Initiator::e($brandTitle !== '' ? $brandTitle : _('FOG Project')) . '"' : ''; ?>>
                         <?= $brandHtml; ?>
                     </a>

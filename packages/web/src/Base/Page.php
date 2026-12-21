@@ -657,12 +657,12 @@ class Page extends FOGBase
                         break;
                     case 1:
                         // #3157: the brand text names the product; empty drops it.
-                        $brand = WebLogo::brandTitle();
+                        $brand = WebLogo::brandTitle(WebLogo::brandText());
                         header(
                             'X-FOG-PageTitle: '
                             . rawurlencode(
                                 $this->pageTitle
-                                . ($brand !== '' ? ' | ' . $brand : '')
+                                . WebLogo::titleSuffix($brand)
                             )
                         );
                         header(

@@ -46,6 +46,21 @@ checkLogo(strpos($brand, 'fog-web-logo-sidebar') !== false && strpos($brand, 'br
 checkLogo(WebLogo::sidebarBrand('', 'FOG Project') === '<span class="brand-text fw-light"><b>FOG</b> Project</span>', 'the default brand text keeps the FOG wordmark');
 checkLogo(WebLogo::sidebarBrand('', '  ') === '', 'an empty brand text shows nothing');
 checkLogo(WebLogo::sidebarBrand('', 'Acme <IT>') === '<span class="brand-text fw-light">Acme &lt;IT&gt;</span>', 'custom brand text is escaped');
+// A missing row (the step has not run) means the default; only a stored
+// empty value hides the text.
+checkLogo(WebLogo::sidebarBrand('', null) === '<span class="brand-text fw-light"><b>FOG</b> Project</span>', 'a missing brand row shows the default wordmark');
+checkLogo(WebLogo::brandTitle(null) === 'FOG Project', 'a missing brand row titles the page FOG Project');
+checkLogo(WebLogo::brandTitle('') === '', 'a stored empty brand text titles the page with nothing');
+checkLogo(WebLogo::brandTitle('Acme IT') === 'Acme IT', 'a custom brand text titles the page');
+// The title suffix, used by the page <title> and X-FOG-PageTitle alike.
+checkLogo(WebLogo::titleSuffix(WebLogo::brandTitle('Acme IT')) === ' | Acme IT', 'a custom brand text makes the title suffix');
+checkLogo(WebLogo::titleSuffix(WebLogo::brandTitle('')) === '', 'an empty brand text drops the title suffix');
+checkLogo(WebLogo::titleSuffix(WebLogo::brandTitle(null)) === ' | FOG Project', 'a missing brand row keeps the FOG Project suffix');
+$page = (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/Page.php');
+checkLogo(strpos($page, 'WebLogo::titleSuffix(') !== false && strpos($page, "WebLogo::brandTitle(WebLogo::brandText())") !== false, 'X-FOG-PageTitle uses the same brand title and suffix');
+$shellCode = (string)file_get_contents(__DIR__ . '/../packages/web/management/other/index.php');
+checkLogo(preg_match('/\$brandTitle = \$isLoggedIn \? WebLogo::brandTitle\(WebLogo::brandText\(\)\) : _\(\'FOG Project\'\);/', $shellCode) === 1
+    && strpos($shellCode, 'WebLogo::titleSuffix($brandTitle)') !== false, 'the sign-in page title does not use the admin-set brand text');
 $step = require __DIR__ . '/../packages/web/commons/schema-named/gh3157-web-brand-text.php';
 $sql = implode("\n", $step['run']());
 checkLogo($step['requires'] === ['gh3157-web-logo'] && strpos($sql, "'FOG_WEB_BRAND_TEXT'") !== false

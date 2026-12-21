@@ -25,14 +25,44 @@ class WebLogo extends FOGBase
     private const MAX_DIMENSION = 2048;
 
     /**
+     * Return the stored brand text, or null when the row is missing.
+     *
+     * @return string|null
+     */
+    public static function brandText(): ?string
+    {
+        $value = FOGBase::getSetting(self::BRAND_SETTING);
+        return $value === null ? null : (string)$value;
+    }
+
+    /**
      * Return the brand text for the page title, or an empty string.
+     *
+     * A missing row (the schema step has not run) means the default. Only
+     * a stored empty value hides the text.
+     *
+     * @param string|null $stored The FOG_WEB_BRAND_TEXT value, or null.
      *
      * @return string Plain text, not escaped.
      */
-    public static function brandTitle(): string
+    public static function brandTitle(?string $stored): string
     {
-        $text = trim((string)FOGBase::getSetting(self::BRAND_SETTING));
+        $text = trim($stored ?? self::BRAND_DEFAULT);
         return $text === self::BRAND_DEFAULT ? _('FOG Project') : $text;
+    }
+
+    /**
+     * Return the page title suffix: " | <brand>", or '' for an empty brand.
+     *
+     * The page shell's <title> and the X-FOG-PageTitle header both use it.
+     *
+     * @param string $brand The brandTitle() value.
+     *
+     * @return string Plain text, not escaped.
+     */
+    public static function titleSuffix(string $brand): string
+    {
+        return $brand === '' ? '' : ' | ' . $brand;
     }
 
     /**
@@ -43,13 +73,15 @@ class WebLogo extends FOGBase
      * its translation, other text is escaped, and an empty text shows
      * nothing.
      *
-     * @param string $logoUrl The logo URL from url(), or ''.
-     * @param string $text    The FOG_WEB_BRAND_TEXT value.
+     * @param string      $logoUrl The logo URL from url(), or ''.
+     * @param string|null $text    The FOG_WEB_BRAND_TEXT value, or null
+     *                             when the row is missing (the default).
      *
      * @return string HTML.
      */
-    public static function sidebarBrand(string $logoUrl, string $text): string
+    public static function sidebarBrand(string $logoUrl, ?string $text): string
     {
+        $text = $text ?? self::BRAND_DEFAULT;
         if ($logoUrl !== '') {
             return '<img class="brand-image fog-web-logo fog-web-logo-sidebar" src="'
                 . \Initiator::e($logoUrl) . '" alt="">';
