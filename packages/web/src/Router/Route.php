@@ -17297,7 +17297,10 @@ class Route extends FOGBase
                     'snapintask' => $snapinjobIDs,
                     'snapinjob' => $findWhere,
                     'task' => $findWhere,
-                    'scheduledtask' => $findWhere,
+                    // stGroupHostID holds a group ID when stIsGroup is 1,
+                    // so match host schedules only. Without the filter,
+                    // deleting host N deleted group N's schedules (#3206).
+                    'scheduledtask' => $findWhere + ['isGroupTask' => 0],
                     'hostautologout' => $findWhere,
                     'groupassociation' => $findWhere,
                     'snapinassociation' => $findWhere,
