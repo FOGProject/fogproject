@@ -3,7 +3,7 @@
  * Serializing a storage node must not fan out to that node.
  *
  * `images` and `snapinfiles` are not columns. Each is an outbound HTTP GET
- * to status/getfiles.php on the node itself, so Route::getter() building
+ * to status/getfiles.php on the node itself, so RouteRead::getter() building
  * them meant two round trips to a possibly-dead machine every time anything
  * turned a StorageNode into a payload -- paid by every caller, including the
  * many that never look at the answer. FOGMulticastManager re-reads its
@@ -71,18 +71,18 @@ foreach ($cases as list($raw, $wantImages, $wantSnapins)) {
  * $class->get('images'), which is what shipped.
  */
 if (!preg_match(
-    '#public static function getter\(\$classname, \$class\).*?\n    \}#s',
+    '#public static function getter\(ReadScope \$scope, \$classname, \$class\).*?\n    \}#s',
     $src,
     $g
 )) {
-    $fails[] = 'Route::getter() is gone';
+    $fails[] = 'RouteRead::getter() is gone';
     $case = '';
 } elseif (!preg_match(
     '#\n                case \'storagenode\':.*?\n                    break;#s',
     $g[0],
     $m
 )) {
-    $fails[] = "Route::getter()'s storagenode case is gone";
+    $fails[] = "RouteRead::getter()'s storagenode case is gone";
     $case = '';
 } else {
     $case = $m[0];
@@ -90,7 +90,7 @@ if (!preg_match(
 if ('' !== $case) {
     foreach (['images', 'snapinfiles'] as $field) {
         if (!preg_match(
-            '#if \(self::wantsExpand\(\'' . $field . '\'\)\) \{\s*\n\s*'
+            '#if \(\$scope->wantsExpand\(\'' . $field . '\'\)\) \{\s*\n\s*'
             . '\$extra\[\'' . $field . '\'\] = \$class->get\(\''
             . $field . '\'\);#',
             $case
@@ -113,14 +113,14 @@ if ('' !== $case) {
  * 3. parseExpand() must precede getter() inside indiv().
  */
 if (!preg_match(
-    '#public static function indiv\(\$class, \$id\).*?\n    \}#s',
+    '#public static function indiv\(ReadScope \$scope, \$class, \$id\).*?\n    \}#s',
     $src,
     $m
 )) {
-    $fails[] = 'Route::indiv() is gone';
+    $fails[] = 'RouteRead::indiv() is gone';
 } else {
     $body = $m[0];
-    $parse = strpos($body, 'self::parseExpand();');
+    $parse = strpos($body, '$scope->parseExpand(');
     $get = strpos($body, 'self::getter(');
     if ($parse === false) {
         $fails[] = 'indiv() no longer calls parseExpand(); ?expand= would be'

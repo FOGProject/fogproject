@@ -147,7 +147,7 @@ final class RouteEntityWrite extends FOGBase
     {
         return ETag::forEntity(
             $entity,
-            array_keys((array)Route::_classVars($classname)['databaseFields'])
+            array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
     }
     /**
@@ -815,7 +815,7 @@ final class RouteEntityWrite extends FOGBase
                     $blockers = Plugin::activationBlockers([(int)$id]);
                     if (count($blockers)) {
                         Route::setErrorMessage(
-                            Route::_blockerReasons($blockers),
+                            RouteRead::_blockerReasons($blockers),
                             HTTPResponseCodes::HTTP_BAD_REQUEST
                         );
                     }
@@ -1885,7 +1885,7 @@ final class RouteEntityWrite extends FOGBase
         $owner = Route::HOST_HOP_FIELDS[$classname][1];
         $hosts = [];
         foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
-            $hosts[] = (int)Route::_newEntity($owner, $id)->get('hostID');
+            $hosts[] = (int)RouteRead::_newEntity($owner, $id)->get('hostID');
         }
         return self::_positiveIds($hosts);
     }
@@ -2003,7 +2003,7 @@ final class RouteEntityWrite extends FOGBase
         $lock = null;
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             // If-Match: hold the object lock from before the load until the
             // save is done, so the compare below and the write are one step
             // (see ETag). No If-Match: no lock, the behavior of old.
@@ -2011,7 +2011,7 @@ final class RouteEntityWrite extends FOGBase
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
-            $class = Route::_newEntity($class, $id);
+            $class = RouteRead::_newEntity($class, $id);
             RouteTasking::_requireFound($class);
             if ('' !== $ifMatch) {
                 self::_requirePrecondition($class, $classname, $ifMatch);
@@ -2525,8 +2525,8 @@ final class RouteEntityWrite extends FOGBase
         self::_idempotencyBegin();
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
-            $class = Route::_newEntity($class);
+            $classVars = RouteRead::_classVars($class);
+            $class = RouteRead::_newEntity($class);
             // #2756: a create never overwrites. A duplicate unique key
             // throws DuplicateKey, answered below as 409 resource.duplicate.
             $class->plainInsert();

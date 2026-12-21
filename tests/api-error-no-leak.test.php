@@ -93,7 +93,7 @@ function runChild($case)
             // The refusal arm answers 409 and is allowed to say why. Any
             // other database error is the database failing.
             $db->error = PROBE_SQL;
-            $classVars = FogTestHarness::callStatic('Route', '_classVars', ['os']);
+            $classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['os']);
             try {
                 FogTestHarness::callStatic(
                     'RouteEntityDelete',

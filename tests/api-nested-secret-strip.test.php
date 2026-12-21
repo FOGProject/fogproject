@@ -421,12 +421,12 @@ check(
 // the registry by hand and asserting only on the walk left the single most
 // important mutation alive: deleting embed()'s registration line passed the
 // whole file.
-$embedMethod = new \ReflectionMethod('FOG\\Router\\Route', 'embed');
+$embedMethod = new \ReflectionMethod('FOG\\Router\\RouteRead', 'embed');
 $embedMethod->setAccessible(true);
 fogScopeSet('nestedClasses', []);
 
 $sn = new FOG\Items\StorageNode();
-$embedded = $embedMethod->invoke(null, 'task', 'storagenode', $sn);
+$embedded = $embedMethod->invoke(null, fogRequestScope(), 'task', 'storagenode', $sn);
 $recorded = fogScopeGet('nestedClasses');
 check(
     'embed() registers the child class under the parent and key',
@@ -439,7 +439,7 @@ check('embed() still returns the serialized child', is_array($embedded));
 // makes a wrong registration impossible, and the storagegroup grid's
 // masternode column depends on it.
 fogScopeSet('nestedClasses', []);
-$embedMethod->invoke(null, 'storagegroup', 'masternode', new FOG\Items\StorageNode());
+$embedMethod->invoke(null, fogRequestScope(), 'storagegroup', 'masternode', new FOG\Items\StorageNode());
 $derived = fogScopeGet('nestedClasses');
 check(
     'embed() derives the class from the object, not from the key name',
@@ -450,7 +450,7 @@ check(
 // A relation that did not resolve is the #895 shape: get() on a string is
 // fatal. It must answer [] and register nothing.
 fogScopeSet('nestedClasses', []);
-$none = $embedMethod->invoke(null, 'snapintask', 'snapinjob', 'a string');
+$none = $embedMethod->invoke(null, fogRequestScope(), 'snapintask', 'snapinjob', 'a string');
 check(
     'embed() answers [] for a relation that did not resolve',
     [] === $none
@@ -462,7 +462,7 @@ check(
 
 // The registration and the walk, end to end: no hand-seeded registry.
 fogScopeSet('nestedClasses', []);
-$embedMethod->invoke(null, 'task', 'storagenode', $sn);
+$embedMethod->invoke(null, fogRequestScope(), 'task', 'storagenode', $sn);
 fogScopeSet('emitClass', 'task');
 $endToEnd = (array) Route::stripSensitivePayload(
     [

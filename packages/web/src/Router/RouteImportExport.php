@@ -140,19 +140,15 @@ final class RouteImportExport extends FOGBase
      */
     public static function siteScopedRows($class, array $rows)
     {
-        $saved = Route::$data;
-        Route::$data = [
-            'data' => $rows,
-            'recordsTotal' => count($rows),
-            'recordsFiltered' => count($rows)
-        ];
-        try {
-            RouteQuery::_applySiteScope(strtolower((string)$class));
-            $kept = (array)Route::$data['data'];
-        } finally {
-            Route::$data = $saved;
-        }
-        return $kept;
+        $payload = RouteQuery::_applySiteScope(
+            strtolower((string)$class),
+            [
+                'data' => $rows,
+                'recordsTotal' => count($rows),
+                'recordsFiltered' => count($rows)
+            ]
+        );
+        return (array)$payload['data'];
     }
     /**
      * The response headers of an export.

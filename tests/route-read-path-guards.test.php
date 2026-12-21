@@ -1237,14 +1237,11 @@ $t->check(
  */
 $payload = ['data' => [['id' => 1], ['id' => 2]], 'recordsTotal' => 2, 'recordsFiltered' => 2];
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['*']]);
-Route::$data = $payload;
-FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
-$t->check('_applySiteScope leaves a null scope byte-identical', Route::$data === $payload);
+$kept = FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host', $payload]);
+$t->check('_applySiteScope leaves a null scope byte-identical', $kept === $payload);
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['host.view']]);
-Route::$data = $payload;
-FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
-$t->check('_applySiteScope empties an [] scope', Route::$data['data'] === []);
-Route::$data = [];
+$kept = FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host', $payload]);
+$t->check('_applySiteScope empties an [] scope', $kept['data'] === []);
 
 /*
  * ===========================================================================
@@ -1328,40 +1325,36 @@ $settingRows = [
     'recordsFiltered' => 2,
 ];
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic('Route', '_applySettingValueScope', ['setting', []]);
+$kept = FogTestHarness::callStatic('RouteRead', '_applySettingValueScope', [$settingRows, 'setting', []]);
 $t->check(
     'with NO search term nothing is dropped',
-    count(Route::$data['data']) === 2
+    count($kept['data']) === 2
 );
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic(
-    'Route',
+$kept = FogTestHarness::callStatic(
+    'RouteRead',
     '_applySettingValueScope',
-    ['setting', ['search' => ['value' => 'hunter2']]]
+    [$settingRows, 'setting', ['search' => ['value' => 'hunter2']]]
 );
 $t->check(
     'a credential row matched only on its value is dropped',
-    count(Route::$data['data']) === 1
-    && 'FOG_TFTP_PXE_KERNEL' === Route::$data['data'][0]['name']
+    count($kept['data']) === 1
+    && 'FOG_TFTP_PXE_KERNEL' === $kept['data'][0]['name']
 );
 $t->check(
     'and the counts are rewritten with it',
-    1 === Route::$data['recordsTotal'] && 1 === Route::$data['recordsFiltered']
+    1 === $kept['recordsTotal'] && 1 === $kept['recordsFiltered']
 );
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic(
-    'Route',
+$kept = FogTestHarness::callStatic(
+    'RouteRead',
     '_applySettingValueScope',
-    ['setting', ['search' => ['value' => 'PASSWORD']]]
+    [$settingRows, 'setting', ['search' => ['value' => 'PASSWORD']]]
 );
 $t->check(
     'a credential row matched on its KEY is kept',
-    count(Route::$data['data']) === 2
+    count($kept['data']) === 2
 );
-Route::$data = [];
 
 /*
  * ===========================================================================

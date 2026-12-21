@@ -179,7 +179,7 @@ final class RouteSystem extends FOGBase
             $blockers = Plugin::activationBlockers([$Plugin->get('id')]);
             if (count($blockers)) {
                 Route::setErrorMessage(
-                    Route::_blockerReasons($blockers),
+                    RouteRead::_blockerReasons($blockers),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }

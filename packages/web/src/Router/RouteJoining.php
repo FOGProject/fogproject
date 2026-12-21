@@ -550,7 +550,7 @@ final class RouteJoining extends FOGBase
     {
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             if ('POST' == self::$reqmethod) {
                 if ($classname != 'group') {
                     RouteResponse::sendResponse(

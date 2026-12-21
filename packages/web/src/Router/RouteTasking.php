@@ -52,7 +52,7 @@ final class RouteTasking extends FOGBase
         // same key and request replays the first answer (see Idempotency).
         RouteEntityWrite::_idempotencyBegin();
         $classname = strtolower($class);
-        $class = Route::_newEntity($class, $id);
+        $class = RouteRead::_newEntity($class, $id);
         self::_requireFound($class);
         $tids = Route::getIds('tasktype', false);
         $task = RouteRequest::_requestObject();
@@ -421,7 +421,7 @@ final class RouteTasking extends FOGBase
     public static function rowHostIDs($classname, array $ids)
     {
         $classname = strtolower($classname);
-        $classVars = Route::_classVars($classname);
+        $classVars = RouteRead::_classVars($classname);
         $hosts = [];
         foreach (RouteEntityWrite::_positiveIds(array_filter($ids, 'is_scalar')) as $id) {
             $hosts = array_merge(
@@ -429,7 +429,7 @@ final class RouteTasking extends FOGBase
                 self::_rowHosts(
                     $classname,
                     $classVars,
-                    Route::_newEntity($classname, $id)
+                    RouteRead::_newEntity($classname, $id)
                 )
             );
         }
@@ -541,7 +541,7 @@ final class RouteTasking extends FOGBase
                 'host',
                 self::rowHostIDs($classname, [$id])
             );
-            $class = Route::_newEntity($class, $id);
+            $class = RouteRead::_newEntity($class, $id);
             // The states a task can be canceled FROM. This is the same
             // allowlist every "is this task live" test in the tree uses --
             // Host::loadTask() and getActiveTaskCount() both ask for exactly

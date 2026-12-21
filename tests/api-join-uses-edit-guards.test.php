@@ -88,7 +88,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['User']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['User']);
 
 /**
  * Run one join body. Returns the error message, or '' when it completed.

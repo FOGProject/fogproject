@@ -296,9 +296,10 @@ fogScopeSet(
 FogTestHarness::callStatic('Route', 'parseExpand');
 FogTestHarness::callStatic('RoutePrefixShim', '_armFields', [fogRequestScope(), 'host', 'list']);
 $payload = FogTestHarness::callStatic(
-    'Route',
+    'RouteRead',
     '_listExpandRows',
     [
+        fogRequestScope(),
         [
             'recordsTotal' => 1, '_lang' => 'host',
             // The row already has `groups`, as a host row does, and carries

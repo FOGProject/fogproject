@@ -214,7 +214,7 @@ final class RoutePrefixShim extends FOGBase
                 // The caller's columns are for the top-level entity only;
                 // a nested entity is shaped by its own class's table.
                 if (!$top || null === $columns || '' === $table) {
-                    $vars = Route::_classVars($class);
+                    $vars = RouteRead::_classVars($class);
                     $columns = (array)($vars['databaseFields'] ?? []);
                     $table = (string)($vars['databaseTable'] ?? '');
                 }
@@ -324,7 +324,7 @@ final class RoutePrefixShim extends FOGBase
         if (!is_array($row) || '' === (string)$classname) {
             return $row;
         }
-        $vars = Route::_classVars($classname);
+        $vars = RouteRead::_classVars($classname);
         $id = $vars['databaseFields']['id'] ?? null;
         $name = $vars['databaseFields']['name'] ?? null;
         if (null === $id || null === $name) {

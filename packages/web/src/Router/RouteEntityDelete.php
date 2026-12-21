@@ -207,7 +207,7 @@ final class RouteEntityDelete extends FOGBase
         $lock = null;
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             $vars = RouteRequest::_requestBody();
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
@@ -226,7 +226,7 @@ final class RouteEntityDelete extends FOGBase
             }
             if ('' !== $ifMatch) {
                 RouteEntityWrite::_requirePrecondition(
-                    Route::_newEntity($class, $id),
+                    RouteRead::_newEntity($class, $id),
                     $classname,
                     $ifMatch
                 );
@@ -236,7 +236,7 @@ final class RouteEntityDelete extends FOGBase
             self::_assertDeleteRowInScope(
                 $classname,
                 $classVars,
-                Route::_newEntity($class, $id)
+                RouteRead::_newEntity($class, $id)
             );
             // The bundle lock on a bundle item or grant row (#2707). Not the
             // same check as the one above: that one hides another site's
@@ -984,7 +984,7 @@ final class RouteEntityDelete extends FOGBase
         }
         // Not getIds(): it is narrowed to the caller's scope, and the
         // DELETE is not.
-        $vars = Route::_classVars($classname);
+        $vars = RouteRead::_classVars($classname);
         $selection = RouteQuery::_buildSql(
             'SELECT * FROM `' . $vars['databaseTable'] . '`',
             $vars,
@@ -1095,7 +1095,7 @@ final class RouteEntityDelete extends FOGBase
             }
             $data = [];
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
@@ -1233,7 +1233,7 @@ final class RouteEntityDelete extends FOGBase
                         $heldHosts = self::_modelHostsBefore($classname, $ids);
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.
-                        $preRead = Route::_eventPreReadIds($table, $ids);
+                        $preRead = RouteRead::_eventPreReadIds($table, $ids);
                         foreach ($rows as $row) {
                             RecycleBin::capture($classname, $row);
                         }
@@ -1306,7 +1306,7 @@ final class RouteEntityDelete extends FOGBase
 
             // #3216: the ids and the audience of a host, an image or a
             // snapin, read before the cascade removes its site membership.
-            $preRead = Route::_eventPreRead(
+            $preRead = RouteRead::_eventPreRead(
                 $classVars,
                 $whereItems,
                 $operator,

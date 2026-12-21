@@ -465,7 +465,7 @@ if (PHP_VERSION_ID < 80100) {
     $applyCreate->setAccessible(true);
 }
 $classVars = function () {
-    $m = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
+    $m = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
     if (PHP_VERSION_ID < 80100) {
         $m->setAccessible(true);
     }

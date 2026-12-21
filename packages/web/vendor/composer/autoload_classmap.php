@@ -529,6 +529,7 @@ return array(
     'FOG\\Router\\RoutePreferences' => $baseDir . '/src/Router/RoutePreferences.php',
     'FOG\\Router\\RoutePrefixShim' => $baseDir . '/src/Router/RoutePrefixShim.php',
     'FOG\\Router\\RouteQuery' => $baseDir . '/src/Router/RouteQuery.php',
+    'FOG\\Router\\RouteRead' => $baseDir . '/src/Router/RouteRead.php',
     'FOG\\Router\\RouteRequest' => $baseDir . '/src/Router/RouteRequest.php',
     'FOG\\Router\\RouteResponse' => $baseDir . '/src/Router/RouteResponse.php',
     'FOG\\Router\\RouteSystem' => $baseDir . '/src/Router/RouteSystem.php',
