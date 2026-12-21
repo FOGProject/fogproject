@@ -1548,17 +1548,21 @@ class HardwareModelManagement extends FOGPage
         $params = [];
         if ('' !== $search) {
             // The inventory endpoint stores the strings HTML-escaped. The
-            // search runs on the text as the page shows it, so the five
-            // entities are undone in SQL (&amp; last). A search for A&B
-            // finds the stored A&amp;B, and a search for amp does not.
+            // search runs on the text as the page shows it, so the entities
+            // are undone in SQL (&amp; last). The old FILTER_SANITIZE_STRING
+            // rows hold &#39; and &#34;, which the grid also decodes. A
+            // search for A&B finds the stored A&amp;B, and a search for amp
+            // does not. A stored &amp;#39; stays the text &#39;.
             $like = '%' . addcslashes($search, '\\%_') . '%';
             $parts = [];
             foreach ($by as $name => $col) {
                 $parts[] = 'name' === $name
                     ? $col . ' LIKE ?'
-                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(' . $col
+                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE('
+                        . 'REPLACE(' . $col
                         . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
-                        . "'&#039;', CHAR(39)), '&amp;', '&') LIKE ?";
+                        . "'&#039;', CHAR(39)), '&#39;', CHAR(39)), "
+                        . "'&#34;', '\"'), '&amp;', '&') LIKE ?";
                 $params[] = $like;
             }
             $where = ' WHERE (' . implode(' OR ', $parts) . ')';

@@ -186,6 +186,30 @@ list($status, $body) = $ask(0, 25, 'B1');
 $t->check('search finds a board product name, got ' . json_encode($ids($body)), [2] === $ids($body));
 list($status, $body) = $ask(0, 25, 'Acme&Co');
 $t->check('search for a string with & finds the stored escape, got ' . json_encode($ids($body)), [3] === $ids($body));
+// Old rows stored through FILTER_SANITIZE_STRING hold &#39; and &#34;. The
+// rows are removed after the checks, so the counts of the other checks hold.
+foreach ([
+    9 => ['pg-india', ['O&#39;Brien', 'P9', '1', 'I1']],
+    10 => ['pg-juliet', ['A&#34;B', 'P10', '1', 'J1']],
+    11 => ['pg-kilo', ['Q&amp;#39;R', 'P11', '1', 'K1']],
+] as $id => $h) {
+    $host->execute([$id, $h[0], null, 0]);
+    $inv->execute([$id, $h[1][0], $h[1][1], $h[1][2], $h[1][3]]);
+}
+list($status, $body) = $ask(0, 25, "O'Brien");
+$t->check("search O'Brien finds the stored &#39;, got " . json_encode($ids($body)), [9] === $ids($body));
+list($status, $body) = $ask(0, 25, 'A"B');
+$t->check('search A"B finds the stored &#34;, got ' . json_encode($ids($body)), [10] === $ids($body));
+list($status, $body) = $ask(0, 25, '#39');
+$t->check('search #39 finds only the literal text of the stored &amp;#39;, got ' . json_encode($ids($body)), [11] === $ids($body));
+list($status, $body) = $ask(0, 25, '#34');
+$t->check('search #34: the stored entity text is not searched, got ' . json_encode($ids($body)), [] === $ids($body));
+list($status, $body) = $ask(0, 25, '&#39;');
+$t->check('search &#39; finds the stored &amp;#39; only, got ' . json_encode($ids($body)), [11] === $ids($body));
+list($status, $body) = $ask(0, 25, 'Q' . "'" . 'R');
+$t->check("search Q'R does not find the stored &amp;#39;, got " . json_encode($ids($body)), [] === $ids($body));
+$pdo->exec('DELETE FROM `inventory` WHERE `iHostID` IN (9, 10, 11)');
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (9, 10, 11)');
 list($status, $body) = $ask(0, 25, 'amp');
 $t->check('search amp: the stored escape text is not searched, got ' . json_encode($ids($body)), [] === $ids($body));
 list($status, $body) = $ask(0, 25, '%');
