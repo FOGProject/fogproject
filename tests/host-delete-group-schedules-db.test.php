@@ -5,7 +5,7 @@
  *
  * THE RISK. scheduledTasks.stGroupHostID holds a host ID when stIsGroup is 0
  * and a group ID when stIsGroup is 1. The host delete cascade in
- * Route::_removeItemsFor() matched the column alone, so deleting host 5 also
+ * Route::_removeItemsFor() (now _cascadeMapFor()) matched the column alone, so deleting host 5 also
  * deleted every schedule of group 5. Host::destroy() and the REST delete both
  * run that cascade through Route::deletemass('host').
  *

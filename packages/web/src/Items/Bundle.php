@@ -390,8 +390,8 @@ class Bundle extends FOGController
      */
     public function destroy($key = 'id')
     {
-        // Repeats deletemass()'s check on purpose: a path that skips
-        // deletemass is still refused.
+        // Repeats deletemass()'s check on purpose: destroy() with a key
+        // other than 'id' skips deletemass, and is still refused.
         $this->assertItemsChangeable();
         // FOGController::destroy() deletes through Route::deletemass(), whose
         // bundle case removes the items and every kind of grant (#3158).

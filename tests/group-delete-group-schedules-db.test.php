@@ -4,7 +4,7 @@
  * scheduled tasks of the host with the same ID (#3208), against a real
  * scratch database.
  *
- * THE RISK. The group delete cascade in Route::_removeItemsFor() had no
+ * THE RISK. The group delete cascade in Route::_removeItemsFor() (now _cascadeMapFor()) had no
  * scheduledtask entry, so group schedules stayed behind. scheduledTasks.
  * stGroupHostID holds a group ID when stIsGroup is 1 and a host ID when it is
  * 0, so the entry must also match stIsGroup = 1. Group::destroy() and the REST

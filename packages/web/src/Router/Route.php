@@ -13103,10 +13103,10 @@ class Route extends FOGBase
      *
      * Runs before any write: from the outermost deletemass() for a bundle,
      * and from delete() for the REST delete of a bundle item or a grant.
-     * deletemass() does not judge those row classes, because
-     * Software::destroy() and Snapin::destroy() delete bundle items there
-     * for a caller whose own delete permission governs. A cascade from a
-     * bundle delete (depth above 0) never reaches it.
+     * deletemass() does not judge those row classes, because a software or
+     * snapin delete removes its bundle items through the cascade map, for a
+     * caller whose own delete permission governs. A cascade (depth above 0)
+     * never reaches it.
      *
      * A bundle or bundleitem delete is refused when a grantor of the bundle
      * is outside the user's sites. A grant delete is judged by the STORED
@@ -18717,17 +18717,28 @@ class Route extends FOGBase
      */
     private static function _assertDeleteGuards($classname, array $ids, $filtered)
     {
-        $guarded = [
-            'user',
-            'role',
-            'usergroup',
-            'hardwaremodel',
-            'hardwaremanufacturer',
-            'syncpath',
-            'image',
-            'snapin'
+        // One list: a class is guarded when it has an entry here. The lockout
+        // guard below covers user, role and usergroup, so theirs is null.
+        $guards = [
+            'user' => null,
+            'role' => null,
+            'usergroup' => null,
+            // A bounded caller cannot delete a model that grants bundles
+            // (#3178): the grants go with it.
+            'hardwaremodel' => [HardwareModelBundleAssociation::class, 'assertModelsDeletable'],
+            // A rule that still names the manufacturer refuses the delete
+            // with a 409 that counts them (#2651). The foreign key is
+            // RESTRICT, so it would refuse too, with no count.
+            'hardwaremanufacturer' => [HardwareManufacturer::class, 'assertNoRulesLeft'],
+            'syncpath' => [SyncPath::class, 'assertNoneBuiltIn'],
+            'image' => static function (array $ids) {
+                self::assertNoneProtected('image', $ids);
+            },
+            'snapin' => static function (array $ids) {
+                self::assertNoneProtected('snapin', $ids);
+            },
         ];
-        if (!in_array($classname, $guarded, true)) {
+        if (!array_key_exists($classname, $guards)) {
             return;
         }
         $ids = array_values(
@@ -18741,25 +18752,8 @@ class Route extends FOGBase
         }
         // Lockout guard: user, role and usergroup.
         Authorization::assertAdminRemainsAfterDelete($classname, $ids);
-        switch ($classname) {
-            case 'hardwaremodel':
-                // A bounded caller cannot delete a model that grants
-                // bundles (#3178): the grants go with it.
-                HardwareModelBundleAssociation::assertModelsDeletable($ids);
-                break;
-            case 'hardwaremanufacturer':
-                // A rule that still names the manufacturer refuses the
-                // delete with a 409 that counts them (#2651). The foreign
-                // key is RESTRICT, so it would refuse too, with no count.
-                HardwareManufacturer::assertNoRulesLeft($ids);
-                break;
-            case 'syncpath':
-                SyncPath::assertNoneBuiltIn($ids);
-                break;
-            case 'image':
-            case 'snapin':
-                self::assertNoneProtected($classname, $ids);
-                break;
+        if (null !== $guards[$classname]) {
+            call_user_func($guards[$classname], $ids);
         }
     }
     /**
@@ -18931,9 +18925,9 @@ class Route extends FOGBase
                 }
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
                 // Only a bundle delete is judged here. The row classes
-                // (bundleitem and the two grants) are deleted at depth 0 by
-                // Software::destroy() and Snapin::destroy(), which a scoped
-                // caller may run on an item in a shared bundle; their REST
+                // (bundleitem and the two grants) are deleted in the cascade
+                // of a software or snapin delete, which a scoped caller may
+                // run on an item in a shared bundle; their REST
                 // delete is judged in delete(), and the model paths
                 // (Bundle::removeItems(), Group::removeBundles(),
                 // Host::removeBundles()) judge their own.
