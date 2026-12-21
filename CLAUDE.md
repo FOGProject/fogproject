@@ -283,6 +283,7 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   | Changed files | What runs |
   |---|---|
   | Every file is documentation: `*.md` anywhere (not under `packages/web/vendor/`), `docs/**`, `LICENSE*`, `.github/ISSUE_TEMPLATE/**` | `tests (PHP 7.4)` runs only the tests that read documentation (`us-spelling`, `foreign-key-map`). Everything else is skipped |
+  | A release pin only: every file is `src/Base/System.php`, `lib/fog/system.class.php` or `lib/common/functions.sh`, and every added or removed line is a `define('FOG_<NAME>_VERSION', '...');` line (`FOG_VERSION` itself is not a pin). A file with no patch is not pin-only | `release pins resolve`, plus the pin tests (`PIN_TESTS` in the `changes` job: `installer-udpcast-ipv6`). Everything else is skipped |
   | Anything under `.github/` other than an issue template (the filter included) | everything |
   | Any other change | `tests (PHP 7.4)`, `schema on mariadb:10.5`, `phpstan` |
   | The schema: `commons/schema*.php`, `commons/schema-named/**`, `src/Items/Schema.php`, `src/Db/SchemaReconciler.php`, `bin/schema-manifest.php`, `tests/*schema*`, `tests/lib/*schema*` | also mariadb:11.8 and mysql:8.0.13 |
