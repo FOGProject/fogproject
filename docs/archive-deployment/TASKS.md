@@ -33,7 +33,7 @@ See the [draft checks](https://github.com/FOGProject/fogproject/pull/3187/checks
 
 | Task | Integration point or regression check |
 |---|---|
-| T03 | Trace generation reads through `RouteImages` and `ImageGenerations`. Keep reconstruction and manifest verification in shared deployment and node logic. |
+| T03 | Trace generation reads through `RouteImages` and `ImageGenerations`. Keep reconstruction and manifest verification in shared deployment and node logic. Review integration with the merged `StoragePaths` foundation and the serving node's archive ownership during architecture agreement. |
 | T04 | Trace API cancel through `RouteTasking::cancel()`, generation delete through `RouteImages::imageGenerationDelete()`, and whole-image deletion through `RouteEntityDelete`. Check their effects against the shared lifecycle and the native entry points. |
 | T05 | Trace API task start through `RouteTasking::task()`. Exercise native boot and check-in for NFS, plus the existing content token and endpoint for HTTPS. |
 | T06 | Trace task admission and cancel through `RouteTasking` where applicable. Exercise generation binding in the native multicast session and sender, including admitted late clients. |
