@@ -12,7 +12,7 @@
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
- * FOG_TEST_SERIAL: forces a lock race between two connections; CPU load from tests running beside it makes the timing flaky.
+ * FOG_TEST_SERIAL: deliberately creates an InnoDB deadlock between two connections.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/agent-directory-intent-deadlock-db.test.php
  */
@@ -23,6 +23,7 @@ if (!getenv('FOG_TEST_DSN')) {
 
 $directoryDbName = 'agent-directory-intent-deadlock-db';
 require __DIR__ . '/lib/directory-db.php';
+$database = directoryTestDatabase();
 $pdo = $GLOBALS['pdo']; // left by directory-db.php
 directoryTestBindPdodb($pdo);
 require __DIR__ . '/lib/directory-intent-fixture.php';
@@ -41,10 +42,33 @@ for ($i = 0; $i < 50; $i++) {
     $pdo->prepare('INSERT INTO hosts (hostID,hostName) VALUES (?,?)')->execute([9000 + $i, 'HEAVY' . $i]);
 }
 
+$process = null;
+$outFile = null;
 $errFile = null;
-$tryDone = false;
-$pdo->beginTransaction();
+$workerId = 0;
+$parentOutcome = 'completed';
+$server = (string)$pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
+$me = (int)intentFixtureAll($pdo, 'SELECT CONNECTION_ID() AS id')[0]['id'];
+// Observe the actual lock edge, using the metadata each server exposes.
+if (false !== stripos($server, 'MariaDB')) {
+    $waitSql = 'SELECT 1 FROM information_schema.INNODB_LOCK_WAITS w'
+        . ' JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id'
+        . ' JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id'
+        . ' JOIN information_schema.INNODB_LOCKS l ON l.lock_id = w.requested_lock_id'
+        . " WHERE r.trx_mysql_thread_id = ? AND b.trx_mysql_thread_id = ? AND l.lock_type = 'RECORD' AND l.lock_table = ?";
+    $lockTarget = ['`' . $database . '`.`directoryPlacementIntent`'];
+} else {
+    $waitSql = 'SELECT 1 FROM performance_schema.data_lock_waits w'
+        . ' JOIN performance_schema.threads r ON r.THREAD_ID = w.REQUESTING_THREAD_ID'
+        . ' JOIN performance_schema.threads b ON b.THREAD_ID = w.BLOCKING_THREAD_ID'
+        . ' JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID'
+        . " WHERE r.PROCESSLIST_ID = ? AND b.PROCESSLIST_ID = ? AND l.LOCK_TYPE = 'RECORD'"
+        . " AND l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = 'directoryPlacementIntent'";
+    $lockTarget = [$database];
+}
+$pdo->exec('SET SESSION innodb_lock_wait_timeout = 5');
 try {
+    $pdo->beginTransaction();
     // One equality write per row. InnoDB weighs a transaction by its locks
     // and its undo records, so these writes make the parent the heavier one.
     // A range or IN list on hosts would scan, and lock, every host row,
@@ -57,62 +81,100 @@ try {
     $workerTicket = $ticket;
     $workerTicket['guid_hex'] = bin2hex($workerTicket['guid']);
     unset($workerTicket['guid']);
-    // stderr goes to a file, not a pipe: reading stdout to the end first
-    // deadlocks once the child's stderr fills a small pipe.
+    // Files let the parent read the connection ID while the worker is running
+    // and capture both streams without blocking on a full pipe.
+    $outFile = tempnam(sys_get_temp_dir(), 'adid-out-');
     $errFile = tempnam(sys_get_temp_dir(), 'adid-err-');
+    if (false === $outFile || false === $errFile) {
+        throw new \RuntimeException('cannot create finish worker output files');
+    }
     $process = proc_open(
         [PHP_BINARY, '-d', 'error_reporting=E_ALL & ~E_DEPRECATED', __DIR__ . '/fixtures/agent-directory-intent-finish-worker.php',
             json_encode(['ticket' => $workerTicket], JSON_UNESCAPED_SLASHES)],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         dirname(__DIR__)
     );
     if (!is_resource($process)) {
-        @unlink($errFile);
         throw new \RuntimeException('cannot start the finish worker');
     }
 
     // Wait until the worker is blocked on the intent row this parent holds.
-    $me = (int)intentFixtureAll($pdo, 'SELECT CONNECTION_ID() AS id')[0]['id'];
     $blocked = false;
-    $deadline = microtime(true) + 20.0;
-    while (microtime(true) < $deadline && !$blocked) {
-        $waiting = intentFixtureAll(
-            $pdo,
-            'SELECT ID FROM information_schema.PROCESSLIST WHERE ID <> ? AND COMMAND = \'Query\' AND INFO LIKE \'SELECT * FROM directoryPlacementIntent % FOR UPDATE\'',
-            [$me]
-        );
-        $blocked = (bool)$waiting;
-        if (!$blocked) {
-            usleep(20000);
+    $deadline = hrtime(true) + 20 * 1000000000;
+    $wait = $pdo->prepare($waitSql);
+    while (hrtime(true) < $deadline && proc_get_status($process)['running']) {
+        if (0 === $workerId) {
+            $hello = explode("\n", (string)file_get_contents($outFile), 2);
+            if (2 === count($hello) && ctype_digit($hello[0])) {
+                $workerId = (int)$hello[0];
+            }
         }
+        if ($workerId > 0) {
+            $wait->execute(array_merge([$workerId, $me], $lockTarget));
+            $blocked = false !== $wait->fetchColumn();
+            $wait->closeCursor();
+            if ($blocked) {
+                break;
+            }
+        }
+        // MariaDB caches its InnoDB transaction and lock metadata briefly.
+        usleep(100000);
     }
     $t->check('the worker is waiting on the intent row the parent holds', $blocked);
+    if (!$blocked) {
+        throw new \RuntimeException('worker exited or timed out before the expected InnoDB lock wait');
+    }
 
     // Close the cycle: the worker holds this host's directory row.
-    $parentOutcome = 'completed';
     try {
         $pdo->prepare('UPDATE hostDirectory SET hdPlacementError = hdPlacementError WHERE hdHostID = ?')->execute([$fixture['host_id']]);
     } catch (\PDOException $e) {
         $parentOutcome = (string)($e->errorInfo[1] ?? $e->getMessage());
     }
-    $tryDone = true;
-} finally {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    // The read below never runs when the try threw, so remove the file here.
-    if (!$tryDone && null !== $errFile) {
-        @unlink($errFile);
+
+    $deadline = hrtime(true) + 10 * 1000000000;
+    while (($status = proc_get_status($process))['running'] && hrtime(true) < $deadline) {
+        usleep(20000);
+    }
+    if ($status['running'] || 0 !== $status['exitcode']) {
+        throw new \RuntimeException('finish worker did not exit successfully: ' . json_encode($status));
+    }
+    $out = (string)file_get_contents($outFile);
+    $err = (string)file_get_contents($errFile);
+} catch (\Throwable $e) {
+    throw new \RuntimeException(
+        sprintf('%s (server %s, database %s, parent %d, worker %d, parent outcome %s; stdout: %s; stderr: %s)',
+            $e->getMessage(), $server, $database, $me, $workerId, $parentOutcome,
+            is_string($outFile) ? trim((string)file_get_contents($outFile)) : '',
+            is_string($errFile) ? trim((string)file_get_contents($errFile)) : ''),
+        0,
+        $e
+    );
+} finally {
+    if (is_resource($process)) {
+        if (proc_get_status($process)['running']) {
+            proc_terminate($process, 9);
+        }
+        proc_close($process);
+    }
+    foreach ([$outFile, $errFile] as $file) {
+        if (is_string($file)) {
+            unlink($file);
+        }
+    }
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
     }
 }
 
-$out = stream_get_contents($pipes[1]);
-fclose($pipes[1]);
-proc_close($process);
-$err = (string)file_get_contents($errFile);
-@unlink($errFile);
-$worker = json_decode((string)$out, true);
+$worker = json_decode(explode("\n", $out, 2)[1] ?? '', true);
+if ('completed' !== $parentOutcome || 1213 !== ($worker['mysql_code'] ?? null)) {
+    fwrite(STDERR, "parent outcome: $parentOutcome; worker output: " . trim($out) . "\n");
+}
 $t->check('InnoDB chose the lighter worker as the victim and the parent went on', 'completed' === $parentOutcome);
 $t->check(
     'the worker answered 409 rejoin_deadlock_retry and left no open transaction',
@@ -124,8 +186,13 @@ $err = preg_replace('/^FOG: session directory [^\n]*\n?/m', '', (string)$err);
 $t->check('the worker printed nothing to stderr', '' === trim((string)$err));
 $t->check('the row is unchanged and still MAY_HAVE_RUN', $before === intentFixtureRow($pdo, $fixture['target']['guid']) && 'MAY_HAVE_RUN' === $before['dpiStatus']);
 
-// The same outcome can be stored once the other writer is gone.
-Intent::finish($ticket, true, 'ldap_success');
-$t->check('storing the outcome again succeeds', 'SUCCEEDED' === intentFixtureStatus($pdo, $fixture['target']['guid']));
+// The same outcome can be stored once the other writer is gone. Report an
+// unexpected failure through FogChecks so it does not hide earlier assertions.
+try {
+    Intent::finish($ticket, true, 'ldap_success');
+    $t->check('storing the outcome again succeeds', 'SUCCEEDED' === intentFixtureStatus($pdo, $fixture['target']['guid']));
+} catch (\Throwable $e) {
+    $t->check('storing the outcome again succeeds: ' . $e->getMessage(), false);
+}
 
 $t->finish();

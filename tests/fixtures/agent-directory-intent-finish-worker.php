@@ -1,7 +1,8 @@
 <?php
 /**
  * Calls DirectoryPlacementIntent::finish() once for a ticket the parent test
- * prepared and dispatched, and prints what it threw as JSON. Scratch DB only.
+ * prepared and dispatched. Prints its connection ID, then its result as JSON.
+ * Scratch DB only.
  *
  * Usage: php agent-directory-intent-finish-worker.php '<ticket json>'
  */
@@ -16,6 +17,12 @@ try {
     FogTestHarness::boot('agent-directory-intent-finish-worker');
     $pdo = directoryTestPdo();
     directoryTestBindPdodb($pdo);
+    $pdo->exec('SET SESSION innodb_lock_wait_timeout = 30');
+    $identity = $pdo->query('SELECT CONNECTION_ID()');
+    $connectionId = (int)$identity->fetchColumn();
+    $identity->closeCursor();
+    fwrite(STDOUT, $connectionId . "\n");
+    fflush(STDOUT);
     $ticket = $input['ticket'];
     $ticket['guid'] = hex2bin($ticket['guid_hex']);
     unset($ticket['guid_hex']);
