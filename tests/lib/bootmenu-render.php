@@ -47,6 +47,7 @@ use FOG\Base\FOGBase;
 use FOG\Router\Route;
 use FOG\StubHookManager;
 use FOG\StubHost;
+use FOG\StubTask;
 
 $scenario = json_decode($argv[1] ?? '{}', true);
 $classFile = $argv[2] ?? '';
@@ -59,6 +60,7 @@ if (!is_file($classFile)) {
     fwrite(STDERR, "render: no such class file: $classFile\n");
     exit(2);
 }
+StubTask::$saveResult = empty($scenario['taskSaveFails']);
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -268,6 +270,7 @@ Route::$rows = [
             'path' => '/images/',
             'isEnabled' => 1,
             'isMaster' => 1,
+            'tlsPin' => $scenario['storageNodePin'] ?? '',
             // The group of the node: the kernel line gives it to FOS as
             // fosscripts=, for the scripts it fetches from the FOG server.
             'storagegroupID' => 1,
@@ -516,12 +519,13 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
         ]
     );
 }
-// 'winpeMedia' adds WinPE media rows (#2914): [id => [name, complete]]. A
+// 'winpeMedia' adds rows: [id => [name, complete, wimImaging]]. A
 // menu row names one with `winpeID`.
 Route::$rows['winpemedia'] = [];
 foreach ((array)($scenario['winpeMedia'] ?? []) as $mediaID => $media) {
     Route::$rows['winpemedia'][] = (object)[
         'id' => (int)$mediaID, 'name' => $media[0], 'complete' => (bool)$media[1],
+        'wimImaging' => (bool)($media[2] ?? false),
     ];
 }
 // Menu passwords (#2254). 'menuPasswords' is [item id => the password that

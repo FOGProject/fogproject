@@ -196,6 +196,7 @@ class StubTask extends StubModel
      * @var int
      */
     public static $saves = 0;
+    public static $saveResult = true;
     /**
      * Counts the save; there is still no database.
      *
@@ -204,7 +205,7 @@ class StubTask extends StubModel
     public function save()
     {
         self::$saves++;
-        return true;
+        return self::$saveResult;
     }
     /**
      * Whether this is a snapin-only tasking.
@@ -289,8 +290,10 @@ class TaskType extends StubModel
      * The ids verifyCreds() names, as the real model declares them.
      */
     const DEPLOY = 1;
+    const CAPTURE = 2;
     const DEBUG = 3;
     const MULTICAST = 8;
+    const DEPLOY_NO_SNAPINS = 17;
     const FIRMWARE_INVENTORY = 29;
     const FIRMWARE_UPDATE = 30;
     const DBX_UPDATE = 32;
@@ -2448,6 +2451,19 @@ class PXEMenuOptions extends StubModel
  */
 class WinpeMedia extends StubModel
 {
+    public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
+    {
+        if ($isArm || $efi32) {
+            return null;
+        }
+        foreach (Route::$rows['winpemedia'] ?? [] as $media) {
+            if ($media->complete && $media->wimImaging) {
+                return new self($media->id);
+            }
+        }
+        return null;
+    }
+
     /**
      * Looks the row up by id.
      *

@@ -1790,6 +1790,32 @@ class IpxeBootMenu extends BootMenuBase
         $Send['memtest'] = $this->_memtestChoice('');
         $this->_parseMe($Send);
     }
+
+    /**
+     * Prepare the native WinPE loader for an eligible live task.
+     *
+     * @return callable|null
+     */
+    protected function _winpeTaskRenderer(): ?callable
+    {
+        $media = WinpeMedia::forWimTask(self::_arch()['isArm'], self::_isEfi32());
+        if (null === $media || !self::_isPinnedWinpeBoot()) {
+            return null;
+        }
+        $mediaID = (int)$media->get('id');
+        return function () use ($mediaID): void {
+            $lines = $this->_winpeLines($mediaID, true);
+            $lines[] = 'boot';
+            $lines = array_map(static function (string $line): string {
+                return $line . ' || goto winpetaskfailed';
+            }, $lines);
+            $lines[] = ':winpetaskfailed';
+            $lines[] = 'echo ' . self::_setSafe(_('Could not boot the WinPE task media.'));
+            $lines[] = 'sleep 15';
+            $lines[] = 'exit';
+            $this->_parseMe(['winpetask' => $lines]);
+        };
+    }
     /**
      * Prints the current tasking for the host
      *
@@ -4045,28 +4071,7 @@ class IpxeBootMenu extends BootMenuBase
         // file in the WIM's virtual disk under that name.
         $winpeID = (int)($option->winpeID ?? 0);
         if ($winpeID > 0) {
-            $base = "$this->_booturl/ipxe/winpe/$winpeID";
-            $site = $this->_winpeSite($winpeID);
-            $lines = ["kernel $this->_booturl/ipxe/wimboot"];
-            // A site node that the master proved holds all three files
-            // serves them first (#2914). The master URL is the fallback
-            // when the node does not answer, like the kernel and init
-            // lines. wimboot itself stays on the master.
-            foreach (['bcd' => 'BCD', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
-                $master = "$base/" . WinpeStore::FILENAMES[$key];
-                if (null === $site) {
-                    $lines[] = "initrd $master $name";
-                    continue;
-                }
-                $lines[] = sprintf(
-                    'initrd --timeout 10000 %s%s %s || initrd %s %s',
-                    $site['base'],
-                    SiteBootFiles::urlPath(SiteBootFiles::winpeFileName($winpeID, $key)),
-                    $name,
-                    $master,
-                    $name
-                );
-            }
+            $lines = $this->_winpeLines($winpeID);
             $lines[] = 'boot || goto MENU';
             return self::fastmerge($Send, $lines);
         }
@@ -4529,14 +4534,12 @@ class IpxeBootMenu extends BootMenuBase
          * it does for an iPXE binary that does not post buildarch.
          */
         $hideIDs = [];
-        $efi32 = 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
-            && 'i386' === strtolower(trim((string)self::requestParam('buildarch', '')));
         foreach ((array)$Menus as $Menu) {
             $winpeID = (int)($Menu->winpeID ?? 0);
             if ($winpeID < 1) {
                 continue;
             }
-            if (self::_arch()['isArm'] || $efi32
+            if (self::_arch()['isArm'] || self::_isEfi32()
                 || !self::_winpeUsable($winpeID)
             ) {
                 $hideIDs[(int)$Menu->id] = true;
@@ -4555,6 +4558,61 @@ class IpxeBootMenu extends BootMenuBase
                 }
             )
         );
+    }
+
+    private static function _isEfi32(): bool
+    {
+        return 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
+            && 'i386' === strtolower(trim((string)self::requestParam('buildarch', '')));
+    }
+
+    /**
+     * Require a native TLS pin for the actual HTTPS boot origin.
+     *
+     * @return bool
+     */
+    private function _isPinnedWinpeBoot(): bool
+    {
+        if ('https' !== parse_url($this->_booturl, PHP_URL_SCHEME)) {
+            return false;
+        }
+        list($url, $pinArg) = FosTlsPin::kernelWeb($this->_booturl);
+        $prefix = ' fogpin=';
+        return $url === $this->_booturl
+            && 0 === strpos($pinArg, $prefix)
+            && FosTlsPin::isPin(substr($pinArg, strlen($prefix)));
+    }
+
+    /**
+     * The native wimboot payload, shared by a menu item and a host task.
+     *
+     * @param int  $mediaID     The selected media
+     * @param bool $forWimTask  Keep task assets on the admitted HTTPS origin
+     *
+     * @return array
+     */
+    private function _winpeLines(int $mediaID, bool $forWimTask = false): array
+    {
+        $base = "$this->_booturl/ipxe/winpe/$mediaID";
+        $site = $forWimTask ? null : $this->_winpeSite($mediaID);
+        $lines = ["kernel $this->_booturl/ipxe/wimboot"];
+        // Prefer a site node whose media the master verified (#2914).
+        foreach (['bcd' => 'BCD', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
+            $master = "$base/" . WinpeStore::FILENAMES[$key];
+            if (null === $site) {
+                $lines[] = "initrd $master $name";
+                continue;
+            }
+            $lines[] = sprintf(
+                'initrd --timeout 10000 %s%s %s || initrd %s %s',
+                $site['base'],
+                SiteBootFiles::urlPath(SiteBootFiles::winpeFileName($mediaID, $key)),
+                $name,
+                $master,
+                $name
+            );
+        }
+        return $lines;
     }
     /**
      * The site node that serves one WinPE media to this client, or null.
