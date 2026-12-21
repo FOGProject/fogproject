@@ -17507,7 +17507,11 @@ class Route extends FOGBase
                 $removeItems = [
                     'groupassociation' => $findWhere,
                     // The bundles the group grants (#2707).
-                    'groupbundleassociation' => $findWhere
+                    'groupbundleassociation' => $findWhere,
+                    // The group's own schedules. stGroupHostID holds a host
+                    // ID when stIsGroup is 0, so match group schedules only,
+                    // or deleting group N would delete host N's (#3208).
+                    'scheduledtask' => ['hostID' => $itemIDs, 'isGroupTask' => 1]
                 ];
                 break;
             case 'image':

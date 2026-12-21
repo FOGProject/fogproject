@@ -53,6 +53,10 @@
         // Responsive folds the other columns first, so the action stays in
         // the row.
         responsivePriority: 1,
+        // A fixed width: the grid's own width pass does not see button width
+        // and the cell clip rule would cut the button off (#3204).
+        className: 'fog-row-action text-nowrap',
+        width: '9rem',
         render: function(d) {
           return '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremodel-create-rule" data-id="' + (parseInt(d, 10) || 0)

@@ -18484,6 +18484,8 @@ msgstr "Brak pozycji menu rozruchowego."
 #, fuzzy
 msgid "The original printer name is already in use."
 msgstr "Brak pozycji menu rozruchowego."
+msgid "The original capture time in UTC (YYYY-MM-DD HH:MM:SS), when recorded and the current generation is transferable."
+msgstr ""
 
 msgid "The os key is missing or is not a string."
 msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
