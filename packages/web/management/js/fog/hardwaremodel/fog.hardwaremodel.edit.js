@@ -52,6 +52,10 @@ $(function() {
             // Responsive folds the other columns first, so Remove stays in
             // the row.
             responsivePriority: 1,
+            // A fixed width: the grid's own width pass does not see button
+            // width and the cell clip rule would cut it off (#3204).
+            className: 'fog-row-action text-nowrap',
+            width: '8rem',
             render: function(d) {
               return '<button type="button" class="btn btn-sm btn-danger '
                 + 'hardwaremodel-rule-remove" data-id="' + (parseInt(d, 10) || 0)
@@ -68,6 +72,18 @@ $(function() {
           url: base + 'getRuleList&id=' + encodeURIComponent(modelID),
           type: 'get'
         }
+      });
+
+      // Scroller sizes the body from a row height it measures before the rows
+      // exist, so a grid with button rows ends up shorter than its rows and
+      // the last row is cut off (#3204). Measure again once the first rows
+      // are drawn. The grid is client-side, so the redraw costs no request.
+      rulesTable.one('xhr.dt', function() {
+        rulesTable.one('draw.dt', function() {
+          setTimeout(function() {
+            rulesTable.scroller.measure();
+          }, 0);
+        });
       });
 
     addBtn.on('click', function(ev) {

@@ -60,23 +60,21 @@
         responsivePriority: 1,
         // The grid's own width pass does not see button width, and the cell
         // clip rule cut the buttons off (#3204). The column gets a fixed
-        // width that holds the three buttons side by side. In a language
-        // with longer labels the buttons wrap onto a second line, never
-        // out of the cell.
-        className: 'fog-row-action',
-        width: '18rem',
+        // width that holds the three buttons on one line. The row stays one
+        // line high: a scrolling grid needs a uniform row height.
+        className: 'fog-row-action text-nowrap',
+        width: '16rem',
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
-          return '<div class="d-flex flex-wrap gap-1">'
-            + '<button type="button" class="btn btn-sm btn-danger '
+          return '<button type="button" class="btn btn-sm btn-danger me-1 '
             + 'hardwaremanufacturer-delete" data-id="' + id + '">'
             + e(t('remove')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary '
+            + '<button type="button" class="btn btn-sm btn-secondary me-1 '
             + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
             + e(row.name) + '">' + e(t('rename')) + '</button>'
             + '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremanufacturer-alias" data-id="' + id + '">'
-            + e(t('add-alias')) + '</button></div>';
+            + e(t('add-alias')) + '</button>';
         }
       }
     ],
@@ -89,6 +87,18 @@
       url: base + 'getManufacturerList',
       type: 'get'
     }
+  });
+
+  // Scroller sizes the body from a row height it measures before the rows
+  // exist, so a grid with button rows ends up shorter than its rows and the
+  // last row is cut off (#3204). Measure again once the first rows are drawn.
+  // The grid is client-side, so the redraw costs no request.
+  table.one('xhr.dt', function() {
+    table.one('draw.dt', function() {
+      setTimeout(function() {
+        table.scroller.measure();
+      }, 0);
+    });
   });
 
   function post(sub, data, done) {
