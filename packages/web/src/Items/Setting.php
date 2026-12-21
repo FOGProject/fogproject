@@ -18,6 +18,7 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\WebLogo;
 
 /**
  * The global settings class.
@@ -76,6 +77,11 @@ class Setting extends FOGController
         // new name and value. A rename changes which row is the key setting,
         // so the name before matters as well as the value.
         $stored = $id > 0 ? new self($id) : null;
+        if (strcasecmp(trim((string)$this->get('name')), WebLogo::SETTING) === 0
+            || ($stored !== null && strcasecmp((string)$stored->get('name'), WebLogo::SETTING) === 0)
+        ) {
+            throw new \InvalidArgumentException(_('Manage the organization logo in FOG Configuration.'), 400);
+        }
         // The password pattern (#2513): FOG Settings checks it, and so does
         // this, the writer for the REST create and edit routes. Only a new
         // value is checked, so a value stored before the check does not

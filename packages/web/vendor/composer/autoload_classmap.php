@@ -593,6 +593,7 @@ return array(
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
     'FOG\\Util\\UpdateInformation' => $baseDir . '/src/Util/UpdateInformation.php',
     'FOG\\Util\\WinpeSshTransport' => $baseDir . '/src/Util/WinpeSshTransport.php',
+    'FOG\\Util\\WebLogo' => $baseDir . '/src/Util/WebLogo.php',
     'FOG\\Util\\WinpeStore' => $baseDir . '/src/Util/WinpeStore.php',
     'FOG\\Util\\WinpeTransport' => $baseDir . '/src/Util/WinpeTransport.php',
     'FOG\\Webhook\\Endpoints' => $baseDir . '/src/Webhook/Endpoints.php',

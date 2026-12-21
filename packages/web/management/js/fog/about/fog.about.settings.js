@@ -309,7 +309,14 @@
       $(this).off(ev + '.fogset').on(ev + '.fogset', function(e) {
         e.preventDefault();
         var el = this,
-          opts = new FormData();
+          opts = new FormData(),
+          url = saveAction;
+        if (el.id === 'FOG_WEB_LOGO') {
+          if (!el.files.length) { return; }
+          // PHP drops the multipart fields when post_max_size is exceeded.
+          // The query parameter still identifies the attempted upload.
+          url += '&webLogoUpload=1';
+        }
         if (el.id === 'FOG_USER_VALIDPASSCHARS') {
           var patternError = passwordPatternError(el.value);
           if (patternError) {
@@ -318,7 +325,7 @@
           }
         }
         opts.append(el.name, el.files ? el.files[0] : el.value);
-        $.apiCall(method, saveAction, opts, function(err) {
+        $.apiCall(method, url, opts, function(err) {
           if (err) {
             return;
           }
@@ -341,6 +348,16 @@
   }
 
   // Persistent handlers (chrome that survives body reloads).
+  $('#settings-content').on('click', '#fog-web-logo-remove', function() {
+    var button = this;
+    $.apiCall(method, saveAction, {FOG_WEB_LOGO: 'remove'}, function(err) {
+      if (err) {
+        return;
+      }
+      maybeNudgeRefresh(button);
+      reloadSettings();
+    });
+  });
   $('#settings-content').on('click', '#settings-nav a', function(e) {
     e.preventDefault();
     $('#settings-search').val('');

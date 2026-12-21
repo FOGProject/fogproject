@@ -718,6 +718,36 @@ dd {
   text-overflow: ellipsis;
 }
 
+.fog-web-logo {
+  border-radius: var(--bs-border-radius);
+  object-fit: contain;
+  padding: 0.25rem;
+}
+
+[data-bs-theme="dark"] .fog-web-logo {
+  background-color: var(--bs-white);
+}
+
+.fog-web-logo-login {
+  display: block;
+  max-width: min(100%, 14rem);
+  max-height: 6rem;
+  margin: 0 auto 0.5rem;
+}
+
+.fog-web-logo-sidebar {
+  flex: 0 0 auto;
+  max-width: 3rem;
+  max-height: 2rem;
+}
+
+// Match the desktop mini sidebar's native hover-to-expand behavior.
+@media (min-width: 992px) {
+  .sidebar-mini.sidebar-collapse .app-sidebar:not(:hover) .fog-sidebar-expanded-control {
+    display: none;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sidebar universal search (select2)
 //

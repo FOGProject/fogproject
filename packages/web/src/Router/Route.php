@@ -86,6 +86,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\UpdateInformation;
+use FOG\Util\WebLogo;
 use FOG\Webhook\Endpoints;
 use FOG\Util\ImagingEngine;
 
@@ -18078,7 +18079,13 @@ class Route extends FOGBase
             // envelope now, and decoding it whole leaves $itemIDs holding
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
-            $itemIDs = $archive ? [] : self::getIds($classname, $whereItems);
+            if ('setting' === $classname) {
+                // Match the filter and operator that the DELETE will use.
+                $whereItems = $whereItems ?: self::getsearchbody($classname);
+                $itemIDs = self::getIds($classname, $whereItems, 'id', $operator, $orderby);
+            } else {
+                $itemIDs = $archive ? [] : self::getIds($classname, $whereItems);
+            }
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -18228,6 +18235,12 @@ class Route extends FOGBase
                         return $deleted;
                     }
                 );
+            }
+
+            if ('setting' === $classname
+                && array_intersect((array)$itemIDs, self::getIds('setting', ['name' => WebLogo::SETTING], 'id'))
+            ) {
+                throw new \InvalidArgumentException(_('Remove the organization logo in FOG Configuration.'), 400);
             }
 
             // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
