@@ -4,8 +4,8 @@
  *
  * Route::deletemass() decides, per class, which OTHER tables have to be
  * cleared when rows of that class go. The map used to be 200 lines inline in
- * a 435-line method; it is Route::_removeItemsFor() plus
- * Route::_withSiteCleanup() now, and either way nothing in the tree asserted
+ * a 435-line method; it is RouteEntityDelete::_removeItemsFor() plus
+ * RouteEntityDelete::_withSiteCleanup() now, and either way nothing in the tree asserted
  * a single entry of it. A table could be dropped from an arm, or an arm's
  * where-column renamed, with the whole suite green.
  *
@@ -70,7 +70,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$ref = new \ReflectionClass(Route::class);
+$ref = new \ReflectionClass(\FOG\Router\RouteEntityDelete::class);
 $removeItemsFor = $ref->getMethod('_removeItemsFor');
 $removeItemsFor->setAccessible(true);
 $withSiteCleanup = $ref->getMethod('_withSiteCleanup');

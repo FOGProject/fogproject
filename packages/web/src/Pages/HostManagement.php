@@ -9632,6 +9632,26 @@ class HostManagement extends FOGPage
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $db->beginTransaction();
         try {
+            // The locking read also gives the current pair, so the changed
+            // set is computed from rows no other request can change before
+            // the commit. A separate plain read would use the snapshot of the
+            // transaction and miss a write that a concurrent request
+            // committed while this one waited.
+            //
+            // It is the FIRST statement of the transaction, before any plain
+            // read. A plain read starts the snapshot, and MariaDB 11.6+
+            // (innodb_snapshot_isolation=ON by default) then refuses a
+            // locking read of a row committed after that snapshot with error
+            // 1020, "Record has changed since last read". With the model check
+            // first, the second of two requests at once answered 500.
+            $q = $db->prepare(
+                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
+                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
+                . $marks . ') ORDER BY `hostID` FOR UPDATE'
+            );
+            $q->execute($ids);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            $q->closeCursor();
             if (null !== $model) {
                 $q = $db->prepare(
                     'SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?'
@@ -9646,19 +9666,6 @@ class HostManagement extends FOGPage
                     );
                 }
             }
-            // The locking read also gives the current pair, so the changed
-            // set is computed from rows no other request can change before
-            // the commit. A separate plain read would use the snapshot of the
-            // transaction (taken at the model check above) and miss a write
-            // that a concurrent request committed while this one waited.
-            $q = $db->prepare(
-                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
-                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
-                . $marks . ') ORDER BY `hostID` FOR UPDATE'
-            );
-            $q->execute($ids);
-            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
-            $q->closeCursor();
             if (count($rows) !== count($ids)) {
                 throw new \InvalidArgumentException(
                     _('A selected host does not exist.'),

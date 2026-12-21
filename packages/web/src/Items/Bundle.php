@@ -145,7 +145,7 @@ class Bundle extends FOGController
      *
      * The checks here cast to int, and MySQL rounds a value such as 5.6 to 6
      * when it stores it, so the id checked would not be the id stored. The
-     * same rule as Route::_assertReferencesInScope(): an int, or a string of
+     * same rule as RouteEntityWrite::_assertReferencesInScope(): an int, or a string of
      * digits. A caller with no bound (scopedObjectIDs() null: a '*' holder,
      * a site-less install) keeps the old behavior. An empty value is "no
      * reference" and passes.

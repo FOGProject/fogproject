@@ -23,6 +23,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 use FOG\Auth\Authorization;
 use FOG\Router\OpenAPI;
@@ -94,9 +95,7 @@ $t->check('GET /host/import is not routed', null === $name);
 
 // The order the issue asks for, in the source: the table is read in order by
 // a router whose static routes win anyway, so only the source pins it.
-$src = (string)file_get_contents(
-    __DIR__ . '/../packages/web/src/Router/Route.php'
-);
+$src = fogRouteSource();
 $posExport = strpos($src, "'classexport');");
 $posImport = strpos($src, "'classimport');");
 $posIndiv = strpos($src, "[__CLASS__, 'indiv'], 'indiv'");
@@ -613,7 +612,7 @@ $t->check(
     ['X-FOG-Truncated: 1'] === Route::exportHeaders(true)
     && [] === Route::exportHeaders(false)
     && false !== strpos(
-        (string)file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php'),
+        fogRouteSource(),
         'foreach (self::exportHeaders($truncated) as $line)'
     )
 );

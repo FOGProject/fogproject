@@ -48,6 +48,7 @@ use FOG\Base\FOGCore;
 use FOG\Items\History;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('history-untranslated');
 FogTestHarness::fakeDb();
@@ -163,7 +164,7 @@ $t->check(
     'History::summary() is public static',
     is_callable(['FOG\Items\History', 'summary'])
 );
-$route = $web . '/src/Router/Route.php';
+$route = fogRouteFileOf('_historySummary');
 $routeSummary = methodBody($route, 'private static function _historySummary(');
 $t->check(
     'Route delegates rather than keeping a second copy',

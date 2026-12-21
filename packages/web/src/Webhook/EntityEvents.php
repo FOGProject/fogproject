@@ -26,7 +26,7 @@ use FOG\Util\StoredSecret;
  * ADR 0051, amendment of 2026-12-21 (#3216). Nine events: created, updated
  * and deleted for a host, an image and a snapin. A caller reports a change
  * AFTER it has stored it: FOGController::save() and destroy(),
- * FOGManagerController::update() and Route::_deleteRows().
+ * FOGManagerController::update() and RouteEntityDelete::_deleteRows().
  *
  * An entity event has no task, so its webhookEvents row has a NULL
  * wevTaskID. UNIQUE (wevTaskID, wevWireName) ignores NULLs, so two events of
