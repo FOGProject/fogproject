@@ -49,22 +49,6 @@ $workerId = 0;
 $parentOutcome = 'completed';
 $server = (string)$pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
 $me = (int)intentFixtureAll($pdo, 'SELECT CONNECTION_ID() AS id')[0]['id'];
-// Observe the actual lock edge, using the metadata each server exposes.
-$mariaDb = false !== stripos($server, 'MariaDB');
-if ($mariaDb) {
-    // Concurrent readers can keep MariaDB's server-wide InnoDB lock metadata
-    // cache stale. Read live transaction state from the engine instead.
-    $waitSql = 'SHOW ENGINE INNODB STATUS';
-    $lockTarget = [];
-} else {
-    $waitSql = 'SELECT 1 FROM performance_schema.data_lock_waits w'
-        . ' JOIN performance_schema.threads r ON r.THREAD_ID = w.REQUESTING_THREAD_ID'
-        . ' JOIN performance_schema.threads b ON b.THREAD_ID = w.BLOCKING_THREAD_ID'
-        . ' JOIN performance_schema.data_locks l ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID'
-        . " WHERE r.PROCESSLIST_ID = ? AND b.PROCESSLIST_ID = ? AND l.LOCK_TYPE = 'RECORD'"
-        . " AND l.OBJECT_SCHEMA = ? AND l.OBJECT_NAME = 'directoryPlacementIntent'";
-    $lockTarget = [$database];
-}
 $pdo->exec('SET SESSION innodb_lock_wait_timeout = 5');
 try {
     $pdo->beginTransaction();
@@ -101,7 +85,10 @@ try {
     // Wait until the worker is blocked on the intent row this parent holds.
     $blocked = false;
     $deadline = hrtime(true) + 20 * 1000000000;
-    $wait = $pdo->prepare($waitSql);
+    // Concurrent readers can keep MariaDB's lock metadata cache stale, and
+    // the MySQL 8.0.13 Performance Schema join can miss concurrent lock waits.
+    // Both engines report live transaction state in the InnoDB monitor.
+    $wait = $pdo->prepare('SHOW ENGINE INNODB STATUS');
     while (hrtime(true) < $deadline && proc_get_status($process)['running']) {
         if (0 === $workerId) {
             $hello = explode("\n", (string)file_get_contents($outFile), 2);
@@ -110,21 +97,19 @@ try {
             }
         }
         if ($workerId > 0) {
-            $wait->execute($mariaDb ? [] : array_merge([$workerId, $me], $lockTarget));
-            if ($mariaDb) {
-                // Stay within the worker's live transaction block. A second
-                // transaction's record lock cannot satisfy the wait.
-                $status = (string)($wait->fetch(\PDO::FETCH_ASSOC)['Status'] ?? '');
-                $blocked = 1 === preg_match(
-                    '/^LOCK WAIT [^\n]*\n(?:MariaDB|MySQL) thread id ' . $workerId
-                    . ',(?:(?!\n---TRANSACTION |\n------------).)*?FOR THIS LOCK TO BE GRANTED:\nRECORD LOCKS [^\n]*table `'
-                    . preg_quote($database, '/') . '`\.`directoryPlacementIntent`/ms',
-                    $status
-                );
-            } else {
-                $blocked = false !== $wait->fetchColumn();
-            }
+            $wait->execute();
+            $status = (string)($wait->fetch(\PDO::FETCH_ASSOC)['Status'] ?? '');
             $wait->closeCursor();
+            // Exclude the historical deadlock report and stay within the
+            // worker's live transaction block. Only the parent locks an
+            // intent row in this run's private database.
+            $transactions = strstr($status, "\nLIST OF TRANSACTIONS FOR EACH SESSION:\n");
+            $blocked = false !== $transactions && 1 === preg_match(
+                '/^LOCK WAIT [^\n]*\n(?:MariaDB|MySQL) thread id ' . $workerId
+                . ',(?:(?!\n---TRANSACTION |\n------------).)*?FOR THIS LOCK TO BE GRANTED:\nRECORD LOCKS [^\n]*table `'
+                . preg_quote($database, '/') . '`\.`directoryPlacementIntent`/ms',
+                $transactions
+            );
             if ($blocked) {
                 break;
             }
