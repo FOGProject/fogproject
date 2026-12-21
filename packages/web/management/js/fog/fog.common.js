@@ -2266,11 +2266,42 @@ $.deleteSelected = function(table, cb, opts) {
  *   noun        {String} optional word for the confirm button of Delete
  *                        selected, for a node whose name reads badly
  *                        ("hardwaremanufacturers"); default is the node
+ *
+ * Options below were added for the pages that rebuilt this skeleton by hand
+ * (grid consistency, #3203). Each is optional, and a caller that passes none
+ * of them behaves exactly as before.
+ *   type         {String}   ajax method of the row request; default 'post'
+ *   serverSide   {Boolean}  false for a grid that holds every row in the
+ *                           browser (client-side search, sort and paging);
+ *                           default true. The ?search= deep link is applied
+ *                           to server-side grids only, as it always was.
+ *   createModal  {Boolean}  false for a page with no create modal (no
+ *                           #createnew, #send or #create-form): the create
+ *                           wiring is skipped. Default true.
+ *   deleteButton {String}   selector of the "Delete selected" button, for a
+ *                           page whose id is not #deleteSelected (default
+ *                           '#deleteSelected')
+ *   deleteOpts   {Object}   options handed to $.deleteSelected: url, modal,
+ *                           confirmSel, node. noun above still applies when
+ *                           this does not set one.
+ *   reloadAfterDelete {Boolean} re-request the rows after a delete, for a
+ *                           grid fed by ajax whose cache would otherwise keep
+ *                           the deleted rows; default false
+ *   onSelect     {Function} onSelect(selected, table), called after the
+ *                           delete button is toggled, for the page's other
+ *                           selection-driven buttons
+ *   processTarget {String}  field selector given to processForm, for a create
+ *                           form that must only send its visible inputs
+ *   tableOpts    {Object}   any other registerTable option (createdRow,
+ *                           extraButtons, select, ...). The keys this
+ *                           function sets itself win over the same key here.
  * @return {DataTable}
  */
 $.registerListPage = function(opts) {
   opts = opts || {};
-  var deleteSelected = $('#deleteSelected'),
+  var deleteSelected = $(opts.deleteButton || '#deleteSelected'),
+    withCreate = opts.createModal !== false,
+    serverSide = opts.serverSide !== false,
     createnewBtn = $('#createnew'),
     createnewModal = $('#createnewModal'),
     createForm = $('#create-form'),
@@ -2281,17 +2312,17 @@ $.registerListPage = function(opts) {
   }
   disableButtons(true);
 
-  var tableOpts = {
+  var tableOpts = $.extend({}, opts.tableOpts || {}, {
     columns: opts.columns,
     processing: true,
-    serverSide: true,
+    serverSide: serverSide,
     ajax: {
       url: opts.url !== undefined ?
         opts.url :
         '../management/index.php?node=' + Common.node + '&sub=list',
-      type: 'post'
+      type: opts.type || 'post'
     }
-  };
+  });
   if (opts.order !== undefined) {
     tableOpts.order = opts.order;
   }
@@ -2304,42 +2335,58 @@ $.registerListPage = function(opts) {
 
   var table = $('#dataTable').registerTable(function(selected) {
     disableButtons(selected.count() == 0);
+    if (typeof opts.onSelect === 'function') {
+      opts.onSelect(selected, table);
+    }
   }, tableOpts);
 
-  if (Common.search && Common.search.length > 0) {
+  if (serverSide && Common.search && Common.search.length > 0) {
     table.search(Common.search).draw();
   }
 
-  createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
-  createnewBtn.on('click', function(e) {
-    e.preventDefault();
-    createnewModal.modal('show');
-  });
-  createnewSendBtn.on('click', function(e) {
-    e.preventDefault();
-    // One request per click; re-enabled when the request completes.
-    if (createnewSendBtn.prop('disabled')) {
-      return;
-    }
-    createnewSendBtn.prop('disabled', true);
-    createForm.processForm(function(err) {
-      createnewSendBtn.prop('disabled', false);
-      if (err) {
+  if (withCreate) {
+    createnewModal.registerModal(
+      Common.createModalShow,
+      Common.createModalHide
+    );
+    createnewBtn.on('click', function(e) {
+      e.preventDefault();
+      createnewModal.modal('show');
+    });
+    createnewSendBtn.on('click', function(e) {
+      e.preventDefault();
+      // One request per click; re-enabled when the request completes.
+      if (createnewSendBtn.prop('disabled')) {
         return;
       }
-      table.draw(false);
-      $.hideModal(createnewModal);
+      createnewSendBtn.prop('disabled', true);
+      createForm.processForm(function(err) {
+        createnewSendBtn.prop('disabled', false);
+        if (err) {
+          return;
+        }
+        table.draw(false);
+        $.hideModal(createnewModal);
+      }, opts.processTarget);
     });
-  });
+  }
   deleteSelected.on('click', function() {
     disableButtons(true);
+    var deleteOpts = $.extend({}, opts.deleteOpts || {});
+    if (opts.noun && deleteOpts.noun === undefined) {
+      deleteOpts.noun = opts.noun;
+    }
     $.deleteSelected(table, function(err) {
+      // A grid fed by ajax holds a cache that still has the deleted rows.
+      if (opts.reloadAfterDelete) {
+        table.ajax.reload(null, false);
+      }
       // if we couldn't delete the items, re-enable the buttons
       // as the rows still exist and are selected.
       if (err) {
         disableButtons(false);
       }
-    }, opts.noun ? {noun: opts.noun} : undefined);
+    }, $.isEmptyObject(deleteOpts) ? undefined : deleteOpts);
   });
 
   return table;

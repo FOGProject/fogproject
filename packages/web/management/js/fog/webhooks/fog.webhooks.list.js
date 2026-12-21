@@ -1,10 +1,10 @@
 (function($) {
   // The Webhooks page (node `webhooks`, under API in the sidebar). Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
-  // file. Driven by registerTable() like the API token grid, and for the same
-  // reason: the rows come from sub=webhooklist, not from sub=list.
+  // file. Driven by $.registerListPage() like the API token grid, with its
+  // own row url: the rows come from sub=webhooklist, not from sub=list.
   //
-  // CLIENT-SIDE (no serverSide flag): the endpoint returns every visible row
+  // CLIENT-SIDE (serverSide:false): the endpoint returns every visible row
   // once. The number of webhook endpoints on a server is small.
   //
   // The signing secret is shown in #webhookSecretModal and nowhere else. It
@@ -14,7 +14,6 @@
   var table,
     deliveries = null,
     deliveriesFor = 0,
-    deleteBtn = $('#deleteSelected'),
     createBtn = $('#webhookCreate'),
     createModal = $('#webhookCreateModal'),
     editModal = $('#webhookEditModal'),
@@ -26,11 +25,6 @@
     base = '../management/index.php?node=' + Common.node + '&sub=',
     editID = 0,
     rotateID = 0;
-
-  function disableButtons(disable) {
-    deleteBtn.prop('disabled', disable);
-  }
-  disableButtons(true);
 
   // The checked events of a form, by id prefix.
   function readEvents(prefix) {
@@ -68,14 +62,21 @@
     secretModal.modal('show');
   }
 
-  table = $('#dataTable').registerTable(function(selected) {
-    disableButtons(selected.count() === 0);
-  }, {
+  table = $.registerListPage({
     order: [[0, 'asc']],
     rowId: 'id',
-    ajax: {
-      url: base + 'webhooklist',
-      type: 'post'
+    url: base + 'webhooklist',
+    serverSide: false,
+    createModal: false,
+    // The grid is fed by ajax, so pull the rows again rather than redrawing
+    // a cache that still holds the deleted ones.
+    reloadAfterDelete: true,
+    deleteOpts: {
+      node: Common.node,
+      url: base + 'webhookdelete',
+      modal: '#webhookDeleteModal',
+      confirmSel: '#confirmWebhookDelete',
+      noun: 'webhook'
     },
     // The name and the URL are typed by whoever made the endpoint, so each
     // text column escapes on display ($.escapedColumn); sort and search keep
@@ -340,9 +341,17 @@
           + $.escapeHtml(String(texts.redeliver || '')) + '</button>';
       }
     });
-    deliveries = $('#webhookDeliveriesTable').DataTable({
+    // registerTable(), like every other grid, for the shared toolbar, the
+    // saved column layout and the escaping of cell data. Selection is off: a
+    // click on a row opens its attempts (below), and Redeliver is its own
+    // button. The column set varies with the viewer's permission and the
+    // targets below are positions, so the columns stay put.
+    deliveries = $('#webhookDeliveriesTable').registerTable(null, {
       order: [[0, 'desc']],
       rowId: 'id',
+      select: false,
+      colReorder: false,
+      stateSave: false,
       ajax: {
         url: base + 'webhookdeliveries',
         type: 'post',
@@ -435,23 +444,5 @@
         }
       }
     );
-  });
-
-  deleteBtn.on('click', function() {
-    disableButtons(true);
-    $.deleteSelected(table, function(err) {
-      // The grid is fed by ajax, so pull the rows again rather than
-      // redrawing a cache that still holds the deleted ones.
-      table.ajax.reload(null, false);
-      if (err) {
-        disableButtons(false);
-      }
-    }, {
-      node: Common.node,
-      url: base + 'webhookdelete',
-      modal: '#webhookDeleteModal',
-      confirmSel: '#confirmWebhookDelete',
-      noun: 'webhook'
-    });
   });
 })(jQuery);
