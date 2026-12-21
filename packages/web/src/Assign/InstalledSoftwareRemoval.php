@@ -101,6 +101,9 @@ class InstalledSoftwareRemoval extends FOGBase
         ) {
             return _('The inventory source and operating system do not identify a supported agent seat.');
         }
+        if (!isset(self::BACKENDS[$backend]) || self::BACKENDS[$backend][0] !== $os) {
+            return _('This software backend cannot remove packages on the reported operating system.');
+        }
         if (Software::BACKEND_SNAPIN === $backend) {
             $type = (string)$entry->get('detectType');
             $value = trim((string)$entry->get('detectValue'));
@@ -117,9 +120,9 @@ class InstalledSoftwareRemoval extends FOGBase
             if (!$snapin->isValid() || !$snapin->get('isEnabled')) {
                 return _('The software package needs an enabled uninstall snapin.');
             }
-        }
-        if (!isset(self::BACKENDS[$backend]) || self::BACKENDS[$backend][0] !== $os) {
-            return _('This software backend cannot remove packages on the reported operating system.');
+            if ($os !== (string)$snapin->get('os')) {
+                return _('The uninstall snapin must be limited to the reported operating system.');
+            }
         }
         $version = ltrim((string)$observation['agentVersion'], 'v');
         if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/D', $version)

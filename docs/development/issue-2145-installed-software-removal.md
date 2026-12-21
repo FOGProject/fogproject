@@ -23,12 +23,15 @@ the audit.
 | --- | --- | --- | --- |
 | WinGet | Windows, Registry | 0.1.29 | WinGet refuses other operating systems |
 | Flatpak or Snap | Linux, dpkg or RPM | 0.1.22 | Both refuse other operating systems |
-| Snapin with Registry, MSI or file-version detection | Windows, Registry | 0.1.45 | The detector requires Windows and must succeed before the uninstall snapin can run |
+| Snapin with an explicitly Windows-only uninstall snapin and Registry, MSI or file-version detection | Windows, Registry | 0.1.45 | The detector requires Windows and must succeed before the uninstall snapin can run |
 
 The agent release comes from the seat matching the inventory row's OS.
 An unknown seat or version, disabled package, invalid detector or missing or
-disabled uninstall snapin makes the entry ineligible. A script detector or a
-snapin runner name alone does not establish an OS boundary. Entries that
+disabled uninstall snapin makes the entry ineligible. The snapin's OS setting
+must match the observation. Regular snapin task delivery enforces this field.
+Software snapin delivery does not use it as an execution guard, so this picker
+also requires one of the agent's Windows-only detection rules. Script detection
+and Linux Snapin-based entries are excluded from this picker. Entries that
 block the snapin queue are refused because a sibling seat can report a
 backend or detection failure. A disabled option identifies its refusal in the
 picker. Backend binaries are checked by the agent at convergence.

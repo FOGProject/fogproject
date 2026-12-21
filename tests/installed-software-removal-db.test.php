@@ -45,7 +45,7 @@ $pdo->exec("INSERT INTO software (swID, swName, swBackend, swPackage, swState, s
     . "(2, 'Linux package', 'flatpak', 'org.example.App', 'present', 1), "
     . "(3, 'Alternate store entry', 'winget', 'Example.App', 'present', 1), "
     . "(4, 'Custom package', 'snapin', 'custom-app', 'present', 1)");
-$pdo->exec("INSERT INTO snapins (sID, sName, sFilePath, sEnabled) VALUES (1, 'remove custom app', 'dummy.ps1', 1)");
+$pdo->exec("INSERT INTO snapins (sID, sName, sFilePath, sEnabled, sOS) VALUES (1, 'remove custom app', 'dummy.ps1', 1, 'windows')");
 $pdo->exec("UPDATE software SET swUninstallSnapinID=1, swDetectType='msi', "
     . "swDetectValue='{12345678-90AB-CDEF-1234-567890ABCDEF}' WHERE swID=4");
 $pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'example group')");
@@ -108,7 +108,14 @@ $checks->check('the bundle still applies to the second host', 'absent' === $firs
 
 $pdo->exec('UPDATE snapins SET sEnabled=0 WHERE sID=1');
 $checks->check('disabled uninstall snapin is refused on confirmation', 422 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
-$pdo->exec('UPDATE snapins SET sEnabled=1 WHERE sID=1');
+$pdo->exec("UPDATE snapins SET sEnabled=1, sOS='' WHERE sID=1");
+$unrestricted = $request('getInstalledSoftwareRemoval', 1, 1);
+$unrestrictedChoices = array_column($unrestricted->body['choices'] ?? [], null, 'id');
+$checks->check('picker explains an unrestricted uninstall snapin', !empty($unrestrictedChoices[4]['reason']));
+$checks->check('an unrestricted uninstall snapin is refused on confirmation', 422 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
+$pdo->exec("UPDATE snapins SET sOS='linux' WHERE sID=1");
+$checks->check('an uninstall snapin limited to a different OS is refused', 422 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
+$pdo->exec("UPDATE snapins SET sOS='windows' WHERE sID=1");
 $checks->check('an eligible custom Snapin package can be set Absent', 200 === $request('removeInstalledSoftwarePost', 1, 1, 4)->status);
 $entries = array_column(SoftwareSet::desired(new Host(1), true)['entries'], null, 'id');
 $checks->check('native desired state carries the uninstall snapin', 'absent' === $entries[4]['state']
