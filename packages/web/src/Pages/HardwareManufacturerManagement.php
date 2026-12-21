@@ -119,17 +119,20 @@ class HardwareManufacturerManagement extends FOGPage
         $search = trim(
             is_array($search) ? (string)($search['value'] ?? '') : ''
         );
-        // The DataTables order index: the columns of the grid, in order.
+        // The order column by the data name the grid sends: a user can drag
+        // a column (ColReorder), which changes its index and not its name.
         $order = self::requestParam('order', []);
+        $columns = self::requestParam('columns', []);
         $by = [
-            0 => '`hwfName`',
-            1 => '`aliases`',
-            2 => '`aliascount`',
-            3 => '`rulecount`'
+            'mainlink' => '`hwfName`',
+            'aliases' => '`aliases`',
+            'aliascount' => '`aliascount`',
+            'rulecount' => '`rulecount`'
         ];
-        $column = is_array($order) && isset($order[0]['column'])
-            ? (int)$order[0]['column']
-            : 0;
+        $key = is_array($order) && isset($order[0]['column'])
+            && is_array($columns)
+            ? (string)($columns[(int)$order[0]['column']]['data'] ?? '')
+            : '';
         $dir = is_array($order) && isset($order[0]['dir'])
             && 'desc' === strtolower((string)$order[0]['dir'])
             ? 'DESC'
@@ -161,7 +164,7 @@ class HardwareManufacturerManagement extends FOGPage
             . "SEPARATOR ', ') FROM `hardwareManufacturerAliases` "
             . 'WHERE `hwaManufacturerID` = `hwfID`) AS `aliases` '
             . 'FROM `hardwareManufacturers`' . $where
-            . ' ORDER BY ' . $by[isset($by[$column]) ? $column : 0]
+            . ' ORDER BY ' . ($by[$key] ?? $by['mainlink'])
             . ' ' . $dir . ', `hwfID` ASC';
         // A length of -1 asks for every row.
         if ($length > 0) {
