@@ -881,8 +881,18 @@ class RemotePull extends FOGBase
         $auto = 1 === (int)$link['riAuto']
             && !$failedHere
             && (null === $link['riRemoteGeneration'] || $generation !== (int)$link['riRemoteGeneration']);
-        // An auto image at the source's generation, idle: list only.
+        // An idle auto link can fill in a missing capture time from the list.
         if (!$resume && 1 !== (int)$link['riPullRequested'] && !$auto) {
+            if (RemoteImage::STATE_IDLE === $state && 1 === (int)$link['riAuto']
+                && null !== $link['riLastSuccess'] && null !== $link['riRemoteGeneration']
+                && ($listed['generation'] ?? null) === (int)$link['riRemoteGeneration']
+                && true === ($listed['transferable'] ?? null)
+            ) {
+                $createdTime = self::captureTime($listed['createdTime'] ?? null);
+                if (null !== $createdTime) {
+                    $this->_backfillCaptureTime($link, $createdTime);
+                }
+            }
             return;
         }
         if (empty($listed['transferable'])) {
@@ -948,6 +958,47 @@ class RemotePull extends FOGBase
         );
         $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
         $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+    }
+    /**
+     * Fills a missing capture time for the copy left by the last pull.
+     *
+     * @param array  $link        The completed remote link.
+     * @param string $createdTime The validated source capture time.
+     *
+     * @return void
+     */
+    private function _backfillCaptureTime(array $link, string $createdTime): void
+    {
+        $imageID = (int)$link['riLocalImageID'];
+        $generation = (int)$link['riLocalGeneration'];
+        $missing = self::noDateSql('`images`.`imageDateTime`');
+        if ([] === self::rows(
+            'SELECT `imageID` FROM `images` WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . $missing,
+            [':id' => $imageID, ':g' => $generation]
+        ) || null !== self::conflict($link, $generation, $this->localManifest($imageID, $generation))) {
+            return;
+        }
+        // A capture, link change, or metadata edit can happen during the pass.
+        self::write(
+            'UPDATE `images` JOIN `remoteImages` ON `riLocalImageID` = `imageID` '
+            . 'JOIN `remoteServers` ON `rsID` = `riRemoteServerID` '
+            . 'SET `imageDateTime` = :created WHERE `imageID` = :image AND `riID` = :link '
+            . 'AND `rsEnabled` = 1 AND `rsID` = :server AND `riRemoteImageID` = :source '
+            . 'AND `riState` = :idle AND `riAuto` = 1 AND `riPullRequested` = 0 AND `riLastSuccess` IS NOT NULL '
+            . 'AND `riRemoteGeneration` = :remote AND `riLocalGeneration` = :local '
+            . 'AND `imageGeneration` = `riLocalGeneration` AND `riManifestSha256` = :manifest AND ' . $missing,
+            [
+                ':created' => $createdTime,
+                ':image' => $imageID,
+                ':link' => (int)$link['riID'],
+                ':server' => (int)$link['riRemoteServerID'],
+                ':source' => (int)$link['riRemoteImageID'],
+                ':idle' => RemoteImage::STATE_IDLE,
+                ':remote' => (int)$link['riRemoteGeneration'],
+                ':local' => $generation,
+                ':manifest' => (string)$link['riManifestSha256']
+            ]
+        );
     }
     /**
      * The generation of a local image.

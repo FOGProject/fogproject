@@ -333,7 +333,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * Verified at it, the image is enabled as it was, and the link is idle at
      * the source's generation. Only a pull that moved no file and removed no
      * file, at the generation the link already records (a re-run after a
-     * crash that came after the commit), changes none of the image's rows.
+     * crash that came after the commit) can only fill a missing capture time.
      *
      * @param int   $generation The source's generation.
      * @param array $files      path => ['size', 'sha256'].
@@ -360,6 +360,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             ];
             $recorded = null !== $row['riRemoteGeneration'] && $generation === (int)$row['riRemoteGeneration'];
             $moved = $this->_changed || RemoteImage::STATE_MOVING === (string)$row['riState'];
+            $local = (int)$row['riLocalGeneration'];
             if ($moved || !$recorded) {
                 $local = RemotePull::imageGeneration($imageID) + 1;
                 $manifests = new ImageManifestFileManager();
@@ -371,6 +372,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $meta = [];
                 foreach (RemotePull::imageMetadata((array)($this->_grant['image'] ?? [])) as $key => $value) {
                     $meta[RemotePull::IMAGE_METADATA[$key]] = $value;
+                }
+                if ($recorded) {
+                    unset($meta['imageDateTime']);
                 }
                 if ([] !== $meta) {
                     RemotePull::set('images', 'imageID', $imageID, $meta);
@@ -414,6 +418,16 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                     'riManifestSha256' => null === $body ? '' : hash('sha256', $body),
                     'riLastSuccess' => $now
                 ];
+            }
+            if ($recorded && null !== $row['riLastSuccess']) {
+                $createdTime = RemotePull::captureTime($this->_grant['image']['createdTime'] ?? null);
+                if (null !== $createdTime) {
+                    RemotePull::write(
+                        'UPDATE `images` SET `imageDateTime` = :created '
+                        . 'WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . self::noDateSql('`imageDateTime`'),
+                        [':created' => $createdTime, ':id' => $imageID, ':g' => $local]
+                    );
+                }
             }
             RemotePull::set('remoteImages', 'riID', $linkID, $values);
         });
