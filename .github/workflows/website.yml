@@ -1,0 +1,34 @@
+# Tells fogproject.org to rebuild when a release is published, so its
+# download page shows the new release and a named release (x.y.z or an RC)
+# gets its news post. This fires for every release, whether a person or the
+# stable-releases workflow in fog-workflows publishes it.
+#
+# A release event runs the copy of this file on the default branch (stable).
+#
+# The site: FOGProject/fogproject.org. Its build reads the latest release,
+# and its tools/release-posts.sh writes the post from the release notes.
+name: website
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      # The fog-workflows App, scoped to the one repository it writes to.
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.FOG_WORKFLOWS_APPID }}
+          private-key: ${{ secrets.FOG_WORKFLOWS_PRIVATE_KEY }}
+          owner: FOGProject
+          repositories: "fogproject.org"
+
+      - name: Ask fogproject.org to rebuild
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh api repos/FOGProject/fogproject.org/dispatches -f event_type=fog-release
