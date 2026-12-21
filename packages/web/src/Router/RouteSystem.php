@@ -79,6 +79,15 @@ final class RouteSystem extends FOGBase
         Route::$data = OpenAPI::document();
     }
     /**
+     * Serves the OpenAPI 3.0.3 display document under the v1 prefix.
+     *
+     * @return void
+     */
+    public static function openapiForUi()
+    {
+        Route::$data = OpenAPI::document(true, true);
+    }
+    /**
      * Flushes the per-process settings cache and raises the cross-process
      * flush signal. Auth is enforced by the constructor.
      *

@@ -3726,15 +3726,17 @@ class Route extends FOGBase
     {
         RouteSystem::openapi();
     }
-
     /**
-     * Serves the OpenAPI 3.0.3 display document under the v1 prefix.
+     * Forwards to RouteSystem::openapiForUi().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function openapiForUi()
     {
-        self::$data = OpenAPI::document(true, true);
+        RouteSystem::openapiForUi();
     }
     /**
      * Forwards to RouteImportExport::export().

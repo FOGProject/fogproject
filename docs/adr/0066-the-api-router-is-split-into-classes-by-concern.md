@@ -6,11 +6,11 @@ accepted. Written 2026-12-21.
 
 ## Context
 
-`src/Router/Route.php` was one class of 20,529 lines. It served both API
-prefixes (`/fog/...` and `/fog/api/v1/...`), held every handler, and kept its
-request state in static properties. A second API version (`/api/v2`) needs
-the service logic without the v1 HTTP shapes, and a reader needs to find one
-concern without reading the whole file.
+`src/Router/Route.php` was one class of 20,529 lines when the split began. It
+served both API prefixes (`/fog/...` and `/fog/api/v1/...`), held every
+handler, and kept its request state in static properties. A second API
+version (`/api/v2`) needs the service logic without the v1 HTTP shapes, and a
+reader needs to find one concern without reading the whole file.
 
 Three constraints shaped the split:
 
@@ -33,7 +33,7 @@ extends `FOGBase` and has static members only.
 
 | File | Lines | Concern |
 |---|---|---|
-| `Route.php` | 8,735 | Route table and dispatch; the read core (D4); webhooks (D5); forwarders (D2) |
+| `Route.php` | 8,755 | Route table and dispatch; the read core (D4); webhooks (D5); forwarders (D2) |
 | `RouteAuth.php` | 1,342 | Credential parsing and the auth dispatch for each request |
 | `RoutePrefixShim.php` | 536 | The unversioned-prefix shim and the v1 shapes |
 | `RouteRequest.php` | 204 | Request body and query parsing |
@@ -45,7 +45,7 @@ extends `FOGBase` and has static members only.
 | `RouteEntityDelete.php` | 1,247 | Single and mass delete, the cascade, the recycle bin |
 | `RouteTasking.php` | 701 | Task start and cancel, and their host-id lookups |
 | `RouteJoining.php` | 587 | Association create, update and remove |
-| `RouteSystem.php` | 652 | Status, the OpenAPI document, settings cache, kernels, logs, bandwidth, plugin install |
+| `RouteSystem.php` | 661 | Status, the OpenAPI document, settings cache, kernels, logs, bandwidth, plugin install |
 | `RouteImages.php` | 757 | Image pins, integrity, generations, transfer grants |
 | `RouteAgent.php` | 711 | Agent enrollment, polling, tokens and peer approval |
 | `RoutePreferences.php` | 471 | User preferences and saved filters |
