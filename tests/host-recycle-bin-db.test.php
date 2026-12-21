@@ -149,7 +149,7 @@ $pdo->exec("INSERT INTO hosts (hostID,hostName,hostADPass,hostSecToken) VALUES"
     . " (103,'bulk-fixture-a','',''),(104,'bulk-fixture-b','',''),"
     . " (105,'rest-fixture','',''),(106,'race-fixture','','')");
 $pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (101,'02:00:00:00:01:01',1)");
-$pdo->exec("INSERT INTO groups (groupID,groupName) VALUES (101,'group-task'),(111,'removed group')");
+$pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (101,'group-task'),(111,'removed group')");
 $pdo->exec("INSERT INTO groupMembers (gmHostID,gmGroupID) VALUES (101,111)");
 $pdo->exec("INSERT INTO inventory (iHostID,iSysman) VALUES (101,'synthetic')");
 $pdo->exec("INSERT INTO scheduledTasks (stType,stTaskTypeID,stGroupHostID,stIsGroup)"
@@ -164,7 +164,7 @@ $encoded = (string)$scalar('SELECT doSnapshot FROM deletedObjects WHERE doID=' .
 $t->check('credentials were never archived',
     false === strpos($encoded, 'example-secret') && false === strpos($encoded, 'example-token'));
 
-$pdo->exec('DELETE FROM groups WHERE groupID=111');
+$pdo->exec('DELETE FROM `groups` WHERE groupID=111');
 $pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (102,'02:00:00:00:01:01',1)");
 $status('a conflicting MAC refuses the full restore', 409, $page('restore', "remitems[]=$id"));
 $t->check('MAC conflict preserves the live owner and archive',
@@ -231,7 +231,7 @@ $pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Granting site'),(20,
 $pdo->exec("INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)");
 $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (107,'allowed-archive'),(108,'other-archive')");
 $pdo->exec("INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,107),(20,107),(20,108)");
-$pdo->exec("INSERT INTO groups (groupID,groupName) VALUES (112,'out of scope group')");
+$pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (112,'out of scope group')");
 $pdo->exec("INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (20,112)");
 $pdo->exec("INSERT INTO groupMembers (gmHostID,gmGroupID) VALUES (107,112)");
 $status('allowed host archive fixture', 200, $api(107));
