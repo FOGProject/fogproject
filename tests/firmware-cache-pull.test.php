@@ -57,10 +57,24 @@ foreach ([$xml => $metadata, $jcat => $signature, 'remote.cab' => $cab] as $name
     touch($src . '/' . $name, $stamp);
 }
 file_put_contents($src . '/.uncommitted.cab', 'unpublished CAB');
+file_put_contents($src . '/empty.cab', '');
+symlink($src . '/remote.cab', $src . '/linked.cab');
+$oversized = fopen($src . '/oversized.cab', 'wb');
+if ($oversized === false || !ftruncate($oversized, FirmwareCache::MAX_BYTES + 1)) {
+    throw new \RuntimeException('Cannot create a sparse oversized CAB fixture.');
+}
+fclose($oversized);
 file_put_contents($dst . '/local.cab', 'local CAB');
 $manifest = $source->manifest() ?? [];
 $t->check('the read-only manifest lists the pair and the published CAB only', array_keys($manifest['files'] ?? []) === [$xml, $jcat, 'remote.cab']);
 $t->check('the source refuses paths and private cache files', $source->openExport('../local.cab') === null && $source->openExport('.uncommitted.cab') === null);
+$t->check('the source does not serve empty, linked or oversized CABs', $source->openExport('empty.cab') === null
+    && $source->openExport('linked.cab') === null
+    && $source->openExport('oversized.cab') === null);
+file_put_contents($src . '/' . $jcat, 'invalid catalog');
+$t->check('an invalid source catalog still blocks the export', $source->manifest() === null);
+file_put_contents($src . '/' . $jcat, $signature);
+touch($src . '/' . $jcat, $stamp);
 $read = static function (FirmwareCache $cache, string $name): string {
     $file = $cache->openExport($name);
     if ($file === null) {

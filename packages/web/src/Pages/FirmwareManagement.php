@@ -295,6 +295,7 @@ class FirmwareManagement extends FOGPage
     public function fetchapprovedPost()
     {
         self::checkAuthAndCSRF();
+        set_time_limit(0);
         header('Content-type: application/json');
         if (FirmwareCache::isOffline()) {
             $this->jsonSend(409, json_encode(['error' => _('Firmware offline mode is enabled.'), 'title' => _('Firmware')]));

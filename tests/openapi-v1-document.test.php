@@ -213,8 +213,14 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// The image transfer and paired version paths are v1-only, as is peer approval.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/agent-peer-approval'];
+// The image transfer and paired server paths are v1-only, as is peer approval.
+$v1Only = [
+    '/imagetransfer',
+    '/imagetransfer/{id}',
+    '/imagetransfer/versions',
+    '/imagetransfer/firmware',
+    '/agent-peer-approval',
+];
 $t->check(
     'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
@@ -230,6 +236,13 @@ $t->check(
     array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
+);
+$t->check(
+    'the firmware cache is a read-only v1 operation with the pairing permission',
+    array_keys($v1['paths']['/imagetransfer/firmware'] ?? []) === ['get']
+    && ($v1['paths']['/imagetransfer/firmware']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
+    && isset($v1['paths']['/imagetransfer/firmware']['get']['responses']['200']['content']['application/octet-stream'])
+    && !isset($old['paths']['/imagetransfer/firmware'])
 );
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',

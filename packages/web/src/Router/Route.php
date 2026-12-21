@@ -7833,7 +7833,6 @@ class Route extends FOGBase
                     while (ob_get_level() > 0) {
                         ob_end_clean();
                     }
-                    http_response_code(200);
                     header('Content-Type: application/octet-stream');
                     header('Content-Length: ' . $info['size']);
                     fpassthru($handle);

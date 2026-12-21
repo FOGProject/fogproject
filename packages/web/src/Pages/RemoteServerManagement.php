@@ -858,6 +858,7 @@ class RemoteServerManagement extends FOGPage
     public function pullfirmwarePost()
     {
         static::checkAuthAndCSRF();
+        set_time_limit(0);
         header('Content-type: application/json');
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));

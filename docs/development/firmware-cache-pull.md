@@ -33,3 +33,7 @@ The setting defaults to off. A manual pull remains available in offline mode whi
 - [ ] T09 Verify current upstream compatibility, run GitHub CI, and keep the PR in draft pending qualification and review.
 - [x] Test **Fetch approved firmware** with approved, excluded and cleared decisions; valid existing CABs; missing or corrupt CABs; a failed fetch and retry suppression; and offline mode with zero egress. Check that approvals and model policies remain intact.
 - [x] In the lab, populate an approved CAB through the Firmware page before pulling. Repeat the fetch and compare cache hashes. Verify the offline action refuses the fetch and that the isolated destination retains its published cache.
+- [x] T10 Keep the firmware export in the v1 OpenAPI contract.
+- [x] T11 Skip invalid source CABs and require a valid metadata pair.
+- [x] T12 Allow the manual pull and prefetch to run without the PHP execution time limit.
+- [ ] T13 Requalify the review changes and verify GitHub CI.

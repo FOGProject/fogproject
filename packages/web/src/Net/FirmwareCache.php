@@ -341,10 +341,13 @@ final class FirmwareCache
                 return null;
             }
             $files = [];
-            foreach (array_merge(self::METADATA, self::_cabNames($this->_dir, true)) as $name) {
+            foreach (array_merge(self::METADATA, self::_cabNames($this->_dir)) as $name) {
                 $info = self::_fileInfo($this->_path($name));
                 if ($info === null) {
-                    return null;
+                    if (in_array($name, self::METADATA, true)) {
+                        return null;
+                    }
+                    continue;
                 }
                 $files[$name] = $info;
             }
@@ -581,17 +584,16 @@ final class FirmwareCache
     /**
      * Lists the regular CAB files held by a cache generation.
      *
-     * @param string $dir            Cache generation
-     * @param bool   $includeInvalid Include names whose bytes cannot be exported
+     * @param string $dir Cache generation
      *
      * @return array
      */
-    private static function _cabNames(string $dir, bool $includeInvalid = false): array
+    private static function _cabNames(string $dir): array
     {
         $names = [];
         foreach ((array)@scandir($dir) as $name) {
             if (preg_match(self::CAB_NAME, $name) === 1
-                && ($includeInvalid || self::_fileSize($dir . '/' . $name) !== null)
+                && self::_fileSize($dir . '/' . $name) !== null
             ) {
                 $names[] = $name;
             }
