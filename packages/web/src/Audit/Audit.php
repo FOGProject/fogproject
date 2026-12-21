@@ -16,6 +16,7 @@ namespace FOG\Audit;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
@@ -357,6 +358,13 @@ class Audit extends FOGBase
         }
 
         self::$_current = $audit;
+        if (self::DENIED === (string)($row['outcome'] ?? '')) {
+            // A refusal inside a transaction throws, and the rollback would
+            // take this row with it. Write it again after the rollback.
+            PDODB::afterRollback(static function () use ($row) {
+                self::recordAside($row);
+            });
+        }
 
         return $audit;
     }

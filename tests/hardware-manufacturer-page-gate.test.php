@@ -87,6 +87,11 @@ function hmfChild($case)
         if (0 === strpos(ltrim($sql), 'SELECT `hwfID` FROM `hardwareManufacturers`')) {
             return [['hwfID' => 7]];
         }
+        // The Recently Deleted arm locks the whole rows it copies (#3158,
+        // unit 2): a list of rows too.
+        if (preg_match('/^\s*SELECT \* FROM `hardwareManufacturers`.*FOR UPDATE/s', $sql)) {
+            return [['hwfID' => 7, 'hwfName' => 'probe-maker']];
+        }
         if (false !== strpos($sql, 'FROM `hardwareManufacturers`')) {
             return ['hwfID' => 7, 'hwfName' => 'probe-maker'];
         }
