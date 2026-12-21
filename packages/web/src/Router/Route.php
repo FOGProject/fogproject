@@ -76,6 +76,7 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
+use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
@@ -7528,7 +7529,7 @@ class Route extends FOGBase
             $where .= ' AND (' . $scope . ')';
         }
         $images = ContentToken::rows(
-            'SELECT `imageID`, `imageName`, `imageGeneration` FROM `images`'
+            'SELECT `imageID`, `imageName`, `imageGeneration`, `imageDateTime` FROM `images`'
             . $where . ' ORDER BY `imageID`',
             []
         );
@@ -7563,13 +7564,18 @@ class Route extends FOGBase
                 $nodes,
                 $pins
             );
-            $out[] = [
+            $item = [
                 'id' => $id,
                 'name' => (string)$row['imageName'],
                 'generation' => $generation,
                 'size' => $sizes[$id] ?? 0,
                 'transferable' => isset($node['offer']),
             ];
+            $createdTime = RemotePull::captureTime($row['imageDateTime']);
+            if ($item['transferable'] && null !== $createdTime) {
+                $item['createdTime'] = $createdTime;
+            }
+            $out[] = $item;
         }
         self::printer(
             V1Shape::envelope($out, 0, count($out), null, null),

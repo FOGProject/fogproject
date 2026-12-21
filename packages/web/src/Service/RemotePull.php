@@ -389,13 +389,29 @@ class RemotePull extends FOGBase
         if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX) {
             $out['size'] = $image['size'];
         }
-        if (is_string($image['createdTime'] ?? null)) {
-            $when = \DateTime::createFromFormat('!Y-m-d H:i:s', $image['createdTime']);
-            if (false !== $when && $when->format('Y-m-d H:i:s') === $image['createdTime']) {
-                $out['createdTime'] = $image['createdTime'];
-            }
+        $createdTime = self::captureTime($image['createdTime'] ?? null);
+        if (null !== $createdTime) {
+            $out['createdTime'] = $createdTime;
         }
         return $out;
+    }
+    /**
+     * Validates a capture time in the format shared by the list and grant.
+     *
+     * @param mixed $value The source's UTC imageDateTime.
+     *
+     * @return string|null The original value if it fits a portable SQL TIMESTAMP.
+     */
+    public static function captureTime($value): ?string
+    {
+        if (!is_string($value)
+            || $value < '1970-01-01 00:00:01' || $value > '2038-01-19 03:14:07'
+            || false !== strpos($value, "\0")
+        ) {
+            return null;
+        }
+        $when = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+        return false !== $when && $when->format('Y-m-d H:i:s') === $value ? $value : null;
     }
     /**
      * Whether a picked image may be stored under a local path.
