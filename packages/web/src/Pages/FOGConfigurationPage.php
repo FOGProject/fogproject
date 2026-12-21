@@ -37,6 +37,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\UpdateInformation;
+use FOG\Util\WebLogo;
 
 /**
  * The FOG Configuration Page display.
@@ -2715,6 +2716,7 @@ class FOGConfigurationPage extends FOGPage
         //   FOG_TABLE_SCROLL_MODE  -> shell #scrollMode (other/index.php)
         //   FOG_PLUGINSYS_ENABLED  -> plugin menus/pages loaded at boot
         $refresh = [
+            WebLogo::SETTING => true,
             'FOG_THEME' => true,
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,
@@ -3241,6 +3243,21 @@ class FOGConfigurationPage extends FOGPage
                     . $osname
                     . '</p>';
                 break;
+            case WebLogo::SETTING:
+                $hasLogo = WebLogo::url() !== '';
+                if (!$mayEdit) {
+                    $input = '<span class="form-control-plaintext">'
+                        . ($hasLogo ? _('Organization logo configured') : _('Default branding'))
+                        . '</span>';
+                    break;
+                }
+                $input = '<input class="form-control" type="file" id="FOG_WEB_LOGO" '
+                    . 'name="FOG_WEB_LOGO" accept=".png,.jpg,.jpeg,image/png,image/jpeg">';
+                if ($hasLogo) {
+                    $input .= '<button type="button" class="btn btn-danger btn-sm mt-2" '
+                        . 'id="fog-web-logo-remove">' . _('Remove logo') . '</button>';
+                }
+                break;
             case 'FOG_CLIENT_BANNER_IMAGE':
                 $input = '<div class="input-group">'
                     . self::makeLabel(
@@ -3549,6 +3566,12 @@ class FOGConfigurationPage extends FOGPage
         header('Content-type: application/json');
         self::$HookManager->processEvent('SETTINGS_POST');
         $meta = $this->_settingsMeta();
+        if (isset($_FILES[WebLogo::SETTING])
+            || self::hasRequestParam(WebLogo::SETTING)
+            || self::hasRequestParam('webLogoUpload')
+        ) {
+            $this->_saveWebLogo(isset($meta['hidden'][WebLogo::SETTING]));
+        }
         $checkbox = $meta['checkbox'];
         $needstobenumeric = $meta['numeric'];
         $needstobeip = $meta['ip'];
@@ -3588,7 +3611,7 @@ class FOGConfigurationPage extends FOGPage
                 $name = trim($Setting->name);
                 // A plugin owns this setting while it is installed, so a
                 // stale form field must not overwrite it from here.
-                if (isset($meta['hidden'][$name])) {
+                if (isset($meta['hidden'][$name]) || $name === WebLogo::SETTING) {
                     continue;
                 }
                 if (!$pxemenuEventFired
@@ -4005,6 +4028,51 @@ class FOGConfigurationPage extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
+    }
+
+    /**
+     * Save the uploaded logo or perform the explicit remove action.
+     *
+     * @param bool $hidden Whether a plugin has taken this setting over.
+     *
+     * @return never
+     */
+    private function _saveWebLogo(bool $hidden)
+    {
+        self::requirePostMethod();
+        $title = _('Organization Logo Update');
+        if ($hidden || Authorization::refuses('settings.edit')) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_FORBIDDEN, [
+                'error' => _('You do not have permission to change the organization logo.'),
+                'title' => $title,
+            ]);
+        }
+        try {
+            $upload = $_FILES[WebLogo::SETTING] ?? null;
+            $remove = filter_input(INPUT_POST, WebLogo::SETTING) === 'remove';
+            if ($remove && $upload === null) {
+                WebLogo::remove();
+            } elseif (!$remove && is_array($upload)) {
+                WebLogo::upload($upload);
+            } else {
+                throw new \InvalidArgumentException(_('Choose a PNG or JPEG file to upload, or remove the current logo.'));
+            }
+        } catch (\InvalidArgumentException | UploadException $e) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_BAD_REQUEST, [
+                'error' => $e->getMessage(),
+                'title' => $title,
+            ]);
+        } catch (\Exception $e) {
+            self::error('Organization logo update: ' . $e->getMessage());
+            $this->_jsonExit(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, [
+                'error' => _('The organization logo could not be updated. Check the FOG log.'),
+                'title' => $title,
+            ]);
+        }
+        $this->_jsonExit(HTTPResponseCodes::HTTP_ACCEPTED, [
+            'msg' => _('Organization logo updated.'),
+            'title' => $title,
+        ]);
     }
     /**
      * Flushes the per-process settings cache and raises the cross-process
