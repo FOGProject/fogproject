@@ -150,7 +150,9 @@ $t->check(
     'and logs it once',
     isset(FogTestHarness::getStatic($cls, 'logged')['width-hosts-hostPubKey'])
 );
-$pdo->exec('ALTER TABLE hosts MODIFY hostPubKey longtext NOT NULL');
+// NULL, not NOT NULL: MySQL 8.0.13 takes no literal TEXT default, and a NOT
+// NULL column without one fails the insertBatch below in strict mode.
+$pdo->exec('ALTER TABLE hosts MODIFY hostPubKey longtext NULL');
 $wide = new Host($id);
 $wide->set('pub_key', 'wide-key');
 $wide->save();
