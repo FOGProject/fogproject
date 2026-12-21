@@ -1017,6 +1017,15 @@ return [
                 'imfCreatedAt' => 'datetime NOT NULL',
             ],
         ],
+        'imageOnNode' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageOnNode` ( `ionImageID` int(11) NOT NULL, `ionNodeID` int(11) NOT NULL, `ionPathID` int(11) NOT NULL, `ionMoving` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ionImageID`,`ionNodeID`), KEY `fk_imageOnNode_ionNodeID` (`ionNodeID`), KEY `fk_imageOnNode_ionPathID` (`ionPathID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ionImageID' => 'int(11) NOT NULL',
+                'ionNodeID' => 'int(11) NOT NULL',
+                'ionPathID' => 'int(11) NOT NULL',
+                'ionMoving' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
         'imagePartitionTypes' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imagePartitionTypes` ( `imagePartitionTypeID` mediumint(9) NOT NULL AUTO_INCREMENT, `imagePartitionTypeName` varchar(100) NOT NULL, `imagePartitionTypeValue` varchar(10) NOT NULL, PRIMARY KEY (`imagePartitionTypeID`), UNIQUE KEY `imagePartitionTypeName` (`imagePartitionTypeName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -2037,6 +2046,19 @@ return [
                 'ssLastCheck' => 'datetime DEFAULT NULL',
                 'ssLastChange' => 'datetime DEFAULT NULL',
                 'ssMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'storageNodePaths' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `storageNodePaths` ( `snpID` int(11) NOT NULL AUTO_INCREMENT, `snpNodeID` int(11) NOT NULL, `snpPath` longtext NOT NULL, `snpFtpPath` longtext NOT NULL, `snpDefault` tinyint(1) DEFAULT NULL, `snpEnabled` tinyint(1) NOT NULL DEFAULT 1, `snpFilesystemUUID` varchar(128) DEFAULT NULL, `snpMinFree` bigint(20) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`snpID`), UNIQUE KEY `snpNodeDefault` (`snpNodeID`,`snpDefault`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'snpID' => 'int(11) NOT NULL',
+                'snpNodeID' => 'int(11) NOT NULL',
+                'snpPath' => 'longtext NOT NULL',
+                'snpFtpPath' => 'longtext NOT NULL',
+                'snpDefault' => 'tinyint(1) DEFAULT NULL',
+                'snpEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'snpFilesystemUUID' => 'varchar(128) DEFAULT NULL',
+                'snpMinFree' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
             ],
         ],
         'taskLog' => [

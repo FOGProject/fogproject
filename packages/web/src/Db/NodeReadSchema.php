@@ -67,6 +67,8 @@ class NodeReadSchema
         'networkScopeNodes' => 'The nodes of a site scope',
         'images' => 'Image folders and generations: replication, verify, content.php',
         'imageGroupAssoc' => 'The groups an image belongs to',
+        'storageNodePaths' => 'Node-local storage pools and configured defaults',
+        'imageOnNode' => 'Per-node placement of images and active moves',
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageArchive' => 'The archive generations a node holds',

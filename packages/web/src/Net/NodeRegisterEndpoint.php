@@ -13,6 +13,8 @@
 
 namespace FOG\Net;
 
+use FOG\Util\StoragePaths;
+
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Exception\DuplicateKey;
@@ -289,9 +291,10 @@ class NodeRegisterEndpoint extends FOGBase
         if ($ip !== $remoteIP) {
             return [403, 'a node registers only the address it calls from'];
         }
-        // A repeat: the installer checks first, and a re-run has nothing to add.
+        $uuid = (string)($f['filesystemUUID'] ?? '');
+        $path = (string)($f['path'] ?? '');
         if (count(self::_idsAt($ip)) > 0) {
-            return [200, false];
+            return [200, '' !== $uuid && StoragePaths::recordInstallerUuid($ip, $path, $uuid)];
         }
         $st = self::$DB->link()->query('SELECT `ngID` FROM `nfsGroups` ORDER BY `ngID`');
         $groupIDs = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
@@ -317,7 +320,13 @@ class NodeRegisterEndpoint extends FOGBase
         } catch (DuplicateKey $e) {
             return [409, 'another storage node already has the name this node would register under'];
         }
-        return $saved ? [200, true] : [500, 'the main server did not save the new node record'];
+        if (!$saved) {
+            return [500, 'the main server did not save the new node record'];
+        }
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
+        return [200, true];
     }
 
     /**

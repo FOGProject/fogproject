@@ -15,6 +15,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NodeRecordRules;
+use FOG\Util\StoragePaths;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
@@ -237,7 +238,12 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
 function registerNewNode(array $stripped)
 {
     $ip = $stripped['ip'] ?? '';
+    $uuid = (string)($stripped['filesystemUUID'] ?? '');
+    $path = (string)($stripped['path'] ?? '');
     if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
         return [200, ''];
     }
     $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
@@ -264,6 +270,9 @@ function registerNewNode(array $stripped)
         // No posted value in the reason: $ip is not validated here, and a
         // '<' in the body reads to the installer as an interception.
         return [500, 'failed: the master did not save the new node record'];
+    }
+    if ('' !== $uuid) {
+        StoragePaths::recordInstallerUuid($ip, $path, $uuid);
     }
     return [200, ''];
 }
