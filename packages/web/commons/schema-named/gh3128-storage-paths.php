@@ -30,7 +30,7 @@ return [
             . 'CONSTRAINT `fk_imageOnNode_ionNodeID` FOREIGN KEY (`ionNodeID`) '
             . 'REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE CASCADE, '
             . 'CONSTRAINT `fk_imageOnNode_ionPathID` FOREIGN KEY (`ionPathID`) '
-            . 'REFERENCES `storageNodePaths` (`snpID`) ON DELETE CASCADE'
+            . 'REFERENCES `storageNodePaths` (`snpID`) ON DELETE RESTRICT'
             . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             [\FOG\Util\StoragePaths::class, 'backfillDefaults'],
         ];

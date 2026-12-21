@@ -13,11 +13,10 @@
 
 namespace FOG\Net;
 
-use FOG\Util\StoragePaths;
-
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Exception\DuplicateKey;
+use FOG\Util\StoragePaths;
 use FOG\Util\StoredSecret;
 
 /**
@@ -44,7 +43,8 @@ use FOG\Util\StoredSecret;
  * What each command may do, whatever the body asks for:
  *
  *  - newNode: the `ip` field equals the source address. A record at that
- *    address is a repeat and changes nothing. The name is the posted one when
+ *    address is a repeat that can record the default filesystem UUID once.
+ *    The name is the posted one when
  *    it is usable and free, else the address. The group is the posted one
  *    when it exists, else the lowest id. `isMaster` is never set, and the
  *    key and the TLS pin are never read from the request.

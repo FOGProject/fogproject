@@ -1514,7 +1514,7 @@ registerStorageNode() {
         echo " * Node is registered"
         if [[ -n $filesystemUUID ]]; then
             dots "Recording the node's image filesystem UUID"
-            if regbody=$(_runMaintenanceScript create_update_node.php newNode                 --ip="$NET_fog_server_ip" --path="$STORAGE_image_share_path" --filesystemUUID="$filesystemUUID"); then
+            if regbody=$(_runMaintenanceScript create_update_node.php newNode --ip="$NET_fog_server_ip" --path="$STORAGE_image_share_path" --filesystemUUID="$filesystemUUID"); then
                 echo "Done"
             else
                 _reportNodeStepFailure 1 "$regbody" "the image filesystem UUID was not recorded"

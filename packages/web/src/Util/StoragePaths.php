@@ -19,9 +19,10 @@ class StoragePaths extends FOGBase
     /**
      * Resolve storage for an image and a node the caller already selected.
      *
+     * @return array{path: string, ftppath: string} Image root and FTP/SFTP alias.
      * @throws \RuntimeException If the assigned path cannot be used.
      */
-    public static function resolve(Image $image, StorageNode $node): string
+    public static function resolve(Image $image, StorageNode $node): array
     {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
@@ -37,17 +38,16 @@ class StoragePaths extends FOGBase
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
-            return (string)$row['poolPath'];
+            return ['path' => (string)$row['poolPath'], 'ftppath' => (string)$row['poolFtpPath']];
         }
         // External storage and nodes created before their installer registers
         // a pool keep the configured default path.
-        $path = (int)$row['isExternal'] || null === $row['defaultPath']
-            ? (string)$row['legacyPath']
-            : (string)$row['defaultPath'];
-        if ('' === $path || (!(int)$row['isExternal'] && null !== $row['defaultPath'] && !(int)$row['defaultEnabled'])) {
+        $legacy = (int)$row['isExternal'] || null === $row['defaultPath'];
+        $path = (string)($legacy ? $row['legacyPath'] : $row['defaultPath']);
+        if ('' === $path || (!$legacy && !(int)$row['defaultEnabled'])) {
             throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), $path));
         }
-        return $path;
+        return ['path' => $path, 'ftppath' => (string)($legacy ? $row['legacyFtpPath'] : $row['defaultFtpPath'])];
     }
 
     /**
@@ -59,10 +59,10 @@ class StoragePaths extends FOGBase
     private static function selection(int $imageID, int $nodeID)
     {
         return self::statement(
-            'SELECT n.ngmRootPath AS legacyPath, n.ngmIsExternal AS isExternal, '
+            'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
-            . 'p.snpPath AS poolPath, p.snpEnabled AS poolEnabled, '
-            . 'd.snpPath AS defaultPath, d.snpEnabled AS defaultEnabled '
+            . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, '
+            . 'd.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled '
             . 'FROM nfsGroupMembers n '
             . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
             . 'LEFT JOIN storageNodePaths p ON p.snpID = i.ionPathID AND p.snpNodeID = n.ngmID '
@@ -70,6 +70,31 @@ class StoragePaths extends FOGBase
             . 'WHERE n.ngmID = ?',
             [$imageID, $nodeID]
         )->fetch(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Carry a legacy edit into the default pool while the caller holds the
+     * node row lock. A separately selected default keeps its own paths.
+     *
+     * @param array{ngmRootPath: string, ngmFTPPath: string} $before
+     * @param array{ngmRootPath: string, ngmFTPPath: string} $after
+     */
+    public static function syncLegacyDefault(int $nodeID, array $before, array $after): void
+    {
+        if ($before === $after) {
+            return;
+        }
+        self::statement(
+            'UPDATE storageNodePaths SET snpPath = ?, '
+            . 'snpFtpPath = CASE WHEN BINARY snpFtpPath = BINARY ? THEN ? ELSE snpFtpPath END, '
+            . 'snpFilesystemUUID = NULL '
+            . 'WHERE snpNodeID = ? AND snpDefault = 1 AND BINARY snpPath = BINARY ? '
+            . 'AND (BINARY snpPath <> BINARY ? OR (BINARY snpFtpPath = BINARY ? AND BINARY snpFtpPath <> BINARY ?))',
+            [
+                $after['ngmRootPath'], $before['ngmFTPPath'], $after['ngmFTPPath'], $nodeID,
+                $before['ngmRootPath'], $after['ngmRootPath'], $before['ngmFTPPath'], $after['ngmFTPPath']
+            ]
+        );
     }
 
     /**

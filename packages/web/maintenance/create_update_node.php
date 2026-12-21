@@ -15,10 +15,10 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NodeRecordRules;
-use FOG\Util\StoragePaths;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
+use FOG\Util\StoragePaths;
 
 /**
  * Creates or updates nodes.
@@ -42,7 +42,7 @@ use FOG\Service\NodeRegisterClient;
 // installer has always sent them, now plain text with no base64):
 //
 //   newNode    name path ftppath snapinpath sslpath ip maxClients user pass
-//              interface bandwidth webroot storagegroupID
+//              interface bandwidth webroot storagegroupID filesystemUUID
 //   nodePass   ip user pass
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
