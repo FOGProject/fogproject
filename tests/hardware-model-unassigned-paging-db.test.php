@@ -139,7 +139,7 @@ $t->check('all: hosts 1 to 6 by name, got ' . json_encode($ids($body)), [1, 2, 3
 $reasons = array_column((array)($body['data'] ?? []), 'reason');
 $t->check(
     'all: every row names a reason, got ' . json_encode($reasons),
-    6 === count($reasons) && 6 === count(array_filter($reasons, 'strlen'))
+    6 === count($reasons) && 6 === count(array_filter($reasons))
 );
 $t->check(
     'all: the stored escape is decoded once for the page, got ' . json_encode($body['data'][2]['sysman'] ?? null),
