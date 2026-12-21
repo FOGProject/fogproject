@@ -56,7 +56,7 @@ const html = `<!doctype html>
   <span id="fos-update-status" data-loading="Loading" data-resolved="Resolved"></span>
   <button id="download-send">Download</button>
   <table id="dataTable"><thead><tr>
-    <th>Tag</th><th>Version</th><th>Architecture</th><th>Type</th><th>Date</th><th>Action</th>
+    <th>Tag Name</th><th>Version</th><th>Architecture</th><th>Type</th><th>Date</th>
   </tr></thead></table>`;
 
 let failures = 0;
