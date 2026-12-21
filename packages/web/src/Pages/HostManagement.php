@@ -6011,6 +6011,7 @@ class HostManagement extends FOGPage
         $buttons = '';
 
         if (!$static) {
+            [$otherLabel1, $otherLabel2] = self::otherTagLabels();
             $fields = [
                 self::makeLabel(
                     $labelClass,
@@ -6032,7 +6033,7 @@ class HostManagement extends FOGPage
                 self::makeLabel(
                     $labelClass,
                     'other1',
-                    _('Other Tag #1')
+                    \Initiator::e($otherLabel1)
                 ) => self::makeInput(
                     'form-control',
                     'other1',
@@ -6049,7 +6050,7 @@ class HostManagement extends FOGPage
                 self::makeLabel(
                     $labelClass,
                     'other2',
-                    _('Other Tag #2')
+                    \Initiator::e($otherLabel2)
                 ) => self::makeInput(
                     'form-control',
                     'other2',
