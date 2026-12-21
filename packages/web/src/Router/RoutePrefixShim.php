@@ -88,7 +88,7 @@ final class RoutePrefixShim extends FOGBase
     public static function _armFields($class, $kind)
     {
         Route::$_emitFields = null;
-        $raw = Route::queryParam('fields');
+        $raw = RouteRequest::queryParam('fields');
         if (null === $raw || '' === trim($raw)) {
             return;
         }
@@ -492,7 +492,7 @@ final class RoutePrefixShim extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
-                Route::setErrorMessage(
+                RouteResponse::setErrorMessage(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     Route::_fieldProblem((string)$property, 'validation.invalid', $message)

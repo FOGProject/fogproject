@@ -160,7 +160,7 @@ final class RouteAuth extends FOGBase
                 // handler. Nothing is left to catch it, so answer instead.
                 Route::$_rethrowDepth = 0;
                 try {
-                    Route::sendResponse(
+                    RouteResponse::sendResponse(
                         HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                         Problem::internalBody('server.internal')
                     );
@@ -248,7 +248,7 @@ final class RouteAuth extends FOGBase
             // an unversioned request would otherwise be asked to sign in
             // first and answer 401 where every other unknown path says 404.
             if (!$apiVersion) {
-                Route::sendResponse(
+                RouteResponse::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('')
                 );
@@ -262,7 +262,7 @@ final class RouteAuth extends FOGBase
             // not nest under the REST one. Answered before any agent or
             // auth logic runs, so the prefix is never a way to reach it.
             if (0 === strpos($requripath, $webrootbase . 'agent/')) {
-                Route::sendResponse(
+                RouteResponse::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('')
                 );
@@ -339,7 +339,7 @@ final class RouteAuth extends FOGBase
                 if ((self::_presentsApiCredential() || self::_presentsSession())
                     && '1' !== (string)$allowHttp
                 ) {
-                    Route::sendResponse(
+                    RouteResponse::sendResponse(
                         HTTPResponseCodes::HTTP_FORBIDDEN,
                         json_encode(
                             [
@@ -558,7 +558,7 @@ final class RouteAuth extends FOGBase
                         'renderable' => 1
                     ]
                 );
-                Route::sendResponse(
+                RouteResponse::sendResponse(
                     HTTPResponseCodes::HTTP_FORBIDDEN,
                     json_encode(
                         [
@@ -666,7 +666,7 @@ final class RouteAuth extends FOGBase
         // ADR 0049: the body names the reason without saying which part of
         // the credential failed, so it is no oracle. A presented token is
         // `auth.token_invalid`; nothing presented is `auth.unauthenticated`.
-        Route::sendResponse(
+        RouteResponse::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
             json_encode(
                 '' !== $passtoken
@@ -883,7 +883,7 @@ final class RouteAuth extends FOGBase
         if ('1' !== trim((string)self::$_refuseLegacy)) {
             return;
         }
-        Route::refuse(
+        RouteResponse::refuse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
             'auth.legacy_refused',
             _('This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token).')
@@ -1095,7 +1095,7 @@ final class RouteAuth extends FOGBase
         if ('expired' === $reason) {
             // Same audit row and failure count as any refused token. Only
             // the answer differs: a client can tell "renew it" from "wrong".
-            Route::refuse(
+            RouteResponse::refuse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 'auth.token_expired',
                 _('The bearer token expired.'),
@@ -1105,7 +1105,7 @@ final class RouteAuth extends FOGBase
                 ]
             );
         }
-        Route::sendResponse(
+        RouteResponse::sendResponse(
             HTTPResponseCodes::HTTP_UNAUTHORIZED,
             json_encode(
                 [
@@ -1174,7 +1174,7 @@ final class RouteAuth extends FOGBase
             if ('' !== $authUser || '' !== $authPass) {
                 RateLimit::authFailed(self::_failIdentity('basic'));
             }
-            Route::sendResponse(
+            RouteResponse::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(
                     [
@@ -1211,7 +1211,7 @@ final class RouteAuth extends FOGBase
                 ]
             );
             RateLimit::authFailed(self::_failIdentity('basic'));
-            Route::sendResponse(
+            RouteResponse::sendResponse(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(
                     [

@@ -75,11 +75,11 @@ function runChild($case)
 
     switch ($case) {
         case 'pdo':
-            FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException(PROBE_SQL)]);
+            FogTestHarness::callStatic('RouteResponse', '_sendCaught', [new \PDOException(PROBE_SQL)]);
             break;
         case 'error':
             FogTestHarness::callStatic(
-                'Route',
+                'RouteResponse',
                 '_sendCaught',
                 [new \TypeError('Argument 1 passed to /opt/fog/x.php must be int ' . PROBE_SQL)]
             );
@@ -104,7 +104,7 @@ function runChild($case)
                 );
             } catch (\Exception $e) {
                 // What deletemass()'s own catch does.
-                FogTestHarness::callStatic('Route', '_sendCaught', [$e]);
+                FogTestHarness::callStatic('RouteResponse', '_sendCaught', [$e]);
             }
             break;
         case 'snapin':

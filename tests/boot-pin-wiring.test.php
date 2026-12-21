@@ -1045,7 +1045,7 @@ $t->check(
     false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), 'self::_pinMinutes()')
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'self::_pinMinutes()')
     && false !== strpos(methodBody($routeSrc, '_pinMinutes'), 'self::_pinBody($malformed)')
-    && false !== strpos(methodBody($routeSrc, '_pinBody'), 'self::_rawRequestBody()')
+    && 1 === preg_match('/(?:self|Route\w*)::_rawRequestBody\(\)/', methodBody($routeSrc, '_pinBody'))
     && false !== strpos(methodBody($routeSrc, '_requestBody'), 'self::_rawRequestBody()')
     && false !== strpos(methodBody($routeSrc, '_rawRequestBody'), "'php://input'")
     && false === strpos(methodBody($routeSrc, '_requestBody'), 'php://input')

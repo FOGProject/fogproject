@@ -242,6 +242,8 @@ const TABLE = [
     // code that left Route.php and extends FOGBase as Route does. Router.
     'RouteAuth' => 'Router',
     'RoutePrefixShim' => 'Router',
+    'RouteRequest' => 'Router',
+    'RouteResponse' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

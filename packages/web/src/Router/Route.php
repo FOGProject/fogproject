@@ -17,7 +17,6 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
-use FOG\Auth\ScopeMissException;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGController;
@@ -28,7 +27,6 @@ use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
-use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
@@ -2231,7 +2229,7 @@ class Route extends FOGBase
         if (count($unknown) < 1) {
             return;
         }
-        self::_sendUnknownKeys(
+        RouteResponse::_sendUnknownKeys(
             _('Unknown filter field(s) for %s: %s'),
             'request.unknown_filter',
             $class,
@@ -2349,7 +2347,7 @@ class Route extends FOGBase
                     );
                 }
                 if ('' !== $problem) {
-                    self::_sendInvalid($problem);
+                    RouteResponse::_sendInvalid($problem);
                 }
             }
         }
@@ -2390,7 +2388,7 @@ class Route extends FOGBase
                     ? V1Shape::operandIn($operand, $definition, RoutePrefixShim::_v1Context())
                     : [false, $operand];
                 if (!$accepted) {
-                    self::_sendInvalid(
+                    RouteResponse::_sendInvalid(
                         V1Shape::DATE === V1Shape::kind($definition)
                             ? sprintf(
                                 _('The filter on %s needs a date as Y-m-d.'),
@@ -2622,7 +2620,7 @@ class Route extends FOGBase
     {
         foreach ((array)$whereItems as $key => $value) {
             if (self::_isOperatorMap($value)) {
-                self::_sendInvalid(
+                RouteResponse::_sendInvalid(
                     sprintf(
                         _('Filter operators on %s are not supported on this route. Use the list or count route.'),
                         $key
@@ -2700,7 +2698,7 @@ class Route extends FOGBase
             $items[] = ['key' => $item, 'desc' => $desc];
         }
         if (count($unknown) > 0) {
-            self::_sendUnknownKeys(
+            RouteResponse::_sendUnknownKeys(
                 _('Unknown field(s) for %s: %s'),
                 'validation.unknown_field',
                 $class,
@@ -2722,37 +2720,6 @@ class Route extends FOGBase
     private static function _hiddenValueFields($class)
     {
         return 'setting' === strtolower((string)$class) ? ['value'] : [];
-    }
-    /**
-     * Sends the 400 for request keys the class does not offer.
-     *
-     * One sender for filter, sort and fields. The caller passes the message
-     * as a whole translated phrase with two %s (class, keys) and the code.
-     *
-     * @param string $format  The translated message, from a literal _().
-     * @param string $code    The problem code.
-     * @param string $class   The class being queried.
-     * @param array  $unknown The refused keys.
-     * @param array  $valid   The keys the request may use.
-     *
-     * @return void
-     */
-    private static function _sendUnknownKeys($format, $code, $class, $unknown, $valid)
-    {
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(
-                [
-                    'error' => sprintf(
-                        $format,
-                        strtolower($class),
-                        implode(', ', $unknown)
-                    ),
-                    'code' => $code,
-                    'valid' => $valid
-                ]
-            )
-        );
     }
     /**
      * The ORDER BY keys of ?sort=, as table, column and direction.
@@ -2780,7 +2747,7 @@ class Route extends FOGBase
         if (count($items) > self::SORT_MAX_KEYS
             || count(array_unique($keys)) !== count($keys)
         ) {
-            self::_sendInvalid(
+            RouteResponse::_sendInvalid(
                 sprintf(
                     _('sort takes at most %d different fields'),
                     self::SORT_MAX_KEYS
@@ -2798,20 +2765,6 @@ class Route extends FOGBase
             ];
         }
         return $sort;
-    }
-    /**
-     * Sends a 400 validation.invalid with a message.
-     *
-     * @param string $message The translated message.
-     *
-     * @return void
-     */
-    private static function _sendInvalid($message)
-    {
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(['error' => $message, 'code' => 'validation.invalid'])
-        );
     }
     /**
      * Encodes a cursor: base64url, no padding, of a small JSON object.
@@ -2843,7 +2796,7 @@ class Route extends FOGBase
         );
         // The decoder refuses a longer cursor, so never emit one.
         if (strlen($cursor) > self::CURSOR_MAX_BYTES) {
-            self::_sendInvalid(
+            RouteResponse::_sendInvalid(
                 _('The sort values are too long to make a cursor for this page.')
             );
         }
@@ -2866,13 +2819,13 @@ class Route extends FOGBase
     {
         $bad = _('The cursor is not valid for this request.');
         if (strlen($raw) > self::CURSOR_MAX_BYTES || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
-            self::_sendInvalid($bad);
+            RouteResponse::_sendInvalid($bad);
         }
         $json = base64_decode(strtr($raw, '-_', '+/'), true);
         if (false === $json
             || rtrim(strtr(base64_encode($json), '+/', '-_'), '=') !== $raw
         ) {
-            self::_sendInvalid($bad);
+            RouteResponse::_sendInvalid($bad);
         }
         $decoded = json_decode($json, true);
         $members = is_array($decoded) ? array_keys($decoded) : [];
@@ -2884,13 +2837,13 @@ class Route extends FOGBase
             || !is_array($decoded['k'])
             || array_keys($decoded['k']) !== range(0, $count - 1)
         ) {
-            self::_sendInvalid($bad);
+            RouteResponse::_sendInvalid($bad);
         }
         // The size of the whole cursor is capped above; a value has no cap of
         // its own.
         foreach ($decoded['k'] as $value) {
             if (!(is_int($value) || is_string($value))) {
-                self::_sendInvalid($bad);
+                RouteResponse::_sendInvalid($bad);
             }
         }
         return ['k' => $decoded['k'], 'd' => $decoded['d']];
@@ -2934,7 +2887,7 @@ class Route extends FOGBase
     ) {
         $start = self::queryParam('start');
         if (null !== $start && '' !== $start) {
-            self::_sendInvalid(_('The cursor parameter cannot be used with start.'));
+            RouteResponse::_sendInvalid(_('The cursor parameter cannot be used with start.'));
         }
         $table = $classVars['databaseTable'];
         $idColumn = (string)($classVars['databaseFields']['id'] ?? '');
@@ -2954,7 +2907,7 @@ class Route extends FOGBase
         $spec = [];
         foreach ($keys as $item) {
             if ('' === $item['column'] || !in_array($item['column'], $selected, true)) {
-                self::_sendInvalid(
+                RouteResponse::_sendInvalid(
                     sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
                 );
             }
@@ -2962,7 +2915,7 @@ class Route extends FOGBase
             if ($item['column'] !== $idColumn
                 && false === stripos($type, 'NOT NULL')
             ) {
-                self::_sendInvalid(
+                RouteResponse::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column can be NULL.'),
                         $item['key']
@@ -2972,7 +2925,7 @@ class Route extends FOGBase
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
             if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
-                self::_sendInvalid(
+                RouteResponse::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
                         $item['key']
@@ -2982,7 +2935,7 @@ class Route extends FOGBase
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
             if (1 === preg_match('/^(enum|set)\b/i', $type)) {
-                self::_sendInvalid(
+                RouteResponse::_sendInvalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
                         $item['key']
@@ -4162,57 +4115,35 @@ class Route extends FOGBase
         Authorization::requireApiPermission($perm, $class, 0, 'list');
     }
     /**
-     * Reads one request header from the server table, trimmed.
-     *
-     * The one reader of the write-safety headers (If-Match, If-None-Match,
-     * Idempotency-Key). filter_input(INPUT_SERVER) reads the SAPI's original
-     * table and does not see a value set at run time, so $_SERVER is the
-     * fallback.
+     * Forwards to RouteRequest::requestHeader().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $key The $_SERVER key, e.g. HTTP_IF_MATCH.
-     *
      * @return string|null The trimmed value, or null when the request sent
      *                     no such header. A header sent blank is '', so a
      *                     caller can tell the two apart.
+     *
+     * @route-split-forwarder
      */
     public static function requestHeader($key)
     {
-        $value = filter_input(INPUT_SERVER, $key);
-        if (null === $value || false === $value) {
-            if (!array_key_exists($key, $_SERVER)) {
-                return null;
-            }
-            $value = $_SERVER[$key];
-        }
-
-        return trim((string)$value);
+        return RouteRequest::requestHeader($key);
     }
     /**
-     * Refuses the request with an error body that names a code, and ends it.
-     *
-     * The one builder of a hand-made refusal in the write-safety classes
-     * (ETag, Idempotency, RateLimit) and Route::_requirePrecondition(). Each
-     * extra header is sent only while headers can still be sent, so a refusal
-     * that comes late never turns into a warning.
+     * Forwards to RouteResponse::refuse().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int      $status  The status.
      * @param string   $code    The problem code.
      * @param string   $text    The message.
      * @param string[] $headers Extra header lines, e.g. 'Retry-After: 1'.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function refuse($status, $code, $text, array $headers = [])
     {
-        if (!headers_sent()) {
-            foreach ($headers as $line) {
-                header($line);
-            }
-        }
-        self::sendResponse(
-            $status,
-            json_encode(['error' => $text, 'code' => $code])
-        );
+        RouteResponse::refuse($status, $code, $text, $headers);
     }
     /**
      * Forwards to RouteAuth::bearerCredential().
@@ -4232,7 +4163,8 @@ class Route extends FOGBase
         return RouteAuth::bearerCredential();
     }
     /**
-     * Sends the response code through break head as needed.
+     * Forwards to RouteResponse::sendResponse().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int          $code The code to break head on.
      * @param string|false $msg  The response body, already encoded. Callers
@@ -4243,265 +4175,13 @@ class Route extends FOGBase
      *                           application/json, so a bare sentence arrives
      *                           as a body no client can parse. false sends
      *                           no body at all.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function sendResponse($code, $msg = false)
     {
-        // The router is the HTTP boundary and is entitled to end the response:
-        // breakHead() sets the status and exits. That is still exactly what
-        // happens for every caller that reaches here normally.
-        //
-        // It is the wrong answer below that boundary, and this is called from
-        // well below it -- eleven classes under lib/service back the CLI
-        // daemons, where the exit ends the daemon process after writing an
-        // HTTP status line to stdout, and the client endpoints, where a
-        // non-2xx is invisible to the client and reads as a transport failure
-        // rather than an answer. multicasttask.class.php already carries a
-        // hand-rolled guard against exactly this (see #907); it had to
-        // duplicate indiv()'s own validity test to avoid calling it.
-        //
-        // So when a getX() result wrapper is on the stack, report the failure
-        // as an exception and let the caller decide. Those callers can catch
-        // and log; they cannot un-exit. See ADR 0011.
-        //
-        // The guard lives here rather than in the individual catch blocks
-        // because this is the single choke point -- 44 call sites in this
-        // class funnel through it, and paths like getsearchbody() end the
-        // response without ever reaching listem()'s own catch.
-        if (self::$_rethrowDepth > 0) {
-            throw new \RuntimeException(
-                is_string($msg) && $msg !== '' ? $msg : (string)$code,
-                (int)$code
-            );
-        }
-        // The gate could only say the action was ALLOWED. Whether it then
-        // worked is known here, and "allowed, and it failed" is a different
-        // fact from "allowed" -- particularly to somebody reading the trail
-        // to find out why a change did not stick (ADR 0021 merge 4).
-        //
-        // 401 and 403 are excluded because they are already recorded, as
-        // denials, by the gate and by the token tests. Re-marking them would
-        // overwrite the row that says somebody was turned away with one that
-        // says something went wrong. markOutcome() refuses that anyway; this
-        // is the same rule stated where a reader will look for it.
-        //
-        // A refusal inside PDODB::transaction() ends the request with exit
-        // and leaves it open. Roll it back for every error, 401 and 403
-        // included, or a write after this point (the audit outcome, the
-        // idempotency record) is discarded with it.
-        // self::$DB is null on a path with no database connection.
-        if ((int)$code >= 400 && self::$DB instanceof PDODB) {
-            self::$DB->rollBackOpen();
-        }
-        if ((int)$code >= 400
-            && !in_array(
-                (int)$code,
-                [
-                    HTTPResponseCodes::HTTP_UNAUTHORIZED,
-                    HTTPResponseCodes::HTTP_FORBIDDEN
-                ],
-                true
-            )
-        ) {
-            // The code and the message are both in hand here and both used
-            // to be dropped, so every `failed` row in the trail read
-            // "something went wrong" with no way to find out what. A delete
-            // of an id that is already gone and a delete that hit a
-            // constraint are the same row without this.
-            $why = 'HTTP ' . (int)$code;
-            if (is_string($msg) && '' !== $msg) {
-                $why .= ': ' . $msg;
-            }
-            Audit::markOutcome(Audit::FAILED, $why);
-        }
-        // ADR 0049: every REST error body is a problem document that keeps
-        // the legacy keys. Built here, after the re-raise above and after the
-        // audit row, so both still see the body the call site built. The
-        // fog-agent channel keeps its own shape (ADR 0049 section 3).
-        $contentType = 'application/json';
-        if ((int)$code >= 400 && !Problem::isAgentRoute()) {
-            $problem = Problem::build((int)$code, $msg);
-            // Strict mode can change the status (406 to 422, 403 to 404).
-            $code = $problem['status'];
-            $msg = json_encode(
-                $problem,
-                JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
-            );
-            $contentType = Problem::contentType();
-        }
-        // A request that owns an Idempotency-Key stores the answer now: the
-        // problem body is built, and nothing changes it after this line.
-        // No-op for every other request.
-        Idempotency::finish((int)$code, (string)$msg, $contentType);
-        HTTPResponseCodes::breakHead(
-            $code,
-            $msg,
-            $contentType
-        );
-    }
-    /**
-     * Ends the response for an exception caught in a route handler.
-     *
-     * DEC-5. Every one of these catches used to answer HTTP 406 and discard
-     * the code the inner failure chose. Over plain HTTP that was invisible:
-     * the inner sendResponse() exits inside breakHead(), so the wire status
-     * was whatever that inner call picked and the catch never ran. Under a
-     * getX()/asValue() result wrapper it is not -- there sendResponse()
-     * throws rather than exiting (see above), the catch below it does run,
-     * and a caller reading through the wrapper saw 406 for a refusal the
-     * source raised as 400.
-     *
-     * So re-raise the inner code when it is one, and keep 406 for everything
-     * else. "Is one" means 400-599 and nothing wider: a PDOException carries
-     * a SQLSTATE ('42S22'), which casts to a plausible-looking 42, and a
-     * hand-thrown Exception defaults to 0.
-     *
-     * ADR 0049 rule 5: a \PDOException and a PHP \Error are internal at any
-     * status. Their text goes to the server log and the body carries the
-     * generic sentence and a code. The callers still catch \Exception, so an
-     * \Error reaches here only from a caller that widens its catch.
-     *
-     * @param \Throwable $e The caught exception.
-     *
-     * @return void
-     */
-    private static function _sendCaught(\Throwable $e)
-    {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_NOT_ACCEPTABLE;
-        }
-        if ($e instanceof \PDOException || $e instanceof \Error) {
-            Problem::logInternal($e, '_sendCaught');
-            // The versioned prefix would turn a 406 into a 422. This is not a
-            // refusal, so it goes out as the 500 it is.
-            if (Problem::$strict) {
-                $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            }
-            self::sendResponse(
-                $code,
-                Problem::internalBody(
-                    $e instanceof \PDOException
-                        ? 'server.database'
-                        : 'server.internal'
-                )
-            );
-            return;
-        }
-        // JSON, not the bare message. breakHead() echoes whatever it is
-        // given under a Content-Type of application/json, so a plain string
-        // arrives as a body no client can parse: jQuery leaves responseJSON
-        // undefined, notifyFromAPI() falls into its unreadable-response
-        // guard, and every one of the nineteen catches in this class draws
-        // "The server answered 406 with no readable message" over a message
-        // that was right there.
-        //
-        // `error` rather than `msg` is the shape the rest of the router
-        // already emits -- five sendResponse() call sites build exactly this
-        // -- and it is what the DataTables error handler reads first
-        // (fog.common.js, xhr.responseJSON.error). It is also what makes the
-        // toast red: notifyFromAPI() types a body carrying `msg` as a
-        // SUCCESS, which is the wrong color for anything reaching here.
-        //
-        // Encoded here rather than in sendResponse() for two reasons. Six
-        // callers already pass their own encoded body and would be
-        // double-encoded. And sendResponse() re-raises rather than emitting
-        // when a result wrapper is on the stack (ADR 0011): encoding there
-        // would wrap every re-raise, including the inner ones that carry a
-        // plain sentence and are handled in this class rather than sent, so
-        // a daemon reading a failure through asValue() would get a JSON
-        // document where it used to get the reason. Anything that reaches
-        // THIS function is on its way out as a response, which is the point
-        // at which a body is the right shape.
-        // ...unless the message IS already an encoded body. sendResponse()
-        // re-raises rather than emitting when a result wrapper is on the
-        // stack (ADR 0011), and it does that by putting the BODY into a
-        // RuntimeException's MESSAGE. So an inner refusal that built its own
-        // JSON -- _assertFilterKeys() sends {error, valid} -- arrives here
-        // as a message that is really a document, and wrapping it again
-        // buries the structure inside a string: the caller then sees
-        // {"error":"{\"error\":...,\"valid\":[...]}"} and every field
-        // below `error` is gone.
-        //
-        // Decided on SHAPE, not by guessing from content: a body built by
-        // this class is a JSON *object*, and a human-readable sentence never
-        // decodes to an array. A message that happens to be "404" decodes to
-        // an int and is still wrapped, which is correct.
-        // JSON_INVALID_UTF8_SUBSTITUTE because json_encode() returns FALSE
-        // on a byte sequence it cannot represent, and sendResponse() reads
-        // false as "send no body" -- so a message carrying one raw byte
-        // would be dropped entirely, which is worse than the bare string
-        // this replaces. A database error quoting a binary column value is
-        // exactly how that arrives. The flag substitutes U+FFFD for the bad
-        // bytes and keeps the rest of the sentence.
-        $body = $e->getMessage();
-        $decoded = json_decode($body, true);
-        // Row 75: a handler's own 403 for a scope its token lacks. Not
-        // while re-entered (getList/getItem/asValue): sendResponse() then
-        // throws, and the outer caller may answer something else.
-        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code
-            && $e instanceof ScopeMissException
-            && 0 === self::$_rethrowDepth
-        ) {
-            Authorization::sendScopeHeader($e->getScope());
-        }
-        self::sendResponse(
-            $code,
-            is_array($decoded)
-                ? $body
-                : json_encode(
-                    ['error' => $body],
-                    JSON_INVALID_UTF8_SUBSTITUTE
-                )
-        );
-    }
-    /**
-     * _sendCaught() for a route with no :class segment that names one object.
-     *
-     * A 404 from the object's own lookup answers the not-found body of that
-     * class, the one an out-of-scope object gets on the versioned prefix.
-     * Without the class the emitter could only call it a missing route.
-     *
-     * @param \Throwable $e     The caught exception.
-     * @param string     $class The class of the object the route names.
-     *
-     * @return void
-     */
-    private static function _sendCaughtFor(\Throwable $e, $class)
-    {
-        if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound($class)
-            );
-        }
-        self::_sendCaught($e);
-    }
-    /**
-     * Ends the response for a \RuntimeException from an agent admin route.
-     *
-     * The exception's own 4xx/5xx code is the status; anything else is a 500.
-     * A 5xx text goes to the log first, because the emitter redacts it
-     * (ADR 0049 rule 5) and the text can carry a helper's raw output.
-     *
-     * @param \RuntimeException $e The caught exception.
-     *
-     * @return void
-     */
-    private static function _sendRuntime(\RuntimeException $e)
-    {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        if ($code >= 500) {
-            Problem::logInternal($e, 'agent admin route');
-        }
-        self::sendResponse(
-            $code,
-            json_encode(['error' => $e->getMessage()])
-        );
+        RouteResponse::sendResponse($code, $msg);
     }
     /**
      * Answers with every preference the calling user holds.
@@ -4585,7 +4265,7 @@ class Route extends FOGBase
 
             return;
         }
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         $global = !empty($body['global']);
         list($ok, $error, $status) = $manager->store(
             $userID,
@@ -4682,7 +4362,7 @@ class Route extends FOGBase
 
             return;
         }
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         $mayGlobal = self::_mayManageGlobalFilters('edit');
         // A PUT may carry either half, or both. Absent is not empty: a body
         // with no `shares` key must leave the share list alone, while one
@@ -4806,23 +4486,6 @@ class Route extends FOGBase
         );
     }
     /**
-     * The request body, decoded, for the routes that take JSON.
-     *
-     * @return array
-     */
-    private static function _jsonBody()
-    {
-        $raw = (string)file_get_contents('php://input');
-        if ('gzip' === strtolower((string)($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))
-            && '' !== $raw
-        ) {
-            $raw = self::_gunzip($raw);
-        }
-        $decoded = json_decode($raw, true);
-
-        return is_array($decoded) ? $decoded : [];
-    }
-    /**
      * The largest body accepted after decompression.
      *
      * A compressed body's expansion ratio is the caller's to choose, so
@@ -4832,33 +4495,6 @@ class Route extends FOGBase
      * package-managed host actually sends.
      */
     const MAX_DECOMPRESSED_BODY = 8388608;
-    /**
-     * Decompresses a gzip request body, or returns nothing.
-     *
-     * Returning '' rather than a truncated body is the point: a body cut
-     * off at the limit could still parse as valid JSON describing a
-     * different, smaller request, and the caller would never know it had
-     * been trimmed. Empty decodes to no request at all, which every route
-     * here already handles.
-     *
-     * @param string $raw the compressed body
-     *
-     * @return string the decoded body, or '' if it could not be read
-     */
-    private static function _gunzip($raw)
-    {
-        if (!function_exists('gzdecode')) {
-            return '';
-        }
-        // One byte past the limit, so an oversized body is detectable
-        // rather than silently arriving at exactly the cap.
-        $out = @gzdecode($raw, self::MAX_DECOMPRESSED_BODY + 1);
-        if (false === $out || strlen($out) > self::MAX_DECOMPRESSED_BODY) {
-            return '';
-        }
-
-        return $out;
-    }
     /**
      * Reads, writes or clears one preference of the calling user's.
      *
@@ -5039,7 +4675,7 @@ class Route extends FOGBase
             ? (string)self::$remoteaddr
             : '';
         try {
-            list($code, $payload) = \FOG\Agent\Enrollment::handle(self::_jsonBody(), $remoteIP);
+            list($code, $payload) = \FOG\Agent\Enrollment::handle(RouteRequest::_jsonBody(), $remoteIP);
         } catch (\RuntimeException $e) {
             // A refusal the handler throws: 400, 403 or 409 as thrown.
             $thrown = (int)$e->getCode();
@@ -5076,7 +4712,7 @@ class Route extends FOGBase
     public static function agentRejoinStart()
     {
         try {
-            $answer = \FOG\Agent\DirectoryRejoin::start(self::$agentHost, self::_jsonBody());
+            $answer = \FOG\Agent\DirectoryRejoin::start(self::$agentHost, RouteRequest::_jsonBody());
             HTTPResponseCodes::breakHead(200, json_encode($answer));
         } catch (\RuntimeException $e) {
             HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
@@ -5090,7 +4726,7 @@ class Route extends FOGBase
     public static function agentIdentityCheck()
     {
         try {
-            $answer = \FOG\Agent\MachineIdentity::check(self::$agentHost, self::_jsonBody());
+            $answer = \FOG\Agent\MachineIdentity::check(self::$agentHost, RouteRequest::_jsonBody());
             HTTPResponseCodes::breakHead('ok' === $answer['status'] ? 200 : 409, json_encode($answer));
         } catch (\RuntimeException $e) {
             HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
@@ -5119,7 +4755,7 @@ class Route extends FOGBase
         if (!defined('FOG_MACHINE_REQUEST')) {
             define('FOG_MACHINE_REQUEST', true);
         }
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         $refuse = function (int $status, string $code, string $reason) {
             self::sendResponse($status, json_encode(['error' => $reason, 'code' => $code]));
         };
@@ -5168,7 +4804,7 @@ class Route extends FOGBase
     public static function agentPoll()
     {
         $Host = self::$agentHost;
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         try {
             \FOG\Agent\DirectoryRejoin::beforePoll($Host, $body);
         } catch (\RuntimeException $e) {
@@ -5307,7 +4943,7 @@ class Route extends FOGBase
      */
     public static function agentResult()
     {
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         try {
             $outcome = \FOG\Agent\State::result(self::$agentHost, (array)$body);
         } catch (\RuntimeException $e) {
@@ -5414,7 +5050,7 @@ class Route extends FOGBase
     public static function agentRenew()
     {
         $Host = self::$agentHost;
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         try {
             $cert = \FOG\Agent\Enrollment::renew($Host, (string)($body['csr_pem'] ?? ''));
         } catch (\RuntimeException $e) {
@@ -5521,7 +5157,7 @@ class Route extends FOGBase
                 self::rowHostIDs('agentenrollment', [$id])
             );
         } catch (\Exception $e) {
-            self::_sendCaughtFor($e, 'agentenrollment');
+            RouteResponse::_sendCaughtFor($e, 'agentenrollment');
             return;
         }
         try {
@@ -5540,7 +5176,7 @@ class Route extends FOGBase
                     return;
             }
         } catch (\RuntimeException $e) {
-            self::_sendRuntime($e);
+            RouteResponse::_sendRuntime($e);
             return;
         }
         self::$data = [
@@ -5560,7 +5196,7 @@ class Route extends FOGBase
      */
     public static function agentSeatRemove($id)
     {
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key or a non-string is refused.
         if (!isset($body['os']) || !is_string($body['os'])) {
@@ -5587,7 +5223,7 @@ class Route extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            self::_sendRuntime($e);
+            RouteResponse::_sendRuntime($e);
             return;
         }
         self::$data = ['hostID' => (int)$id, 'msg' => _('success')];
@@ -5609,7 +5245,7 @@ class Route extends FOGBase
      */
     public static function agentTokenMint()
     {
-        $body = self::_jsonBody();
+        $body = RouteRequest::_jsonBody();
         try {
             $minted = \FOG\Agent\Token::mint(
                 (string)($body['name'] ?? ''),
@@ -5618,7 +5254,7 @@ class Route extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            self::_sendRuntime($e);
+            RouteResponse::_sendRuntime($e);
             return;
         }
         self::$data = [
@@ -5671,7 +5307,7 @@ class Route extends FOGBase
     private static function _pinBody(&$malformed)
     {
         $malformed = false;
-        $raw = trim(self::_rawRequestBody());
+        $raw = trim(RouteRequest::_rawRequestBody());
         if ('' === $raw) {
             return null;
         }
@@ -5754,7 +5390,7 @@ class Route extends FOGBase
                 self::_pinMinutes()
             );
         } catch (\Exception $e) {
-            self::_sendCaughtFor($e, 'multicastsession');
+            RouteResponse::_sendCaughtFor($e, 'multicastsession');
             return;
         }
         // The code goes through printer(), which ends the response. Setting
@@ -5794,7 +5430,7 @@ class Route extends FOGBase
                 $unattended
             );
         } catch (\Exception $e) {
-            self::_sendCaughtFor($e, 'image');
+            RouteResponse::_sendCaughtFor($e, 'image');
             return;
         }
         // Through printer(), as multicastSessionPin() does, for the same
@@ -5944,7 +5580,7 @@ class Route extends FOGBase
                 return ImageGenerations::requestUpdate(
                     (int)$id,
                     (int)$gen,
-                    self::_jsonBody()
+                    RouteRequest::_jsonBody()
                 );
             },
             [ImageGenerations::class, 'updateAuditRow'],
@@ -6159,7 +5795,7 @@ class Route extends FOGBase
         if (self::_imageTransferRefused('agentpeerapproval')) {
             return;
         }
-        $request = self::_jsonBody();
+        $request = RouteRequest::_jsonBody();
         $match = \FOG\Agent\PeerApproval::lookup(RouteAuth::bearerTokenID(), $request);
         if ($match === null) {
             self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
@@ -6606,7 +6242,7 @@ class Route extends FOGBase
      */
     public static function webhookCreate()
     {
-        $vars = self::_requestObject();
+        $vars = RouteRequest::_requestObject();
         try {
             list($endpoint, $secret) = Endpoints::create(get_object_vars($vars));
         } catch (WebhookProblem $e) {
@@ -6655,7 +6291,7 @@ class Route extends FOGBase
      */
     public static function webhookUpdate($id)
     {
-        $vars = self::_requestObject();
+        $vars = RouteRequest::_requestObject();
         try {
             $endpoint = Endpoints::update($id, get_object_vars($vars));
         } catch (WebhookProblem $e) {
@@ -6922,15 +6558,6 @@ class Route extends FOGBase
         }
     }
     /**
-     * The body of the 404 for a class that has no Import/Export page.
-     *
-     * @return array
-     */
-    private static function _noSuchRoute()
-    {
-        return json_decode(Problem::notFound(''), true);
-    }
-    /**
      * Narrows export rows to the acting user's site scope, by the rule
      * GET /{class}/list applies (_applySiteScope()).
      *
@@ -6990,7 +6617,7 @@ class Route extends FOGBase
             if (null === $page) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
-                    json_encode(self::_noSuchRoute())
+                    json_encode(RouteResponse::_noSuchRoute())
                 );
                 return;
             }
@@ -7026,7 +6653,7 @@ class Route extends FOGBase
                 $document = $page->exportJson($scope, $truncated);
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
             return;
         }
         foreach (self::exportHeaders($truncated) as $line) {
@@ -7077,7 +6704,7 @@ class Route extends FOGBase
             if (null === $page) {
                 return [
                     HTTPResponseCodes::HTTP_NOT_FOUND,
-                    self::_noSuchRoute()
+                    RouteResponse::_noSuchRoute()
                 ];
             }
             if ('' === trim($body)) {
@@ -7746,7 +7373,7 @@ class Route extends FOGBase
                 self::paginate(null !== $pass_vars ? $pass_vars : []);
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         } finally {
             if ($narrowSet) {
                 self::$_narrowRead = false;
@@ -9216,7 +8843,7 @@ class Route extends FOGBase
             }
             self::$data = ['total' => self::$data['recordsFiltered']];
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -9358,7 +8985,7 @@ class Route extends FOGBase
                 RoutePrefixShim::_armV1('unisearch', '', $queried);
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -9628,7 +9255,7 @@ class Route extends FOGBase
             );
             self::_applySiteScope($classname);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -9733,7 +9360,7 @@ class Route extends FOGBase
                 ]
             );
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         } finally {
             if ($narrowSet) {
                 self::$_narrowRead = false;
@@ -9786,7 +9413,7 @@ class Route extends FOGBase
      */
     private static function _idempotencyBody()
     {
-        $raw = self::_rawRequestBody();
+        $raw = RouteRequest::_rawRequestBody();
         if ('' !== $raw
             || (empty($_FILES) && empty($_POST))
             || null === self::requestHeader(Idempotency::SERVER_KEY)
@@ -11851,7 +11478,7 @@ class Route extends FOGBase
             if ('' !== $ifMatch) {
                 self::_requirePrecondition($class, $classname, $ifMatch);
             }
-            $vars = self::_requestObject();
+            $vars = RouteRequest::_requestObject();
             self::_assertEditName($class, $classname, $vars);
             // Before any key compare (#2708).
             self::_assertGrantIdsWhole($classname, $vars);
@@ -11905,7 +11532,7 @@ class Route extends FOGBase
             // A MAC another host owns (#2763): nothing was written.
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         } finally {
             ETag::unlock($lock);
         }
@@ -11927,7 +11554,7 @@ class Route extends FOGBase
         $class = self::_newEntity($class, $id);
         self::_requireFound($class);
         $tids = Route::getIds('tasktype', false);
-        $task = self::_requestObject();
+        $task = RouteRequest::_requestObject();
         try {
             Authorization::assertTaskType(
                 $task->taskTypeID ?? 0,
@@ -11935,7 +11562,7 @@ class Route extends FOGBase
                 $id
             );
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
             return;
         }
         // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
@@ -11943,7 +11570,7 @@ class Route extends FOGBase
         // wrapper (ADR 0011) can turn them into a 500.
         if ($class instanceof Group && isset($task->conflicts)) {
             if (!in_array($task->conflicts, ['exclude', 'replace'], true)) {
-                self::_sendCaught(
+                RouteResponse::_sendCaught(
                     new \Exception(
                         _('Invalid choice for hosts that already have a task'),
                         HTTPResponseCodes::HTTP_BAD_REQUEST
@@ -11960,7 +11587,7 @@ class Route extends FOGBase
                         _('You may not cancel tasks')
                     );
                 } catch (\Exception $e) {
-                    self::_sendCaught($e);
+                    RouteResponse::_sendCaught($e);
                     return;
                 }
             }
@@ -11975,7 +11602,7 @@ class Route extends FOGBase
                 FILTER_NULL_ON_FAILURE
             );
             if (null === $splitByStorageGroup) {
-                self::_sendCaught(
+                RouteResponse::_sendCaught(
                     new \Exception(
                         _('Invalid value for splitByStorageGroup'),
                         HTTPResponseCodes::HTTP_BAD_REQUEST
@@ -12003,7 +11630,7 @@ class Route extends FOGBase
                 );
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
             return;
         }
         try {
@@ -12695,7 +12322,7 @@ class Route extends FOGBase
             // throws DuplicateKey, answered below as 409 resource.duplicate.
             $class->plainInsert();
 
-            $vars = self::_requestObject();
+            $vars = RouteRequest::_requestObject();
 
             self::_assertCreateName($classname, $vars);
             self::_assertUserPassword($classname, $vars);
@@ -12754,7 +12381,7 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -13370,7 +12997,7 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // A 404 from the scope check answers the class's own not-found
             // body.
-            self::_sendCaughtFor($e, $classname);
+            RouteResponse::_sendCaughtFor($e, $classname);
         }
     }
     /**
@@ -13413,7 +13040,7 @@ class Route extends FOGBase
     public static function getsearchbody($class)
     {
         try {
-            $vars = self::_requestBody();
+            $vars = RouteRequest::_requestBody();
             $classVars = self::_classVars($class);
             $find = [];
             $classname = $class;
@@ -13438,7 +13065,7 @@ class Route extends FOGBase
             // caught internally-built filters -- see expandSearchWildcards).
             return self::expandSearchWildcards($find);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -13472,7 +13099,7 @@ class Route extends FOGBase
             }
             self::listem($class, $find);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -13490,7 +13117,7 @@ class Route extends FOGBase
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
-            $vars = self::_requestBody();
+            $vars = RouteRequest::_requestBody();
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
             // until the delete is done (see ETag). deletemass() ends the
@@ -13544,7 +13171,7 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // A 404 answers the class's own not-found body, so a row the
             // caller cannot see reads the same as a row that is missing.
-            self::_sendCaughtFor($e, $classname);
+            RouteResponse::_sendCaughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }
@@ -13552,105 +13179,59 @@ class Route extends FOGBase
         return null;
     }
     /**
-     * Sets an error message.
+     * Forwards to RouteResponse::setErrorMessage().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string   $message The error message to pass.
      * @param bool|int $code    Send custom error code.
      * @param array    $extra   More body members, such as the problem `code`
      *                          and `errors` (ADR 0049). Merged after `error`.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function setErrorMessage($message, $code = false, $extra = [])
     {
-        self::$data = ['error' => $message] + (array)$extra;
-        self::printer(self::$data, $code);
-        exit;
+        RouteResponse::setErrorMessage($message, $code, $extra);
     }
     /**
-     * Emits an RFC 5988 Link header from a paginated list envelope so clients
-     * that prefer headers over the body can walk pages. No-op unless the
-     * payload carries the pagination *Url fields paginate() adds.
+     * Forwards to RouteResponse::emitLinkHeader().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param mixed $data The response payload.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function emitLinkHeader($data)
     {
-        if (!is_array($data) || headers_sent()) {
-            return;
-        }
-        $rels = [
-            'first' => $data['firstUrl'] ?? null,
-            'prev' => $data['prevUrl'] ?? null,
-            'next' => $data['nextUrl'] ?? null,
-            'last' => $data['lastUrl'] ?? null,
-        ];
-        $parts = [];
-        foreach ($rels as $rel => $url) {
-            if ($url) {
-                $parts[] = sprintf('<%s>; rel="%s"', $url, $rel);
-            }
-        }
-        if (count($parts) > 0) {
-            // Appended, not replaced: Deprecation::signal() may already have
-            // sent a Link of its own (rel="deprecation"), and it appends too,
-            // so the two coexist whichever runs first.
-            header('Link: ' . implode(', ', $parts), false);
-        }
+        RouteResponse::emitLinkHeader($data);
     }
     /**
-     * Gets json data
+     * Forwards to RouteResponse::getData().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return string
+     *
+     * @route-split-forwarder
      */
     public static function getData()
     {
-        $message = json_encode(
-            self::$data,
-            JSON_UNESCAPED_UNICODE
-        );
-        self::$data = '';
-        return $message;
+        return RouteResponse::getData();
     }
     /**
-     * Generates a default means to print data to screen.
+     * Forwards to RouteResponse::printer().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param mixed    $data The data to print.
      * @param bool|int $code Send custom error code.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function printer($data, $code = false)
     {
-        // Masking happens HERE and must not move into indiv()/getData(). The
-        // web tier reads through getData() and depends on it staying unmasked:
-        // FOGConfigurationPage::settingsPost() compares $Setting->value against
-        // the posted value to decide whether to write, so an absent 'value'
-        // would leave $val empty, defeat the short-circuit and fall through to
-        // writing. See fogconfigurationpage.page.php.
-        $data = self::stripSensitivePayload($data);
-        // ?fields=, after the strip so it can only remove, never add back.
-        $data = RoutePrefixShim::_trimFields($data, $code);
-        self::emitLinkHeader($data);
-        // /api/v1 only: the data-layer shapes of ADR 0050 section 9. After
-        // the Link header, which is built from the unversioned list keys.
-        $data = RoutePrefixShim::_v1Shape($data, $code);
-        $message = json_encode(
-            $data,
-            JSON_UNESCAPED_UNICODE
-        );
-        if (false !== $code) {
-            self::sendResponse(
-                $code,
-                $message
-            );
-        }
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            $message
-        );
+        RouteResponse::printer($data, $code);
     }
     /**
      * Removes sensitive columns from a list payload on its way out of the API.
@@ -14312,7 +13893,7 @@ class Route extends FOGBase
             // used to ask for it.
             return $data;
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
             // Reached only when sendResponse() does not end the request --
             // an internal caller running under _rethrowDepth. Explicit,
             // because falling off the end here is the same silent null the
@@ -14349,49 +13930,17 @@ class Route extends FOGBase
         self::$expand = array_values($tokens);
     }
     /**
-     * Reads a query-string parameter for the API.
-     *
-     * FOG's API is served through an nginx/apache internal rewrite to
-     * api/index.php that does not propagate the request's query string into
-     * QUERY_STRING/$_GET (the API otherwise takes every input from the request
-     * body). The original request line still carries the query string, so fall
-     * back to parsing REQUEST_URI when $_GET has not been populated.
-     *
-     * Apache's rewrite carries QSA and never had the problem; nginx's
-     * try_files fallback did, and the installer now appends $is_args$args to
-     * fix it at the source. This stays because a server that has not re-run
-     * the installer keeps its old vhost, and because a handler cannot tell
-     * which of the two it is running under.
-     *
-     * Public, not protected, because plugins register handlers on this same
-     * router and hit the same problem the moment they read a query parameter
-     * -- the OIDC plugin's ?provider= is how this was found. A plugin calling
-     * filter_input(INPUT_GET, ...) on a routed path silently sees nothing, so
-     * the working answer has to be reachable rather than re-invented.
+     * Forwards to RouteRequest::queryParam().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $key The parameter name to read.
-     *
      * @return string|null The raw value, or null when absent.
+     *
+     * @route-split-forwarder
      */
     public static function queryParam($key)
     {
-        $val = filter_input(INPUT_GET, $key);
-        if ($val !== null && $val !== false) {
-            return $val;
-        }
-        $qs = $_SERVER['QUERY_STRING'] ?? '';
-        if ($qs === '') {
-            $uri = $_SERVER['REQUEST_URI'] ?? '';
-            $pos = strpos($uri, '?');
-            if ($pos !== false) {
-                $qs = substr($uri, $pos + 1);
-            }
-        }
-        if ($qs === '') {
-            return null;
-        }
-        parse_str($qs, $parsed);
-        return isset($parsed[$key]) ? (string)$parsed[$key] : null;
+        return RouteRequest::queryParam($key);
     }
     /**
      * True when the client asked for any relation expansion.
@@ -14943,7 +14492,7 @@ class Route extends FOGBase
             // An internal getIds() call gets exactly the filter and column it
             // asked for. Only the /ids route reads them from the body. GH-2203.
             $fromRequest = 0 === self::$_internalReadDepth;
-            $vars = $fromRequest ? self::_requestBody() : null;
+            $vars = $fromRequest ? RouteRequest::_requestBody() : null;
 
             if (empty($orderby)) {
                 $orderby = 'name';
@@ -15234,7 +14783,7 @@ class Route extends FOGBase
                 );
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -16147,7 +15696,7 @@ class Route extends FOGBase
         // JSON Content-Type. Run as a value, it must not change the type of
         // the response around it. Before this rule, an HTML page went out
         // as JSON, and the browser showed its source.
-        $keep = self::_contentType();
+        $keep = RouteResponse::_contentType();
         self::$_rethrowDepth++;
         try {
             $call();
@@ -16155,47 +15704,11 @@ class Route extends FOGBase
             self::$data = '';
         } finally {
             self::$_rethrowDepth--;
-            if (!headers_sent() && self::_contentType() !== $keep) {
-                header($keep ?? self::_defaultContentType());
+            if (!headers_sent() && RouteResponse::_contentType() !== $keep) {
+                header($keep ?? RouteResponse::_defaultContentType());
             }
         }
         return self::objectify($data);
-    }
-
-    /**
-     * The Content-Type header this request will send, or null if none is set.
-     *
-     * @return string|null the whole header line
-     */
-    private static function _contentType()
-    {
-        // Initiator::sanitizeOutput() reads the header the same way; a fix
-        // to one belongs in both.
-        $type = null;
-        foreach (headers_list() as $line) {
-            if (0 === stripos($line, 'content-type:')) {
-                $type = $line;
-            }
-        }
-
-        return $type;
-    }
-
-    /**
-     * The Content-Type header PHP sends when the code sets none.
-     *
-     * Not header_remove(): after it, PHP sends no type at all, and with
-     * nosniff the browser shows the page as text.
-     *
-     * @return string the whole header line
-     */
-    private static function _defaultContentType()
-    {
-        $charset = (string)ini_get('default_charset');
-
-        return 'Content-Type: '
-            . (ini_get('default_mimetype') ?: 'text/html')
-            . ('' === $charset ? '' : '; charset=' . $charset);
     }
 
     /**
@@ -16838,63 +16351,6 @@ class Route extends FOGBase
         return self::getClass($class, '', true);
     }
     /**
-     * The decoded JSON request body, or null when there is not one.
-     *
-     * Every write route opens by reading php://input, and this is the one
-     * place that names what that stream is. json_decode() returns null both
-     * for an absent body and for a malformed one, which is why every caller
-     * tests with property_exists()/isset() rather than trusting the object
-     * -- a guard that would have to be added in eight places without this.
-     *
-     * @return mixed whatever json_decode() made of the body -- an object for
-     *               the JSON objects every caller here expects, null for an
-     *               absent or malformed one, and in principle any other JSON
-     *               scalar. Deliberately not narrowed: pretending it is
-     *               always an object would move the callers' isset() guards
-     *               from "checking the body" to "silencing the analyzer".
-     */
-    private static function _requestBody()
-    {
-        return json_decode(self::_rawRequestBody());
-    }
-    /**
-     * The raw request body, as _requestBody() and _pinMinutes() read it.
-     * A caller that must tell an empty body from a malformed one reads this,
-     * because json_decode() answers null for both.
-     *
-     * @return string
-     */
-    private static function _rawRequestBody()
-    {
-        return (string)file_get_contents('php://input');
-    }
-    /**
-     * The decoded request body, refused with a 400 unless it is an object.
-     *
-     * For the write routes that read properties off the body. Without this a
-     * body that is absent or not a JSON object reached property_exists() as
-     * null, which throws a TypeError the routes' \Exception catches miss, and
-     * the client got a 500 with no body. GH-1952.
-     *
-     * Answers through setErrorMessage(), so this either returns an object or
-     * does not return at all. Routes whose body is optional keep calling
-     * _requestBody().
-     *
-     * @return object
-     */
-    private static function _requestObject()
-    {
-        $vars = self::_requestBody();
-        if (!is_object($vars)) {
-            self::setErrorMessage(
-                _('Request body must be a JSON object'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                ['code' => 'request.body_not_object']
-            );
-        }
-        return $vars;
-    }
-    /**
      * Refuses to delete a host whose directory operation may have changed the
      * computer or its account, or whose state is unreadable. An operator
      * clears it first on the host's Active Directory tab.
@@ -16984,7 +16440,7 @@ class Route extends FOGBase
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
             $archivePrinters = $archive && 'printer' === $classname;
-            $vars = self::_requestBody();
+            $vars = RouteRequest::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
             // envelope now, and decoding it whole leaves $itemIDs holding
@@ -17246,7 +16702,7 @@ class Route extends FOGBase
                 throw $e;
             }
             RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         } finally {
             if ($entered) {
                 self::$_deleteDepth--;
@@ -17741,7 +17197,7 @@ class Route extends FOGBase
 
             return ['sql' => $sql, 'params' => $params];
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -17866,7 +17322,7 @@ class Route extends FOGBase
                 RoutePrefixShim::_armV1('names', $classname);
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
@@ -18398,7 +17854,7 @@ class Route extends FOGBase
             // it, so a body that is not an object is refused here rather
             // than failing inside the handler. GH-1952.
             $vars = in_array(self::$reqmethod, ['PUT', 'POST'], true)
-                ? self::_requestObject()
+                ? RouteRequest::_requestObject()
                 : null;
             $classman = self::getClass($class.'Manager');
             switch (self::$reqmethod) {
@@ -18417,7 +17873,7 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            RouteResponse::_sendCaught($e);
         }
     }
     /**
