@@ -1766,7 +1766,8 @@ abstract class FOGBase
         }
         header('Strict-Transport-Security: "max-age=15768000"');
         header('X-Content-Type-Options: nosniff');
-        header('X-XSS-Protection: 1; mode=block');
+        // 0, as commons/base.inc.php sends it (#3216).
+        header('X-XSS-Protection: 0');
         header('X-Robots-Tag: none');
         header('X-Frame-Options: SAMEORIGIN');
         /*

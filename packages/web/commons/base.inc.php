@@ -39,7 +39,10 @@ if (!function_exists('str_starts_with')) {
 
 // Set security-related headers.
 header('X-Frame-Options: sameorigin');
-header('X-XSS-Protection: 1; mode=block');
+// 0 turns the legacy XSS auditor off. Its block mode could be used to
+// detect and suppress page content, and modern browsers removed it; CSP
+// is the control (#3216, OWASP Secure Headers).
+header('X-XSS-Protection: 0');
 header('X-Content-Type-Options: nosniff');
 // HSTS must only be sent over HTTPS (RFC 6797 §8.1). Sending it over HTTP
 // causes browsers to cache the upgrade directive and silently convert
