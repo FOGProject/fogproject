@@ -64,7 +64,10 @@ checkLogo($extension === 'png', 'an ordinary download name with parentheses and 
 checkLogoRejected($encode, 'mark.jpg', $png, 'file extension must match decoded format');
 checkLogoRejected($encode, '../mark.png', $png, 'parent path is refused');
 checkLogoRejected($encode, 'folder\\mark.png', $png, 'Windows path is refused');
-checkLogoRejected($encode, 'mark.png', $png . 'trailing data', 'trailing bytes are refused');
+[, $raster] = $encode->invoke(null, 'mark.png', $png . 'trailing data');
+checkLogo(strpos($raster, 'trailing data') === false, 'trailing bytes are accepted and dropped by the re-encode');
+[, $raster] = $encode->invoke(null, 'camera.jpg', $jpeg . 'trailing data');
+checkLogo(strpos($raster, 'trailing data') === false, 'a JPEG with a camera trailer is accepted and the trailer dropped');
 checkLogoRejected($encode, 'mark.jpg', substr($jpeg, 0, 38) . "\xff\xd9", 'truncated JPEG with an end marker is refused');
 $damaged = $png;
 $data = strpos($damaged, 'IDAT');

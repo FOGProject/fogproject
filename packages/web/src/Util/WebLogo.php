@@ -110,10 +110,9 @@ class WebLogo extends FOGBase
         }
         $png = strtolower($parts[1]) === 'png';
         $info = @getimagesizefromstring($source);
-        $end = $png ? "\x00\x00\x00\x00IEND\xae\x42\x60\x82" : "\xff\xd9";
-        if ($info === false || $info[2] !== ($png ? IMAGETYPE_PNG : IMAGETYPE_JPEG)
-            || substr($source, -strlen($end)) !== $end
-        ) {
+        // Bytes after the end marker are allowed: many cameras write them,
+        // and the GD re-encode below does not carry them into the file.
+        if ($info === false || $info[2] !== ($png ? IMAGETYPE_PNG : IMAGETYPE_JPEG)) {
             throw new \InvalidArgumentException(_('The logo content must be a valid PNG or JPEG matching the file extension.'));
         }
         if (min($info[0], $info[1]) < 1 || max($info[0], $info[1]) > self::MAX_DIMENSION) {
