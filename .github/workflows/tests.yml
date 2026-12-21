@@ -385,7 +385,7 @@ jobs:
     # a run, discarded, on essentially every push.
     if: ${{ !cancelled() && needs.regen.outputs.pushed != 'true' }}
 
-    uses: FOGProject/fog-workflows/.github/workflows/fogproject-tests.yml@ci/path-filtered-checks
+    uses: FOGProject/fog-workflows/.github/workflows/fogproject-tests.yml@main
     with:
       # Pull requests and the merge queue run the floor legs only:
       # PHP 7.4 and schema on mariadb:10.5. The
