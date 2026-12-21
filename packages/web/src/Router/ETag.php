@@ -150,17 +150,21 @@ class ETag extends FOGBase
     /**
      * Whether a header's list of tags names $tag.
      *
-     * `*` matches any tag. If-Match compares strongly, so a weak tag (W/"x")
-     * never matches there. If-None-Match compares weakly, so the W/ prefix
-     * is dropped first.
+     * `*` matches any tag. Each listed tag is compared after the changes a
+     * web server makes when it compresses the answer (#3238): nginx weakens
+     * the tag to W/"x", Apache's mod_deflate appends -gzip ("x-gzip") and
+     * mod_brotli appends -br. RFC 9110 has If-Match compare strongly, which
+     * would refuse every client that accepts gzip. FOG's tag comes from the
+     * stored row, not the response bytes (see forEntity()), so an altered
+     * copy still names the same version, and If-Match and If-None-Match
+     * compare the same way.
      *
-     * @param string $header The header value.
+     * @param string $header The If-Match or If-None-Match header value.
      * @param string $tag    The current tag, with its quotes.
-     * @param bool   $weak   True for If-None-Match, false for If-Match.
      *
      * @return bool
      */
-    public static function matches($header, $tag, $weak)
+    public static function matches($header, $tag)
     {
         $header = trim((string)$header);
         if ('' === $header) {
@@ -172,11 +176,10 @@ class ETag extends FOGBase
         foreach (explode(',', $header) as $part) {
             $part = trim($part);
             if (0 === strpos($part, 'W/')) {
-                if (!$weak) {
-                    continue;
-                }
                 $part = substr($part, 2);
             }
+            // FOG's own tag is 32 hex characters, so it never ends this way.
+            $part = (string)preg_replace('/-(?:gzip|br)"$/', '"', $part);
             if ($part === $tag) {
                 return true;
             }

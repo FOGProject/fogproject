@@ -11031,7 +11031,7 @@ class Route extends FOGBase
         $tag = self::_entityTag($entity, $classname);
         ETag::send($tag);
         if ('indiv' === $route
-            && ETag::matches(ETag::ifNoneMatch(), $tag, true)
+            && ETag::matches(ETag::ifNoneMatch(), $tag)
         ) {
             // No body. The headers set so far (ETag, FOG-Request-Id, the
             // rate limit headers) go out with the 304.
@@ -11057,7 +11057,7 @@ class Route extends FOGBase
     private static function _requirePrecondition($entity, $classname, $ifMatch)
     {
         $tag = self::_entityTag($entity, $classname);
-        if (ETag::matches($ifMatch, $tag, false)) {
+        if (ETag::matches($ifMatch, $tag)) {
             return;
         }
         ETag::send($tag);
