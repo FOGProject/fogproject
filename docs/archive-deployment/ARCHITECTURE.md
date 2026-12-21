@@ -37,6 +37,14 @@ No related implementation PR was found in the GitHub searches for #3129 and arch
 
 The resolver should take the already selected node and approved storage identity as inputs. Use today's configured single root with existing archive ownership. Keep the interface able to accept an explicit pool/placement identity if #3128 lands later. The future move workflow will need the same admission boundary and must honor active generation holds. Scheduling stays local to the FOG controller and its eligible storage nodes. [Storage path design #3128](https://github.com/FOGProject/fogproject/issues/3128)
 
+### Schema migrations
+
+The per-file migration format is available on `working-1.9` through merge-up #3196. Base implementation work on a revision that contains it. For each new migration this feature needs, add one `packages/web/commons/schema-named/<id>.php` file returning one step array. Both `commons/schema.php` and `commons/schema-named.php` are frozen for new steps. [Maintainer note](https://github.com/FOGProject/fogproject/pull/3187#issuecomment-7891704336) · [Schema split #3195](https://github.com/FOGProject/fogproject/pull/3195) · [Merge-up #3196](https://github.com/FOGProject/fogproject/pull/3196)
+
+Use an immutable lowercase `gh3129-<slug>` ID of at most 64 characters. Match the filename and put the `id` entry on its own line for installer discovery. Declare actual dependencies in `requires`, using IDs already available on the target branch. The `run` closure returns statements and must be safe to run again. Check `information_schema` before an `ALTER` and use guarded creates or inserts where applicable. Regenerate the schema manifest when adding a column. The metadata and task/session record design will determine the steps required. [Repository schema rules](https://github.com/FOGProject/fogproject/blob/f23f9df7f291863bf76b9536c54130b0486a1f64/CLAUDE.md#schema-steps-are-named-adr-0064)
+
+Qualify each new step with `php tests/schema-named-file.test.php`, the database-backed `tests/schema-named-self-guard-db.test.php` and `sh tests/schema-local.sh` on the committed schema candidate. Verify a fresh schema and an upgrade from the base. The current draft changes documentation only.
+
 ## Maintainer decisions requested
 
 1. **Archive metadata.** Which settings should the capture/archive path snapshot for a faithful deployment? Proposal: record all settings consumed by existing FOS and multicast readers. For legacy archives, offer deployment only where authoritative generation metadata can be established. Present the reason when a generation is unavailable.
