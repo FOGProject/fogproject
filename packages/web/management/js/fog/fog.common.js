@@ -5534,6 +5534,10 @@ function fogFetchIfShort(dt, waited) {
  * not match the row height. A matching height needs no draw, which keeps the
  * measure(false) calls in fogSizeScroller() free of the redraws #1486 removed.
  *
+ * A server-side table never gets that draw: on a server-side table a draw is
+ * a full request. The body height is written here instead, with the same
+ * formula, and the rows already on the page stay as they are.
+ *
  * @param {object} dt  the DataTables API for the table
  *
  * @return {bool} true when the caller must redraw
@@ -5559,7 +5563,57 @@ function fogMeasureScroller(dt) {
   if (want <= heights.row) {
     want = heights.row;
   }
-  return Math.abs(parseFloat(scroller.dom.force.style.height) - want) > 0.5;
+  if (Math.abs(parseFloat(scroller.dom.force.style.height) - want) <= 0.5) {
+    return false;
+  }
+  if (settings.oFeatures.bServerSide) {
+    scroller.dom.force.style.height = want + 'px';
+    return false;
+  }
+  return true;
+}
+/**
+ * Keep the row height Scroller measured from real rows when there are none.
+ *
+ * Scroller's measure() takes its row height from the first rows in the
+ * table. With no rows to show -- a search that matches nothing -- that is the
+ * 33 px "No matching records" row. Scroller measures on every window resize,
+ * and FOG on every sizing pass, so a resize during an empty search left the
+ * 33 px height behind, and clearing the search cut off the last 43 px button
+ * row again (#3210).
+ *
+ * So while the table shows no rows, measure() skips the row height if it
+ * already has one from real rows. Everything else it does (the viewport, the
+ * page length) runs as before. Installed once, on the prototype, the same way
+ * as fogMemoizeResponsiveMeasure().
+ *
+ * @return {void}
+ */
+function fogGuardScrollerRowHeight() {
+  var Scroller = $.fn.dataTable ? $.fn.dataTable.Scroller : null;
+  if (!Scroller || !Scroller.prototype ||
+    typeof Scroller.prototype.measure !== 'function' ||
+    Scroller.prototype._fogGuarded
+  ) {
+    return;
+  }
+  Scroller.prototype._fogGuarded = true;
+  var original = Scroller.prototype.measure;
+  Scroller.prototype.measure = function() {
+    var auto = this.s.autoHeight,
+      empty = !this.s.dt.aiDisplay.length;
+    if (empty && this.s._fogRowHeight) {
+      this.s.autoHeight = false;
+    }
+    try {
+      return original.apply(this, arguments);
+    } finally {
+      this.s.autoHeight = auto;
+      if (!empty) {
+        this.s._fogRowHeight = this.s.heights.row;
+      }
+    }
+  };
 }
 /**
  * Measure a table's natural column widths the cheap way.
@@ -6397,6 +6451,7 @@ $.fn.registerTable = function(onSelect, opts) {
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
+  fogGuardScrollerRowHeight();
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
