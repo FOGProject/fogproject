@@ -239,7 +239,6 @@ if ('--parallel-cab' === ($argv[1] ?? '')) {
     fwrite(STDOUT, "CAB lock held\n");
     $got = $cacheFor($peerDir)->resolve(FWC_MAC, $cab, $sha);
     FogTestHarness::verdict(null === $got && [] === $calls() && '' === $faults() ? 0 : 1);
-    exit;
 }
 
 // ---------------------------------------------------------------------------
