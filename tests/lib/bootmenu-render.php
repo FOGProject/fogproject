@@ -686,8 +686,25 @@ register_shutdown_function(
                 echo "harness: hostinfo node block not found\n";
                 return;
             }
+            // The script's engine admission (#3029): from the image read to
+            // the init block. It runs before the node block, as in the script.
+            $admitAnchor = "    \$TaskType = \$Task->getTaskType();\n    \$Image = \$Task->getImage();\n";
+            $admitFrom = strpos($source, $admitAnchor);
+            $admitTo = false === $admitFrom
+                ? false
+                : strpos($source, "    if (\$TaskType->isInitNeededTasking()) {", $admitFrom);
+            if (false === $admitFrom || false === $admitTo) {
+                echo "harness: hostinfo admission block not found\n";
+                return;
+            }
+            $admitFrom += strlen($admitAnchor);
             if (!empty($scenario['hostinfoTaskinfo'])) {
                 $_GET['taskinfo'] = '1';
+            }
+            // The POST body of the hostinfo.php request, apart from the
+            // menu's own request: the WinPE runner is declared by POST only.
+            if (isset($scenario['hostinfoPost'])) {
+                $_POST = (array)$scenario['hostinfoPost'];
             }
             $Host = FOGBase::$Host;
             $Task = $Host->get('task');
@@ -755,24 +772,43 @@ register_shutdown_function(
                     $mergeBlock
                 );
             }
-            eval(
-                "namespace FOG\\HostinfoParity;\n"
-                . "use FOG\\Base\\FOGBase as FOGCore;\n"
-                . "use FOG\\Boot\\BootMenuBase;\n"
-                . "use FOG\\Items\\MulticastSession;\n"
-                . "use FOG\\Net\\ContentToken;\n"
-                . "use FOG\\Net\\FirmwareCache;\n"
-                . "use FOG\\Net\\ReportToken;\n"
-                . "use FOG\\Net\\TaskBootArm;\n"
-                . "use FOG\\Net\\UploadToken;\n"
-                . "use FOG\\Router\\Route;\n"
-                . "use FOG\\Util\\DebugSshKeys;\n"
-                . "use FOG\\Util\\DeployPolicy;\n"
-                . "use FOG\\Util\\FirmwareApproval;\n"
-                . "use FOG\\Util\\ImagingEngine;\n"
-                . $initBlock
-                . $mergeBlock
-            );
+            // A refusal is the text the script's catch block prints, so it is
+            // reported here, with the task's token hashes either way.
+            try {
+                eval(
+                    "namespace FOG\\HostinfoParity;\n"
+                    . "use FOG\\Base\\FOGBase as FOGCore;\n"
+                    . "use FOG\\Boot\\BootMenuBase;\n"
+                    . "use FOG\\Items\\MulticastSession;\n"
+                    . "use FOG\\Net\\ContentToken;\n"
+                    . "use FOG\\Net\\FirmwareCache;\n"
+                    . "use FOG\\Net\\ReportToken;\n"
+                    . "use FOG\\Net\\TaskBootArm;\n"
+                    . "use FOG\\Net\\UploadToken;\n"
+                    . "use FOG\\Router\\Route;\n"
+                    . "use FOG\\Util\\DebugSshKeys;\n"
+                    . "use FOG\\Util\\DeployPolicy;\n"
+                    . "use FOG\\Util\\FirmwareApproval;\n"
+                    . "use FOG\\Util\\ImagingEngine;\n"
+                    . substr($source, $admitFrom, $admitTo - $admitFrom)
+                    . $initBlock
+                    . $mergeBlock
+                );
+            } catch (\Exception $e) {
+                echo '#hostinfo-refused ', json_encode($e->getMessage()), "\n";
+                $repFields = null;
+            }
+            // Opt-in, so no other scenario's bytes change.
+            if (!empty($scenario['printHostinfoHashes'])) {
+                echo '#hostinfo-hashes ', json_encode([
+                    'readTokenHash' => $Task->get('readTokenHash'),
+                    'reportTokenHash' => $Task->get('reportTokenHash'),
+                    'uploadTokenHash' => $Task->get('uploadTokenHash'),
+                ]), "\n";
+            }
+            if (null === $repFields) {
+                return;
+            }
             echo '#hostinfo-fields ', json_encode($repFields), "\n";
             echo '#task-keys ', json_encode(\FOG\Boot\BootMenuBase::TASK_KEYS), "\n";
         }

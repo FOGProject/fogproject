@@ -195,8 +195,12 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         try {
+            // FOS or the FOG WinPE script (#3029): a WIM task checks in only
+            // for the WinPE runner, a Partclone task only for FOS.
+            $runner = ImagingEngine::RUNNER_FOS;
             if ($this->imagingTask) {
-                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast());
+                $runner = ImagingEngine::runnerFromRequest();
+                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
             }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
@@ -216,7 +220,7 @@ class TaskQueue extends TaskingElement
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
                 $sessionImage = $MulticastSession->getImage();
-                ImagingEngine::assertAllowed($sessionImage, true);
+                ImagingEngine::assertAllowed($sessionImage, true, $runner);
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -1301,8 +1305,14 @@ class TaskQueue extends TaskingElement
             die('##');
         }
         try {
+            // A WIM task completes only for the WinPE runner, a Partclone
+            // task only for FOS (#3029), as at check-in.
             if ($this->imagingTask) {
-                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast());
+                ImagingEngine::assertAllowed(
+                    $this->Image,
+                    $this->Task->isMulticast(),
+                    ImagingEngine::runnerFromRequest()
+                );
             }
             Audit::record([
                 'type' => 'task.complete',
