@@ -26,6 +26,33 @@ function checkLogoRejected(\ReflectionMethod $encode, string $name, string $sour
     checkLogo(false, $message);
 }
 
+// The sidebar brand (#3157). The page shell boots Initiator; this test does
+// not, so it carries the same escape as Initiator::e() (commons/init.php).
+if (!class_exists('Initiator', false)) {
+    eval(<<<'PHP'
+class Initiator
+{
+    public static function e($value): string
+    {
+        return htmlspecialchars((string)($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+    }
+}
+PHP
+    );
+}
+$logoUrl = '../management/other/fog-web-logo-0123456789abcdef0123456789abcdef.png';
+$brand = WebLogo::sidebarBrand($logoUrl, 'FOG Project');
+checkLogo(strpos($brand, 'fog-web-logo-sidebar') !== false && strpos($brand, 'brand-text') === false, 'a logo takes the place of the brand text');
+checkLogo(WebLogo::sidebarBrand('', 'FOG Project') === '<span class="brand-text fw-light"><b>FOG</b> Project</span>', 'the default brand text keeps the FOG wordmark');
+checkLogo(WebLogo::sidebarBrand('', '  ') === '', 'an empty brand text shows nothing');
+checkLogo(WebLogo::sidebarBrand('', 'Acme <IT>') === '<span class="brand-text fw-light">Acme &lt;IT&gt;</span>', 'custom brand text is escaped');
+$step = require __DIR__ . '/../packages/web/commons/schema-named/gh3157-web-brand-text.php';
+$sql = implode("\n", $step['run']());
+checkLogo($step['requires'] === ['gh3157-web-logo'] && strpos($sql, "'FOG_WEB_BRAND_TEXT'") !== false
+    && strpos($sql, "'FOG Project', 'Rebranding'") !== false, 'the brand text step seeds FOG Project after the logo step');
+$shell = (string)file_get_contents(__DIR__ . '/../packages/web/management/other/index.php');
+checkLogo(strpos($shell, 'WebLogo::sidebarBrand(') !== false && strpos($shell, '<b>FOG</b>') === false, 'the sidebar renders the brand through WebLogo::sidebarBrand()');
+
 checkLogoRejected($encode, 'mark.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'SVG is refused');
 checkLogoRejected($encode, 'mark.png', 'plain text', 'a PNG suffix does not make an image');
 checkLogoRejected($encode, 'mark.png', str_repeat('x', 2 * 1024 * 1024 + 1), 'file size is bounded');

@@ -13,6 +13,8 @@
 
 namespace FOG\Base;
 
+use FOG\Util\WebLogo;
+
 /**
  * The page display/modifier
  *
@@ -654,12 +656,13 @@ class Page extends FOGBase
                         echo '<script src="js/fog/redirect.js?ver=' . self::assetVersion('js/fog/redirect.js') . '"></script>';
                         break;
                     case 1:
+                        // #3157: the brand text names the product; empty drops it.
+                        $brand = WebLogo::brandTitle();
                         header(
                             'X-FOG-PageTitle: '
                             . rawurlencode(
                                 $this->pageTitle
-                                . ' | '
-                                . _('FOG Project')
+                                . ($brand !== '' ? ' | ' . $brand : '')
                             )
                         );
                         header(

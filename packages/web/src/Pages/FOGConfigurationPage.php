@@ -2717,6 +2717,7 @@ class FOGConfigurationPage extends FOGPage
         //   FOG_PLUGINSYS_ENABLED  -> plugin menus/pages loaded at boot
         $refresh = [
             WebLogo::SETTING => true,
+            WebLogo::BRAND_SETTING => true,
             'FOG_THEME' => true,
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,

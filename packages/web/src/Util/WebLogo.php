@@ -12,8 +12,57 @@ class WebLogo extends FOGBase
 {
     public const SETTING = 'FOG_WEB_LOGO';
 
+    /**
+     * The brand text in the sidebar and the page title. Empty hides it.
+     */
+    public const BRAND_SETTING = 'FOG_WEB_BRAND_TEXT';
+    /**
+     * The seeded brand text. Only this value is translated.
+     */
+    public const BRAND_DEFAULT = 'FOG Project';
+
     private const MAX_BYTES = 2 * 1024 * 1024;
     private const MAX_DIMENSION = 2048;
+
+    /**
+     * Return the brand text for the page title, or an empty string.
+     *
+     * @return string Plain text, not escaped.
+     */
+    public static function brandTitle(): string
+    {
+        $text = trim((string)FOGBase::getSetting(self::BRAND_SETTING));
+        return $text === self::BRAND_DEFAULT ? _('FOG Project') : $text;
+    }
+
+    /**
+     * Build the sidebar brand link contents.
+     *
+     * The organization logo takes the place of the brand text. With no
+     * logo, the brand text shows: the default keeps the FOG wordmark and
+     * its translation, other text is escaped, and an empty text shows
+     * nothing.
+     *
+     * @param string $logoUrl The logo URL from url(), or ''.
+     * @param string $text    The FOG_WEB_BRAND_TEXT value.
+     *
+     * @return string HTML.
+     */
+    public static function sidebarBrand(string $logoUrl, string $text): string
+    {
+        if ($logoUrl !== '') {
+            return '<img class="brand-image fog-web-logo fog-web-logo-sidebar" src="'
+                . \Initiator::e($logoUrl) . '" alt="">';
+        }
+        $text = trim($text);
+        if ($text === '') {
+            return '';
+        }
+        if ($text === self::BRAND_DEFAULT) {
+            return '<span class="brand-text fw-light"><b>FOG</b> ' . _('Project') . '</span>';
+        }
+        return '<span class="brand-text fw-light">' . \Initiator::e($text) . '</span>';
+    }
 
     /**
      * Return the URL of the installed logo, or an empty string.
