@@ -9390,28 +9390,40 @@ class HostManagement extends FOGPage
                     );
                 }
             }
+            // The locking read also gives the current pair, so the changed
+            // set is computed from rows no other request can change before
+            // the commit. A separate plain read would use the snapshot of the
+            // transaction (taken at the model check above) and miss a write
+            // that a concurrent request committed while this one waited.
             $q = $db->prepare(
-                'SELECT `hostID`, `hostName` FROM `hosts` WHERE `hostID` IN ('
+                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
+                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
                 . $marks . ') ORDER BY `hostID` FOR UPDATE'
             );
             $q->execute($ids);
-            $hosts = $q->fetchAll(\PDO::FETCH_KEY_PAIR);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
             $q->closeCursor();
-            if (count($hosts) !== count($ids)) {
+            if (count($rows) !== count($ids)) {
                 throw new \InvalidArgumentException(
                     _('A selected host does not exist.'),
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            // Only the hosts whose pair changes are written and announced.
-            $q = $db->prepare(
-                'SELECT `hostID` FROM `hosts` WHERE `hostID` IN (' . $marks
-                . ') AND NOT (`hostHardwareModelID` <=> ? '
-                . 'AND `hostHardwareModelManual` = ?)'
-            );
-            $q->execute(array_merge($ids, [$model, $manual]));
-            $changed = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
-            $q->closeCursor();
+            $hosts = [];
+            $changed = [];
+            foreach ($rows as $row) {
+                $hostID = (int)$row['hostID'];
+                $hosts[$hostID] = $row['hostName'];
+                $held = null === $row['hostHardwareModelID']
+                    ? null
+                    : (int)$row['hostHardwareModelID'];
+                // Only the hosts whose pair changes are written and announced.
+                if ($held !== $model
+                    || (int)$row['hostHardwareModelManual'] !== $manual
+                ) {
+                    $changed[] = $hostID;
+                }
+            }
             if (count($changed)) {
                 $q = $db->prepare(
                     'UPDATE `hosts` SET `hostHardwareModelID` = ?, '

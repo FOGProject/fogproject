@@ -325,6 +325,8 @@ $t->check(
 );
 
 // Two requests at once, different models: every host ends on one model.
+// No FOG_TEST_SERIAL marker: the assertion holds whichever request lands
+// last, so a drift in the start times under load cannot make it flaky.
 hbaSeed($pdo);
 $when = microtime(true) + 1.5;
 $h1 = hbaStart($database, ['user' => 1, 'hosts' => [1, 2, 3, 4], 'model' => '1', 'http' => 'POST', 'wait' => $when]);
@@ -337,6 +339,12 @@ $models = array_unique(array_map(static function ($p) {
 $t->check(
     'two at once: both answer 202 and every host holds the same model, got ' . $a['status'] . '/' . $b['status'] . ' ' . json_encode(hbaState($pdo)),
     202 === $a['status'] && 202 === $b['status'] && 1 === count($models)
+);
+
+// The router resolves the sub to host.edit for a POST, so no new permission.
+$t->check(
+    'the sub resolves to host.edit for a POST',
+    'host.edit' === \FOG\Auth\Authorization::resolvePagePermission('host', 'setHardwareModel', true)
 );
 
 $t->finish();

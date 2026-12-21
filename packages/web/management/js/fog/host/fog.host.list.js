@@ -786,6 +786,7 @@
         var choice = $('#setHardwareModelChoice').val(),
             send = $(this);
         if (!choice) {
+            // The first option is the placeholder, which names what is missing.
             $.notify('Error', $('#setHardwareModelChoice option:first').text(), 'error');
             return;
         }
