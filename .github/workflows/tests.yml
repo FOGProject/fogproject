@@ -139,8 +139,17 @@ jobs:
           # here when it starts reading a documentation file.
           DOC_TESTS='tests/us-spelling.test.php tests/foreign-key-map.test.php'
 
-          # CI configuration, this filter included. Any match runs everything.
-          ALL='^\.github/'
+          # The test pipeline itself: this file, which holds the filter and
+          # every check, and any local action. Any match runs everything.
+          ALL='^\.github/workflows/tests\.yml$|^\.github/actions/'
+          # Other CI configuration: another workflow (automerge.yml,
+          # website.yml, dependabot-vendor.yml) or a repo config file under
+          # .github/. None of it is read by a check, so a change only there is
+          # workflow-only: it runs the tests that read those files and skips
+          # the rest. Add a test here when it starts reading a file under
+          # .github/. (#3263: a website.yml change ran the whole suite.)
+          WORKFLOW='^\.github/'
+          WORKFLOW_TESTS='tests/automerge-arms-safely.test.php tests/us-spelling.test.php'
 
           # The schema: the steps, the expected manifest, the runner and the
           # reconciler, the manifest generator, and the schema tests. Runs the
@@ -236,8 +245,17 @@ jobs:
           # starts with them is treated as a changed line and so fails the
           # check. Hunk headers (@@) and context lines (a leading space) are
           # not changes.
+          # Workflow-only: every non-docs file is under .github/ (ALL already
+          # took tests.yml and the actions). A mix with code is not.
+          workflow_only=false
+          if [ "$all" = false ] && [ "$docs_only" = false ] \
+             && [ -z "$vendordocs" ] \
+             && [ -z "$(printf '%s\n' "$nondocs" | sed '/^$/d' | grep -Ev -- "$WORKFLOW" || true)" ]; then
+            workflow_only=true
+          fi
+
           pin_only=false
-          if [ "$all" = false ] && [ "$docs_only" = false ]; then
+          if [ "$all" = false ] && [ "$docs_only" = false ] && [ "$workflow_only" = false ]; then
             notpin=$(printf '%s\n' "$files" | grep -Ev -- "$PIN_FILES" || true)
             if [ -z "$notpin" ]; then
               if badlines=$(printf '%s' "$resp" | PIN_LINE="$PIN_LINE" jq -r '
@@ -262,6 +280,8 @@ jobs:
             suite_tests= phpstan=true db_floor=true schema=true upgrade=true vendor=true pins=true
           elif [ "$docs_only" = true ]; then
             suite_tests=$DOC_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=false
+          elif [ "$workflow_only" = true ]; then
+            suite_tests=$WORKFLOW_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=false
           elif [ "$pin_only" = true ]; then
             suite_tests=$PIN_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=true
           else
@@ -293,7 +313,7 @@ jobs:
             echo "| vendor matches composer.lock | $vendor |"
             echo "| release pins resolve | $pins |"
             echo ''
-            echo "Classes: everything=$all, docs-only=$docs_only, pin-only=$pin_only"
+            echo "Classes: everything=$all, docs-only=$docs_only, workflow-only=$workflow_only, pin-only=$pin_only"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Regenerates the derived files -- PSR2 formatting and the gettext catalogue

@@ -35,6 +35,7 @@ return array(
     'FOG\\Agent\\Update' => $baseDir . '/src/Agent/Update.php',
     'FOG\\Agent\\UserSessions' => $baseDir . '/src/Agent/UserSessions.php',
     'FOG\\Agent\\WakeRelay' => $baseDir . '/src/Agent/WakeRelay.php',
+    'FOG\\Assign\\InstalledSoftwareRemoval' => $baseDir . '/src/Assign/InstalledSoftwareRemoval.php',
     'FOG\\Assign\\Resolver' => $baseDir . '/src/Assign/Resolver.php',
     'FOG\\Assign\\SoftwareGrid' => $baseDir . '/src/Assign/SoftwareGrid.php',
     'FOG\\Audit\\ActivityWindow' => $baseDir . '/src/Audit/ActivityWindow.php',
