@@ -7,7 +7,18 @@
   // CLIENT-SIDE (serverSide:false): the endpoint returns every visible row
   // once. The number of PINs is bounded by how many an administrator has
   // requested, and an expired one is swept a day after it expires.
+  //
+  // Reveal PIN is a button below the rows, beside Revoke selected (rule R2: no
+  // button sits in a row). It acts on one selected PIN and is live only when
+  // the server says that PIN can be shown (canReveal).
+  var revealBtn = $('#bootpinReveal');
+
+  function onSelect(selected) {
+    var row = selected.count() === 1 ? selected.data()[0] : null;
+    revealBtn.prop('disabled', !row || !row.canReveal);
+  }
   var table = $.registerListPage({
+    onSelect: onSelect,
     order: [[3, 'desc']],
     rowId: 'id',
     url: '../management/index.php?node=' + Common.node + '&sub=bootpinlist',
@@ -36,26 +47,9 @@
       $.escapedColumn('state'),
       // Unattended or Interactive for an image PIN, blank for a session PIN.
       $.escapedColumn('mode'),
-      // Reveal PIN. A button only when the server says canReveal (an active
-      // image PIN with a copy, for a user who holds bootpin.reveal), labeled
-      // with the server's text; otherwise that text is the server's own
-      // note. Both are escaped, and the id is cast to a number, so nothing
-      // typed reaches the markup.
-      {
-        data: 'reveal',
-        orderable: false,
-        render: function(d, t, row) {
-          if (t !== 'display') {
-            return d;
-          }
-          if (row.canReveal) {
-            return '<button type="button" class="btn btn-secondary btn-sm ' +
-              'bootpin-reveal" data-id="' + (parseInt(row.id, 10) || 0) +
-              '">' + $.escapeHtml(d === null ? '' : String(d)) + '</button>';
-          }
-          return $.escapeHtml(d === null ? '' : String(d));
-        }
-      }
+      // Whether the PIN can be shown again, or why not. The text is the
+      // server's own; the Reveal PIN button below the rows acts on it.
+      $.escapedColumn('reveal')
     ]
   });
 
@@ -63,16 +57,21 @@
   var revealModal = $('#bootpinRevealModal');
   // The PIN is shown in the modal and nowhere else, and closing the modal
   // clears it: not in localStorage, not in a data attribute.
-  $('#dataTable').on('click', '.bootpin-reveal', function(e) {
+  revealBtn.on('click', function(e) {
     e.preventDefault();
-    var btn = $(this);
+    var btn = $(this),
+      row = table.row({selected: true}).data();
+    if (!row || !row.canReveal) {
+      return;
+    }
     btn.prop('disabled', true);
     $.apiCall(
       'post',
       '../management/index.php?node=' + Common.node + '&sub=bootpinreveal',
-      {pinid: btn.data('id')},
+      {pinid: parseInt(row.id, 10) || 0},
       function(err, data) {
-        btn.prop('disabled', false);
+        // Live again only while the selected PIN can still be shown.
+        onSelect(table.rows({selected: true}));
         // apiCall has already shown the server's message on an error.
         if (err || !data || !data.pin) {
           return;

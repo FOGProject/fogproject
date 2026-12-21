@@ -238,6 +238,24 @@ const TABLE = [
     'NodeReadSchema' => 'Db',
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
+    // ADR 0066: Route split by concern. Each Route<Concern> class holds
+    // code that left Route.php and extends FOGBase as Route does. Router.
+    'RouteAuth' => 'Router',
+    'RoutePrefixShim' => 'Router',
+    'RouteRequest' => 'Router',
+    'RouteResponse' => 'Router',
+    'RouteFieldPolicy' => 'Router',
+    'RouteQuery' => 'Router',
+    'RouteListing' => 'Router',
+    'RouteEntityDelete' => 'Router',
+    'RouteEntityWrite' => 'Router',
+    'RouteTasking' => 'Router',
+    'RouteJoining' => 'Router',
+    'RouteSystem' => 'Router',
+    'RouteImages' => 'Router',
+    'RouteAgent' => 'Router',
+    'RoutePreferences' => 'Router',
+    'RouteImportExport' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
@@ -284,6 +302,8 @@ const TABLE = [
     // was one of them. Same reasoning that puts SiteScope in Auth rather
     // than beside the sites row it reads. See ADR 0038 decision 8.
     'Resolver' => 'Assign',
+    // The inventory action writes an existing host software assignment.
+    'InstalledSoftwareRemoval' => 'Assign',
     // Assign, beside Resolver: it shapes Resolver's per-entry detail into
     // the software grid's rows. It reads associations, it is not one.
     'SoftwareGrid' => 'Assign',
@@ -670,6 +690,9 @@ const TABLE = [
     // FOGBase for the database handle and the clock; WebhookProblem extends
     // \Exception, which RULES does not place.
     'Endpoints' => 'Webhook',
+    // The host, image and snapin events (#3216). Static, extends FOGBase for
+    // the database handle and the fault log, like Outbox.
+    'EntityEvents' => 'Webhook',
     'WebhookProblem' => 'Exception',
 ];
 

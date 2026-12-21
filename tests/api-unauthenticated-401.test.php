@@ -42,13 +42,14 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('api-unauthenticated-401');
 
 $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
-$routeSrc = file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 
 $bodyOf = function ($src, $signature, $len = 6000) {
     $at = strpos($src, $signature);

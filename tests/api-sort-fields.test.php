@@ -294,7 +294,7 @@ FogTestHarness::setStatic(
     ['host:1' => (new \FOG\Items\Host())->set('id', 1)->set('name', 'h')]
 );
 FogTestHarness::callStatic('Route', 'parseExpand');
-FogTestHarness::callStatic('Route', '_armFields', ['host', 'list']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['host', 'list']);
 $payload = FogTestHarness::callStatic(
     'Route',
     '_listExpandRows',
@@ -333,7 +333,7 @@ $_SERVER['QUERY_STRING'] = '';
 
 // An error body is never trimmed: fields armed, then a 400 emitted.
 $_SERVER['QUERY_STRING'] = 'fields=name';
-FogTestHarness::callStatic('Route', '_armFields', ['os', 'single']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['os', 'single']);
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $emitted = null;
 try {
@@ -354,7 +354,7 @@ $r = $run('/fog/os?filter=' . rawurlencode('pluginItems=x'));
 $t->check('filter=pluginItems is unknown', 400 === $r['status'] && 'request.unknown_filter' === ($r['json']['code'] ?? null));
 FogTestHarness::fakeDb();
 $_SERVER['QUERY_STRING'] = 'fields=name,pluginItems';
-FogTestHarness::callStatic('Route', '_armFields', ['host', 'list']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['host', 'list']);
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $emitted = null;
 try {

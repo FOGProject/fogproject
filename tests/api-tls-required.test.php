@@ -11,6 +11,8 @@
  *   FOG_API_ALLOW_HTTP is '1'.
  * - Unversioned routes over plain HTTP: the same answer as before, plus a
  *   Deprecation header and a Link to the docs.
+ * - Unversioned routes over HTTPS (#3216): a Deprecation header of their
+ *   own date and a Link rel="successor-version" to the /api/v1 path.
  *
  * The gate sits in Route::__construct(), before _presentedIdentities(),
  * RateLimit and every credential test. So a refused request must leave NO
@@ -359,7 +361,16 @@ list($code, , , $headers) = apiTlsChild([], $plain, '/fog/system/status');
 $t->check("a public unversioned route over HTTP has the header (got $code)", false !== strpos($headers, $dep));
 list($code, , , $headers) = apiTlsChild([], $plain + ['HTTPS' => 'on'], '/fog/host');
 $t->check("unversioned + HTTPS keeps its 401 (got $code)", 401 === $code);
-$t->check('unversioned + HTTPS has no Deprecation header', false === stripos($headers, 'Deprecation:'));
+// #3216: the unversioned prefix is deprecated over HTTPS too, from its own
+// date, with a Link to the same path under /api/v1. Not the plain-HTTP date.
+$t->check('unversioned + HTTPS has the unversioned Deprecation date, not the plain-HTTP one', false !== strpos($headers, 'Deprecation: @1797811200') && false === strpos($headers, $dep));
+$t->check('unversioned + HTTPS links its /api/v1 successor', false !== strpos($headers, 'Link: </fog/api/v1/host>; rel="successor-version"'));
+list(, , , $headers) = apiTlsChild([], $plain + ['HTTPS' => 'on'], '/fog/api/v1/host');
+$t->check('v1 + HTTPS has no Deprecation and no successor Link', false === stripos($headers, 'Deprecation:') && false === strpos($headers, 'successor-version'));
+list(, , , $headers) = apiTlsChild([], $plain + ['HTTPS' => 'on'], '/fog/agent/v1/poll', 'POST');
+$t->check('/agent/v1 over HTTPS gets no unversioned signal', false === strpos($headers, 'successor-version'));
+list(, , , $headers) = apiTlsChild([], $plain + ['HTTPS' => 'on'], '/fog/host/a>b,c');
+$t->check('a > or , in the path is encoded in the successor Link', false !== strpos($headers, 'Link: </fog/api/v1/host/a%3Eb%2Cc>; rel="successor-version"'));
 list($code, , $body, $headers) = apiTlsChild([], $plain, '/fog/api/v1/host');
 $t->check('v1 + HTTP + nothing has no plain-HTTP Deprecation header', false === strpos($headers, $dep));
 
@@ -369,7 +380,7 @@ $t->check("XFP https from an unlisted address is plain: 403 (got $code)", 403 ==
 list($code, , $body) = apiTlsChild($listed, $proxy + $bogus, '/fog/api/v1/host');
 $t->check("XFP https from a listed proxy is HTTPS: past the gate (got $code)", 401 === $code && false === strpos($body, 'tls_required'));
 list($code, , , $headers) = apiTlsChild($listed, $proxy, '/fog/host');
-$t->check('XFP https from a listed proxy: unversioned has no Deprecation header', false === stripos($headers, 'Deprecation:'));
+$t->check('XFP https from a listed proxy: unversioned has no plain-HTTP Deprecation date', false === strpos($headers, $dep) && false !== strpos($headers, 'Deprecation: @1797811200'));
 list($code, , , $headers) = apiTlsChild([], $proxy, '/fog/host');
 $t->check('XFP https from an unlisted address: unversioned has the Deprecation header', false !== strpos($headers, $dep));
 list($code, , $body) = apiTlsChild(

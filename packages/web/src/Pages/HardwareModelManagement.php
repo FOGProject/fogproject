@@ -632,7 +632,7 @@ class HardwareModelManagement extends FOGPage
                     );
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
-                // Route::_assertFirmwarePolicyOf). A disabled select posts
+                // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
                 // nothing, which reads as ''.
                 $this->_applyFirmwarePolicy($Model);
                 if (!self::savePlainInsert($Model, _('Add hardware model failed!'))) {
@@ -694,7 +694,7 @@ class HardwareModelManagement extends FOGPage
      *
      * A policy decides which firmware a host flashes, so a CHANGED value
      * needs firmware.approve on top of hardwaremodel.edit. This mirrors
-     * Route::_assertFirmwarePolicyOf: a post of the stored value, and a
+     * RouteEntityWrite::_assertFirmwarePolicyOf: a post of the stored value, and a
      * create with '', need nothing extra. A post with no value (the select
      * is disabled without the permission) leaves the policy as it is.
      * assertPermission() writes the inline DENIED row (#2559). Its 403
@@ -1409,7 +1409,9 @@ class HardwareModelManagement extends FOGPage
                 _(
                     'These hosts have an inventory and no model. Select a host '
                     . 'and press Create rule from selected to open a rule '
-                    . 'with the strings of the host filled in.'
+                    . 'with the strings of the host filled in. Select '
+                    . 'hosts and press Assign model to selected to give '
+                    . 'them a model by hand.'
                 )
             )
             . '</p>';
@@ -1422,6 +1424,10 @@ class HardwareModelManagement extends FOGPage
             _('Why no model')
         ];
         $this->attributes = [[], [], [], [], [], []];
+        // Assign model to selected (#3205) acts on the ticked hosts and
+        // writes the host, so it needs host.edit. It is the second button:
+        // only the rightmost one is primary.
+        $canAssign = Authorization::can('host.edit');
         // Create is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the primary button is the rightmost one.
         $this->render(
@@ -1432,12 +1438,41 @@ class HardwareModelManagement extends FOGPage
                 _('Create rule from selected'),
                 'btn btn-primary float-end'
             )
+            . ($canAssign ? self::makeButton(
+                'hardwaremodel-assign',
+                _('Assign model to selected'),
+                'btn btn-secondary float-end me-2'
+            ) : '')
             . self::_applyButton(),
             'display table table-bordered table-striped',
             false
         );
         echo '</div>';
         echo '</div>';
+        if ($canAssign) {
+            echo self::makeModal(
+                'hardwaremodel-assign-modal',
+                '<h4 class="modal-title">' . _('Assign model') . '</h4>',
+                '<p>' . _(
+                    'The model is set on every selected host as a manual '
+                    . 'choice, so the rules do not change it.'
+                ) . '</p>'
+                . HostManagement::bulkModelSelect('hwm-assign-choice', false),
+                self::makeButton(
+                    'hardwaremodel-assign-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremodel-assign-commit',
+                    _('Assign model'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'default'
+            );
+        }
         echo self::makeModal(
             'hardwaremodel-unassigned-modal',
             '<h4 class="modal-title">' . _('Create rule') . '</h4>',
@@ -1548,17 +1583,21 @@ class HardwareModelManagement extends FOGPage
         $params = [];
         if ('' !== $search) {
             // The inventory endpoint stores the strings HTML-escaped. The
-            // search runs on the text as the page shows it, so the five
-            // entities are undone in SQL (&amp; last). A search for A&B
-            // finds the stored A&amp;B, and a search for amp does not.
+            // search runs on the text as the page shows it, so the entities
+            // are undone in SQL (&amp; last). The old FILTER_SANITIZE_STRING
+            // rows hold &#39; and &#34;, which the grid also decodes. A
+            // search for A&B finds the stored A&amp;B, and a search for amp
+            // does not. A stored &amp;#39; stays the text &#39;.
             $like = '%' . addcslashes($search, '\\%_') . '%';
             $parts = [];
             foreach ($by as $name => $col) {
                 $parts[] = 'name' === $name
                     ? $col . ' LIKE ?'
-                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(' . $col
+                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE('
+                        . 'REPLACE(' . $col
                         . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
-                        . "'&#039;', CHAR(39)), '&amp;', '&') LIKE ?";
+                        . "'&#039;', CHAR(39)), '&#39;', CHAR(39)), "
+                        . "'&#34;', '\"'), '&amp;', '&') LIKE ?";
                 $params[] = $like;
             }
             $where = ' WHERE (' . implode(' OR ', $parts) . ')';

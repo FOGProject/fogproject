@@ -283,7 +283,9 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   | Changed files | What runs |
   |---|---|
   | Every file is documentation: `*.md` anywhere (not under `packages/web/vendor/`), `docs/**`, `LICENSE*`, `.github/ISSUE_TEMPLATE/**` | `tests (PHP 7.4)` runs only the tests that read documentation (`us-spelling`, `foreign-key-map`). Everything else is skipped |
-  | Anything under `.github/` other than an issue template (the filter included) | everything |
+  | A release pin only: the only file is `src/Base/System.php`, and every added or removed line is a `define('FOG_<NAME>_VERSION', '<tag>');` line, where the tag is non-empty `[A-Za-z0-9._+-]` (`FOG_VERSION` itself is not a pin). `lib/common/functions.sh` is excluded: its `FOG_JPGRAPH_VERSION` define sits in a config template that a golden test pins. A file with no patch is not pin-only | `release pins resolve`, plus the pin tests (`PIN_TESTS` in the `changes` job: `installer-udpcast-ipv6`). Everything else is skipped |
+  | `.github/workflows/tests.yml` (the filter included) or `.github/actions/**` | everything |
+  | Every other file is another file under `.github/` (`website.yml`, `automerge.yml`, `dependabot.yml`), or documentation | `tests (PHP 7.4)` runs only the tests that read those files (`WORKFLOW_TESTS` in the `changes` job: `automerge-arms-safely`, `us-spelling`). Everything else is skipped |
   | Any other change | `tests (PHP 7.4)`, `schema on mariadb:10.5`, `phpstan` |
   | The schema: `commons/schema*.php`, `commons/schema-named/**`, `src/Items/Schema.php`, `src/Db/SchemaReconciler.php`, `bin/schema-manifest.php`, `tests/*schema*`, `tests/lib/*schema*` | also mariadb:11.8 and mysql:8.0.13 |
   | The schema, `bin/**`, `lib/**`, `packages/web/commons/**`, `src/{Base,Db,Router,Auth,Exception,Util,Hooks,Events}/**`, `SchemaUpdaterPage.php`, `SchemaManager.php`, `management/index.php`, `packages/web/vendor/**`, `tests/upgrade-*`, `tests/lib/rehearsal-*`, `tests/fixtures/upgrade-*` | also `upgrade rehearsal` and `upgrade from stable` |

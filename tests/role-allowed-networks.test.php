@@ -41,6 +41,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('role-allowed-networks');
 
@@ -49,7 +50,7 @@ $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 $userSrc = file_get_contents($web . '/src/Items/User.php');
 $roleSrc = file_get_contents($web . '/src/Items/Role.php');
-$routeSrc = file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $schemaSrc = file_get_contents($web . '/commons/schema.php');
 $manifestSrc = file_get_contents($web . '/commons/schema-expected.php');
 $sysSrc = file_get_contents($web . '/src/Base/System.php');

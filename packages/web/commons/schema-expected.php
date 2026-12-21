@@ -1097,6 +1097,14 @@ return [
                 'ivRepairAttempts' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
+        'installedSoftwareMappings' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `installedSoftwareMappings` ( `ismSource` varchar(16) NOT NULL DEFAULT \'\', `ismName` varchar(255) NOT NULL DEFAULT \'\', `ismSoftwareID` int(11) NOT NULL, PRIMARY KEY (`ismSource`,`ismName`), KEY `fk_installedSoftwareMappings_ismSoftwareID` (`ismSoftwareID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ismSource' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'ismName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'ismSoftwareID' => 'int(11) NOT NULL',
+            ],
+        ],
         'inventory' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `inventory` ( `iID` int(11) NOT NULL AUTO_INCREMENT, `iHostID` int(11) NOT NULL, `iPrimaryUser` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag` varchar(50) NOT NULL DEFAULT \'\', `iOtherTag1` varchar(50) NOT NULL DEFAULT \'\', `iCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `iDeleteDate` datetime DEFAULT NULL, `iSysman` varchar(250) NOT NULL DEFAULT \'\', `iSysproduct` varchar(250) NOT NULL DEFAULT \'\', `iSysversion` varchar(250) NOT NULL DEFAULT \'\', `iSysserial` varchar(250) NOT NULL DEFAULT \'\', `iSystype` varchar(250) NOT NULL DEFAULT \'\', `iBiosversion` varchar(250) NOT NULL DEFAULT \'\', `iBiosvendor` varchar(250) NOT NULL DEFAULT \'\', `iBiosdate` varchar(250) NOT NULL DEFAULT \'\', `iMbman` varchar(250) NOT NULL DEFAULT \'\', `iMbproductname` varchar(250) NOT NULL DEFAULT \'\', `iMbversion` varchar(250) NOT NULL DEFAULT \'\', `iMbserial` varchar(250) NOT NULL DEFAULT \'\', `iMbasset` varchar(250) NOT NULL DEFAULT \'\', `iCpuman` varchar(250) NOT NULL DEFAULT \'\', `iCpuversion` varchar(250) NOT NULL DEFAULT \'\', `iCpucurrent` varchar(250) NOT NULL DEFAULT \'\', `iCpumax` varchar(250) NOT NULL DEFAULT \'\', `iMem` varchar(250) NOT NULL DEFAULT \'\', `iHdmodel` varchar(250) NOT NULL DEFAULT \'\', `iHdfirmware` varchar(250) NOT NULL DEFAULT \'\', `iHdserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseman` varchar(250) NOT NULL DEFAULT \'\', `iCasever` varchar(250) NOT NULL DEFAULT \'\', `iCaseserial` varchar(250) NOT NULL DEFAULT \'\', `iCaseasset` varchar(250) NOT NULL DEFAULT \'\', `iSystemUUID` varchar(255) NOT NULL DEFAULT \'\', `iGpuvendors` varchar(255) NOT NULL DEFAULT \'\', `iGpuproducts` varchar(255) NOT NULL DEFAULT \'\', `iMemSerials` varchar(250) NOT NULL DEFAULT \'\', PRIMARY KEY (`iID`), UNIQUE KEY `iHostID_2` (`iHostID`), KEY `iHostID` (`iHostID`), KEY `iSystemUUID` (`iSystemUUID`(191)), KEY `iSysserial` (`iSysserial`(191)), KEY `iMbserial` (`iMbserial`(191)), KEY `iCaseasset` (`iCaseasset`(191)), KEY `iMemSerials` (`iMemSerials`(191)) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1354,7 +1362,7 @@ return [
             ],
         ],
         'nfsGroupMembers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ngmID' => 'int(11) NOT NULL',
                 'ngmMemberName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1387,6 +1395,7 @@ return [
                 'ngmServeHttps' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'ngmPullHttps' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmAcceptUpload' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'ngmIsExternal' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'nfsGroups' => [
@@ -2239,15 +2248,16 @@ return [
             ],
         ],
         'webhookEvents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) NOT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) DEFAULT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, `wevAudience` text DEFAULT NULL, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wevID' => 'int(11) NOT NULL',
                 'wevUuid' => 'char(36) NOT NULL',
-                'wevTaskID' => 'int(11) NOT NULL',
+                'wevTaskID' => 'int(11) DEFAULT NULL',
                 'wevWireName' => 'varchar(32) NOT NULL',
                 'wevPayload' => 'longtext NOT NULL',
                 'wevOccurredAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'wevFannedOut' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'wevAudience' => 'text DEFAULT NULL',
             ],
         ],
         'winpeMedia' => [

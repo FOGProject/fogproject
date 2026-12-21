@@ -31,6 +31,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 $root = dirname(__DIR__);
@@ -101,16 +102,16 @@ $t->check(
     && false !== strpos($setting, 'StoredSecret::isSecretSetting(')
 );
 
-$getList = $method($web . '/Router/Route.php', 'getList');
-$getItem = $method($web . '/Router/Route.php', 'getItem');
+$getList = $method(fogRouteFileOf('getList'), 'getList');
+$getItem = $method(fogRouteFileOf('getItem'), 'getItem');
 $t->check('Route::getList() opens each row', false !== strpos($getList, '_openSealedRow($class, $row)'));
 $t->check('Route::getItem() opens the row', false !== strpos($getItem, '_openSealedRow($class, $data)'));
 $t->check(
     'the API emitters do not open',
-    '' !== $method($web . '/Router/Route.php', 'indiv')
-    && false === strpos($method($web . '/Router/Route.php', 'indiv'), '_openSealedRow')
-    && '' !== $method($web . '/Router/Route.php', 'listem')
-    && false === strpos($method($web . '/Router/Route.php', 'listem'), '_openSealedRow')
+    '' !== $method(fogRouteFileOf('indiv'), 'indiv')
+    && false === strpos($method(fogRouteFileOf('indiv'), 'indiv'), '_openSealedRow')
+    && '' !== $method(fogRouteFileOf('listem'), 'listem')
+    && false === strpos($method(fogRouteFileOf('listem'), 'listem'), '_openSealedRow')
 );
 
 $sign = $method($base, 'nodeSigningKeyFor');

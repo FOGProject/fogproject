@@ -226,7 +226,7 @@ class PluginManagement extends FOGPage
                 ],
                 [
                     'id' => 'update',
-                    'text' => _('Update selected'),
+                    'text' => _('Apply pending updates'),
                     'props' => $update
                 ],
                 [

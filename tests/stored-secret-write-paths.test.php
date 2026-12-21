@@ -30,6 +30,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 $root = dirname(__DIR__);
@@ -58,7 +59,10 @@ $t->check(
 $mgr = $read($web . '/Base/FOGManagerController.php');
 $t->check(
     'update() seals through sealForField()',
-    false !== strpos($mgr, '$this->sealForField($field, self::_trimValue($value))')
+    // #3216 keeps the trimmed plain value beside it, for the webhook event's
+    // changed-only check.
+    false !== strpos($mgr, '$plainVals[$field] = self::_trimValue($value);')
+    && false !== strpos($mgr, '$this->sealForField($field, $plainVals[$field])')
 );
 $t->check(
     'insertBatch() seals the sealed positions',
@@ -177,7 +181,7 @@ $t->check(
         $cfg
     )
 );
-$route = $read($web . '/Router/Route.php');
+$route = fogRouteSource();
 $t->check(
     'the canary is a sensitive setting for REST',
     false !== strpos($route, "'FOG_STORED_SECRET_CHECK',")
