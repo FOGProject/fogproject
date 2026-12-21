@@ -519,6 +519,7 @@ return array(
     'FOG\\Router\\RouteEntityDelete' => $baseDir . '/src/Router/RouteEntityDelete.php',
     'FOG\\Router\\RouteEntityWrite' => $baseDir . '/src/Router/RouteEntityWrite.php',
     'FOG\\Router\\RouteFieldPolicy' => $baseDir . '/src/Router/RouteFieldPolicy.php',
+    'FOG\\Router\\RouteImages' => $baseDir . '/src/Router/RouteImages.php',
     'FOG\\Router\\RouteJoining' => $baseDir . '/src/Router/RouteJoining.php',
     'FOG\\Router\\RouteListing' => $baseDir . '/src/Router/RouteListing.php',
     'FOG\\Router\\RoutePrefixShim' => $baseDir . '/src/Router/RoutePrefixShim.php',

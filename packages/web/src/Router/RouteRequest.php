@@ -165,7 +165,7 @@ final class RouteRequest extends FOGBase
         return json_decode(self::_rawRequestBody());
     }
     /**
-     * The raw request body, as _requestBody() and _pinMinutes() read it.
+     * The raw request body, as _requestBody() and RouteImages::_pinMinutes() read it.
      * A caller that must tell an empty body from a malformed one reads this,
      * because json_decode() answers null for both.
      *

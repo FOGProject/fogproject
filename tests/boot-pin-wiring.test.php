@@ -132,7 +132,7 @@ $t->check(
 $t->check(
     'the request route answers 201',
     1 === preg_match(
-        '/self::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
+        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
         methodBody($routeSrc, 'multicastSessionPin')
     )
     && false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'http_response_code(')
@@ -590,7 +590,7 @@ $t->check(
 $t->check(
     'the image request route answers 201 through printer(), as the session route does',
     1 === preg_match(
-        '/self::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
+        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
         methodBody($routeSrc, 'imagePin')
     )
     && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
@@ -1086,7 +1086,7 @@ class PinFakeInput
     }
 }
 /**
- * Runs Route::_pinMinutes() against a request body.
+ * Runs RouteImages::_pinMinutes() against a request body.
  *
  * @param string $body the raw body
  *
@@ -1097,7 +1097,7 @@ $pinMinutesFor = function ($body) {
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', 'PinFakeInput');
     try {
-        $m = new \ReflectionMethod('FOG\Router\Route', '_pinMinutes');
+        $m = new \ReflectionMethod('FOG\Router\RouteImages', '_pinMinutes');
         $m->setAccessible(true);
         return $m->invoke(null);
     } finally {
@@ -1133,10 +1133,10 @@ $t->check('malformed JSON is refused, not the default', $refused($pinMinutesFor(
 $t->check('text that is not JSON is refused', $refused($pinMinutesFor('minutes=5')));
 
 // POST /image/{id}/pin takes an optional JSON boolean `unattended` (#2639).
-// Route::_pinUnattended() is run against each body: true, false, absent,
+// RouteImages::_pinUnattended() is run against each body: true, false, absent,
 // and the values that must answer 400 rather than issue a PIN.
 /**
- * Runs Route::_pinUnattended() against a request body.
+ * Runs RouteImages::_pinUnattended() against a request body.
  *
  * @param string $body the raw body
  *
@@ -1147,7 +1147,7 @@ $pinUnattendedFor = function ($body) {
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', 'PinFakeInput');
     try {
-        $m = new \ReflectionMethod('FOG\Router\Route', '_pinUnattended');
+        $m = new \ReflectionMethod('FOG\Router\RouteImages', '_pinUnattended');
         $m->setAccessible(true);
         return $m->invoke(null);
     } catch (\Exception $e) {
