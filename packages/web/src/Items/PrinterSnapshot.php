@@ -54,11 +54,11 @@ class PrinterSnapshot extends FOGBase
     public static function capture(array $row)
     {
         $id = (int)$row['pID'];
-        $snapshot = ['printer' => self::_pick($row, self::FIELDS), 'links' => []];
+        $tables = [];
         foreach (self::LINKS as $table => $definition) {
-            $snapshot['links'][$table] = self::_scopedLinkRows($table, $definition, $id, true);
+            $tables[$table] = self::_scopedLinkRows($table, $definition, $id, true);
         }
-        return json_encode($snapshot, JSON_THROW_ON_ERROR);
+        return RowSnapshot::encode('printers', self::_pick($row, self::FIELDS), $tables);
     }
 
     /**
@@ -141,6 +141,12 @@ class PrinterSnapshot extends FOGBase
     public static function restore($id, $name, $encoded)
     {
         $snapshot = json_decode($encoded, true);
+        if (isset($snapshot['version'])) {
+            if (1 !== $snapshot['version'] || 'printers' !== ($snapshot['root']['table'] ?? null)) {
+                throw new \RuntimeException(_('The printer snapshot is incomplete or invalid.'), 409);
+            }
+            $snapshot = ['printer' => $snapshot['root']['row'], 'links' => $snapshot['tables']];
+        }
         $row = $snapshot['printer'] ?? null;
         if (!is_array($row) || (int)($row['pID'] ?? 0) !== $id
             || ($row['pAlias'] ?? null) !== $name
@@ -172,7 +178,7 @@ class PrinterSnapshot extends FOGBase
             }
         }
 
-        self::_insert('printers', self::_pick($row, self::FIELDS));
+        RowSnapshot::insert('printers', self::_pick($row, self::FIELDS));
         $report = self::emptyReport();
         foreach ($links as $table => $rows) {
             foreach ($rows as $link) {
@@ -258,7 +264,7 @@ class PrinterSnapshot extends FOGBase
             );
             $row['biSequence'] = (int)($max[0]['m'] ?? 0) + 1;
         }
-        self::_insert($table, $row);
+        RowSnapshot::insert($table, $row);
     }
 
     /**
@@ -327,38 +333,6 @@ class PrinterSnapshot extends FOGBase
     }
 
     /**
-     * Inserts a validated row using the handler's fixed column names.
-     *
-     * @param string $table the table
-     * @param array  $row   the row data
-     *
-     * @return void
-     */
-    private static function _insert($table, array $row)
-    {
-        $bind = [];
-        foreach ($row as $field => $value) {
-            $bind[':' . $field] = $value;
-        }
-        try {
-            self::$DB->query(
-                'INSERT INTO `' . $table . '` (`' . implode('`,`', array_keys($row))
-                . '`) VALUES (' . implode(',', array_keys($bind)) . ')',
-                [],
-                $bind
-            );
-        } catch (\PDOException $e) {
-            if (1062 === (int)($e->errorInfo[1] ?? 0)) {
-                throw new \RuntimeException(
-                    _('A printer or assignment conflicts with this snapshot.'),
-                    409
-                );
-            }
-            throw $e;
-        }
-    }
-
-    /**
      * Reads rows on the transaction's error-throwing connection.
      *
      * @param string $sql  the query
@@ -368,7 +342,6 @@ class PrinterSnapshot extends FOGBase
      */
     private static function _rows($sql, array $bind)
     {
-        return (array)self::$DB->query($sql, [], $bind)
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return RowSnapshot::rows($sql, $bind);
     }
 }

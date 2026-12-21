@@ -105,7 +105,7 @@ if (isset($_GET['child'])) {
             }, explode(',', $m[1]));
             $row = [];
             foreach ($cols as $n => $col) {
-                $row[$col] = $p[':c' . $n];
+                $row[$col] = $p[':p' . $n];
             }
             $menu[(int)$row['pxeID']] = $row;
             return [];
