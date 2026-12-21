@@ -72,6 +72,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Agent\\Update' => __DIR__ . '/../..' . '/src/Agent/Update.php',
         'FOG\\Agent\\UserSessions' => __DIR__ . '/../..' . '/src/Agent/UserSessions.php',
         'FOG\\Agent\\WakeRelay' => __DIR__ . '/../..' . '/src/Agent/WakeRelay.php',
+        'FOG\\Assign\\InstalledSoftwareRemoval' => __DIR__ . '/../..' . '/src/Assign/InstalledSoftwareRemoval.php',
         'FOG\\Assign\\Resolver' => __DIR__ . '/../..' . '/src/Assign/Resolver.php',
         'FOG\\Assign\\SoftwareGrid' => __DIR__ . '/../..' . '/src/Assign/SoftwareGrid.php',
         'FOG\\Audit\\ActivityWindow' => __DIR__ . '/../..' . '/src/Audit/ActivityWindow.php',
