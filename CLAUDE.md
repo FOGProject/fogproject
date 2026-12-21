@@ -200,7 +200,11 @@ carrying `write-version-file.sh`.
 
 `working-1.6` is deleted (see **Feature development order**). Its gate, the
 ruleset `long-lived branches: pull request gate` (it was named `working-1.6
-pull request gate`), now covers `dev-branch` and `working-1.9`. This section
+pull request gate`), covers `dev-branch` and the current Beta line, with the
+merge queue. A second ruleset, `working-* pull request gate`, covers every
+`working-*` branch by pattern, without a merge queue: GitHub refuses a
+wildcard ref when the merge queue is on. Both require the same checks; add a
+new required check to both. This section
 records how the gate works. It was written for `working-1.6`, so its examples
 name that branch.
 
