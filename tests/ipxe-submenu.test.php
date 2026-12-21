@@ -25,6 +25,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $root = dirname(__DIR__);
 $renderer = __DIR__ . '/lib/bootmenu-render.php';
@@ -291,7 +292,7 @@ try {
 $t->check('delete: the edit page delete, destroy(), takes the same rule',
     $destroyRefused);
 // Bulk deletion repeats the guard under the same root locks as capture.
-$routeSrc = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $mass = substr($routeSrc, (int)strpos($routeSrc, 'public static function deletemass('));
 $selection = strpos($mass, "RowSnapshot::rows(\$selection['sql'] . ' FOR UPDATE'");
 $guard = strpos($mass, 'PXEMenuOptions::assertNoItemsLeftBehind($ids, true)');

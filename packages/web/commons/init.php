@@ -1552,7 +1552,7 @@ class Initiator
      */
     public static function sanitizeOutput(string $buffer): string
     {
-        // The last Content-Type set is the one PHP sends. Route::_contentType()
+        // The last Content-Type set is the one PHP sends. RouteResponse::_contentType()
         // reads it the same way; a fix to one belongs in both.
         $typeHeader = '';
         foreach (headers_list() as $line) {

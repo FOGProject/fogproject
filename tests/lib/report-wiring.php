@@ -20,6 +20,8 @@
  * PHP version 7.4+
  */
 
+require_once __DIR__ . '/route-source.php';
+
 /**
  * The checks shared by every report built on ADR 0030's panel helpers.
  */
@@ -185,9 +187,7 @@ class FogReportWiring
             )
         );
         if ([] !== $raw && '' !== $listem) {
-            $router = (string)@file_get_contents(
-                $web . '/src/Router/Route.php'
-            );
+            $router = fogRouteSource();
             $at = strpos($router, "case '" . $listem . "':");
             $span = false === $at
                 ? ''

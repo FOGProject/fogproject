@@ -60,6 +60,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 // ---------------------------------------------------------------------------
 // Child mode.
@@ -372,7 +373,7 @@ class NetPluginSecretsHook extends Hook
 $pluginHook = new NetPluginSecretsHook();
 FogTestHarness::getStatic('FOGBase', 'HookManager')
     ->register('API_SENSITIVE_FIELDS', [$pluginHook, 'declareSecrets']);
-FogTestHarness::setStatic('Route', '_sensitiveMap', null);
+FogTestHarness::setStatic('RouteFieldPolicy', '_sensitiveMap', null);
 
 /*
  * ===========================================================================
@@ -493,7 +494,7 @@ foreach ([['host', $hostBlocked], ['user', $userBlocked]] as list($class, $block
  * 42, and a hand-thrown Exception defaults to 0 -- either one reaching
  * breakHead() as a status is a worse answer than the catch-all it replaced.
  */
-$sendCaught = new \ReflectionMethod(\FOG\Router\Route::class, '_sendCaught');
+$sendCaught = new \ReflectionMethod('FOG\Router\RouteResponse', '_sendCaught');
 $sendCaught->setAccessible(true);
 foreach ([['42S22', 406], [0, 406], [399, 406], [404, 404], [600, 406]] as list($raised, $want)) {
     $got = null;
@@ -1209,12 +1210,12 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 //     inference from a missing user, exactly what _hasNoPrincipal's comment
 //     rules out. The whole dispatch block is anchored so a rewrite of either
 //     half is a visible failure here rather than a silent policy change.
-$routeSrc = (string)file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 // Anchored on the constant rather than the literal it holds: the prefix is
 // now Route::AGENT_ROUTE_SEGMENT, shared with DatabaseManager::init() so the
 // two places that recognize an agent route cannot drift. The closing paren
 // picks the dispatch site rather than the declaration above it.
-$agentBlockStart = strpos($routeSrc, 'self::AGENT_ROUTE_SEGMENT)');
+$agentBlockStart = strpos($routeSrc, 'Route::AGENT_ROUTE_SEGMENT)');
 $agentBlockEnd = false === $agentBlockStart ? false : strpos($routeSrc, '$isunauth = true;', $agentBlockStart);
 $agentBlock = (
     false === $agentBlockStart || false === $agentBlockEnd ?
@@ -1240,11 +1241,11 @@ $t->check(
 $payload = ['data' => [['id' => 1], ['id' => 2]], 'recordsTotal' => 2, 'recordsFiltered' => 2];
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['*']]);
 Route::$data = $payload;
-FogTestHarness::callStatic('Route', '_applySiteScope', ['host']);
+FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
 $t->check('_applySiteScope leaves a null scope byte-identical', Route::$data === $payload);
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['host.view']]);
 Route::$data = $payload;
-FogTestHarness::callStatic('Route', '_applySiteScope', ['host']);
+FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
 $t->check('_applySiteScope empties an [] scope', Route::$data['data'] === []);
 Route::$data = [];
 

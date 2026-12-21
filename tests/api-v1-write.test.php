@@ -40,6 +40,7 @@
  */
 
 require_once __DIR__ . '/lib/api-v1-rig.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -176,12 +177,12 @@ foreach (['/fogx/' => '/fogx/api/v1/image/1', '/' => '/api/v1/image/1'] as $webr
 
 // createSnapinWithFile() needs a multipart upload and an SFTP node; the fake
 // cannot run it, so its v1 arm is pinned in the source.
-$source = (string)file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php');
+$source = fogRouteSource();
 $arm = '';
 if (1 === preg_match('/function createSnapinWithFile\(\).*?\n    \}\n/s', $source, $m)) {
     $arm = $m[0];
 }
-$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\('single', 'snapin'\\);\\s+self::indiv\\('Snapin'/", $arm));
+$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\('single', 'snapin'\\);\\s+(?:self|Route)::indiv\\('Snapin'/", $arm));
 $t->check('createSnapinWithFile sends the Location on v1', false !== strpos($arm, "_v1Location('snapin'"));
 $t->check('createSnapinWithFile still prints 201', false !== strpos($arm, 'HTTP_CREATED'));
 

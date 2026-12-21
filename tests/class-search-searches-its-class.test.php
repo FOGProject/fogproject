@@ -39,14 +39,14 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('class-search');
 FogTestHarness::fakeDb();
 
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
-$routeFile = $web . '/src/Router/Route.php';
-$src = file_get_contents($routeFile);
+$src = fogRouteSource();
 
 /**
  * The source text of one method, brace-matched from its signature.

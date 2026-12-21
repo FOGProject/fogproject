@@ -444,7 +444,7 @@ class UpdateInformation
         $requests->get($url, null, [
             CURLOPT_USERAGENT => 'FOG Update Information',
             CURLOPT_CONNECTTIMEOUT => 2,
-            // 10 seconds matches the FOS catalog fetch (Route::_fosCatalog()).
+            // 10 seconds matches the FOS catalog fetch (RouteSystem::_fosCatalog()).
             // A compare response is 670-950 KB plain and about 250 KB gzipped,
             // so accept any encoding curl supports.
             CURLOPT_TIMEOUT => 10,
