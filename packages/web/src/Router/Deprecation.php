@@ -80,7 +80,7 @@ class Deprecation extends FOGBase
         error_log(
             sprintf(
                 'FOG API deprecated %s %s %s %s %s: %s',
-                Problem::requestId(),
+                Problem::logIds(),
                 self::_principal(),
                 self::_clean((string)self::$remoteaddr),
                 self::_clean((string)self::$reqmethod),

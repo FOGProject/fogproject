@@ -1467,7 +1467,11 @@ class OpenAPI extends FOGBase
                 'request id, which every response also returns in the',
                 '`FOG-Request-Id` header. A 5xx never carries the cause:',
                 'quote the request id to the administrator, who finds the',
-                'cause in the PHP error log. The body is',
+                'cause in the PHP error log. To join your own traces, send',
+                'a W3C `traceparent` or an `X-Request-Id`: a valid one comes',
+                'back in `FOG-Trace-Id` and `traceId`, and the log writes it',
+                'beside the request id. It never replaces the request id.',
+                'The body is',
                 '`application/problem+json` when the request sends that in',
                 '`Accept`, else `application/json`.',
                 '',
@@ -1590,7 +1594,22 @@ class OpenAPI extends FOGBase
             'FOG-Request-Id' => [
                 'description' => _('The id of this request, on every '
                     . 'response. The same id is in `instance` of an error '
-                    . 'and in the server log.'),
+                    . 'and in the server log. The server makes it; a '
+                    . 'caller cannot choose it.'),
+                'schema' => ['type' => 'string']
+            ],
+            'FOG-Trace-Id' => [
+                'description' => _('The caller\'s own trace id, when the '
+                    . 'request sent a valid W3C traceparent (its trace-id) or '
+                    . 'an X-Request-Id of 1 to 128 characters from '
+                    . 'A-Z a-z 0-9 . _ : -. The server log writes it as '
+                    . 'trace=<id> beside the server\'s own id. An invalid '
+                    . 'value is ignored and the request runs as usual.'),
+                'schema' => ['type' => 'string']
+            ],
+            'X-Request-Id' => [
+                'description' => _('The X-Request-Id the request sent, '
+                    . 'echoed when it was valid.'),
                 'schema' => ['type' => 'string']
             ],
             'ETag' => [
@@ -2122,6 +2141,13 @@ class OpenAPI extends FOGBase
                     'type' => 'string',
                     'description' => _('urn:fog:request: and the request id, '
                         . 'which the FOG-Request-Id header also carries.')
+                ],
+                'traceId' => [
+                    'type' => 'string',
+                    'description' => _('Present only when the request sent a '
+                        . 'valid traceparent or X-Request-Id: the trace id it '
+                        . 'carried, as FOG-Trace-Id echoes it. instance keeps '
+                        . 'the server\'s own id.')
                 ],
                 'code' => [
                     'type' => 'string',

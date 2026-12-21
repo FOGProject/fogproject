@@ -1625,6 +1625,14 @@ class Route extends FOGBase
         // support case starts from an id the admin can grep in the log.
         if (!headers_sent()) {
             header('FOG-Request-Id: ' . Problem::requestId());
+            // #3216: a valid caller trace id is echoed, never adopted. An
+            // invalid one is ignored and the request runs as usual.
+            if ('' !== Problem::traceId()) {
+                header('FOG-Trace-Id: ' . Problem::traceId());
+                if ('x-request-id' === Problem::traceSource()) {
+                    header('X-Request-Id: ' . Problem::traceId());
+                }
+            }
         }
         // ADR 0049 rule 5: an uncaught \Throwable on an API request answers
         // a 500 problem document. Without this, a TypeError becomes a PHP
@@ -1661,7 +1669,7 @@ class Route extends FOGBase
                                 'instance' => 'urn:fog:request:' . Problem::requestId(),
                                 'code' => 'server.internal',
                                 'error' => $generic
-                            ]
+                            ] + ('' !== Problem::traceId() ? ['traceId' => Problem::traceId()] : [])
                         ),
                         Problem::contentType()
                     );
