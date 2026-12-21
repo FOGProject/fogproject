@@ -350,6 +350,10 @@
       order: [[0, 'desc']],
       rowId: 'id',
       select: false,
+      // A row opens its attempts as a child row. Responsive owns that child
+      // slot and Scroller assumes one row height, so both stay off here.
+      responsive: false,
+      scroller: false,
       colReorder: false,
       stateSave: false,
       ajax: {

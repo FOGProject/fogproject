@@ -177,6 +177,19 @@ check(
     'registerListPage applies the ?search= link to a client-side grid'
 );
 
+// FOGPage::process() adds a generic Delete selected on a list sub. A page that
+// passes its own #deleteSelected in $buttons (API tokens, Boot PINs, Webhooks)
+// must not get a second one beside it.
+$page = js(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php');
+check(
+    1 === preg_match(
+        '/strpos\(\$buttons, \'id="deleteSelected"\'\)\)\s*\{\s*\$actionbox \.= self::makeButton\(\s*\'deleteSelected\'/',
+        $page
+    ),
+    'FOGPage::process() draws its own Delete selected even when the page '
+    . 'passed one in $buttons'
+);
+
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");
     foreach ($failures as $f) {

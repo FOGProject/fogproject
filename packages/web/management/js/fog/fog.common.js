@@ -2289,7 +2289,10 @@ $.deleteSelected = function(table, cb, opts) {
  *                           the deleted rows; default false
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
- *                           selection-driven buttons
+ *                           selection-driven buttons. Also called when a
+ *                           delete finishes: with an empty selection after a
+ *                           success, with the still-selected rows after a
+ *                           refusal.
  *   processTarget {String}  field selector given to processForm, for a create
  *                           form that must only send its visible inputs
  *   tableOpts    {Object}   any other registerTable option (createdRow,
@@ -2385,6 +2388,12 @@ $.registerListPage = function(opts) {
       // as the rows still exist and are selected.
       if (err) {
         disableButtons(false);
+      }
+      // The page's other selection buttons follow too: after a delete the
+      // rows are gone and nothing is selected; after a refusal the same rows
+      // are still selected.
+      if (typeof opts.onSelect === 'function') {
+        opts.onSelect(err ? table.rows({selected: true}) : table.rows([]), table);
       }
     }, $.isEmptyObject(deleteOpts) ? undefined : deleteOpts);
   });
