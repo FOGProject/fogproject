@@ -111,6 +111,85 @@ $t->check('idle, same generation: the list is the only request', ['list'] === $k
 $t->check('idle, same generation: the server records a contact and no error', '' !== (string)$server()['rsLastContact'] && '' === (string)$server()['rsLastError']);
 $t->check('idle, same generation: the link is untouched', 'idle' === $link()['riState'] && 1 === (int)$link()['riRemoteGeneration']);
 
+$pdo->exec("UPDATE images SET imageDateTime = '', imageLastDeploy = '2025-03-05 00:00:00', imageProtect = 1 WHERE imageID = 10");
+$imageRow = function () use ($pdo): array {
+    return rpfRow($pdo, 'SELECT * FROM images WHERE imageID = 10');
+};
+$captureState = function () use ($pdo, $imageRow, $link, $root): array {
+    $image = $imageRow();
+    unset($image['imageDateTime']);
+    return [
+        $image,
+        $link(),
+        $pdo->query('SELECT * FROM imageManifestFiles ORDER BY imfID')->fetchAll(\PDO::FETCH_ASSOC),
+        $pdo->query('SELECT * FROM imageVerifications ORDER BY ivID')->fetchAll(\PDO::FETCH_ASSOC),
+        hash_file('sha256', $root . '/win11/A.img'),
+        hash_file('sha256', $root . '/win11/B.img'),
+    ];
+};
+$before = $captureState();
+$missing = $imageRow()['imageDateTime'];
+$world->listFields = ['createdTime' => '2025-03-04 05:06:07'];
+$pass();
+$t->check(
+    'idle, same generation: the list backfills the original capture time',
+    '2025-03-04 05:06:07' === $imageRow()['imageDateTime'] && ['list'] === $kinds()
+);
+$t->check('backfill updates only the capture date', $before === $captureState());
+$world->listFields = ['createdTime' => '2025-03-06 07:08:09'];
+$pass();
+$t->check(
+    'another pass keeps a valid capture time and asks only for the list',
+    '2025-03-04 05:06:07' === $imageRow()['imageDateTime'] && $before === $captureState() && ['list'] === $kinds()
+);
+$pdo->exec("UPDATE images SET imageDateTime = '' WHERE imageID = 10");
+foreach ([[], ['createdTime' => '2025-02-29 05:06:07'], ['createdTime' => '1900-01-01 00:00:00'], ['createdTime' => "2025-03-04 05:06:07\0"]] as $fields) {
+    $world->listFields = $fields;
+    $pass();
+    $t->check('missing or invalid list date is skipped: ' . json_encode($fields), $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+}
+$world->listFields = ['createdTime' => '2025-03-04 05:06:07'];
+$world->listStatus = 403;
+$pass();
+$t->check('a source permission refusal prevents backfill', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+$world->listStatus = 200;
+$world->listErrno = 90;
+$pass();
+$t->check('a TLS pin mismatch prevents backfill', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+$reset();
+$world->transferable = false;
+$pass();
+$t->check('an unverified source copy cannot supply the capture time', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+$world->transferable = true;
+$pdo->exec("UPDATE remoteImages SET riManifestSha256 = '' WHERE riID = 1");
+$pass();
+$t->check('a mismatched local manifest prevents backfill', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+$reset();
+$pdo->exec('UPDATE images SET imageGeneration = 2 WHERE imageID = 10');
+$pass();
+$t->check('a changed local generation prevents backfill', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+$reset();
+$pdo->exec('UPDATE remoteImages SET riAuto = 0 WHERE riID = 1');
+$pass();
+$t->check('a manual-only link stays untouched without a request', $missing === $imageRow()['imageDateTime'] && ['list'] === $kinds());
+
+// Pull now still checks the remote manifest, including on an older source.
+$world->listFields = [];
+$world->imageRow = ['createdTime' => '2025-03-04 05:06:07'];
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+$pass();
+$t->check(
+    'Pull now backfills from an older source grant without downloading the current files',
+    '2025-03-04 05:06:07' === $imageRow()['imageDateTime'] && ['list', 'grant', 'manifest'] === $kinds()
+    && 1 === (int)$imageRow()['imageGeneration'] && 1 === (int)$link()['riRemoteGeneration'] && 0 === (int)$link()['riPullRequested']
+);
+$world->imageRow = ['createdTime' => '2025-03-06 07:08:09'];
+$pdo->exec('UPDATE remoteImages SET riPullRequested = 1 WHERE riID = 1');
+$pass();
+$t->check('Pull now preserves a valid capture time at the same generation', '2025-03-04 05:06:07' === $imageRow()['imageDateTime']);
+$world->imageRow = [];
+$pdo->exec('UPDATE images SET imageProtect = 0, imageLastDeploy = NULL WHERE imageID = 10');
+
 // ---------------------------------------------------------------------------
 // Unreachable.
 // ---------------------------------------------------------------------------

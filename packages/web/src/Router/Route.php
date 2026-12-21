@@ -79,6 +79,7 @@ use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Net\ReportToken;
+use FOG\Service\RemotePull;
 use FOG\TaskHandling\FosProgress;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
@@ -7674,7 +7675,7 @@ class Route extends FOGBase
             $where .= ' AND (' . $scope . ')';
         }
         $images = ContentToken::rows(
-            'SELECT `imageID`, `imageName`, `imageGeneration` FROM `images`'
+            'SELECT `imageID`, `imageName`, `imageGeneration`, `imageDateTime` FROM `images`'
             . $where . ' ORDER BY `imageID`',
             []
         );
@@ -7709,13 +7710,18 @@ class Route extends FOGBase
                 $nodes,
                 $pins
             );
-            $out[] = [
+            $item = [
                 'id' => $id,
                 'name' => (string)$row['imageName'],
                 'generation' => $generation,
                 'size' => $sizes[$id] ?? 0,
                 'transferable' => isset($node['offer']),
             ];
+            $createdTime = RemotePull::captureTime($row['imageDateTime']);
+            if ($item['transferable'] && null !== $createdTime) {
+                $item['createdTime'] = $createdTime;
+            }
+            $out[] = $item;
         }
         self::printer(
             V1Shape::envelope($out, 0, count($out), null, null),
@@ -17476,6 +17482,9 @@ class Route extends FOGBase
                     'snapintask' => $snapinjobIDs,
                     'snapinjob' => $findWhere,
                     'task' => $findWhere,
+                    // stGroupHostID holds a group ID when stIsGroup is 1,
+                    // so match host schedules only. Without the filter,
+                    // deleting host N deleted group N's schedules (#3206).
                     'scheduledtask' => $findWhere + ['isGroupTask' => 0],
                     'hostautologout' => $findWhere,
                     'groupassociation' => $findWhere,
