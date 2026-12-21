@@ -219,8 +219,11 @@
         ]
       }
     );
+    // Nothing is selected yet. Set after the grid is built: registerTable
+    // runs the select callback only on a selection change, so the button
+    // would otherwise keep whatever state it had.
+    onDeliverySelect(deliveries.rows({selected: true}));
   }
-  redeliverBtn.prop('disabled', true);
   $('a[href="#webhook-deliveries"]').on('shown.bs.tab', buildDeliveries);
 
   // Every attempt of one delivery, as the child row of the delivery log
