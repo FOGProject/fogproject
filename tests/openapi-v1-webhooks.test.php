@@ -40,10 +40,17 @@ $v1 = \FOG\Router\OpenAPI::document(true);
 $old = \FOG\Router\OpenAPI::document(false);
 $root = dirname(__DIR__) . '/packages/web/src/';
 
-// The four names.
-$wires = ['task.completed', 'task.failed', 'task.canceled', 'webhook.test'];
+// The thirteen names: three task events, the nine host, image and snapin
+// events (#3216), and webhook.test.
+$wires = [
+    'task.completed', 'task.failed', 'task.canceled',
+    'host.created', 'host.updated', 'host.deleted',
+    'image.created', 'image.updated', 'image.deleted',
+    'snapin.created', 'snapin.updated', 'snapin.deleted',
+    'webhook.test'
+];
 $hooks = $v1['webhooks'] ?? [];
-$t->check('the v1 document has the four webhooks, in order', $wires === array_keys($hooks));
+$t->check('the v1 document has the thirteen webhooks, in order', $wires === array_keys($hooks));
 $t->check('the unversioned document has no webhooks', !isset($old['webhooks']));
 // #2818: the delivery times are date-time on v1 only (ADR 0050 freezes the
 // unversioned document). v1 is 3.1: nullable is a type array or an anyOf null arm.
@@ -72,12 +79,15 @@ $t->check(
 );
 $t->check(
     'the names are the sender\'s constants',
-    $wires === [
-        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_COMPLETED'))->getValue(),
-        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_FAILED'))->getValue(),
-        (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_CANCELED'))->getValue(),
-        (new \ReflectionClassConstant(\FOG\Webhook\Endpoints::class, 'TEST_WIRE'))->getValue()
-    ]
+    $wires === array_merge(
+        [
+            (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_COMPLETED'))->getValue(),
+            (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_FAILED'))->getValue(),
+            (new \ReflectionClassConstant(\FOG\Webhook\Outbox::class, 'TASK_CANCELED'))->getValue()
+        ],
+        \FOG\Webhook\EntityEvents::WIRE_NAMES,
+        [(new \ReflectionClassConstant(\FOG\Webhook\Endpoints::class, 'TEST_WIRE'))->getValue()]
+    )
 );
 $t->check('v1 info.version is 1.2.0 (#3216) and the unversioned one stays 1.0.0', '1.2.0' === $v1['info']['version'] && '1.0.0' === $old['info']['version']);
 
@@ -148,7 +158,7 @@ foreach ($hooks as $wire => $item) {
         $t->check("$wire: the description names $what", false !== strpos($d, $needle));
     }
 }
-$t->check('the four operationIds are distinct', 4 === count(array_unique($ids)));
+$t->check('the thirteen operationIds are distinct', 13 === count(array_unique($ids)));
 $infoText = preg_replace('/\s+/', ' ', $v1['info']['description']);
 $t->check(
     'v1 info.description has the webhook section with the signing string',
@@ -190,6 +200,24 @@ foreach (['task.completed', 'task.failed', 'task.canceled'] as $wire) {
     $t->check("$wire: the ids are integers and hostID is integer-or-null", ['taskID' => 'integer', 'hostID' => ['integer', 'null'], 'taskTypeID' => 'integer', 'stateID' => 'integer'] === $types);
     $t->check("$wire: data is closed", false === $data['unevaluatedProperties']);
 }
+// The entity events (#3216): `data` is <class>ID, and `fields` on an update.
+foreach (['host', 'image', 'snapin'] as $class) {
+    foreach (['created', 'updated', 'deleted'] as $what) {
+        $wire = "$class.$what";
+        $ref = $hooks[$wire]['post']['requestBody']['content']['application/json']['schema']['$ref'];
+        $data = $v1['components']['schemas'][substr($ref, strlen('#/components/schemas/'))]['properties']['data'];
+        $keys = 'updated' === $what ? [$class . 'ID', 'fields'] : [$class . 'ID'];
+        $t->check("$wire: data properties are $class" . 'ID' . ('updated' === $what ? ' and fields' : ''), $keys === array_keys($data['properties']));
+        $t->check("$wire: every data key is required and data is closed", $keys === $data['required'] && false === $data['unevaluatedProperties']);
+        $t->check("$wire: the id is an integer", 'integer' === $data['properties'][$class . 'ID']['type']);
+    }
+    $fields = $v1['components']['schemas']['WebhookEvent' . ucfirst($class) . 'Updated']['properties']['data']['properties']['fields'];
+    $t->check("$class.updated: fields is an array of strings", 'array' === $fields['type'] && 'string' === $fields['items']['type']);
+}
+$offered = $v1['paths']['/webhook']['post']['requestBody']['content']['application/json']['schema']['properties']['events']['items']['enum'] ?? [];
+$offeredOld = $old['paths']['/webhook']['post']['requestBody']['content']['application/json']['schema']['properties']['events']['items']['enum'] ?? [];
+$t->check('v1 offers the nine entity events in the events enum', [] === array_diff(\FOG\Webhook\EntityEvents::WIRE_NAMES, $offered));
+$t->check('the unversioned events enum is unchanged (frozen)', ['task.completed', 'task.failed', 'task.canceled', 'task.*'] === $offeredOld);
 // webhook.test `data` is the one Endpoints::testSend() queues.
 $send = new \ReflectionMethod(\FOG\Webhook\Endpoints::class, 'testSend');
 $lines = file($send->getFileName());

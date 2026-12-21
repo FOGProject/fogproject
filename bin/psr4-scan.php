@@ -665,6 +665,9 @@ const TABLE = [
     // FOGBase for the database handle and the clock; WebhookProblem extends
     // \Exception, which RULES does not place.
     'Endpoints' => 'Webhook',
+    // The host, image and snapin events (#3216). Static, extends FOGBase for
+    // the database handle and the fault log, like Outbox.
+    'EntityEvents' => 'Webhook',
     'WebhookProblem' => 'Exception',
 ];
 

@@ -29,6 +29,7 @@ use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
 use FOG\Router\Route;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -1365,6 +1366,22 @@ abstract class FOGController extends FOGBase
             $isExisting = !$isNew
                 && $this->found
                 && isset($this->databaseFields['id']);
+            // #3216: the properties the caller marked, read before the
+            // save clears the marks. Only a host, an image or a snapin
+            // sends a webhook event, and only an object with an id it did
+            // not load needs this list (the others report what they wrote).
+            $eventDirty = [];
+            if (!$isNew
+                && !$isExisting
+                && null !== EntityEvents::keyOf($this)
+            ) {
+                $eventDirty = array_values(
+                    array_intersect(
+                        array_keys($this->dirty),
+                        $this->_columnKeys()
+                    )
+                );
+            }
             // Columns written, dirty and different, on an existing row.
             $changed = [];
             // #2693: columns the user changed that another writer changed
@@ -1803,6 +1820,15 @@ abstract class FOGController extends FOGBase
                 }
             }
             $this->_savedClean();
+            // #3216: the row is stored. A host, an image or a snapin tells
+            // the webhook outbox. Best effort: it never throws.
+            if (null !== EntityEvents::keyOf($this)) {
+                EntityEvents::saved(
+                    $this,
+                    $isNew,
+                    $isExisting ? array_keys($changed) : $eventDirty
+                );
+            }
         } catch (\Exception $e) {
             // #2693: an edit conflict is the caller's to answer, not a
             // failed write to log.
@@ -2259,6 +2285,14 @@ abstract class FOGController extends FOGBase
                 (array) $paramKey,
                 (array) $val
             );
+            // #3216: who could see the object, decided while it exists.
+            $eventKey = EntityEvents::keyOf($this);
+            $eventAudience = null === $eventKey
+                ? []
+                : EntityEvents::audienceBefore(
+                    $eventKey,
+                    [(int)$this->get('id')]
+                );
             self::$DB->query($query, [], $queryArray);
             // Same reason as save()'s, above: a rejected DELETE is swallowed
             // by PDODB, so destroy() reported success for a row still there.
@@ -2282,6 +2316,11 @@ abstract class FOGController extends FOGBase
                     $explained ?? (string) self::$DB->error
                 );
             }
+            // #3216: read before any other query replaces the count. Image
+            // and Snapin delete through Route::deletemass() first and then
+            // call here, so a DELETE that removed nothing announces nothing:
+            // the event was sent once, by Route::_deleteRows().
+            $removed = (int) self::$DB->affectedRows();
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText('has been successfully destroyed');
                 // ADR 0020 phase 3: the frame beside the prose. The
@@ -2312,6 +2351,14 @@ abstract class FOGController extends FOGBase
                     strtolower(self::shortName($this)),
                     (int)$this->get('id'),
                     (string)$this->get('name')
+                );
+            }
+            // #3216: the row is gone. Best effort: it never throws.
+            if (null !== $eventKey && $removed > 0) {
+                EntityEvents::deleted(
+                    $eventKey,
+                    [(int)$this->get('id')],
+                    $eventAudience
                 );
             }
         } catch (\Exception $e) {

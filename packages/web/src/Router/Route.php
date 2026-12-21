@@ -66,6 +66,7 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\UserTracking;
+use FOG\Webhook\EntityEvents;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\NetworkLeaseManager;
@@ -18324,12 +18325,75 @@ class Route extends FOGBase
         return $removeItems;
     }
     /**
+     * The ids a delete is about to remove, and who could see them, for the
+     * `*.deleted` webhook event of a host, an image or a snapin (#3216).
+     *
+     * Read while the rows and their site membership exist. Best effort: a
+     * failed read answers no ids, so no event is sent and the DELETE goes on.
+     *
+     * @param array  $classVars  The class's reflected variables.
+     * @param array  $whereItems The filter the rows are chosen by.
+     * @param string $operator   AND or OR between the filter terms.
+     * @param string $orderby    The order the filter is applied in.
+     *
+     * @return array [class key or null, ids, [id => owner ids]]
+     */
+    private static function _eventPreRead(
+        $classVars,
+        $whereItems,
+        $operator,
+        $orderby
+    ) {
+        if (null === EntityEvents::keyOfTable($classVars['databaseTable'])) {
+            return [null, [], []];
+        }
+        // retWhere: the condition text alone, values quoted, no WHERE.
+        $where = self::_buildSql(
+            '',
+            $classVars,
+            $whereItems,
+            true,
+            $operator,
+            $orderby
+        );
+        return self::_eventPreReadIds(
+            $classVars['databaseTable'],
+            EntityEvents::idsBefore(
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                $where,
+                []
+            )
+        );
+    }
+    /**
+     * The tuple _deleteRows() reads, for ids already known.
+     *
+     * The archive arm has the ids from its FOR UPDATE read, and
+     * _eventPreRead() from its own read. Both build the tuple here.
+     *
+     * @param string $table The database table.
+     * @param int[]  $ids   The rows the DELETE removes.
+     *
+     * @return array [class key or null, ids, [id => owner ids]]
+     */
+    private static function _eventPreReadIds($table, array $ids)
+    {
+        $eventKey = EntityEvents::keyOfTable($table);
+        if (null === $eventKey) {
+            return [null, [], []];
+        }
+        return [$eventKey, $ids, EntityEvents::audienceBefore($eventKey, $ids)];
+    }
+    /**
      * Issues the DELETE itself, and turns a refusal into a 409.
      *
      * @param array  $classVars  The class's reflected variables.
      * @param array  $whereItems The filter the rows are chosen by.
      * @param string $operator   AND or OR between the filter terms.
      * @param string $orderby    The order the filter is applied in.
+     * @param array  $preRead    What _eventPreRead() or _eventPreReadIds()
+     *                           answered before the cascade.
      *
      * @return object the query result
      */
@@ -18337,8 +18401,16 @@ class Route extends FOGBase
         $classVars,
         $whereItems,
         $operator,
-        $orderby
+        $orderby,
+        array $preRead
     ) {
+        // #3216: a host, an image or a snapin sends `*.deleted`. This raw
+        // DELETE is the one place every route to it passes (Host::destroy(),
+        // Image::destroy(), Snapin::destroy(), the REST delete and the
+        // archive arm). Each caller reads the ids and the audience before
+        // its cascade, because the cascade removes the site membership the
+        // audience depends on.
+        list($eventKey, $eventIDs, $audience) = $preRead;
         $sql = 'DELETE FROM `'
             . $classVars['databaseTable']
             . '`';
@@ -18394,6 +18466,10 @@ class Route extends FOGBase
                 $explained ?? self::stripQueryDebug($error),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
+        }
+
+        if (null !== $eventKey && [] !== $eventIDs) {
+            EntityEvents::deleted($eventKey, $eventIDs, $audience);
         }
 
         // The query result, not self::$DB -- they are the same object,
@@ -18699,6 +18775,9 @@ class Route extends FOGBase
                         if ('pxemenuoptions' === $classname) {
                             PXEMenuOptions::assertNoItemsLeftBehind($ids, true);
                         }
+                        // #3216: before the cascade removes the site
+                        // membership. The ids are the ones locked above.
+                        $preRead = self::_eventPreReadIds($table, $ids);
                         foreach ($rows as $row) {
                             RecycleBin::capture($classname, $row);
                         }
@@ -18719,7 +18798,13 @@ class Route extends FOGBase
                                 self::_removeDependents(self::_removeItemsFor($classname, $late));
                             }
                         }
-                        $deleted = self::_deleteRows($classVars, ['id' => $ids], 'AND', $orderby);
+                        $deleted = self::_deleteRows(
+                            $classVars,
+                            ['id' => $ids],
+                            'AND',
+                            $orderby,
+                            $preRead
+                        );
                         foreach ($rows as $row) {
                             RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
                         }
@@ -18749,15 +18834,29 @@ class Route extends FOGBase
             // while the id is still on the host. Here and not only in
             // HardwareModel::destroy(), which is the UI path: the REST
             // delete funnels to deletemass() without building the object.
-            $pinnedHosts = 'hardwaremodel' === $classname
-                ? HardwareModel::pinnedHostIDs((array)$itemIDs)
-                : [];
+            // #3216: also every host that holds the model, for its
+            // host.updated after the foreign key clears hardwareModelID.
+            $pinnedHosts = [];
+            $modelHosts = [];
+            if ('hardwaremodel' === $classname) {
+                $pinnedHosts = HardwareModel::pinnedHostIDs((array)$itemIDs);
+                $modelHosts = HardwareModel::modelHostIDs((array)$itemIDs);
+            }
             self::_fireDestroyEvents($classname, $itemIDs);
             $removeItems = self::_removeItemsFor($classname, $itemIDs);
 
             if (count($whereItems ?: []) < 1) {
                 $whereItems = self::getsearchbody($classname);
             }
+
+            // #3216: the ids and the audience of a host, an image or a
+            // snapin, read before the cascade removes its site membership.
+            $preRead = self::_eventPreRead(
+                $classVars,
+                $whereItems,
+                $operator,
+                $orderby
+            );
 
             $removeItems = self::_withSiteCleanup(
                 $removeItems,
@@ -18771,13 +18870,14 @@ class Route extends FOGBase
                 $classVars,
                 $whereItems,
                 $operator,
-                $orderby
+                $orderby,
+                $preRead
             );
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
             // The pinned hosts return to automatic for the same reason.
-            if (count($pinnedHosts)) {
-                HardwareModel::releaseHosts($pinnedHosts);
+            if (count($pinnedHosts) || count($modelHosts)) {
+                HardwareModel::releaseHosts($pinnedHosts, $modelHosts);
             }
             // The rules and aliases left behind on a server without the
             // cascade keys (#2651); with the keys there is nothing to sweep.

@@ -445,7 +445,7 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The `webhooks` of the v1 document: the four events FOG sends.
+     * The `webhooks` of the v1 document: the events FOG sends.
      *
      * Each is a Path Item with one POST, the request FOG makes to the
      * consumer. The wire names, the headers and the numbers come from the
@@ -595,7 +595,9 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The four events, one table for the operations and the schemas.
+     * The thirteen events (three task events, nine host, image and snapin
+     * events, and webhook.test), one table for the operations and the
+     * schemas.
      *
      * `data` for a task event has the keys of Outbox::_data(); a hostless
      * task has no host, so `hostID` is null. A test reads the keys from
@@ -633,6 +635,122 @@ class OpenAPI extends FOGBase
             ],
             'unevaluatedProperties' => false
         ];
+        // The host, image and snapin events (#3216). `data` holds the id of
+        // the object, under <class>ID, and for an update the NAMES of the
+        // properties that changed (never a value).
+        // One whole msgid per string: a label is never built from translated
+        // fragments.
+        $idText = [
+            'host' => _('The id of the host.'),
+            'image' => _('The id of the image.'),
+            'snapin' => _('The id of the snapin.')
+        ];
+        $plainText = [
+            'host' => _('The id of the host. Nothing else is sent.'),
+            'image' => _('The id of the image. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin. Nothing else is sent.')
+        ];
+        $fieldsText = [
+            'host' => _('The id of the host and the changed property names. '
+                . 'Nothing else is sent.'),
+            'image' => _('The id of the image and the changed property names. '
+                . 'Nothing else is sent.'),
+            'snapin' => _('The id of the snapin and the changed property '
+                . 'names. Nothing else is sent.')
+        ];
+        $entity = static function ($class, $withFields) use (
+            $idText,
+            $plainText,
+            $fieldsText
+        ) {
+            $properties = [
+                $class . 'ID' => [
+                    'type' => 'integer',
+                    'description' => $idText[$class]
+                ]
+            ];
+            if ($withFields) {
+                $properties['fields'] = [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => _('The names of the properties that '
+                        . 'changed, sorted. Never their values. The '
+                        . 'properties that the server writes itself '
+                        . '(for example a ping or a check-in time) are '
+                        . 'not listed, and a change to only those sends '
+                        . 'no event.')
+                ];
+            }
+            return [
+                'type' => 'object',
+                'description' => $withFields
+                    ? $fieldsText[$class]
+                    : $plainText[$class],
+                'required' => array_keys($properties),
+                'properties' => $properties,
+                'unevaluatedProperties' => false
+            ];
+        };
+        $events = [];
+        // Each row: operation name, then the summary and the description of
+        // created, updated and deleted. One whole msgid per string.
+        foreach (
+            [
+                'host' => [
+                    'Host',
+                    _('A host was created'),
+                    _('A host was created.'),
+                    _('A host was updated'),
+                    _('A host was changed. `data.fields` names what changed.'),
+                    _('A host was deleted'),
+                    _('A host was deleted. A user who is limited to some sites '
+                        . 'receives this event when the host was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'image' => [
+                    'Image',
+                    _('An image was created'),
+                    _('An image was created.'),
+                    _('An image was updated'),
+                    _('An image was changed. `data.fields` names what changed.'),
+                    _('An image was deleted'),
+                    _('An image was deleted. A user who is limited to some sites '
+                        . 'receives this event when the image was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'snapin' => [
+                    'Snapin',
+                    _('A snapin was created'),
+                    _('A snapin was created.'),
+                    _('A snapin was updated'),
+                    _('A snapin was changed. `data.fields` names what changed.'),
+                    _('A snapin was deleted'),
+                    _('A snapin was deleted. A user who is limited to some sites '
+                        . 'receives this event when the snapin was in one of '
+                        . 'their sites at the moment of the delete.')
+                ]
+            ] as $class => $names
+        ) {
+            list($name, $cSum, $cDesc, $uSum, $uDesc, $dSum, $dDesc) = $names;
+            $events[$class . '.created'] = [
+                $name . 'Created',
+                $cSum,
+                $cDesc,
+                $entity($class, false)
+            ];
+            $events[$class . '.updated'] = [
+                $name . 'Updated',
+                $uSum,
+                $uDesc,
+                $entity($class, true)
+            ];
+            $events[$class . '.deleted'] = [
+                $name . 'Deleted',
+                $dSum,
+                $dDesc,
+                $entity($class, false)
+            ];
+        }
         return [
             \FOG\Webhook\Outbox::TASK_COMPLETED => [
                 'TaskCompleted',
@@ -653,7 +771,8 @@ class OpenAPI extends FOGBase
                 _('A task was canceled'),
                 _('A task was canceled.'),
                 $task
-            ],
+            ]
+        ] + $events + [
             \FOG\Webhook\Endpoints::TEST_WIRE => [
                 'Test',
                 _('A test delivery'),
@@ -858,6 +977,19 @@ class OpenAPI extends FOGBase
                         'taskTypeID' => TaskType::INVENTORY,
                         'stateID' => $state
                     ]
+                ];
+            }
+            // The nine entity events (#3216): the id of a record that cannot
+            // exist, and for an update the names that changed.
+            foreach (\FOG\Webhook\EntityEvents::WIRE_NAMES as $wire) {
+                $class = \FOG\Webhook\EntityEvents::classOf($wire);
+                $data = [$class . 'ID' => self::NO_RECORD];
+                if ($class . '.updated' === $wire) {
+                    $data['fields'] = ['description'];
+                }
+                $exact['POST webhook:' . $wire] = [
+                    'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
+                    'data' => $data
                 ];
             }
             $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
@@ -8660,7 +8792,16 @@ class OpenAPI extends FOGBase
                             'type' => 'array',
                             'items' => [
                                 'type' => 'string',
-                                'enum' => ['task.completed', 'task.failed', 'task.canceled', 'task.*']
+                                // The nine entity events (#3216) are v1 only:
+                                // a new enum value would change the frozen
+                                // unversioned document.
+                                'enum' => self::$_v1
+                                    ? array_merge(
+                                        ['task.completed', 'task.failed', 'task.canceled'],
+                                        \FOG\Webhook\EntityEvents::WIRE_NAMES,
+                                        ['task.*']
+                                    )
+                                    : ['task.completed', 'task.failed', 'task.canceled', 'task.*']
                             ],
                             'description' => _('The events to send. An empty list is every event.')
                         ],

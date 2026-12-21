@@ -24,6 +24,7 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\Webhook\EntityEvents;
 
 /**
  * The server side of FOS's Replace Existing Host (#3049).
@@ -1071,5 +1072,20 @@ class HostReplace extends FOGBase
         if (!$Inventory->save()) {
             throw new \RuntimeException('inventory save failed');
         }
+        // #3216: the raw UPDATE above skips Host::save(), so it announces
+        // the user-visible change itself, for the fields whose value the
+        // UPDATE changed (read into $hostRow above). The rest of that row
+        // is bookkeeping (EntityEvents::BOOKKEEPING).
+        $replaced = [];
+        if (null !== $hostRow['hostArchID']) {
+            $replaced[] = 'archID';
+        }
+        if (null !== $hostRow['hostHardwareModelID']) {
+            $replaced[] = 'hardwareModelID';
+        }
+        if (0 !== (int)$hostRow['hostHardwareModelManual']) {
+            $replaced[] = 'hardwareModelManual';
+        }
+        EntityEvents::updatedMany('host', [$hostID], $replaced);
     }
 }

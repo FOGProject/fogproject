@@ -18,6 +18,7 @@ use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOG Manager Controller, main object mass getter.
@@ -2536,6 +2537,39 @@ abstract class FOGManagerController extends FOGBase
             (array) $findVals
         );
 
+        // #3216: a bulk update of hosts, images or snapins sends one
+        // `*.updated` per row it matched. The ids are read BEFORE the update,
+        // with the same WHERE, because the update can move a row out of its
+        // own filter. Only the rows whose value differs from the new one,
+        // and only when a property beyond the server's bookkeeping is
+        // written. Best effort: a failed read sends no event and never
+        // stops the update.
+        $eventKey = EntityEvents::keyOfTable($this->databaseTable);
+        $eventProps = array_map('trim', array_keys((array) $insertData));
+        // Id => the properties whose value differs on that row. One read
+        // per property, so each event names only what changed on its row.
+        $eventFields = [];
+        if (null !== $eventKey) {
+            $where = count($whereArray ?: []) ?
+                '(' . implode(" $whereOperator ", (array) $whereArray)
+                . ') AND ' : '';
+            foreach (EntityEvents::fieldsOf($eventKey, $eventProps) as $prop) {
+                $ids = EntityEvents::idsBefore(
+                    $this->databaseTable,
+                    $this->databaseFields['id'],
+                    $where . sprintf(
+                        'NOT (`%s`.`%s` <=> :event_value)',
+                        $this->databaseTable,
+                        $this->databaseFields[$prop]
+                    ),
+                    (array) $findVals
+                    + ['event_value' => $updateVals['update_' . $prop]]
+                );
+                foreach ($ids as $id) {
+                    $eventFields[$id][] = $prop;
+                }
+            }
+        }
         self::$DB->query($query, [], $queryVals);
         /*
          * `(bool) self::$DB->query(...)` was ALWAYS true: query() returns
@@ -2561,6 +2595,10 @@ abstract class FOGManagerController extends FOGBase
             );
 
             return false;
+        }
+
+        if (null !== $eventKey && [] !== $eventFields) {
+            EntityEvents::updatedEach($eventKey, $eventFields);
         }
 
         return true;

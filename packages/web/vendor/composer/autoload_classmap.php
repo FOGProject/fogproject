@@ -599,6 +599,7 @@ return array(
     'FOG\\Util\\WinpeStore' => $baseDir . '/src/Util/WinpeStore.php',
     'FOG\\Util\\WinpeTransport' => $baseDir . '/src/Util/WinpeTransport.php',
     'FOG\\Webhook\\Endpoints' => $baseDir . '/src/Webhook/Endpoints.php',
+    'FOG\\Webhook\\EntityEvents' => $baseDir . '/src/Webhook/EntityEvents.php',
     'FOG\\Webhook\\Matcher' => $baseDir . '/src/Webhook/Matcher.php',
     'FOG\\Webhook\\Outbox' => $baseDir . '/src/Webhook/Outbox.php',
     'FOG\\Webhook\\RetrySchedule' => $baseDir . '/src/Webhook/RetrySchedule.php',
