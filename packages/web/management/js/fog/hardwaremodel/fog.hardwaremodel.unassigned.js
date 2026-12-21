@@ -5,7 +5,8 @@
  * the manufacturer of the host chosen
  * when the catalog knows its manufacturer string, the source set to the
  * system product, and the pattern filled from that source of the host. The
- * administrator chooses the model. The server refuses a bad rule and answers
+ * administrator chooses the model. Assign model to selected sets one model on
+ * every selected host. The server refuses a bad rule and answers
  * with the reason. Every value from the server is escaped before it goes
  * into markup.
  */
@@ -15,6 +16,9 @@
     commit = $('#hardwaremodel-unassigned-commit'),
     applyBtn = $('#hardwaremodel-apply'),
     createBtn = $('#hardwaremodel-create-rule'),
+    assignBtn = $('#hardwaremodel-assign'),
+    assignModal = $('#hardwaremodel-assign-modal'),
+    assignCommit = $('#hardwaremodel-assign-commit'),
     base = '../management/index.php?node=' + Common.node + '&sub=',
     row = null;
 
@@ -34,8 +38,10 @@
   // column visibility and a saved layout. One row at a time: Create rule
   // from selected sits below the rows and reads the selected host.
   createBtn.prop('disabled', true);
+  assignBtn.prop('disabled', true);
   var table = $('#hardwaremodel-unassigned-table').registerTable(function(selected) {
     createBtn.prop('disabled', selected.count() !== 1);
+    assignBtn.prop('disabled', selected.count() < 1);
   }, {
     columns: [
       {
@@ -62,7 +68,9 @@
     ],
     order: [[0, 'asc']],
     rowId: 'id',
-    select: {style: 'single'},
+    // Several hosts: Assign model to selected takes them all. Create rule
+    // from selected still needs exactly one.
+    select: {style: 'multi+shift'},
     processing: true,
     // The server counts, searches, orders and cuts the page (#3203).
     serverSide: true,
@@ -77,7 +85,9 @@
   // selected.
   function reload() {
     table.ajax.reload(function() {
-      createBtn.prop('disabled', table.rows({selected: true}).count() !== 1);
+      var n = table.rows({selected: true}).count();
+      createBtn.prop('disabled', n !== 1);
+      assignBtn.prop('disabled', n < 1);
     }, false);
   }
 
@@ -126,6 +136,40 @@
         return;
       }
       $.hideModal(modal);
+      reload();
+    });
+  });
+
+  // Assign model to selected (#3205): the host sub that Host Management's
+  // Set hardware model uses, so the permission and the site scope are the
+  // ones of a Host edit. One refused id refuses all of them.
+  assignBtn.on('click', function(ev) {
+    ev.preventDefault();
+    $('#hwm-assign-choice').val('');
+    assignModal.modal('show');
+  });
+
+  assignCommit.on('click', function(ev) {
+    ev.preventDefault();
+    var choice = $('#hwm-assign-choice').val(),
+      hosts = $.getSelectedIds(table);
+    if (!choice) {
+      $.notify('Error', t('pick-model'), 'error');
+      return;
+    }
+    if (!hosts.length) {
+      return;
+    }
+    assignCommit.prop('disabled', true);
+    $.apiCall('post', '../management/index.php?node=host&sub=setHardwareModel', {
+      hosts: hosts,
+      hardwaremodel: choice
+    }, function(err) {
+      assignCommit.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.hideModal(assignModal);
       reload();
     });
   });

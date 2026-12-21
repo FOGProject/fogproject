@@ -2,6 +2,8 @@
     var addToGroup = $('#addSelectedToGroup'),
         deleteSelected = $('#deleteSelected'),
         massEdit = $('#massEditSelected'),
+        setModel = $('#setHardwareModel'),
+        setModelModal = $('#setHardwareModelModal'),
         queueTask = $('#queueTask'),
         queueTaskModal = $('#queueTaskModal'),
         groupModal = $('#addToGroupModal'),
@@ -20,6 +22,7 @@
         addToGroup.prop('disabled', disable);
         deleteSelected.prop('disabled', disable);
         massEdit.prop('disabled', disable);
+        setModel.prop('disabled', disable);
         queueTask.prop('disabled', disable);
     }
     disableButtons(true);
@@ -750,6 +753,39 @@
 
     addToGroup.on('click', function() {
         groupModal.modal('show');
+    });
+
+    // Set hardware model (#3205): one model on every ticked host, as a
+    // manual choice. The server checks host.edit and every host's site
+    // scope, and one refused id refuses the whole request.
+    setModel.on('click', function() {
+        $('#setHardwareModelChoice').val('');
+        setModelModal.find('.hwm-host-count').text(
+            ' (' + $.getSelectedIds(table).length + ')'
+        );
+        setModelModal.modal('show');
+    });
+    $('#setHardwareModelSend').on('click', function(e) {
+        e.preventDefault();
+        var choice = $('#setHardwareModelChoice').val(),
+            send = $(this);
+        if (!choice) {
+            // The first option is the placeholder, which names what is missing.
+            $.notify('Error', $('#setHardwareModelChoice option:first').text(), 'error');
+            return;
+        }
+        send.prop('disabled', true);
+        $.apiCall('post', '../management/index.php?node=host&sub=setHardwareModel', {
+            hosts: $.getSelectedIds(table),
+            hardwaremodel: choice
+        }, function(err) {
+            send.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(setModelModal);
+            table.ajax.reload(null, false);
+        });
     });
 
     // ---------------------------------------------------------------

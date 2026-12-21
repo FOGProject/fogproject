@@ -61,6 +61,7 @@ use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
 use FOG\Util\SharedHostValues;
+use FOG\Webhook\EntityEvents;
 
 /**
  * Host management page
@@ -9327,6 +9328,281 @@ class HostManagement extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * The model choice select of the bulk actions (#3205).
+     *
+     * The values are the ones the Inventory tab uses: auto, none or a model
+     * id. The Hosts With No Model page offers no Automatic, because every
+     * host on it is Automatic already.
+     *
+     * @param string $id       The element id.
+     * @param bool   $withAuto Offer Automatic.
+     *
+     * @return string
+     */
+    public static function bulkModelSelect($id, $withAuto = true)
+    {
+        $names = (array)HardwareModelAssignment::catalog()['models'];
+        asort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        $html = '<select class="form-control" id="' . \Initiator::e($id)
+            . '" name="hardwaremodel">'
+            . '<option value="">' . \Initiator::e(_('Choose a model'))
+            . '</option>';
+        if ($withAuto) {
+            $html .= '<option value="auto">' . \Initiator::e(_('Automatic'))
+                . '</option>';
+        }
+        $html .= '<option value="none">' . \Initiator::e(_('None'))
+            . '</option>';
+        foreach ($names as $modelID => $name) {
+            $html .= '<option value="' . (int)$modelID . '">'
+                . \Initiator::e($name) . '</option>';
+        }
+        return $html . '</select>';
+    }
+    /**
+     * The Set hardware model button and its modal for the host list (#3205).
+     * Drawn only for a holder of host.edit, the verb the write needs.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public function hardwareModelActions()
+    {
+        if (!Authorization::can('host.edit')) {
+            return ['button' => '', 'modal' => ''];
+        }
+        $button = self::makeButton(
+            'setHardwareModel',
+            _('Set hardware model'),
+            'btn btn-secondary float-start ms-2'
+        );
+        $modal = self::makeModal(
+            'setHardwareModelModal',
+            '<h4 class="card-title">' . _('Set hardware model')
+            . '<span class="hwm-host-count"></span></h4>',
+            '<p>' . _(
+                'The model is set on every selected host as a manual '
+                . 'choice, so the rules do not change it. Automatic hands '
+                . 'the hosts back to the rules.'
+            ) . '</p>'
+            . self::bulkModelSelect('setHardwareModelChoice'),
+            self::makeButton(
+                'setHardwareModelClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'setHardwareModelSend',
+                _('Set model'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'secondary'
+        );
+        return ['button' => $button, 'modal' => $modal];
+    }
+    /**
+     * Sets the hardware model of the selected hosts (#3205).
+     *
+     * The permission is the one a single Host edit needs: this sub is a POST
+     * with no verb prefix, so Authorization::resolvePagePermission() gives
+     * host.edit, and the handler asks for it again. The scope is the one a
+     * single edit meets: Authorization::requirePageObjectScopeMass() asks
+     * objectInScope('host', id) for every id, and one id out of scope ends
+     * the request with a 403 before anything is written.
+     *
+     * All or nothing. A malformed id, a host that does not exist and a model
+     * that does not exist each refuse the whole request; the write is one
+     * UPDATE inside a transaction that locks the rows first. Two requests at
+     * once end with the later one's value on every host, never a mix per
+     * host.
+     *
+     * The choice is a manual one (auto, none or a model id), the same as the
+     * Inventory tab: a model or none sets the Manual flag, auto clears both.
+     *
+     * @return void
+     */
+    public function setHardwareModel()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Set Hardware Model Fail');
+        $fail = function ($code, $text) use ($title) {
+            $this->jsonSend(
+                $code,
+                json_encode(['error' => $text, 'title' => $title])
+            );
+        };
+        if ('POST' !== ($_SERVER['REQUEST_METHOD'] ?? '')) {
+            $fail(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED, _('POST only'));
+        }
+        if (Authorization::refuses('host.edit')) {
+            $fail(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to perform this action.')
+            );
+        }
+        $items = filter_input_array(
+            INPUT_POST,
+            ['hosts' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $ids = [];
+        foreach ((array)($items['hosts'] ?? []) as $raw) {
+            $id = is_scalar($raw)
+                ? filter_var(
+                    (string)$raw,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                )
+                : false;
+            if (false === $id) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('A selected host id is not valid.')
+                );
+            }
+            $ids[$id] = $id;
+        }
+        $ids = array_values($ids);
+        if (!count($ids)) {
+            $fail(HTTPResponseCodes::HTTP_BAD_REQUEST, _('No hosts are selected'));
+        }
+        // Every id, the way a single Host edit is bounded. Ends the request
+        // with a 403 for the first id out of scope; nothing is written.
+        Authorization::requirePageObjectScopeMass('host', $ids);
+        $choice = (string)filter_input(INPUT_POST, 'hardwaremodel');
+        if ('auto' === $choice) {
+            $model = null;
+            $manual = 0;
+        } elseif ('none' === $choice) {
+            $model = null;
+            $manual = 1;
+        } else {
+            $model = filter_var(
+                $choice,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $manual = 1;
+            if (false === $model) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('The hardware model does not exist.')
+                );
+            }
+        }
+        $db = self::$DB->link();
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $db->beginTransaction();
+        try {
+            if (null !== $model) {
+                $q = $db->prepare(
+                    'SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?'
+                );
+                $q->execute([$model]);
+                $found = (int)$q->fetchColumn();
+                $q->closeCursor();
+                if (!$found) {
+                    throw new \InvalidArgumentException(
+                        _('The hardware model does not exist.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            }
+            // The locking read also gives the current pair, so the changed
+            // set is computed from rows no other request can change before
+            // the commit. A separate plain read would use the snapshot of the
+            // transaction (taken at the model check above) and miss a write
+            // that a concurrent request committed while this one waited.
+            $q = $db->prepare(
+                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
+                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
+                . $marks . ') ORDER BY `hostID` FOR UPDATE'
+            );
+            $q->execute($ids);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            $q->closeCursor();
+            if (count($rows) !== count($ids)) {
+                throw new \InvalidArgumentException(
+                    _('A selected host does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $hosts = [];
+            $changed = [];
+            foreach ($rows as $row) {
+                $hostID = (int)$row['hostID'];
+                $hosts[$hostID] = $row['hostName'];
+                $held = null === $row['hostHardwareModelID']
+                    ? null
+                    : (int)$row['hostHardwareModelID'];
+                // Only the hosts whose pair changes are written and announced.
+                if ($held !== $model
+                    || (int)$row['hostHardwareModelManual'] !== $manual
+                ) {
+                    $changed[] = $hostID;
+                }
+            }
+            if (count($changed)) {
+                $q = $db->prepare(
+                    'UPDATE `hosts` SET `hostHardwareModelID` = ?, '
+                    . '`hostHardwareModelManual` = ? WHERE `hostID` IN ('
+                    . implode(',', array_fill(0, count($changed), '?')) . ')'
+                );
+                $q->execute(array_merge([$model, $manual], $changed));
+                $q->closeCursor();
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            try {
+                $db->rollBack();
+            } catch (\Throwable $ignored) {
+                // The server ended it already: the same end state.
+            }
+            $code = $e instanceof \InvalidArgumentException
+                ? (int)$e->getCode()
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $fail(
+                $code,
+                $e instanceof \InvalidArgumentException
+                    ? $e->getMessage()
+                    : _('The hardware model was not set.')
+            );
+        }
+        if (count($changed)) {
+            EntityEvents::updatedMany(
+                'host',
+                $changed,
+                ['hardwareModelID', 'hardwareModelManual']
+            );
+            Audit::record(
+                [
+                    'type' => 'host.hardwaremodel',
+                    'subjectType' => 'host',
+                    'subjectLabel' => implode(
+                        ', ',
+                        array_intersect_key($hosts, array_flip($changed))
+                    ),
+                    'permission' => 'host.edit',
+                    'affectedCount' => count($changed),
+                    'renderable' => 1
+                ]
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                [
+                    'msg' => sprintf(
+                        _('Hardware model set on %d host(s).'),
+                        count($ids)
+                    ),
+                    'title' => _('Set Hardware Model Success')
+                ]
+            )
+        );
     }
     /**
      * Presents the groups list table.
