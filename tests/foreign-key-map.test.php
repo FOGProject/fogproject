@@ -368,6 +368,7 @@ $expected = [
     'groupSoftwareAssoc.gswaSoftwareID',
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
+    'installedSoftwareMappings.ismSoftwareID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.

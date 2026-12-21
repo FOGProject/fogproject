@@ -77,6 +77,12 @@ class Route
      */
     public static function getIds($class, $find = [], $field = '')
     {
+        // The remote-master pass asks for the master node ids. This
+        // transcript has no remote master, so it answers none and logs
+        // nothing: the item transcript stays what it was.
+        if ('storagenode' === $class) {
+            return [];
+        }
         Scenario::$out[] = sprintf(
             '[getIds %s field=%s find=%s]',
             $class,

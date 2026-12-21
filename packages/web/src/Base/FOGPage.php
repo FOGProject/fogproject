@@ -2827,6 +2827,13 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
                     }
+                    // Set hardware model (#3205): the same seam. It acts on
+                    // the ticked rows, so it sits left beside Mass edit.
+                    if (method_exists($this, 'hardwareModelActions')) {
+                        $hwm = $this->hardwareModelActions();
+                        $actionbox .= $hwm['button'];
+                        $modals .= $hwm['modal'];
+                    }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
                     // stays generic: a page that can task its selection says
@@ -2836,13 +2843,11 @@ abstract class FOGPage extends FOGBase
                     // do nothing -- so the primary "Add" stays rightmost.
                     if (method_exists($this, 'queueTaskActions')) {
                         $queue = $this->queueTaskActions();
+                        // The one-click task buttons, ahead of Queue Task.
+                        // Empty when the page offers none.
+                        $actionbox .= $queue['quick'] ?? '';
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
-                        // Hidden data, not markup: the one-click task
-                        // buttons are drawn by the browser into the grid's
-                        // own button bar, and this is what tells it which
-                        // ones to draw. Empty when the page offers none.
-                        $modals .= $queue['quick'] ?? '';
                     }
                     if (method_exists($this, 'addModal')) {
                         if ($node == 'host') {
@@ -7781,6 +7786,28 @@ abstract class FOGPage extends FOGBase
             $search = filter_input(INPUT_GET, 'search');
         }
         Route::unisearch($search, 5);
+    }
+    /**
+     * Resolve the two inventory tag labels as plain text in field order.
+     *
+     * @param array{string, string}|null $defaults Translated defaults for other views.
+     *
+     * @return array{string, string}
+     */
+    public static function otherTagLabels(?array $defaults = null): array
+    {
+        $defaults = $defaults ?? [_('Other Tag #1'), _('Other Tag #2')];
+        [$first, $second] = (array) self::getSetting([
+            'FOG_OTHER_TAG_1_LABEL',
+            'FOG_OTHER_TAG_2_LABEL',
+        ]);
+        $first = trim((string) $first);
+        $second = trim((string) $second);
+
+        return [
+            $first === '' ? $defaults[0] : $first,
+            $second === '' ? $defaults[1] : $second,
+        ];
     }
     /**
      * Makes a label element.

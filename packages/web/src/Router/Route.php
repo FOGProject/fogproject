@@ -124,6 +124,11 @@ class Route extends FOGBase
      * webroot. <webroot>api/v1/host/list is <webroot>host/list.
      */
     const API_V1_SEGMENT = 'api/v1';
+
+    /**
+     * Swagger UI's v1 definition, relative to the versioned API base.
+     */
+    const OPENAPI_UI_PATH = '/system/openapi/ui';
     /**
      * Body keys a model's save() drops or rewrites, so the type check
      * (#2698) does not judge them as sent. RegProfile::save() never writes
@@ -2147,6 +2152,9 @@ class Route extends FOGBase
         );
         self::_registerRoute($r, 'HEAD|GET', '/system/[status|info]', [__CLASS__, 'status'], 'status');
         self::_registerRoute($r, 'GET', '/system/openapi', [__CLASS__, 'openapi'], 'openapi');
+        if (Problem::$strict) {
+            self::_registerRoute($r, 'GET', self::OPENAPI_UI_PATH, [__CLASS__, 'openapiForUi'], 'openapiForUi');
+        }
         // ADR 0054: the OAuth 2.0 token endpoint, client credentials only.
         // Public on /api/v1 only: the constructor makes the exact versioned
         // path unauthenticated and answers the unversioned spelling 404
@@ -3717,6 +3725,16 @@ class Route extends FOGBase
     public static function openapi()
     {
         RouteSystem::openapi();
+    }
+
+    /**
+     * Serves the OpenAPI 3.0.3 display document under the v1 prefix.
+     *
+     * @return void
+     */
+    public static function openapiForUi()
+    {
+        self::$data = OpenAPI::document(true, true);
     }
     /**
      * Forwards to RouteImportExport::export().

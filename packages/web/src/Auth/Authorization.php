@@ -718,6 +718,7 @@ class Authorization extends FOGBase
         // it. Declared here rather than left to the unknown-route fallback
         // so the intent is recorded.
         'openapi' => null,
+        'openapiForUi' => null,
         'openapiSwaggerAlias' => null,
         // fog-agent enrollment: public by construction (the caller is asking
         // for its credential), and it decides nothing an admin did not
@@ -2340,6 +2341,7 @@ class Authorization extends FOGBase
         'bandwidth' => ['GET'],
         'unisearch' => ['GET', 'POST'],
         'openapi' => ['GET'],
+        'openapiForUi' => ['GET'],
         'openapiSwaggerAlias' => ['GET']
     ];
     /**

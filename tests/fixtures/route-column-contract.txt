@@ -770,10 +770,11 @@ storagenode	28	ngmTlsPin	tlsPin	-	-
 storagenode	29	ngmServeHttps	serveHttps	-	-
 storagenode	30	ngmPullHttps	pullHttps	-	-
 storagenode	31	ngmAcceptUpload	acceptUpload	-	-
-storagenode	32	ngID	storagegroupID	-	-
-storagenode	33	ngName	storagegroupName	-	-
-storagenode	34	ngmID	clientload	f	storagenode
-storagenode	35	ngmID	location_url	f	storagenode
+storagenode	32	ngmIsExternal	isExternal	-	-
+storagenode	33	ngID	storagegroupID	-	-
+storagenode	34	ngName	storagegroupName	-	-
+storagenode	35	ngmID	clientload	f	storagenode
+storagenode	36	ngmID	location_url	f	storagenode
 syncpath	0	spID	id	-	-
 syncpath	1	spID	DT_RowId	f	-
 syncpath	2	spName	name	-	-

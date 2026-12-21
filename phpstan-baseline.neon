@@ -2484,18 +2484,6 @@ parameters:
 			path: packages/web/src/Items/StorageNode.php
 
 		-
-			message: '#^Method FOG\\Items\\StorageNode\:\:_getData\(\) with return type void returns array but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
-			message: '#^Method FOG\\Items\\StorageNode\:\:_getData\(\) with return type void returns mixed but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
 			message: '#^Method FOG\\Items\\StorageNode\:\:get\(\) should return object but returns string\.$#'
 			identifier: return.type
 			count: 1
@@ -2565,12 +2553,6 @@ parameters:
 			message: '#^Parameter \#4 \.\.\.\$values of function sprintf expects bool\|float\|int\|string\|null, object given\.$#'
 			identifier: argument.type
 			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
-			message: '#^Result of method FOG\\Items\\StorageNode\:\:_getData\(\) \(void\) is used\.$#'
-			identifier: method.void
-			count: 3
 			path: packages/web/src/Items/StorageNode.php
 
 		-

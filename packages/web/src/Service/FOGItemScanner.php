@@ -229,8 +229,54 @@ abstract class FOGItemScanner extends FOGService
             if (self::$_scanOn < 1) {
                 throw new \Exception($this->d('msg', 'disabled'));
             }
-            foreach ($this->checkIfNodeMaster() as $StorageNode) {
+            // This machine may master no group at all (a NAS or a separate
+            // storage node masters every group). That is no longer the end of
+            // the pass: a remote master can still be measured below.
+            $localNodes = [];
+            try {
+                $localNodes = $this->checkIfNodeMaster();
+            } catch (\Exception $e) {
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        $e->getMessage()
+                    )
+                );
+            }
+            foreach ($localNodes as $StorageNode) {
                 $this->_scanGroup($StorageNode);
+            }
+            if ($this->scansRemoteMasters()) {
+                // Local ids include any node the CHECK_NODE_MASTERS hook
+                // added, so a hooked-in master is not scanned twice.
+                $localIDs = [];
+                foreach ($localNodes as $StorageNode) {
+                    $localIDs[] = $StorageNode->id;
+                }
+                $masterIDs = (array)Route::getIds(
+                    'storagenode',
+                    [
+                        'isMaster' => 1,
+                        'isEnabled' => 1
+                    ]
+                );
+                // A master at one of this machine's own addresses is local
+                // even when checkIfNodeMaster() failed on it (a stored
+                // password sealed under another key makes the node load as
+                // invalid). Without this the remote pass would SFTP to this
+                // machine.
+                if ([] !== $masterIDs) {
+                    self::getIPAddress();
+                }
+                foreach ($masterIDs as $masterID) {
+                    if (self::isLocalNode($masterID)) {
+                        $localIDs[] = $masterID;
+                    }
+                }
+                $remoteIDs = self::remoteMasterIDs($masterIDs, $localIDs);
+                foreach ($remoteIDs as $remoteID) {
+                    $this->_scanRemoteGroup($remoteID);
+                }
             }
             self::outall(
                 sprintf(
@@ -297,6 +343,22 @@ abstract class FOGItemScanner extends FOGService
                 $StorageNode->name
             )
         );
+        foreach ($this->_groupItems($myStorageGroupID) as $Item) {
+            $this->_scanItem($StorageNode, $Item);
+        }
+    }
+    /**
+     * Finds the items one storage group is responsible for.
+     *
+     * Shared by the local pass and the remote pass, so both pick the same
+     * items for a group.
+     *
+     * @param int $myStorageGroupID The group.
+     *
+     * @return array The item rows, empty when there are none.
+     */
+    private function _groupItems($myStorageGroupID)
+    {
         self::outall(
             sprintf(
                 ' * %s %s %s',
@@ -350,7 +412,7 @@ abstract class FOGItemScanner extends FOGService
                     $this->d('msg', 'none')
                 )
             );
-            return;
+            return [];
         }
         self::outall(
             sprintf(
@@ -365,12 +427,126 @@ abstract class FOGItemScanner extends FOGService
                 $this->d('msg', 'tail')
             )
         );
-        $Items = Route::getList(
+        return Route::getList(
             $this->d('route'),
             ['id' => $itemIDs]
         );
-        foreach ($Items as $Item) {
-            $this->_scanItem($StorageNode, $Item);
+    }
+    /**
+     * The ids of master nodes that are not this machine.
+     *
+     * Pure, so it can be tested without a database. A node this machine
+     * masters is scanned by the local pass and must not be scanned again.
+     *
+     * @param array $masterIDs Every enabled master node id.
+     * @param array $localIDs  The ids of the nodes this machine masters.
+     *
+     * @return int[] Integers, unique, sorted.
+     */
+    public static function remoteMasterIDs(array $masterIDs, array $localIDs)
+    {
+        $local = array_map('intval', $localIDs);
+        $remote = array_diff(array_map('intval', $masterIDs), $local);
+        $remote = array_values(array_unique($remote));
+        sort($remote);
+        return $remote;
+    }
+    /**
+     * Does this scanner also measure groups mastered by another machine.
+     *
+     * @return bool
+     */
+    protected function scansRemoteMasters()
+    {
+        return false;
+    }
+    /**
+     * Records one item from a remote master over SFTP.
+     *
+     * No-op by default: only a scanner that opts in through
+     * scansRemoteMasters() implements it.
+     *
+     * @param object $ssh         The connected FOGSSH.
+     * @param object $StorageNode The remote master node.
+     * @param object $item        The item row.
+     *
+     * @return void
+     */
+    protected function updateItemRemote($ssh, $StorageNode, $item)
+    {
+    }
+    /**
+     * Scans everything one remote master's group is primary for.
+     *
+     * The remote master is another FOG storage node or a NAS with no FOG
+     * software, so its files cannot be read from this machine's disk. They are
+     * read over SFTP with the node's own credentials, as a capture does.
+     *
+     * @param int $nodeID The remote master node id.
+     *
+     * @return void
+     */
+    private function _scanRemoteGroup($nodeID)
+    {
+        $StorageNode = new \FOG\Items\StorageNode($nodeID);
+        if ('' === trim((string)$StorageNode->get('ftppath'))) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Skipping, no storage path'),
+                    $StorageNode->get('name')
+                )
+            );
+            return;
+        }
+        self::outall(
+            sprintf(
+                ' * %s: %s',
+                _('Scanning remote master'),
+                $StorageNode->get('name')
+            )
+        );
+        if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('Cannot connect to %s over SFTP, skipping its group'),
+                        $StorageNode->get('name')
+                    )
+                )
+            );
+            return;
+        }
+        try {
+            $myStorageGroupID = $StorageNode->get('storagegroupID');
+            foreach ($this->_groupItems($myStorageGroupID) as $Item) {
+                self::outall(
+                    sprintf(
+                        ' * %s: %s, %s: %d',
+                        $this->d('msg', 'trying'),
+                        $Item->name,
+                        _('ID'),
+                        $Item->id
+                    )
+                );
+                try {
+                    $this->updateItemRemote(self::$FOGSSH, $StorageNode, $Item);
+                } catch (\Exception $e) {
+                    // Writes nothing: the item keeps its last known value.
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            sprintf(
+                                _('Cannot read %s over SFTP, keeping its last known value'),
+                                $Item->name
+                            )
+                        )
+                    );
+                }
+            }
+        } finally {
+            self::$FOGSSH->disconnect();
         }
     }
     /**

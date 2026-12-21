@@ -116,8 +116,9 @@ const PINNED = [
     // the only change: a select with a (none) option and its help text.
     'ipxe add' => 'd64a05539f238a2ec315450355f4fe907bef5d5f:6094:0',
     'ipxe addModal' => '0c67dbcf52a5ac7aff5078a0141ed31ea010f229:5763:0',
-    'storagenode add' => 'fab88b1cd73c1b9d94628bc0653279c94f1104ca:7905:0',
-    'storagenode addModal' => '0088fce9f0302ec0d186e59e17c74282bfd3b98f:7557:0',
+    // Both create views now include the External storage checkbox (#3257).
+    'storagenode add' => '31146ab577d0812864191b674cd55a3fc5be50a7:8178:0',
+    'storagenode addModal' => '3eb7a8cbd3ff7773b6a93dcd6bd181d864802e7c:7830:0',
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',

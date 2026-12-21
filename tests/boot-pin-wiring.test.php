@@ -390,14 +390,15 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the column and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_multicastPane'), "Authorization::can('task.task')")
+    'the Request PIN button and the modal are both gated on task.task',
+    false !== strpos(methodBody($taskSrc, '_paneButtons'), "Authorization::can('task.task')")
     && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
 );
 $t->check(
-    'the JS adds the column only when the modal is on the page',
+    'the JS has no Request PIN column: the button below the rows opens the modal for the one selected session',
     false !== strpos($taskJs, "var pinModal = \$('#boot-pin-modal');")
-    && false !== strpos($taskJs, 'if (pinModal.length) {')
+    && false === strpos($taskJs, 'if (pinModal.length) {')
+    && false !== strpos($taskJs, "\$('#multicast').on('click', '.request-pin'")
 );
 $t->check(
     'the JS clears the PIN when the modal closes',
@@ -424,8 +425,8 @@ $pinJs = $src('management/js/fog/bootpins/fog.bootpins.list.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
-    'the Boot PINs grid has its seven text columns',
-    7 === substr_count($cols, '$.escapedColumn(')
+    'the Boot PINs grid has its eight text columns',
+    8 === substr_count($cols, '$.escapedColumn(')
 );
 // The Mode column (#2639): Unattended or Interactive for an image PIN,
 // blank for a session PIN, between State and the Reveal PIN column, so the
@@ -451,13 +452,14 @@ $t->check(
         '\'unattended\' => (int)($row[\'bpUnattended\'] ?? 0) > 0'
     )
 );
-// The eighth is the Reveal PIN column, a button. It is the one column with
-// its own renderer, and that renderer escapes what it prints.
+// The eighth is the PIN column: plain text saying whether the PIN can be
+// revealed. Reveal PIN is a button below the rows, so no column renders markup.
 $t->check(
-    'and the only other column is the Reveal PIN one, which escapes its text',
-    1 === preg_match_all('/\{\s*data\s*:/', $cols)
-    && 1 === preg_match("/\{\s*data:\s*'reveal'/", $cols)
-    && 2 === substr_count($cols, '$.escapeHtml(')
+    'and no column builds markup: the PIN column is escaped text, Reveal PIN is a button below the rows',
+    0 === preg_match_all('/\{\s*data\s*:/', $cols)
+    && false !== strpos($cols, "\$.escapedColumn('reveal')")
+    && false === strpos($pinJs, 'bootpin-reveal')
+    && false !== strpos($pinJs, "\$('#bootpinReveal')")
 );
 // The second column holds a session or an image, so its header names neither.
 $t->check(
@@ -482,11 +484,11 @@ $t->check(
 // handlers (restore and delete permanently, #2445) on IpxeManagement, the two
 // API token handlers, and the webhook delete handler.
 $t->check(
-    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all six handlers',
+    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all seven handlers',
     1 === substr_count($src('src/Base/FOGPage.php'), "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
     && 0 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
     && 0 === substr_count($confSrc, 'self::postedRemItems()')
-    && 6 === substr_count($pinPage, 'self::postedRemItems()')
+    && 7 === substr_count($pinPage, 'self::postedRemItems()')
         + substr_count($src('src/Pages/IpxeManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/ApiTokenManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/WebhookManagement.php'), 'self::postedRemItems()')

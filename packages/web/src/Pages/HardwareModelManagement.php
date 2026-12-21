@@ -1409,7 +1409,9 @@ class HardwareModelManagement extends FOGPage
                 _(
                     'These hosts have an inventory and no model. Select a host '
                     . 'and press Create rule from selected to open a rule '
-                    . 'with the strings of the host filled in.'
+                    . 'with the strings of the host filled in. Select '
+                    . 'hosts and press Assign model to selected to give '
+                    . 'them a model by hand.'
                 )
             )
             . '</p>';
@@ -1422,6 +1424,10 @@ class HardwareModelManagement extends FOGPage
             _('Why no model')
         ];
         $this->attributes = [[], [], [], [], [], []];
+        // Assign model to selected (#3205) acts on the ticked hosts and
+        // writes the host, so it needs host.edit. It is the second button:
+        // only the rightmost one is primary.
+        $canAssign = Authorization::can('host.edit');
         // Create is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the primary button is the rightmost one.
         $this->render(
@@ -1432,12 +1438,41 @@ class HardwareModelManagement extends FOGPage
                 _('Create rule from selected'),
                 'btn btn-primary float-end'
             )
+            . ($canAssign ? self::makeButton(
+                'hardwaremodel-assign',
+                _('Assign model to selected'),
+                'btn btn-secondary float-end me-2'
+            ) : '')
             . self::_applyButton(),
             'display table table-bordered table-striped',
             false
         );
         echo '</div>';
         echo '</div>';
+        if ($canAssign) {
+            echo self::makeModal(
+                'hardwaremodel-assign-modal',
+                '<h4 class="modal-title">' . _('Assign model') . '</h4>',
+                '<p>' . _(
+                    'The model is set on every selected host as a manual '
+                    . 'choice, so the rules do not change it.'
+                ) . '</p>'
+                . HostManagement::bulkModelSelect('hwm-assign-choice', false),
+                self::makeButton(
+                    'hardwaremodel-assign-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremodel-assign-commit',
+                    _('Assign model'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'default'
+            );
+        }
         echo self::makeModal(
             'hardwaremodel-unassigned-modal',
             '<h4 class="modal-title">' . _('Create rule') . '</h4>',
