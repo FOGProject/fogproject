@@ -2339,6 +2339,23 @@ abstract class FOGController extends FOGBase
      */
     public function destroy($key = 'id')
     {
+        // ADR 0021 Decision 7: a delete writes a header carrying
+        // subjectType/subjectID/subjectLabel and NO auditChange rows. The
+        // header is the only record a delete leaves, so without this it says
+        // that somebody exercised host.delete and not which host -- and the
+        // row is gone, so nothing can recover it afterward. Identified here,
+        // before either path below deletes the row, while the label is in
+        // hand; it reads the same two fields the history line in
+        // _logDestroyed() does, so the two cannot disagree. A delete that is
+        // then refused or fails keeps the subject, and Audit revises the
+        // header's outcome at the response.
+        if (!$this->_isLogTable()) {
+            Audit::identify(
+                strtolower(self::shortName($this)),
+                (int)$this->get('id'),
+                (string)$this->get('name')
+            );
+        }
         // #3158: a deletable type deletes by id through Route::deletemass(),
         // the one path that runs the delete guards, the cascade map and
         // DELETEMASS_API. Any other key keeps the direct DELETE below.
@@ -2556,19 +2573,6 @@ abstract class FOGController extends FOGBase
                 'subjectID' => (int)$this->get('id'),
                 'subjectLabel' => (string)$this->get('name')
             ]
-        );
-        // ADR 0021 Decision 7: a delete writes a header carrying
-        // subjectType/subjectID/subjectLabel and NO auditChange rows. The
-        // header is the only record a delete leaves, so without this it says
-        // that somebody exercised host.delete and not which host -- and the
-        // row is gone, so nothing can recover it afterward. Identified here
-        // rather than at the gate because this is where the label is still
-        // in hand, and it reads the same two fields the history line above
-        // does so the two cannot disagree.
-        Audit::identify(
-            strtolower(self::shortName($this)),
-            (int)$this->get('id'),
-            (string)$this->get('name')
         );
     }
     /**
