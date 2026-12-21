@@ -489,11 +489,11 @@
     // somebody open a modal, pick the type and then confirm a form with
     // nothing on it is three clicks spent on a decision already made.
     //
-    // They sit in the grid's own button bar, under the search box, rather
-    // than in the toolbar with Delete/Queue Task/Add. That bar is where the
-    // controls that act on the SELECTION already live (Select All, Deselect
-    // All), and it is the strip a person's eye is on while they are ticking
-    // rows.
+    // They sit below the rows with the other actions on the selection (rule
+    // R2: grid actions are below the rows, not in a header above them). The
+    // server builds the buttons, disabled, in the actionbox beside Queue Task
+    // (HostManagement::_quickTaskItems()), and only for a user who holds
+    // host.task and may start that task type.
     //
     // Which ones are usable is decided by how many rows are ticked, using
     // the ttIsAccess value the SERVER put on each entry rather than a rule
@@ -505,17 +505,13 @@
     // not have made anyway. Multi-Cast is the exception to "one click": it
     // opens the Queue Task form to ask which image to deploy (see
     // runQuickTask()).
-    var quickTasks = $('#quick-task-data .quicktaskitem').map(function() {
+    var quickTasks = $('.btn-actionbox .quicktask').map(function() {
         var el = $(this);
         return {
             type: el.attr('data-type'),
             access: el.attr('data-access'),
-            icon: el.attr('data-icon'),
             name: el.attr('data-name'),
-            // The handle enable()/disable() addresses the button by. Class
-            // rather than index because the shared button set sits in front
-            // of these and an index would move the day one is added there.
-            cls: 'quicktask-' + el.attr('data-type')
+            el: el
         };
     }).get();
 
@@ -538,12 +534,8 @@
     // three fixed buttons in a fixed order, and a button that disappears and
     // comes back as you tick rows is harder to aim at than one that grays.
     function applyQuickAvailability(count) {
-        if (!quickTasks.length) {
-            return;
-        }
         $.each(quickTasks, function(i, task) {
-            table.buttons('.' + task.cls)
-                .enable(quickTaskUsable(task.access, count));
+            task.el.prop('disabled', !quickTaskUsable(task.access, count));
         });
     }
 
@@ -594,20 +586,13 @@
         );
     }
 
-    var quickButtons = $.map(quickTasks, function(task) {
-        return {
-            // Escaped: both values are shown as markup here, and a task type
-            // name is admin-editable text from the taskTypes table.
-            text: '<i class="fas fa-' + $.escapeHtml(task.icon) + '"></i> '
-                + $.escapeHtml(task.name),
-            className: task.cls,
-            // Nothing is ticked on first draw, so every one of them starts
-            // grayed rather than enabled-then-corrected on the first select.
-            enabled: false,
-            action: function(e, dt) {
-                runQuickTask(task, dt);
-            }
-        };
+    // The server escaped the label and the data attributes, and every button
+    // starts disabled: nothing is ticked on first draw.
+    $.each(quickTasks, function(i, task) {
+        task.el.on('click', function(e) {
+            e.preventDefault();
+            runQuickTask(task, table);
+        });
     });
 
     // Deep links from the Hosts Overview's Agent Versions card:
@@ -631,7 +616,6 @@
     });
 
     var table = $('#dataTable').registerTable(onSelect, {
-        extraButtons: quickButtons,
         searchCols: searchCols,
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added

@@ -121,8 +121,8 @@ class Hardware_Report extends ReportManagement
         $this->attributes = [
             [],
             [],
-            ['data-export-heading' => \Initiator::e($otherTagHeadings[0])],
-            ['data-export-heading' => \Initiator::e($otherTagHeadings[1])],
+            [],
+            [],
             [],
             [],
             [],

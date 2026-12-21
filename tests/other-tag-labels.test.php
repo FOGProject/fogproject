@@ -1,6 +1,6 @@
 <?php
 /**
- * Other Tag display labels and the Hardware Report export headings (#3205).
+ * Other Tag display labels and the Hardware Report headings (#3205).
  *
  * Usage: php tests/other-tag-labels.test.php
  */
@@ -69,13 +69,7 @@ $t->check('Hardware Report escapes configured headings', strpos(
     $html,
     '>Inventár &amp; &quot;B&quot; &lt;b&gt;Nord&lt;/b&gt;</th>'
 ) !== false && strpos($html, '>Inventár & "B" <b>Nord</b></th>') === false);
-$t->check('Hardware Report retains the translated export headings', strpos(
-    $html,
-    'data-export-heading="' . _('Other Primary') . '"'
-) !== false && strpos(
-    $html,
-    'data-export-heading="' . _('Other Secondary') . '"'
-) !== false);
+$t->check('Hardware Report uses the configured heading for the first tag', strpos($html, '>0</th>') !== false);
 
 $setSettings([$first => '', $second => '']);
 $html = $renderReport();

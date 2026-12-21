@@ -228,22 +228,18 @@ $data = $v1['components']['schemas'][substr($ref, strlen('#/components/schemas/'
 $t->check('testSend() queues data with one key', 1 === count($m[1]));
 $t->check('webhook.test data properties are that key, required, an integer', $m[1] === array_keys($data['properties']) && $m[1] === $data['required'] && 'integer' === $data['properties'][$m[1][0]]['type']);
 
-// D6: the API Documentation page says it shows the unversioned 3.0.3
-// document and names the v1 document's URL, built like specUrl, one msgid,
-// escaped with Initiator::e.
+// D6: the API Documentation page links to the full v1 webhook definitions.
 $pageSrc = (string)file_get_contents($root . 'Pages/ApiDocumentation.php');
 $t->check(
     'the page names the v1 document, built from webrootbase and the v1 segment',
-    false !== strpos($pageSrc, "'%s://%s%s%s/system/openapi'") && false !== strpos($pageSrc, 'Route::API_V1_SEGMENT')
+    false !== strpos($pageSrc, "\$v1Base . '/system/openapi'") && false !== strpos($pageSrc, 'Route::API_V1_SEGMENT')
 );
 $t->check(
-    'the page line is one msgid with the versions from OpenAPI::OAS_VERSION and OAS_VERSION_V1, saying webhooks and request examples, and no hard-coded 3.0.3',
-    false !== strpos($pageSrc, "'This page shows the unversioned OpenAPI %1\$s document. '")
-        && false !== strpos($pageSrc, "'The v1 document, OpenAPI %2\$s with webhooks and request '")
-        && false !== strpos($pageSrc, "'examples, is at %3\$s.'")
+    'the page explains the display format and where to find webhook definitions',
+    false !== strpos($pageSrc, "'This console uses OpenAPI %1\$s for faster browsing. '")
+        && false !== strpos($pageSrc, "'For webhook definitions, see the full API v1 OpenAPI %2\$s document at %3\$s.'")
         && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION,')
         && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION_V1,')
-        && false === strpos(substr($pageSrc, (int)strpos($pageSrc, 'This page shows')), '3.0.3')
 );
 $t->check('the page escapes the URL with Initiator::e', false !== strpos($pageSrc, '\Initiator::e($v1Url)'));
 

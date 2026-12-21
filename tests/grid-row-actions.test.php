@@ -218,36 +218,152 @@ $t->check(
     && false !== strpos($plugJs, 'updateBtn.on(')
 );
 
-// ---- webhook deliveries -----------------------------------------------------
-$whJs = $src('management/js/fog/webhooks/fog.webhooks.list.js');
+// ---- webhook edit page and deliveries ---------------------------------------
+// The row buttons (Deliveries, Edit, Rotate, Test) moved to the edit page
+// (sub=edit): General (Update, Test send), Secret (Rotate) and Deliveries
+// (Redeliver selected). A viewer without webhook.edit keeps a read-only View
+// deliveries below the rows.
+$whList = $src('management/js/fog/webhooks/fog.webhooks.list.js');
+$whEditJs = $src('management/js/fog/webhooks/fog.webhooks.edit.js');
 $whPhp = $src('src/Pages/WebhookManagement.php');
+$whEdit = (string)substr($whPhp, (int)strpos($whPhp, 'public function edit()'), 1800);
+$t->check(
+    'the webhook list holds no button in a row and no Actions column',
+    false === strpos($whList, 'webhook-act')
+    && false === strpos($whList, 'btn-sm')
+    && false === strpos($whPhp, "_('Actions')")
+    && false === strpos($whPhp, "'webhookEditModal'")
+);
+$t->check(
+    'the list name links to sub=edit, only when the server says canEdit',
+    false !== strpos($whList, "'edit&id=' + (parseInt(row.id, 10) || 0)")
+    && false !== strpos($whList, '!row.canEdit')
+);
+$t->check(
+    'the webhook list keeps Delete selected (remitems) and the page keeps its gate',
+    false !== strpos($whList, "url: base + 'webhookdelete'")
+    && false !== strpos($whPhp, "_webhookRequire('webhook.delete')")
+);
+$t->check(
+    'edit() asks for webhook.edit itself, before it looks the id up',
+    false !== strpos($whEdit, "Authorization::can('webhook.edit')")
+    && strpos($whEdit, "Authorization::can('webhook.edit')") < strpos($whEdit, 'Endpoints::find(')
+);
+$t->check(
+    'the edit page has the General, Secret and Deliveries tabs',
+    1 === preg_match("/'id' => 'webhook-general'.*'id' => 'webhook-secret'.*'id' => 'webhook-deliveries'/s", $whEdit)
+);
+$t->check(
+    'every edit-page action posts to the sub its row button posted to',
+    false !== strpos($whEditJs, "base + 'webhookedit'")
+    && false !== strpos($whEditJs, "base + 'webhooktest'")
+    && false !== strpos($whEditJs, "base + 'webhookrotate'")
+    && false !== strpos($whEditJs, "base + 'webhookredeliver'")
+    && false !== strpos($whEditJs, "base + 'webhookdeliveries'")
+);
+$t->check(
+    'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
+    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end me-2'/", $whPhp)
+);
+$t->check(
+    'Rotate secret is a button on the Secret tab, behind a confirm modal',
+    false !== strpos($whPhp, "'webhook-rotate'")
+    && false !== strpos($whEditJs, "rotateModal.modal('show')")
+);
+$t->check(
+    'View deliveries is below the rows, for a viewer without webhook.edit only, with the read-only modal',
+    1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$buttons \.= self::makeButton\(\s*'webhookViewDeliveries'/", $whPhp)
+    && 1 === preg_match("/if \(!\\\$mayEdit\) \{\s*\\\$modals \.= self::makeModal\(\s*'webhookDeliveriesModal'/", $whPhp)
+    && false !== strpos($whList, "viewBtn.prop('disabled', selected.count() !== 1)")
+);
+$t->check(
+    'the read-only log has no select column, no response column and no Redeliver',
+    false === strpos($whList, 'select-checkbox')
+    && false === strpos($whList, 'lastResponse')
+    && false === strpos($whList, 'webhookredeliver')
+);
 $t->check(
     'the delivery log holds no Redeliver button in a row',
-    false === strpos($whJs, 'webhook-redeliver')
-    && false === strpos($whJs, 'texts.redeliver')
+    false === strpos($whEditJs, 'webhook-redeliver')
+    && false === strpos($whEditJs, 'texts.redeliver')
     && false === strpos($whPhp, "'redeliver' =>")
 );
 $t->check(
     'the delivery log selects at a checkbox cell, so a row click still opens the attempts',
-    false !== strpos($whJs, "selector: 'td:first-child'")
-    && false !== strpos($whJs, "className: 'select-checkbox'")
-    && false !== strpos($whJs, "closest('td.select-checkbox')")
+    false !== strpos($whEditJs, "selector: 'td:first-child'")
+    && false !== strpos($whEditJs, "className: 'select-checkbox'")
+    && false !== strpos($whEditJs, "closest('td.select-checkbox')")
 );
 $t->check(
     'Redeliver selected is below the rows, primary, and posts remitems with the open webhookid',
     1 === preg_match("/'webhookRedeliverSelected',\s*_\('Redeliver selected'\),\s*'btn btn-primary float-end'/", $whPhp)
-    && 1 === preg_match('/webhookid: deliveriesFor, remitems: \$\.getSelectedIds\(deliveries\)/', $whJs)
+    && 1 === preg_match('/webhookid: webhookID, remitems: \$\.getSelectedIds\(deliveries\)/', $whEditJs)
 );
 $logTable = (string)substr(
     $whPhp,
-    (int)strpos($whPhp, 'id="webhookDeliveriesTable"'),
-    (int)strpos($whPhp, "'closeWebhookDeliveriesModal'") - (int)strpos($whPhp, 'id="webhookDeliveriesTable"')
+    (int)strpos($whPhp, 'private static function _deliveriesTable'),
+    1200
 );
 $t->check(
     'the log has no Actions header, and a leading checkbox header only for webhook.edit',
     strlen($logTable) > 200
     && false === strpos($logTable, "_('Actions')")
-    && false !== strpos($logTable, "(\$mayEdit ? '<th></th>' : '')")
+    && false !== strpos($logTable, "(\$withEdit ? '<th></th>' : '')")
+);
+// The gates of the edit page are driven by tests/webhook-edit-page-gate.test.php.
+
+// ---- host list quick tasks and Recent tasks (PR6, D13) -----------------------
+$hostListJs = $src('management/js/fog/host/fog.host.list.js');
+$hostPhp = $src('src/Pages/HostManagement.php');
+$pagePhp = $src('src/Base/FOGPage.php');
+$quickItems = rowActionsBody($hostPhp, '_quickTaskItems');
+$t->check(
+    'the host list draws no quick task buttons into the grid header',
+    false === strpos($hostListJs, 'extraButtons')
+    && false === strpos($hostListJs, 'quickButtons')
+    && false === strpos($hostListJs, "table.buttons('.")
+    && false === strpos($hostListJs, 'quick-task-data')
+);
+$t->check(
+    'the quick tasks are server-built buttons in the actionbox, read back by class',
+    false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
+    && 1 === preg_match("/'btn btn-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
+);
+$t->check(
+    'the quick tasks keep host.task and the per-type grant',
+    false !== strpos($quickItems, "Authorization::can('host.task')")
+    && false !== strpos($quickItems, 'Authorization::canTaskType($typeId)')
+);
+$t->check(
+    'FOGPage puts the quick buttons in the actionbox, ahead of Queue Task, not in the modals',
+    1 === preg_match("/\\\$actionbox \.= \\\$queue\['quick'\] \?\? '';\s*\\\$actionbox \.= \\\$queue\['button'\];/", $pagePhp)
+    && false === strpos($pagePhp, "\$modals .= \$queue['quick']")
+);
+$recentJs = (string)substr($taskJs, (int)strpos($taskJs, 'function recentRunTarget'), 5200);
+$recentPhp = rowActionsBody($taskPhp, '_recentPane');
+$t->check(
+    'Recent tasks holds no Run this task again link in a row and no action column',
+    false === strpos($taskJs, 'class="taskitem"')
+    && false === strpos($taskJs, "'a.taskitem'")
+    && false === strpos($recentPhp, "_('Completed'),\n            ''")
+    && 1 === preg_match("/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*echo '<!-- Recent Tasks -->'/", $recentPhp)
+);
+$t->check(
+    'Run this task again is a primary button below the rows, only for host.task, off until one row is selected',
+    1 === preg_match(
+        "/Authorization::can\('host\.task'\).*?'recent-run-again',\s*_\('Run this task again'\),\s*'btn btn-primary float-end',\s*' type=\"button\" disabled=\"disabled\"'/s",
+        $recentPhp
+    )
+    && false !== strpos($taskJs, "select: {style: 'single'}")
+    && false !== strpos($recentJs, "'#recent-run-again'")
+);
+$t->check(
+    'the button runs the same deploy form URL from the selected row, ids cast to numbers',
+    false !== strpos($recentJs, "node=host&sub=deploy&id=' + hostId")
+    && false !== strpos($recentJs, "+ '&type=' + typeId")
+    && false !== strpos($recentJs, "parseInt(row.hostid, 10)")
+    && false !== strpos($recentJs, "parseInt(row.typeID, 10)")
+    && false !== strpos($taskJs, "panes.recent.table.row({selected: true}).data()")
 );
 
 $t->finish();

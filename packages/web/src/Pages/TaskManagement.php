@@ -1625,11 +1625,9 @@ class TaskManagement extends FOGPage
             _('Task Type'),
             _('Started By'),
             _('State'),
-            _('Completed'),
-            ''
+            _('Completed')
         ];
         $this->attributes = [
-            [],
             [],
             [],
             [],
@@ -1689,7 +1687,20 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
-        $this->render(12, 'recent-tasks-table');
+        // Run this task again (R2: no button in a row). The old per-row link
+        // opened ?node=host&sub=deploy, which resolves to host.task, so the
+        // button shows for the same permission and nothing else. The JS keeps
+        // it off until exactly one row that has a host and a type is selected.
+        $buttons = '';
+        if (Authorization::can('host.task')) {
+            $buttons = self::makeButton(
+                'recent-run-again',
+                _('Run this task again'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        $this->render(12, 'recent-tasks-table', $buttons);
     }
     /**
      * Renders the task log pane.

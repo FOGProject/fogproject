@@ -849,13 +849,6 @@ var fogFormulaSafeExport = {
   }
 };
 
-function fogReportExportHeading(heading, index, node) {
-  return $(node).attr('data-export-heading')
-    || $.fn.dataTable.Buttons.stripData(heading);
-}
-
-var fogReportExportFormat = {header: fogReportExportHeading};
-
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -1032,17 +1025,16 @@ var deleteConfirmModal,
     {
       extend: 'copy',
       text: '<i class="fas fa-copy"></i> Copy',
-      exportOptions: $.extend({format: fogReportExportFormat}, fogFormulaSafeExport)
+      exportOptions: fogFormulaSafeExport
     },
     {
       extend: 'csv',
       text: '<i class="far fa-file-excel"></i> CSV',
-      exportOptions: $.extend({format: fogReportExportFormat}, fogFormulaSafeExport)
+      exportOptions: fogFormulaSafeExport
     },
     {
       extend: 'excel',
-      text: '<i class="far fa-file-excel"></i> Excel',
-      exportOptions: {format: fogReportExportFormat}
+      text: '<i class="far fa-file-excel"></i> Excel'
     },
     {
       extend: 'print',
@@ -1098,11 +1090,10 @@ var deleteConfirmModal,
       body.set('start', '0');
       body.set('length', '-1');
       // The columns as the user has them: colvis choices and order carry
-      // into the file. A column can keep its existing export heading.
+      // into the file, with the on-screen heading as the CSV heading.
       dt.columns(':visible').every(function() {
         body.append('cols[]', this.dataSrc());
-        var header = $(this.header());
-        body.append('heads[]', header.attr('data-export-heading') || header.text().trim());
+        body.append('heads[]', $(this.header()).text().trim());
       });
       fogPostDownload('../management/index.php?' + params.toString(), body);
     }

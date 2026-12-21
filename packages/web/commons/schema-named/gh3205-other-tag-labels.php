@@ -2,6 +2,7 @@
 
 return [
     'id' => 'gh3205-other-tag-labels',
+    'requires' => [],
     'run' => static function (): array {
         return [
             "INSERT IGNORE INTO `globalSettings` "

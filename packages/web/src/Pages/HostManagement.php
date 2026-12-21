@@ -37,6 +37,7 @@ use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
+use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -1923,7 +1924,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
 
         $buttons = self::makeButton(
             'send',
@@ -2173,7 +2174,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
     }
     /**
      * Handles the forum submission process.
@@ -2260,6 +2261,12 @@ class HostManagement extends FOGPage
                         )
                     );
                 }
+                // The hardware model and Other Tags of the form (#3205).
+                // A model chosen here is a manual choice. Nothing is set when
+                // the fields are empty or Automatic.
+                list($other1, $other2) = $this->_applyCreateInventory(
+                    self::$Host
+                );
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2287,6 +2294,7 @@ class HostManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Add host failed!'));
                 }
+                $this->_saveCreateTags(self::$Host, $other1, $other2);
                 return self::$Host;
             }
         );
@@ -6011,7 +6019,6 @@ class HostManagement extends FOGPage
         $buttons = '';
 
         if (!$static) {
-            [$otherLabel1, $otherLabel2] = self::otherTagLabels();
             $fields = [
                 self::makeLabel(
                     $labelClass,
@@ -6029,42 +6036,10 @@ class HostManagement extends FOGPage
                     -1,
                     -1,
                     self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other1',
-                    \Initiator::e($otherLabel1)
-                ) => self::makeInput(
-                    'form-control',
-                    'other1',
-                    '',
-                    'text',
-                    'other1',
-                    $other1,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other2',
-                    \Initiator::e($otherLabel2)
-                ) => self::makeInput(
-                    'form-control',
-                    'other2',
-                    '',
-                    'text',
-                    'other2',
-                    $other2,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
                 )
             ];
+            // The two Other Tags come from the helper Host create uses too.
+            $fields += $this->_otherTagFields($labelClass, $other1, $other2);
             $buttons = self::makeButton(
                 'host-inventory-send',
                 _('Update'),
@@ -6079,7 +6054,7 @@ class HostManagement extends FOGPage
                     $labelClass,
                     'hardwaremodel',
                     _('Hardware model')
-                )] = $this->_hardwareModelSelect();
+                )] = $this->_hardwareModelSelect($this->obj);
             }
         } else {
             $fields = [
@@ -6638,6 +6613,127 @@ class HostManagement extends FOGPage
         }
     }
     /**
+     * The two Other Tag inputs, for Host edit -> Inventory and Host create.
+     *
+     * One place for both forms, so a label or a field change reaches both.
+     *
+     * @param string $labelClass The label class of the form.
+     * @param string $other1     The value of Other Tag #1.
+     * @param string $other2     The value of Other Tag #2.
+     *
+     * @return array label => input
+     */
+    private function _otherTagFields($labelClass, $other1, $other2)
+    {
+        [$l1, $l2] = self::otherTagLabels();
+        $fields = [];
+        foreach ([1 => $other1, 2 => $other2] as $n => $value) {
+            $name = 'other' . $n;
+            $label = \Initiator::e($n === 1 ? $l1 : $l2);
+            $fields[self::makeLabel($labelClass, $name, $label)]
+                = self::makeInput(
+                    'form-control',
+                    $name,
+                    '',
+                    'text',
+                    $name,
+                    $value,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                );
+        }
+        return $fields;
+    }
+    /**
+     * The inventory fields of the Host create forms: the hardware model and
+     * both Other Tags (#3205). The same inputs Host edit -> Inventory draws.
+     * Drawn only for a holder of host.create, the verb of the form.
+     *
+     * @return array label => input
+     */
+    private function _createInventoryFields()
+    {
+        if (!Authorization::can('host.create')) {
+            return [];
+        }
+        $labelClass = 'col-sm-3 col-form-label';
+        $fields = $this->_otherTagFields(
+            $labelClass,
+            (string)filter_input(INPUT_POST, 'other1'),
+            (string)filter_input(INPUT_POST, 'other2')
+        );
+        $fields[self::makeLabel(
+            $labelClass,
+            'hardwaremodel',
+            _('Hardware model')
+        )] = $this->_hardwareModelSelect();
+        return $fields;
+    }
+    /**
+     * Writes what the create form posted for the inventory fields onto a new
+     * host (#3205). Call it before the host is inserted: the model rides the
+     * host row, and the tags go to the inventory row later through
+     * _saveCreateTags().
+     *
+     * A model chosen here is a manual choice, the same as on Host edit, so
+     * _setHardwareModel() sets the Manual flag. Automatic or no field leaves
+     * the host as it was. Nothing happens without host.create.
+     *
+     * @param Host $host The new host, not yet inserted.
+     *
+     * @return array the two tags to save after the insert
+     */
+    private function _applyCreateInventory(Host $host)
+    {
+        if (!Authorization::can('host.create')) {
+            return ['', ''];
+        }
+        $choice = filter_input(INPUT_POST, 'hardwaremodel');
+        if (is_string($choice) && '' !== $choice && 'auto' !== $choice) {
+            $this->_setHardwareModelOn($host, $choice);
+        }
+        return [
+            trim((string)filter_input(INPUT_POST, 'other1')),
+            trim((string)filter_input(INPUT_POST, 'other2'))
+        ];
+    }
+    /**
+     * Saves the Other Tags of a new host to its inventory row (#3205). Writes
+     * no row when both are empty, so a host created without them is the same
+     * as before.
+     *
+     * @param Host   $host   The inserted host.
+     * @param string $other1 Other Tag #1.
+     * @param string $other2 Other Tag #2.
+     *
+     * @return void
+     */
+    private function _saveCreateTags(Host $host, $other1, $other2)
+    {
+        if ('' === $other1 && '' === $other2) {
+            return;
+        }
+        $saved = false;
+        try {
+            $saved = (new Inventory())
+                ->set('hostID', $host->get('id'))
+                ->set('other1', $other1)
+                ->set('other2', $other2)
+                ->save();
+        } catch (\Exception $e) {
+            $saved = false;
+        }
+        if (!$saved) {
+            // The host exists. Say so, so a second submit is not a surprise.
+            throw new \Exception(
+                _('The host was added, but its Other Tags were not saved.')
+            );
+        }
+    }
+    /**
      * The Hardware model select of the Inventory tab (#2651).
      *
      * The first option is Automatic and names what the rules give the host
@@ -6647,31 +6743,37 @@ class HostManagement extends FOGPage
      *
      * @return string
      */
-    private function _hardwareModelSelect()
+    private function _hardwareModelSelect(?Host $host = null)
     {
-        $Inv = $this->obj->get('inventory');
         $catalog = HardwareModelAssignment::catalog();
-        $found = HardwareModelMatcher::match(
-            (string)$Inv->get('sysman'),
-            [
-                'sysproduct' => (string)$Inv->get('sysproduct'),
-                'sysversion' => (string)$Inv->get('sysversion'),
-                'mbproductname' => (string)$Inv->get('mbproductname')
-            ],
-            $catalog
-        );
-        if (null !== $found['modelID']
-            && isset($catalog['models'][$found['modelID']])
-        ) {
-            $auto = sprintf(
-                _('Automatic (now: %s)'),
-                $catalog['models'][$found['modelID']]
-            );
+        if (null === $host) {
+            // Host create: no inventory yet, so the rules have nothing to
+            // match. Automatic leaves the choice to inventory, later.
+            $auto = _('Automatic');
         } else {
-            $auto = sprintf(
-                _('Automatic (now: none, %s)'),
-                HardwareModelManagement::reasonLabel($found['reason'])
+            $Inv = $host->get('inventory');
+            $found = HardwareModelMatcher::match(
+                (string)$Inv->get('sysman'),
+                [
+                    'sysproduct' => (string)$Inv->get('sysproduct'),
+                    'sysversion' => (string)$Inv->get('sysversion'),
+                    'mbproductname' => (string)$Inv->get('mbproductname')
+                ],
+                $catalog
             );
+            if (null !== $found['modelID']
+                && isset($catalog['models'][$found['modelID']])
+            ) {
+                $auto = sprintf(
+                    _('Automatic (now: %s)'),
+                    $catalog['models'][$found['modelID']]
+                );
+            } else {
+                $auto = sprintf(
+                    _('Automatic (now: none, %s)'),
+                    HardwareModelManagement::reasonLabel($found['reason'])
+                );
+            }
         }
         $options = ['auto' => $auto, 'none' => _('None')];
         $names = (array)$catalog['models'];
@@ -6679,13 +6781,20 @@ class HostManagement extends FOGPage
         foreach ($names as $id => $name) {
             $options[(string)$id] = $name;
         }
-        $modelID = (int)$this->obj->get('hardwareModelID');
-        if (!(int)$this->obj->get('hardwareModelManual')) {
-            $selected = 'auto';
-        } elseif ($modelID > 0) {
-            $selected = (string)$modelID;
+        if (null === $host) {
+            // A rejected create posts the choice back. Keep it.
+            $posted = filter_input(INPUT_POST, 'hardwaremodel');
+            $selected = is_string($posted) && isset($options[$posted])
+                ? $posted : 'auto';
         } else {
-            $selected = 'none';
+            $modelID = (int)$host->get('hardwareModelID');
+            if (!(int)$host->get('hardwareModelManual')) {
+                $selected = 'auto';
+            } elseif ($modelID > 0) {
+                $selected = (string)$modelID;
+            } else {
+                $selected = 'none';
+            }
         }
         // A value the page sends back is auto, none or a model id, and the
         // model is the choice of the person, so this is not one column. The
@@ -6713,14 +6822,26 @@ class HostManagement extends FOGPage
      */
     private function _setHardwareModel($choice)
     {
+        $this->_setHardwareModelOn($this->obj, $choice);
+    }
+    /**
+     * Sets the hardware model on a host from a form choice.
+     *
+     * @param Host   $host   The host.
+     * @param string $choice auto, none or a model id
+     *
+     * @return void
+     */
+    private function _setHardwareModelOn(Host $host, $choice)
+    {
         if ('auto' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 0);
             return;
         }
         if ('none' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 1);
             return;
@@ -6736,7 +6857,7 @@ class HostManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $this->obj
+        $host
             ->set('hardwareModelID', $id)
             ->set('hardwareModelManual', 1);
     }
@@ -9825,14 +9946,14 @@ class HostManagement extends FOGPage
         }
     }
     /**
-     * The one-click task types offered beside the grid's own controls.
+     * The one-click task buttons, for the actionbox below the rows (rule R2).
      *
-     * Data only -- the buttons themselves are built by the browser, because
-     * they live in the DataTables button bar under the search box and that
-     * bar does not exist until the grid initializes. What the server owns is
-     * the part the browser cannot know: which of the three types this
-     * install actually has, what each is called in the reader's language,
-     * which icon it carries, and whether the reader may task at all.
+     * They act on the ticked rows, so they sit with the other selection
+     * actions and not in a grid header. The server builds them, disabled:
+     * which of the three types this install actually has, what each is
+     * called in the reader's language, which icon it carries, and whether
+     * the reader may task at all are all known here. fog.host.list.js
+     * enables them by how many rows are ticked.
      *
      * Three types and no more. Deploy and Capture are the pair a single
      * host wants; Deploy and Multi-Cast are the pair a set of hosts wants.
@@ -9873,23 +9994,23 @@ class HostManagement extends FOGPage
             }
             // get(), not ->prop. These are FOGController instances built
             // by getClass(); the class has no __get, so a property read
-            // answers null and the whole span comes out blank -- which is
+            // answers null and the button label comes out blank -- which is
             // exactly what the first cut of this did. The accordion above
             // reads properties because ITS objects come from
             // Route::getList(), which hands back plain decoded objects.
-            $items .= '<span class="quicktaskitem" '
-                . 'data-type="' . (int)$TaskType->get('id') . '" '
-                . 'data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" '
-                . 'data-icon="' . \Initiator::e($TaskType->get('icon')) . '" '
-                . 'data-name="' . \Initiator::e($TaskType->get('name'))
-                . '"></span>';
-        }
-        if ('' === $items) {
-            return '';
+            $items .= self::makeButton(
+                'quicktask-' . (int)$TaskType->get('id'),
+                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
+                . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'btn btn-success quicktask',
+                ' type="button" disabled="disabled"'
+                . ' data-type="' . (int)$TaskType->get('id') . '"'
+                . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+            );
         }
 
-        return '<div id="quick-task-data" class="d-none">' . $items . '</div>';
+        return $items;
     }
     /**
      * The task options form for an ad-hoc selection of hosts.
