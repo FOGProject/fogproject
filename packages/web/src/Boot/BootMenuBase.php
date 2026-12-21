@@ -770,6 +770,9 @@ abstract class BootMenuBase extends FOGBase
      * @param object|null $StorageNode      the chosen node, used by init tasks
      * @param object|null $MulticastSession the multicast session, when multicast
      * @param string $extraArgs        the extraargs the chain arrived with
+     * @param string $runner           the runner: the boot menu boots FOS;
+     *                                 hostinfo.php passes the one its
+     *                                 request declared (#3029)
      *
      * @return array the argument set, for flattenKernelArgs()
      */
@@ -779,11 +782,12 @@ abstract class BootMenuBase extends FOGBase
         $Image,
         $StorageNode,
         $MulticastSession,
-        $extraArgs
+        $extraArgs,
+        string $runner = ImagingEngine::RUNNER_FOS
     ) {
         $imagingTasks = $TaskType->isImagingTask();
         if ($imagingTasks || $TaskType->isMulticast()) {
-            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast());
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
         }
         if ($TaskType->isInitNeededTasking()) {
             $osid = (int)$Image->get('osID');
