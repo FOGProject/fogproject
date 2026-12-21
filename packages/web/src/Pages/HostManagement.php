@@ -19,6 +19,7 @@ use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
 use FOG\Agent\SoftwareSet;
+use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
@@ -7076,35 +7077,168 @@ class HostManagement extends FOGPage
     /**
      * Display the software the agent currently reports as installed.
      *
-     * Read only, and unlike Software Status above, not tied to anything an
-     * admin assigned (design 0006): every hostSoftware row currently open
-     * (hsRemovedAt IS NULL) for this host, whether or not FOG ever asked for
-     * it.
+     * The grid shows open inventory observations. Remove schedules an
+     * Absent assignment without changing the observation.
      *
      * @return void
      */
     public function hostInstalledSoftware()
     {
+        $columns = [
+            _('OS'),
+            _('Name'),
+            _('Version'),
+            _('Publisher'),
+            _('Source'),
+            _('Arch'),
+            _('Installed'),
+            _('First Seen'),
+            _('Last Seen')
+        ];
+        $canRemove = Authorization::can('host.edit') && Authorization::can('software.view');
+        if ($canRemove) {
+            $columns[] = _('Actions');
+        }
         $this->renderHistoryTab(
-            [
-                // OS first: each seat of a dual-boot host reports its own
-                // list, so the rows are told apart by it.
-                _('OS'),
-                _('Name'),
-                _('Version'),
-                _('Publisher'),
-                _('Source'),
-                _('Arch'),
-                _('Installed'),
-                _('First Seen'),
-                _('Last Seen')
-            ],
-            [
-                [], [], [], [], [], [], [], [], []
-            ],
+            $columns,
+            array_fill(0, count($columns), []),
             _('Installed Software'),
             'host-installed-software-table'
         );
+        if (!$canRemove) {
+            return;
+        }
+        $body = '<p id="installed-software-removal-item"></p>'
+            . '<p>' . \Initiator::e(_('Set this package to Absent for the host. The agent reports the result in Software Status.')) . '</p>'
+            . '<label for="installed-software-removal-package">'
+            . \Initiator::e(_('Software package')) . '</label>'
+            . '<select id="installed-software-removal-package" class="form-select" disabled'
+            . self::fogNoField() . '>'
+            . '<option value="">' . \Initiator::e(_('Select a software package')) . '</option></select>'
+            . '<p class="form-text" id="installed-software-removal-hint" role="status"'
+            . ' data-suggested="' . \Initiator::e(_('Previously selected for this inventory name.')) . '"'
+            . ' data-empty="' . \Initiator::e(_('No eligible software package is available.')) . '"></p>';
+        $buttons = self::makeButton(
+            'installed-software-removal-confirm',
+            _('Remove'),
+            'btn btn-danger float-end',
+            'type="button" disabled'
+        ) . self::makeButton(
+            'installed-software-removal-cancel',
+            _('Cancel'),
+            'btn btn-outline-secondary float-start',
+            'type="button" data-bs-dismiss="modal"'
+        );
+        echo self::makeModal(
+            'installed-software-removal',
+            \Initiator::e(_('Remove Installed Software')),
+            $body,
+            $buttons
+        );
+    }
+
+    /**
+     * Load the package picker from an open inventory row of the scoped host.
+     *
+     * @return void
+     */
+    public function getInstalledSoftwareRemoval()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_GET, 'row', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('host.edit')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to edit hosts.')])
+            );
+        }
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            $observation = InstalledSoftwareRemoval::observation($hostID, $rowID);
+            $suggestion = InstalledSoftwareRemoval::suggestion($observation);
+            $choices = [];
+            foreach (Route::getList('software') as $row) {
+                $id = (int)$row->id;
+                if (in_array($row->backend, ['flatpak', 'snap'], true)
+                    || !Authorization::objectInScope('software', $id)
+                ) {
+                    continue;
+                }
+                $entry = new Software((array)$row);
+                $reason = InstalledSoftwareRemoval::refusal($entry, $observation);
+                $choices[] = [
+                    'id' => $id,
+                    'name' => (string)$row->name,
+                    'reason' => $reason,
+                    'suggested' => null === $reason && $id === $suggestion
+                ];
+            }
+            $body = ['choices' => $choices];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software package picker could not be loaded.')];
+        }
+        $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /**
+     * Refuse a request without the dispatcher's POST and CSRF checks.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftware()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Set the selected software assignment to Absent and remember the choice.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftwarePost()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_POST, 'row', FILTER_VALIDATE_INT);
+        $softwareID = (int)filter_input(INPUT_POST, 'software', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        if ($hostID < 1 || $rowID < 1 || $softwareID < 1) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Select an installed software record and a software package.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        Authorization::requirePageObjectScope('software', $softwareID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            InstalledSoftwareRemoval::remove($hostID, $rowID, $softwareID);
+            $body = ['msg' => _('Software removal scheduled.')];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software removal could not be scheduled.')];
+        }
+        $this->jsonSend($code, json_encode($body));
     }
     /**
      * Display the host's Performance Test results.
