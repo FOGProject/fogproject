@@ -7788,6 +7788,28 @@ abstract class FOGPage extends FOGBase
         Route::unisearch($search, 5);
     }
     /**
+     * Resolve the two inventory tag labels as plain text in field order.
+     *
+     * @param array{string, string}|null $defaults Translated defaults for other views.
+     *
+     * @return array{string, string}
+     */
+    public static function otherTagLabels(?array $defaults = null): array
+    {
+        $defaults = $defaults ?? [_('Other Tag #1'), _('Other Tag #2')];
+        [$first, $second] = (array) self::getSetting([
+            'FOG_OTHER_TAG_1_LABEL',
+            'FOG_OTHER_TAG_2_LABEL',
+        ]);
+        $first = trim((string) $first);
+        $second = trim((string) $second);
+
+        return [
+            $first === '' ? $defaults[0] : $first,
+            $second === '' ? $defaults[1] : $second,
+        ];
+    }
+    /**
      * Makes a label element.
      *
      * @param string $class The class to give the label.

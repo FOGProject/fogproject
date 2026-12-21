@@ -157,6 +157,19 @@ $t->check(
         && false !== strpos($html, 'id="other2"')
         && false !== strpos($html, 'Yoga A')
 );
+$pdo->exec(
+    "INSERT INTO `globalSettings` (`settingKey`, `settingValue`, `settingDesc`, `settingCategory`) VALUES "
+    . "('FOG_OTHER_TAG_1_LABEL', 'Asset & <b>Number</b>', '', 'General Settings'), "
+    . "('FOG_OTHER_TAG_2_LABEL', '', '', 'General Settings') "
+    . "ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)"
+);
+\FOG\Base\FOGBase::clearSettingsCache();
+$html = $draw();
+$t->check(
+    'the create form escapes a configured label and keeps the blank setting on its translated default',
+    strpos($html, 'for="other1">Asset &amp; &lt;b&gt;Number&lt;/b&gt;</label>') !== false
+    && strpos($html, 'for="other2">' . _('Other Tag #2') . '</label>') !== false
+);
 \FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.view']]);
 $html = $draw();
 $t->check(
