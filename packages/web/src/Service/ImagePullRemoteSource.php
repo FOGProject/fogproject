@@ -420,14 +420,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 ];
             }
             if ($recorded && null !== $row['riLastSuccess']) {
-                $createdTime = RemotePull::captureTime($this->_grant['image']['createdTime'] ?? null);
-                if (null !== $createdTime) {
-                    RemotePull::write(
-                        'UPDATE `images` SET `imageDateTime` = :created '
-                        . 'WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . self::noDateSql('`imageDateTime`'),
-                        [':created' => $createdTime, ':id' => $imageID, ':g' => $local]
-                    );
-                }
+                RemotePull::backfillGrantedCaptureTime($imageID, $local, $this->_grant['image']['createdTime'] ?? null);
             }
             RemotePull::set('remoteImages', 'riID', $linkID, $values);
         });

@@ -414,6 +414,27 @@ class RemotePull extends FOGBase
         return false !== $when && $when->format('Y-m-d H:i:s') === $value ? $value : null;
     }
     /**
+     * Fills a missing capture time after checking the granted generation.
+     * Called by the main server inside the remote pull's finish transaction.
+     *
+     * @param int   $imageID    The local image.
+     * @param int   $generation Its local generation.
+     * @param mixed $value      The capture time in the grant.
+     *
+     * @return void
+     */
+    public static function backfillGrantedCaptureTime(int $imageID, int $generation, $value): void
+    {
+        $createdTime = self::captureTime($value);
+        if (null !== $createdTime) {
+            self::write(
+                'UPDATE `images` SET `imageDateTime` = :created '
+                . 'WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . self::noDateSql('`imageDateTime`'),
+                [':created' => $createdTime, ':id' => $imageID, ':g' => $generation]
+            );
+        }
+    }
+    /**
      * Whether a picked image may be stored under a local path.
      *
      * The path is one folder name under the master's storage root. It is
