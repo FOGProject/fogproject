@@ -1,28 +1,28 @@
 (function($) {
   // The Boot PINs list (node=bootpins). Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
-  // file. Driven by registerTable() like the API token grid, and for the same
-  // reason: the rows come from sub=bootpinlist, not from sub=list.
+  // file. Driven by $.registerListPage() with its own row url, because the
+  // rows come from sub=bootpinlist, not from sub=list.
   //
-  // CLIENT-SIDE (no serverSide flag): the endpoint returns every visible row
+  // CLIENT-SIDE (serverSide:false): the endpoint returns every visible row
   // once. The number of PINs is bounded by how many an administrator has
   // requested, and an expired one is swept a day after it expires.
-  var table,
-    revokeBtn = $('#deleteSelected');
-
-  function disableButtons(disable) {
-    revokeBtn.prop('disabled', disable);
-  }
-  disableButtons(true);
-
-  table = $('#dataTable').registerTable(function(selected) {
-    disableButtons(selected.count() === 0);
-  }, {
+  var table = $.registerListPage({
     order: [[3, 'desc']],
     rowId: 'id',
-    ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=bootpinlist',
-      type: 'post'
+    url: '../management/index.php?node=' + Common.node + '&sub=bootpinlist',
+    serverSide: false,
+    createModal: false,
+    // The grid is fed by ajax, so pull the rows again rather than redrawing
+    // a cache that still holds the revoked ones.
+    reloadAfterDelete: true,
+    deleteOpts: {
+      node: Common.node,
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=bootpinrevoke',
+      modal: '#bootpinRevokeModal',
+      confirmSel: '#confirmBootPinRevoke',
+      noun: 'boot PIN'
     },
     // Every column is plain text, and the session name and the requester's
     // name are typed by people. escapedColumn() escapes at the renderer
@@ -89,24 +89,5 @@
   });
   revealModal.on('hidden.bs.modal', function() {
     $('#bootpinRevealValue').val('');
-  });
-
-  revokeBtn.on('click', function() {
-    disableButtons(true);
-    $.deleteSelected(table, function(err) {
-      // The grid is fed by ajax, so pull the rows again rather than
-      // redrawing a cache that still holds the revoked ones.
-      table.ajax.reload(null, false);
-      if (err) {
-        disableButtons(false);
-      }
-    }, {
-      node: Common.node,
-      url: '../management/index.php?node=' + Common.node
-        + '&sub=bootpinrevoke',
-      modal: '#bootpinRevokeModal',
-      confirmSel: '#confirmBootPinRevoke',
-      noun: 'boot PIN'
-    });
   });
 })(jQuery);

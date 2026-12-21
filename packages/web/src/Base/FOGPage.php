@@ -2798,11 +2798,17 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // A page that passes its own #deleteSelected in $buttons
+                    // (API tokens, Boot PINs, Webhooks) gets one button, not
+                    // two: the second had no handler, so it never disabled
+                    // and sat beside the real one.
+                    if (false === strpos($buttons, 'id="deleteSelected"')) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
