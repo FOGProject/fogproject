@@ -229,7 +229,7 @@ final class RouteAuth extends FOGBase
          * list names, and a test that read the raw path for one check and
          * the logical one for another could let a prefix skip a gate.
          */
-        list($apiVersion, $requripath) = Route::_logicalPath(
+        list($apiVersion, $requripath) = RoutePrefixShim::_logicalPath(
             strtok((string)self::$requesturi, '?'),
             $webrootbase
         );

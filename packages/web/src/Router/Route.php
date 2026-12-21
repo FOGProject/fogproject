@@ -24,7 +24,6 @@ use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
-use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
@@ -646,7 +645,7 @@ class Route extends FOGBase
      *
      * @var array|null
      */
-    private static $_emitFields = null;
+    public static $_emitFields = null;
     /**
      * The /api/v1 data-layer shaping armed for the emitter, or null (ADR 0050
      * section 9). Keys: kind ('list' or 'single'), class (lowercased), table
@@ -656,7 +655,7 @@ class Route extends FOGBase
      *
      * @var array|null
      */
-    private static $_v1Arm = null;
+    public static $_v1Arm = null;
     /**
      * The class whose listem() the dispatched search, active or pendingmacs
      * route is about to run, or null. listem() takes it once to arm the v1
@@ -672,7 +671,7 @@ class Route extends FOGBase
      *
      * @var array
      */
-    private static $_v1Page = ['start' => null, 'length' => null];
+    public static $_v1Page = ['start' => null, 'length' => null];
     /**
      * Fields stripped from any host/user object serialized as a related or
      * list item, so decrypted secrets are never exposed outside a direct
@@ -1588,34 +1587,20 @@ class Route extends FOGBase
         );
     }
     /**
-     * The version a request path carries and the path without the version.
-     *
-     * Only <webroot>api/v1 itself, or <webroot>api/v1/..., is versioned.
-     * /fog/api/v1x/... and /fog/api/v10/... are not: they are ordinary
-     * unversioned paths that no route owns.
+     * Forwards to RoutePrefixShim::_logicalPath().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param string $path        The request path, with the webroot, no query.
      * @param string $webrootbase The webroot in '/x/' form.
-     *
      * @return array [int version, string logical path]. The logical path is
      *               the webroot plus the remainder after api/v1/, or $path
      *               unchanged for an unversioned request.
+     *
+     * @route-split-forwarder
      */
     public static function _logicalPath($path, $webrootbase)
     {
-        $path = (string)$path;
-        $prefix = $webrootbase . self::API_V1_SEGMENT;
-        if ($path !== $prefix && 0 !== strpos($path, $prefix . '/')) {
-            return [0, $path];
-        }
-        // One slash only: /api/v1//x is /<webroot>/x, which no route owns,
-        // exactly as the unversioned //x does not match either.
-        $rest = (string)substr($path, strlen($prefix));
-        if (0 === strpos($rest, '/')) {
-            $rest = substr($rest, 1);
-        }
-
-        return [1, $webrootbase . $rest];
+        return RoutePrefixShim::_logicalPath($path, $webrootbase);
     }
     /**
      * Initialize element.
@@ -1689,17 +1674,16 @@ class Route extends FOGBase
         );
     }
     /**
-     * The configured webroot, normalized with a leading and trailing slash.
-     *
-     * Exposed so OpenAPI can build servers[].url from the same value the
-     * router anchors its paths to, rather than reconstructing it from the
-     * setting and risking the two disagreeing (GH-529).
+     * Forwards to RoutePrefixShim::webrootbase().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return string
+     *
+     * @route-split-forwarder
      */
     public static function webrootbase()
     {
-        return self::$_webrootbase;
+        return RoutePrefixShim::webrootbase();
     }
     /**
      * Just ensures the where items are consistent for later use
@@ -2342,7 +2326,7 @@ class Route extends FOGBase
                     list($accepted) = V1Shape::operandIn(
                         $operand,
                         $definition,
-                        self::_v1Context()
+                        RoutePrefixShim::_v1Context()
                     );
                     if (!$accepted) {
                         $problem = V1Shape::DATE === V1Shape::kind($definition)
@@ -2403,7 +2387,7 @@ class Route extends FOGBase
             $out = [];
             foreach ($operands as $idx => $operand) {
                 list($accepted, $stored) = is_string($operand)
-                    ? V1Shape::operandIn($operand, $definition, self::_v1Context())
+                    ? V1Shape::operandIn($operand, $definition, RoutePrefixShim::_v1Context())
                     : [false, $operand];
                 if (!$accepted) {
                     self::_sendInvalid(
@@ -2501,7 +2485,7 @@ class Route extends FOGBase
                     list(, $operand) = V1Shape::operandIn(
                         $operand,
                         self::columnType($classVars['databaseTable'], $column),
-                        self::_v1Context()
+                        RoutePrefixShim::_v1Context()
                     );
                 }
                 $parts[] = sprintf(
@@ -2683,7 +2667,7 @@ class Route extends FOGBase
      *
      * @return array list of ['key' => friendly name, 'desc' => bool]
      */
-    private static function _checkedKeyList($raw, $class, $signed)
+    public static function _checkedKeyList($raw, $class, $signed)
     {
         $valid = self::_queryableKeys($class);
         if ($signed) {
@@ -3160,387 +3144,6 @@ class Route extends FOGBase
     public static function cursorUrl($cursor)
     {
         return self::_requestUrlWith(['cursor' => $cursor], ['start']);
-    }
-    /**
-     * Reads ?fields= for the emitter, once the keys are known to be valid.
-     *
-     * Records the trim for printer() to apply after the secret strip. The
-     * trim is only ever armed for the dispatched list or single GET; see
-     * $_queryRoute.
-     *
-     * @param string $class The class being read.
-     * @param string $kind  'list' or 'single'.
-     *
-     * @return void
-     */
-    private static function _armFields($class, $kind)
-    {
-        self::$_emitFields = null;
-        $raw = self::queryParam('fields');
-        if (null === $raw || '' === trim($raw)) {
-            return;
-        }
-        $items = self::_checkedKeyList($raw, $class, false);
-        if (count($items) < 1) {
-            return;
-        }
-        self::$_emitFields = [
-            'kind' => $kind,
-            'class' => strtolower((string)$class),
-            'keys' => array_column($items, 'key')
-        ];
-    }
-    /**
-     * Arms the /api/v1 data-layer shaping for the emitter (ADR 0050
-     * section 9). A request that is not on the v1 prefix arms nothing, so
-     * every unversioned body is untouched.
-     *
-     * @param string $kind      'list', 'single', or one of the value-only
-     *                          kinds: 'names', 'ids', 'unisearch',
-     *                          'savedfilters' (scorecard row 13).
-     * @param string $classname The class being read.
-     * @param array  $columns   A list's output key => database column. For
-     *                          'ids' the selected column under 'value'; for
-     *                          'unisearch' bucket => class; for
-     *                          'savedfilters' key => column.
-     * @param string $table     A list's table.
-     *
-     * @return void
-     */
-    private static function _armV1($kind, $classname, array $columns = [], $table = '')
-    {
-        self::$_v1Arm = null;
-        if (!Problem::$strict) {
-            return;
-        }
-        self::$_v1Arm = [
-            'kind' => $kind,
-            'class' => strtolower((string)$classname),
-            'table' => (string)$table,
-            'columns' => $columns
-        ];
-    }
-    /**
-     * The output key => database column map of a list's grid columns.
-     *
-     * A column with no `db` (a computed one) has no stored type and is left
-     * out, so its value is never reshaped.
-     *
-     * @param array $columns The grid columns after the CUSTOMIZE_DT_COLUMNS
-     *                       hook.
-     *
-     * @return array
-     */
-    private static function _v1ColumnMap($columns)
-    {
-        $map = [];
-        foreach ((array)$columns as $column) {
-            if (isset($column['dt'], $column['db'])
-                && is_string($column['dt'])
-                && is_string($column['db'])
-            ) {
-                $map[$column['dt']] = $column['db'];
-            }
-        }
-        return $map;
-    }
-    /**
-     * The zone context V1Shape reads, from the storage boundary.
-     *
-     * @return array
-     */
-    private static function _v1Context()
-    {
-        $active = StorageEpoch::active();
-        // An active epoch with no usable boundary or prior zone cannot say
-        // what a DATETIME meant: V1Shape fails closed (null), rather than
-        // reading priorZone()'s UTC fallback.
-        return V1Shape::context(
-            $active,
-            $active ? StorageEpoch::boundary() : null,
-            $active && StorageEpoch::priorZoneKnown()
-                ? StorageEpoch::priorZone()
-                : null,
-            self::storageTimeZone()
-        );
-    }
-    /**
-     * Shapes one entity of a known class, and the entities nested in it.
-     *
-     * The nesting comes from $nestedClasses, as in stripEntity(): embed()
-     * and expandRelations() record the class of every nested object, so an
-     * expanded relation is shaped by its own class's table (P3-4). The keys
-     * of a single object are property names, so the map is the class's
-     * databaseFields.
-     *
-     * @param string $classname The class this data is.
-     * @param mixed  $data      The serialized entity.
-     * @param array  $ctx       V1Shape::context().
-     * @param int    $depth     Recursion guard.
-     * @param array|null $columns key => column; the class's own when null.
-     * @param string     $table   The table of $columns; the class's own when ''.
-     *
-     * @return mixed
-     */
-    private static function _v1Entity(
-        $classname,
-        $data,
-        array $ctx,
-        $depth = 0,
-        $columns = null,
-        $table = ''
-    ) {
-        return self::_walkNested(
-            $classname,
-            $data,
-            static function ($class, $entity, $top) use ($ctx, $columns, $table) {
-                // The caller's columns are for the top-level entity only;
-                // a nested entity is shaped by its own class's table.
-                if (!$top || null === $columns || '' === $table) {
-                    $vars = self::_classVars($class);
-                    $columns = (array)($vars['databaseFields'] ?? []);
-                    $table = (string)($vars['databaseTable'] ?? '');
-                }
-                return V1Shape::entity(
-                    $entity,
-                    $columns,
-                    static function ($column) use ($table) {
-                        return self::columnType($table, $column);
-                    },
-                    $ctx
-                );
-            },
-            $depth
-        );
-    }
-    /**
-     * Applies the armed /api/v1 shaping to a payload on its way out.
-     *
-     * Runs in printer() after the secret strip, ?fields= and the Link header,
-     * so those see the stored shapes. Only for a v1 request, a status under
-     * 400 and a route that armed it (P3-1). A list becomes
-     * {data, page, links} with `DT_RowId` gone; a single object keeps its
-     * keys. Consumed on use.
-     *
-     * @param mixed    $data The payload after the secret strip and the trim.
-     * @param bool|int $code The status the caller will send.
-     *
-     * @return mixed
-     */
-    private static function _v1Shape($data, $code)
-    {
-        $arm = self::$_v1Arm;
-        if (null === $arm || !Problem::$strict || !is_array($data)
-            || (false !== $code && (int)$code >= 400)
-        ) {
-            return $data;
-        }
-        self::$_v1Arm = null;
-        $ctx = self::_v1Context();
-        if ('single' === $arm['kind']) {
-            return self::_v1Entity($arm['class'], $data, $ctx);
-        }
-        // Scorecard row 13: these four re-type stored values in place. They
-        // add no key, drop no key and wrap nothing.
-        if (in_array(
-            $arm['kind'],
-            ['names', 'ids', 'unisearch', 'savedfilters'],
-            true
-        )) {
-            return self::_v1ValuesOnly($arm, $data, $ctx);
-        }
-        if (!isset($data['data']) || !is_array($data['data'])) {
-            return $data;
-        }
-        $rows = [];
-        foreach ($data['data'] as $row) {
-            if (is_array($row)) {
-                unset($row['DT_RowId']);
-                $row = self::_v1Entity(
-                    $arm['class'],
-                    $row,
-                    $ctx,
-                    0,
-                    $arm['columns'],
-                    $arm['table']
-                );
-            }
-            $rows[] = $row;
-        }
-        return V1Shape::envelope(
-            $rows,
-            self::$_v1Page['start'],
-            self::$_v1Page['length'],
-            $data['nextUrl'] ?? null,
-            $data['prevUrl'] ?? null
-        );
-    }
-    /**
-     * The definition of a table's column, as V1Shape reads it.
-     *
-     * @param string $table The table.
-     *
-     * @return callable column => manifest definition ('' if not known)
-     */
-    private static function _v1DefinitionOf($table)
-    {
-        return static function ($column) use ($table) {
-            return self::columnType((string)$table, (string)$column);
-        };
-    }
-    /**
-     * One {id, name} row of a class, with both values typed by the class's
-     * own columns. A class or a row it cannot read is left as it is.
-     *
-     * Direct, not through _walkNested(): the row holds no nested class.
-     *
-     * @param string $classname The class the row came from.
-     * @param mixed  $row       The row.
-     * @param array  $ctx       V1Shape::context().
-     *
-     * @return mixed
-     */
-    private static function _v1NamedRow($classname, $row, array $ctx)
-    {
-        if (!is_array($row) || '' === (string)$classname) {
-            return $row;
-        }
-        $vars = self::_classVars($classname);
-        $id = $vars['databaseFields']['id'] ?? null;
-        $name = $vars['databaseFields']['name'] ?? null;
-        if (null === $id || null === $name) {
-            return $row;
-        }
-        return V1Shape::entity(
-            $row,
-            ['id' => $id, 'name' => $name],
-            self::_v1DefinitionOf($vars['databaseTable'] ?? ''),
-            $ctx
-        );
-    }
-    /**
-     * Shapes the routes that only re-type stored values (scorecard row 13).
-     *
-     * names: each {id, name} row. ids: each scalar, by the selected column.
-     * unisearch: each bucket's rows, by the class that bucket queried.
-     * savedfilters: the `modified` of each filter. The keys and the
-     * envelope stay as the unversioned body has them.
-     *
-     * @param array $arm  The armed shaping.
-     * @param array $data The payload.
-     * @param array $ctx  V1Shape::context().
-     *
-     * @return array
-     */
-    private static function _v1ValuesOnly(array $arm, array $data, array $ctx)
-    {
-        switch ($arm['kind']) {
-            case 'names':
-                foreach ((array)($data['data'] ?? []) as $i => $row) {
-                    $data['data'][$i] = self::_v1NamedRow($arm['class'], $row, $ctx);
-                }
-                break;
-            case 'ids':
-                $definitionOf = self::_v1DefinitionOf($arm['table']);
-                $column = (string)($arm['columns']['value'] ?? '');
-                foreach ((array)($data['data'] ?? []) as $i => $value) {
-                    $data['data'][$i] = V1Shape::value(
-                        $value,
-                        (string)call_user_func($definitionOf, $column),
-                        $ctx
-                    );
-                }
-                break;
-            case 'unisearch':
-                foreach ($arm['columns'] as $bucket => $class) {
-                    if (!isset($data[$bucket]) || !is_array($data[$bucket])) {
-                        continue;
-                    }
-                    foreach ($data[$bucket] as $i => $row) {
-                        $data[$bucket][$i] = self::_v1NamedRow($class, $row, $ctx);
-                    }
-                }
-                break;
-            case 'savedfilters':
-                $definitionOf = self::_v1DefinitionOf($arm['table']);
-                foreach ((array)($data['filters'] ?? []) as $i => $row) {
-                    if (is_array($row)) {
-                        $data['filters'][$i] = V1Shape::entity(
-                            $row,
-                            $arm['columns'],
-                            $definitionOf,
-                            $ctx
-                        );
-                    }
-                }
-                break;
-        }
-        return $data;
-    }
-    /**
-     * The keys an ?expand= request names, with their companions.
-     *
-     * By token, not by what a row gained: an expanded relation can replace a
-     * key the row already had (a host row has `groups`). A token is kept as
-     * a key, with <token>_total and <token>_truncated. expand=all names
-     * every relation of the class.
-     *
-     * @param string $classname The lowercased class.
-     *
-     * @return array keys
-     */
-    private static function _expandKeys($classname)
-    {
-        $tokens = self::$expandAll
-            ? array_keys(self::relationMap($classname))
-            : self::$expand;
-        $keys = [];
-        foreach ($tokens as $token) {
-            $keys[] = $token;
-            $keys[] = $token . '_total';
-            $keys[] = $token . '_truncated';
-        }
-        return $keys;
-    }
-    /**
-     * Applies ?fields= to a payload that has been through the secret strip.
-     *
-     * Keeps the requested keys, 'id', and the keys expand= asked for (see
-     * _expandKeys()). Everything else goes, grid-only keys such as DT_RowId
-     * and mainlink and the pluginItems envelope included. The
-     * list envelope (recordsTotal and the rest) is not touched. Consumed on
-     * use, so a later emit in the same process is never trimmed.
-     *
-     * @param mixed    $data The payload after stripSensitivePayload().
-     * @param bool|int $code The status the caller will send.
-     *
-     * @return mixed
-     */
-    private static function _trimFields($data, $code)
-    {
-        $spec = self::$_emitFields;
-        if (null === $spec || !is_array($data)
-            || (false !== $code && (int)$code >= 400)
-        ) {
-            return $data;
-        }
-        $keep = array_flip(
-            array_merge($spec['keys'], self::_expandKeys($spec['class']), ['id'])
-        );
-        if ('list' === $spec['kind']) {
-            if (!isset($data['data']) || !is_array($data['data'])) {
-                return $data;
-            }
-            self::$_emitFields = null;
-            foreach ($data['data'] as $i => $row) {
-                if (is_array($row)) {
-                    $data['data'][$i] = array_intersect_key($row, $keep);
-                }
-            }
-            return $data;
-        }
-        self::$_emitFields = null;
-        return array_intersect_key($data, $keep);
     }
     /**
      * Fields a REQUEST may never filter or search on.
@@ -4973,7 +4576,7 @@ class Route extends FOGBase
             ];
             // /api/v1 types `modified` as a list types a datetime
             // (scorecard row 13).
-            self::_armV1(
+            RoutePrefixShim::_armV1(
                 'savedfilters',
                 'savedfilter',
                 ['modified' => 'sfModifiedTime'],
@@ -5010,7 +4613,7 @@ class Route extends FOGBase
             ),
             'msg' => _('success')
         ];
-        self::_armV1(
+        RoutePrefixShim::_armV1(
             'savedfilters',
             'savedfilter',
             ['modified' => 'sfModifiedTime'],
@@ -6943,7 +6546,7 @@ class Route extends FOGBase
      */
     private static function _webhookPrintOne(array $row, $code)
     {
-        self::_armV1('single', 'webhookendpoint');
+        RoutePrefixShim::_armV1('single', 'webhookendpoint');
         self::$emitClassname = 'webhookendpoint';
         self::printer($row, $code);
     }
@@ -6967,7 +6570,7 @@ class Route extends FOGBase
         ];
         self::paginate(['start' => $start, 'length' => $length]);
         $vars = self::_classVars($classname);
-        self::_armV1(
+        RoutePrefixShim::_armV1(
             'list',
             $classname,
             (array)$vars['databaseFields'],
@@ -7014,7 +6617,7 @@ class Route extends FOGBase
         // v1 only: 201 and where the new object lives, as for a generic
         // create (ADR 0050 section 9). Unversioned answers 200.
         if (Problem::$strict) {
-            self::_v1Location('webhook', $row['id']);
+            RoutePrefixShim::_v1Location('webhook', $row['id']);
         }
         self::_webhookPrintOne(
             $row,
@@ -7167,7 +6770,7 @@ class Route extends FOGBase
      */
     private static function _v1DeliveryTimes(array $rows)
     {
-        $ctx = self::_v1Context();
+        $ctx = RoutePrefixShim::_v1Context();
         foreach ($rows as &$row) {
             // Endpoints::deliveries() always sets 'attempts' to an array.
             foreach ($row['attempts'] as $i => $attempt) {
@@ -7981,7 +7584,7 @@ class Route extends FOGBase
                 && !self::$countOnly
             ) {
                 $querySort = self::_requestSort($class);
-                self::_armFields($class, 'list');
+                RoutePrefixShim::_armFields($class, 'list');
                 $cursorRaw = self::queryParam('cursor');
             }
 
@@ -8030,10 +7633,10 @@ class Route extends FOGBase
             if ((($ownerScope && 'list' === self::$_queryRoute) || $v1Listing)
                 && !self::$countOnly
             ) {
-                self::_armV1(
+                RoutePrefixShim::_armV1(
                     'list',
                     $classname,
-                    self::_v1ColumnMap($columns),
+                    RoutePrefixShim::_v1ColumnMap($columns),
                     (string)$table
                 );
             }
@@ -9752,7 +9355,7 @@ class Route extends FOGBase
             // statement, so it wins over a hook listener. Only for the
             // dispatched route: FOGPage::unisearch() calls this in process.
             if ('unisearch' === (string)(self::$matches['name'] ?? '')) {
-                self::_armV1('unisearch', '', $queried);
+                RoutePrefixShim::_armV1('unisearch', '', $queried);
             }
         } catch (\Exception $e) {
             self::_sendCaught($e);
@@ -10085,9 +9688,9 @@ class Route extends FOGBase
             // ?fields= of the dispatched single GET only. Checked before the
             // entity is loaded, so an unknown key never reaches the database.
             if ($ownerScope && 'indiv' === self::$_queryRoute) {
-                self::_armFields($classname, 'single');
+                RoutePrefixShim::_armFields($classname, 'single');
                 // And the v1 shaping of the same dispatched read.
-                self::_armV1('single', $classname);
+                RoutePrefixShim::_armV1('single', $classname);
             }
             $class = self::_newEntity($class, $id);
             self::_requireFound($class);
@@ -10606,7 +10209,7 @@ class Route extends FOGBase
         }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
-        $vars = self::_v1NormalizeBody($classVars, $vars);
+        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
@@ -12296,7 +11899,7 @@ class Route extends FOGBase
                 );
             }
             // The body of an update is the saved object, shaped as a v1 read.
-            self::_armV1('single', $classname);
+            RoutePrefixShim::_armV1('single', $classname);
             self::indiv($classname, $id);
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
@@ -12625,10 +12228,10 @@ class Route extends FOGBase
     {
         $tasks = [];
         foreach ($ids as $id) {
-            $tasks[] = ['id' => $id, 'url' => self::_v1Url('task', $id)];
+            $tasks[] = ['id' => $id, 'url' => RoutePrefixShim::_v1Url('task', $id)];
         }
         if ($created && 1 === count($ids)) {
-            self::_v1Location('task', $ids[0]);
+            RoutePrefixShim::_v1Location('task', $ids[0]);
         }
         self::sendResponse(
             ($created && count($ids) > 0)
@@ -12797,7 +12400,7 @@ class Route extends FOGBase
         }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
-        $vars = self::_v1NormalizeBody($classVars, $vars);
+        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
@@ -12884,54 +12487,6 @@ class Route extends FOGBase
             null,
             self::COLUMN_KEYS_DOCS
         );
-    }
-    /**
-     * Turns the v1 spellings in a create or update body into what is stored
-     * (ADR 0050 section 9). Only on the v1 prefix.
-     *
-     * A datetime or timestamp field must carry `Z` or `+hh:mm`; it is stored
-     * in the storage zone. A naive value is 422 validation.invalid naming the
-     * field. A JSON true or false in a boolean column is stored as 1 or 0.
-     * Runs before the length and type checks, which judge the stored form.
-     * Returns a clone: the bulk edit applies one shared body to many
-     * objects, and a second pass over a converted value would refuse it.
-     *
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
-     *
-     * @return object The body to use: the same object off v1, a clone on v1.
-     */
-    private static function _v1NormalizeBody($classVars, $vars)
-    {
-        if (!Problem::$strict) {
-            return $vars;
-        }
-        $vars = clone $vars;
-        $table = (string)($classVars['databaseTable'] ?? '');
-        $ctx = self::_v1Context();
-        foreach ((array)($classVars['databaseFields'] ?? []) as $property => $column) {
-            if (!property_exists($vars, $property)) {
-                continue;
-            }
-            list($ok, $stored) = V1Shape::valueIn(
-                $vars->$property,
-                self::columnType($table, (string)$column),
-                $ctx
-            );
-            if (!$ok) {
-                $message = sprintf(
-                    _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
-                    $property
-                );
-                self::setErrorMessage(
-                    $message,
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    self::_fieldProblem((string)$property, 'validation.invalid', $message)
-                );
-            }
-            $vars->$property = $stored;
-        }
-        return $vars;
     }
     /**
      * Applies the join-table changes a create body asks for.
@@ -13082,7 +12637,7 @@ class Route extends FOGBase
      *
      * @return array `code` and `errors`, ready for setErrorMessage().
      */
-    private static function _fieldProblem($field, $code, $message)
+    public static function _fieldProblem($field, $code, $message)
     {
         return [
             'code' => $code,
@@ -13184,7 +12739,7 @@ class Route extends FOGBase
                 );
             }
             // The body of a create is the new object, shaped as a v1 read.
-            self::_armV1('single', $classname);
+            RoutePrefixShim::_armV1('single', $classname);
             self::indiv($classname, $id);
             // v1 only: 201 and where the new object lives. Printed here,
             // which ends the request, because the dispatcher's own print
@@ -13193,7 +12748,7 @@ class Route extends FOGBase
                 // The id the read just loaded, so the Location names the
                 // object the body describes.
                 $newId = is_array(self::$data) ? (string)(self::$data['id'] ?? '') : '';
-                self::_v1Location($classname, $newId);
+                RoutePrefixShim::_v1Location($classname, $newId);
                 self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
             }
         } catch (DuplicateKey $e) {
@@ -13236,37 +12791,6 @@ class Route extends FOGBase
         );
     }
     /**
-     * Sends the Location header of a v1 create (ADR 0050 section 9).
-     *
-     * `<webroot>api/v1/<class>/<id>`, from the same webroot the router
-     * anchors its paths to.
-     *
-     * @param string $classname The lowercased class.
-     * @param mixed  $id        The new object's id.
-     *
-     * @return void
-     */
-    private static function _v1Location($classname, $id)
-    {
-        if (headers_sent()) {
-            return;
-        }
-        header('Location: ' . self::_v1Url($classname, $id));
-    }
-    /**
-     * The v1 URL of one object: `<webroot>api/v1/<class>/<id>`.
-     *
-     * @param string $classname The lowercased class.
-     * @param mixed  $id        The object's id.
-     *
-     * @return string
-     */
-    private static function _v1Url($classname, $id)
-    {
-        return self::$_webrootbase . self::API_V1_SEGMENT . '/'
-            . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id);
-    }
-    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -13298,10 +12822,10 @@ class Route extends FOGBase
             // an http_response_code(201) set here, so the documented 201
             // never reached the client. Print it here with the code, which
             // ends the request.
-            self::_armV1('single', 'snapin');
+            RoutePrefixShim::_armV1('single', 'snapin');
             self::indiv('Snapin', $Snapin->get('id'));
             if (Problem::$strict) {
-                self::_v1Location('snapin', $Snapin->get('id'));
+                RoutePrefixShim::_v1Location('snapin', $Snapin->get('id'));
             }
             self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
         } catch (DuplicateKey $e) {
@@ -14108,11 +13632,11 @@ class Route extends FOGBase
         // writing. See fogconfigurationpage.page.php.
         $data = self::stripSensitivePayload($data);
         // ?fields=, after the strip so it can only remove, never add back.
-        $data = self::_trimFields($data, $code);
+        $data = RoutePrefixShim::_trimFields($data, $code);
         self::emitLinkHeader($data);
         // /api/v1 only: the data-layer shapes of ADR 0050 section 9. After
         // the Link header, which is built from the unversioned list keys.
-        $data = self::_v1Shape($data, $code);
+        $data = RoutePrefixShim::_v1Shape($data, $code);
         $message = json_encode(
             $data,
             JSON_UNESCAPED_UNICODE
@@ -14254,7 +13778,7 @@ class Route extends FOGBase
      *
      * @return mixed
      */
-    private static function _walkNested($classname, $data, $each, $depth = 0)
+    public static function _walkNested($classname, $data, $each, $depth = 0)
     {
         if (!is_array($data) || $depth > self::STRIP_MAX_DEPTH) {
             return $data;
@@ -15045,7 +14569,7 @@ class Route extends FOGBase
                             $value,
                             $stored,
                             $definition,
-                            self::_v1Context()
+                            RoutePrefixShim::_v1Context()
                         )
                     ) {
                         return;
@@ -15702,7 +15226,7 @@ class Route extends FOGBase
             // the dispatched route: getIds() runs inside another read. A
             // two-column call answers rows, not scalars, and is internal.
             if ($ownerScope && !is_array($getField)) {
-                self::_armV1(
+                RoutePrefixShim::_armV1(
                     'ids',
                     $classname,
                     ['value' => $realFields[$getField] ?? ''],
@@ -17309,7 +16833,7 @@ class Route extends FOGBase
      *
      * @return array the class's reflected variables
      */
-    private static function _classVars($class)
+    public static function _classVars($class)
     {
         return self::getClass($class, '', true);
     }
@@ -18339,7 +17863,7 @@ class Route extends FOGBase
             // row 13). Only the dispatched route: getNames() runs inside
             // another read and must not replace that read's own arm.
             if ($ownerScope) {
-                self::_armV1('names', $classname);
+                RoutePrefixShim::_armV1('names', $classname);
             }
         } catch (\Exception $e) {
             self::_sendCaught($e);

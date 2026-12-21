@@ -241,6 +241,7 @@ const TABLE = [
     // ADR 0066: Route split by concern. Each Route<Concern> class holds
     // code that left Route.php and extends FOGBase as Route does. Router.
     'RouteAuth' => 'Router',
+    'RoutePrefixShim' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
