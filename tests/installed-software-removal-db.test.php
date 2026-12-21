@@ -48,7 +48,7 @@ $pdo->exec("INSERT INTO software (swID, swName, swBackend, swPackage, swState, s
 $pdo->exec("INSERT INTO snapins (sID, sName, sFilePath, sEnabled) VALUES (1, 'remove custom app', 'dummy.ps1', 1)");
 $pdo->exec("UPDATE software SET swUninstallSnapinID=1, swDetectType='msi', "
     . "swDetectValue='{12345678-90AB-CDEF-1234-567890ABCDEF}' WHERE swID=4");
-$pdo->exec("INSERT INTO groups (groupID, groupName) VALUES (1, 'example group')");
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'example group')");
 $pdo->exec("INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (1, 1), (2, 1)");
 $pdo->exec("INSERT INTO groupSoftwareAssoc (gswaGroupID, gswaSoftwareID, gswaState) VALUES (1, 1, 'present')");
 $pdo->exec("INSERT INTO bundles (bID, bName) VALUES (1, 'example bundle')");
@@ -115,6 +115,10 @@ $checks->check('native desired state carries the uninstall snapin', 'absent' ===
     && 1 === $entries[4]['snapin']['uninstall']['id']);
 SoftwareSet::report(new Host(1), 4, ['status' => 'removed', 'exit_code' => 0]);
 $checks->check('the existing Software Status row records removal', 'removed' === $pdo->query(
+    'SELECT sstStatus FROM softwareStatus WHERE sstHostID=1 AND sstSoftwareID=4'
+)->fetchColumn());
+SoftwareSet::report(new Host(1), 4, ['status' => 'converged', 'exit_code' => 0]);
+$checks->check('the existing Software Status row also records convergence', 'converged' === $pdo->query(
     'SELECT sstStatus FROM softwareStatus WHERE sstHostID=1 AND sstSoftwareID=4'
 )->fetchColumn());
 
