@@ -16332,6 +16332,14 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr ""
 
+#, php-format
+msgid "The capture destination is a symbolic link: %s"
+msgstr ""
+
+#, php-format
+msgid "The capture destination overlaps a mount point: %s"
+msgstr ""
+
 msgid "The capture storage node is not an enabled master node"
 msgstr ""
 
@@ -19287,6 +19295,10 @@ msgid "Unable to update task"
 msgstr ""
 
 msgid "Unable to update the catch-all site"
+msgstr ""
+
+#, php-format
+msgid "Unable to verify the capture destination: %s"
 msgstr ""
 
 msgid "Unassigned"

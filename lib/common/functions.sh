@@ -2497,7 +2497,16 @@ schemaNamedIdFilter() {
 # file cannot be read.
 schemaNamedIds() {
     [[ -r $webdirdest/commons/schema-named.php ]] || return 0
-    schemaNamedIdsFromText < $webdirdest/commons/schema-named.php
+    # The frozen file, then the steps directory, one file per step (#3193).
+    {
+        cat "$webdirdest/commons/schema-named.php"
+        local stepfile
+        for stepfile in "$webdirdest"/commons/schema-named/*.php; do
+            if [[ -r $stepfile ]]; then
+                cat "$stepfile"
+            fi
+        done
+    } | schemaNamedIdsFromText
 }
 # The named step IDs the database has recorded, one on each line. Returns 1
 # when the probe cannot run (external database mode, credentials we do not
@@ -3468,6 +3477,10 @@ validip6() {
 # validated what an admin types, but a CLI flag's value reaches a vhost config
 # and an OpenSSL CSR config file unchecked, so it must be checked before either.
 validhostname() {
+    # The C locale keeps [a-zA-Z] to ASCII. Under en_US.UTF-8 the ranges match
+    # letters such as a-umlaut, sharp s and fullwidth p, which DNS names and
+    # the config files these names reach do not take.
+    local LC_ALL=C
     local h=$1
     [[ $h =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$ ]]
     echo $?
@@ -4668,6 +4681,23 @@ configureFTP() {
         echo " * $ftpv6note"
     fi
 }
+# Is $1 safe to write after "ntp" in default.ipxe (#3179)? Succeeds for an IPv4
+# address (_ip4Item) or a lowercase ASCII DNS host name of 253 characters or
+# fewer (_domainItem). Anything else fails: the value lands in an iPXE script,
+# so no space, "$", quote, brace, uppercase or non-ASCII letter may pass.
+# A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
+# rather than passing as a host name. Never evaluates the value.
+_validIpxeNtpServer() {
+    # The C locale keeps every range and class below to ASCII.
+    local LC_ALL=C
+    local v="$1"
+    [[ -n $v ]] || return 1
+    if [[ $v =~ ^[0-9.]+$ ]]; then
+        _ip4Item "$v"
+    else
+        _domainItem "$v"
+    fi
+}
 configureDefaultiPXEfile() {
     dots 'Configuring default iPXE file'
     [[ -z ${WEB_root} ]] && WEB_root='/fog/'   # see registerStorageNode, GH-529
@@ -4739,17 +4769,40 @@ configureDefaultiPXEfile() {
     # The enumeration used to stop at net2. Anything past three NICs was
     # invisible to the host lookup, so a machine registered under only its
     # fourth NIC could not be found at all.
-    # No ${efi/...} setting is read here. default.ipxe used to send
-    # ${efi/SecureBoot} and ${efi/SetupMode} for the Secure Boot ledger, and
-    # that hung some UEFI machines before the menu (forum topic 18271, a Dell
-    # Latitude E7240 with Secure Boot off). iPXE resolves an ${efi/<name>}
-    # setting by walking the whole variable store with GetNextVariableName()
-    # (interface/efi/efi_settings.c, efivars_find()), and that loop has no
-    # guard against firmware that never reports the end of the list. A hung
-    # PXE boot costs far more than a missing observation, so hosts read as
-    # "never reported" until the iPXE binaries read those two variables
-    # directly. boot.php still accepts both params for when they come back.
-    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${chainline}" > "$tftpdirdst/default.ipxe"
+    # secureboot/setupmode are ${efi/SecureBoot} and ${efi/SetupMode}, for the
+    # Secure Boot ledger (ADR 0029). They were dropped once because iPXE
+    # resolved an ${efi/<name>} setting by walking the whole variable store
+    # with GetNextVariableName(), and that hung a Dell Latitude E7240 before
+    # the menu (forum topic 18271). fog-ipxe v2.0.0-fog.12 (fog-ipxe#17) reads
+    # these two names with one direct GetVariable() under the EFI global GUID
+    # and never walks, even when the variable is absent. On a legacy BIOS
+    # build the efi scope does not exist, so both params arrive empty.
+    # Advisory only: boot.php is unauthenticated, see ADR 0029.
+    #
+    # The ntp line sets the clock iPXE checks certificates against (#3179).
+    # A machine whose clock is more than 12.5 hours off fails the HTTPS chain
+    # with 0216eb8f "No usable certificates" (#3177). ${ntp} is DHCP option
+    # 42. With no option 42 the line does nothing. With a server that does not
+    # answer, iPXE retries for about 15 seconds (net/retry.c: 1+2+4+8), and the
+    # trailing || lets the chain run with the clock it has. It sits after
+    # :bootme so the IPv4 and the IPv6 paths both run it.
+    #
+    # ProxyDHCP sites cannot send option 42, because the site's own DHCP
+    # server answers the lease and FOG only answers the boot file. So
+    # --ipxe-ntp <server> (BOOT_ipxe_ntp_server) adds a fallback: when ${ntp} is not
+    # set, iPXE asks that server instead. The value goes into an iPXE script,
+    # so it is written only when _validIpxeNtpServer accepts it. A stale or
+    # hand-edited value that fails gets a warning and the line without a
+    # fallback. The value is never evaluated.
+    local ntpline='isset ${ntp} && ntp ${ntp} ||'
+    if [[ -n ${BOOT_ipxe_ntp_server} ]]; then
+        if _validIpxeNtpServer "${BOOT_ipxe_ntp_server}"; then
+            ntpline="isset \${ntp} && ntp \${ntp} || ntp ${BOOT_ipxe_ntp_server} ||"
+        else
+            echo " * Warning: BOOT_ipxe_ntp_server is not an IPv4 address or a host name; default.ipxe gets no fallback NTP server." >&2
+        fi
+    fi
+    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nparam secureboot \${efi/SecureBoot}\nparam setupmode \${efi/SetupMode}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${ntpline}\n${chainline}" > "$tftpdirdst/default.ipxe"
     errorStat $?
 }
 prepareiPXEsource() {
@@ -12480,6 +12533,12 @@ writeUpdateFile() {
         # upgrade brings back the intermittent "no DHCP answer" boots it was set
         # to cure. 0 (the default) writes no sleep at all.
         BOOT_dhcp_delay_seconds
+        # The fallback NTP server default.ipxe asks when DHCP sent no option 42
+        # (--ipxe-ntp, #3179). A genuine preference: ProxyDHCP sites cannot
+        # send option 42, and losing the value on upgrade brings back the
+        # "No usable certificates" boots it cured. Empty (the default) writes
+        # no fallback. See configureDefaultiPXEfile.
+        BOOT_ipxe_ntp_server
         # The UEFI loader DHCP hands out: snponly or ipxe. A genuine preference,
         # set by --uefi-bootfile: it is the admin's answer to their own client
         # firmware, and configureDHCP rewrites the whole DHCP config every run,
@@ -19153,6 +19212,10 @@ configureHttpd() {
             dots "Copying back old web folder as is";
             cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
             errorStat $?
+            # The new tree is laid over this one, and a step file the new
+            # tree does not carry would stay and run (#3193). The steps come
+            # from the new tree only.
+            rm -rf "$webdirdest/commons/schema-named"
             # GH-1136: this runs on the tree just restored from the backup,
             # and the new tree is laid over it below -- so anything left
             # CamelCase here reappears beside its own lowercased copy, and

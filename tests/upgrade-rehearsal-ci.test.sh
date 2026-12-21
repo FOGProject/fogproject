@@ -151,6 +151,9 @@ NAMED_DB="${DB}_named"
 trap 'rm -rf "$WORK"; drop_db; drop_db "$NAMED_DB"' EXIT
 cp "$HERE/lib/rehearsal-named-probe.php" "$WORK/web/commons/schema-named.php" \
     || { echo "  FAIL  could not install the named step probe"; exit 1; }
+# The probe stands in for every named step, so the steps directory goes too:
+# a real step there could require an ID the probe does not hold (#3193).
+rm -f "$WORK"/web/commons/schema-named/*.php
 if ! R build --db="$NAMED_DB" --to=278 | grep -q 'landed on schema 278'; then
     echo "  FAIL  the named leg: build did not land on schema 278"; exit 1
 fi

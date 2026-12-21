@@ -25,7 +25,8 @@
             {data: 'snapinCount'},
             {data: 'printerCount'},
             {data: 'groupCount'},
-            {data: 'hostCount'}
+            {data: 'hostCount'},
+            {data: 'modelCount'}
         ],
         rowId: 'id',
         columnDefs: [
@@ -37,7 +38,7 @@
                 // The counts are added to the page of rows after the query,
                 // so the server cannot sort on them.
                 orderable: false,
-                targets: [2, 3, 4, 5, 6]
+                targets: [2, 3, 4, 5, 6, 7]
             }
         ],
         processing: true,

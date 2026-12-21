@@ -19,12 +19,14 @@ namespace FOG\Boot;
  * Two things report this and they must agree, so the vocabulary and the
  * comparison live here rather than at either reporting site:
  *
- *   - iPXE, via `${efi/SecureBoot}` and `${efi/SetupMode}` posted to
- *     boot.php. default.ipxe does not send them at present: the iPXE lookup
- *     hung some firmware (ADR 0029, amendment), so nothing reports them
- *     until fog-ipxe reads those variables directly.
- *   - FOS, when the enrollment task runs, via sbState() in
- *     usr/share/fog/lib/secureboot-funcs.sh.
+ *   - iPXE, on every PXE boot, via `${efi/SecureBoot}` and
+ *     `${efi/SetupMode}` posted by default.ipxe. fog-ipxe v2.0.0-fog.12
+ *     reads both directly, without the variable walk that hung some
+ *     firmware (ADR 0029, amendments).
+ *   - FOS, via sbState() in usr/share/fog/lib/secureboot-funcs.sh: when the
+ *     enrollment task reports, on the inventory post of a registration or
+ *     an inventory task, and on the check-in at the start of every task
+ *     (#3176). Classified by fromFosReport().
  *
  * The five machine states below are FOS's names, taken verbatim from that
  * function so the two reporters cannot drift into two vocabularies for the
@@ -198,6 +200,28 @@ class SecureBootState
         // must never collapse into the one answer that makes a host look
         // like a valid enrollment target.
         return self::NOEFIVARS;
+    }
+    /**
+     * Classify the `sbstate` word FOS posted into one of the six words above.
+     *
+     * FOS sends the output of its own sbState(), whose five answers are the
+     * machine states of this class, so the mapping is a check and not a
+     * translation. Anything else -- an absent param (an older FOS), an empty
+     * one, a word this build does not know, or UNKNOWN itself, which FOS never
+     * sends -- comes back as UNKNOWN. Callers write nothing for UNKNOWN, so an
+     * older FOS leaves the last observation as it was (#3176).
+     *
+     * @param mixed $raw the raw posted value, null when absent
+     *
+     * @return string one of the constants above
+     */
+    public static function fromFosReport($raw)
+    {
+        $state = strtolower(trim((string)$raw));
+        if (self::UNKNOWN === $state || !self::isKnown($state)) {
+            return self::UNKNOWN;
+        }
+        return $state;
     }
     /**
      * Whether the enrollment task can do anything useful on this host.

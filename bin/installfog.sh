@@ -186,6 +186,12 @@ usage() {
     echo -e "\t      --boot-delay\t\tseconds to sleep before the first DHCP"
     echo -e "\t\t\t\t\tattempt, for switches slow out of STP or"
     echo -e "\t\t\t\t\tpowersave. 0 (default) writes no sleep."
+    echo -e "\t      --ipxe-ntp\t\tSERVER: an IPv4 address or host name that"
+    echo -e "\t\t\t\t\tdefault.ipxe uses as the NTP server when"
+    echo -e "\t\t\t\t\tDHCP sends no option 42 (ProxyDHCP sites)"
+    echo -e "\t\t\t\t\tor that server does not answer. Kept"
+    echo -e "\t\t\t\t\tacross upgrades. Clear it with"
+    echo -e "\t\t\t\t\t--ipxe-ntp no or an empty value"
     echo -e "\t      --uefi-bootfile\t\tsnponly or ipxe: the UEFI loader DHCP"
     echo -e "\t\t\t\t\thands out. snponly (default) uses the"
     echo -e "\t\t\t\t\tfirmware's NIC driver; ipxe uses iPXE's"
@@ -399,7 +405,7 @@ sextraServerNames=()
 sextraServerIps=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,auto-update::,no-auto-update,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,auto-update::,no-auto-update,netboot-proto:,boot-delay:,ipxe-ntp:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -788,6 +794,21 @@ while :; do
                 exit 3
             fi
             sBOOT_dhcp_delay_seconds="$2"
+            shift 2
+            ;;
+        --ipxe-ntp)
+            # Validated here: the value is written into default.ipxe, an iPXE
+            # script. An empty value is the clear, held as "no" so it can be
+            # told from "flag not given" (as --no-dnsmasq-domain does).
+            if [[ -z $2 ]]; then
+                sBOOT_ipxe_ntp_server="no"
+            elif ! _validIpxeNtpServer "$2"; then
+                echo "$1 requires an IPv4 address or a host name after, like 192.168.1.1 or pool.ntp.org"
+                usage
+                exit 3
+            else
+                sBOOT_ipxe_ntp_server="$2"
+            fi
             shift 2
             ;;
         --uefi-bootfile)
@@ -1504,6 +1525,9 @@ resolveAutoUpdate || { usage; exit 3; }
 # value one run derived went on overriding the keys it was derived from.
 [[ -n ${sBOOT_url_proto} ]] && BOOT_url_proto=${sBOOT_url_proto}
 [[ -n ${sBOOT_dhcp_delay_seconds} ]] && BOOT_dhcp_delay_seconds=${sBOOT_dhcp_delay_seconds}
+# An explicit empty --ipxe-ntp arrives as "no" and clears the saved value.
+[[ -n ${sBOOT_ipxe_ntp_server} && ${sBOOT_ipxe_ntp_server} != no ]] && BOOT_ipxe_ntp_server=${sBOOT_ipxe_ntp_server}
+[[ ${sBOOT_ipxe_ntp_server} == no ]] && BOOT_ipxe_ntp_server=""
 [[ -n ${sBOOT_uefi_bootfile} ]] && BOOT_uefi_bootfile=${sBOOT_uefi_bootfile}
 # Record the shape, AFTER the discrete flags above have had their say.
 #

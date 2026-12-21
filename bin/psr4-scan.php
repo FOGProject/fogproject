@@ -157,6 +157,9 @@ const TABLE = [
     'ImagePullRemoteSource' => 'Service',
     'RemotePull' => 'Service',
     // The overview reads a join across remote sync tables without a model table.
+    'BackgroundOperationOverview' => 'Util',
+    'BackgroundOperationProvider' => 'Util',
+    'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
     'UpdateInformation' => 'Util',

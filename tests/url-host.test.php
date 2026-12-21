@@ -147,7 +147,6 @@ eval(
     . ' public static $httpproto = "http"; public static $FOGURLRequests;'
     . ' public static function parseMacList($m) { return $m; }'
     . ' public static function getSetting($k) { return "fd00::1"; }'
-    . ' public static function nodeSecret() { return "s"; }'
     . $urlHost
     . urlHostSourceOf($web . 'Base/FOGBase.php', 'wakeUp')
     . '}'

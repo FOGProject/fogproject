@@ -17,8 +17,46 @@ use FOG\Items\RemoteImage;
  * The pull service owns the records. Reading the overview never contacts
  * the source and cannot establish whether a pull worker is still alive.
  */
-class RemoteSyncOverview extends FOGBase
+class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
 {
+    /**
+     * Translated name of the operation.
+     *
+     * @return string
+     */
+    public static function label(): string
+    {
+        return _('Remote Image Synchronization');
+    }
+
+    /**
+     * Bound the overview read while preserving the original row projection.
+     *
+     * @return array|null
+     */
+    public static function snapshot(): ?array
+    {
+        $limit = BackgroundOperationOverview::ROW_LIMIT;
+        $rows = self::rows($limit + 1);
+        if (null === $rows) {
+            return null;
+        }
+        $visible = array_slice($rows, 0, $limit);
+        foreach ($visible as &$row) {
+            $row['destination'] = $row['group'];
+            foreach (['sourceGeneration', 'targetGeneration'] as $generation) {
+                if (null !== $row[$generation]) {
+                    $row[$generation] = (int)$row[$generation];
+                }
+            }
+        }
+        unset($row);
+        return [
+            'rows' => $visible,
+            'truncated' => count($rows) > $limit,
+        ];
+    }
+
     /**
      * Whether the current user may see this section and its data.
      *
@@ -35,9 +73,11 @@ class RemoteSyncOverview extends FOGBase
     /**
      * Read a local snapshot with the same object boundaries as the UI and API.
      *
+     * @param int|null $limit An optional bound for the overview.
+     *
      * @return array|null Safe display rows, or null when the read fails.
      */
-    public static function rows(): ?array
+    public static function rows(?int $limit = null): ?array
     {
         if (!self::allowed()) {
             return [];
@@ -65,7 +105,8 @@ class RemoteSyncOverview extends FOGBase
             . 'LEFT JOIN `images` ON `imageID` = `riLocalImageID` '
             . 'LEFT JOIN `nfsGroups` ON `ngID` = `rsStorageGroupID` '
             . ($where ? 'WHERE ' . implode(' AND ', $where) : '')
-            . ' ORDER BY `rsName`, `imageName`, `rsID`, `riID`';
+            . ' ORDER BY `rsName`, `imageName`, `rsID`, `riID`'
+            . (null === $limit ? '' : ' LIMIT ' . (int)$limit);
         $rows = self::$DB->query($sql)->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (self::$DB->error) {
             return null;

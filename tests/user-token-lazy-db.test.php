@@ -59,7 +59,7 @@ function utlSeed(\PDO $pdo)
     $q = $pdo->prepare(
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
-    foreach ([[1, 'utladmin', 'x', ''], [2, 'utlnone', 'x', ''], [3, 'utlhas', 'x', 'utl-original']] as $row) {
+    foreach ([[1, 'utladmin', 'x', ''], [2, 'utlnone', 'x', ''], [3, 'utlhas', 'x', 'sha256:' . hash('sha256', 'utl-original')]] as $row) {
         $q->execute($row);
     }
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => [], 3 => []]);
@@ -135,7 +135,7 @@ foreach ([
     $now = utlToken($pdo, $target);
     $t->check("save: $label answers 202 [$status]", 202 === $status);
     if ($minted) {
-        $t->check("save: $label mints a token", '' !== $now && $now !== $was);
+        $t->check("save: $label mints a token", 0 === strpos($now, 'sha256:') && 71 === strlen($now) && $now !== $was);
     } else {
         $t->check("save: $label keeps the stored token", $was === $now);
     }
@@ -150,7 +150,7 @@ try {
     $page->editPost();
 } catch (EfdSent $sent) {
 }
-$t->check('save: a posted token is stored as posted', 'utl-posted' === utlToken($pdo, 2));
+$t->check('save: a posted token is stored as its hash', 'sha256:' . hash('sha256', 'utl-posted') === utlToken($pdo, 2));
 
 // An empty stored token never matches an empty header: the lookup Route makes.
 utlSeed($pdo);

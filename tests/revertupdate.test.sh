@@ -326,18 +326,25 @@ return [
             'run' => function (): array { return []; },
         ],
         [
-            'id' => 'gh2-b',
-            'requires' => ['gh1-a'],
-            'run' => function (): array { return []; },
-        ],
-        [
             'id' => 'Bad_ID',
             'run' => function (): array { return []; },
         ],
     ],
 ];
 EOF
-git -C "$WORK/checkout-k" commit -q -am "k2"
+# gh2-b is a file of the steps directory (#3193), so schemaOfCommit() must
+# read it with ls-tree at the commit. A README there is not a step.
+mkdir -p "$WORK/checkout-k/packages/web/commons/schema-named"
+cat > "$WORK/checkout-k/packages/web/commons/schema-named/gh2-b.php" <<'EOF'
+<?php
+return [
+    'id' => 'gh2-b',
+    'requires' => ['gh1-a'],
+    'run' => function (): array { return []; },
+];
+EOF
+printf "    'id' => 'gh8-readme',\n" > "$WORK/checkout-k/packages/web/commons/schema-named/README.md"
+git -C "$WORK/checkout-k" add -A && git -C "$WORK/checkout-k" commit -q -m "k2"
 K2=$(git -C "$WORK/checkout-k" rev-parse HEAD)
 mkdump2() { # <file> <insert lines...>
     local f="$1"; shift

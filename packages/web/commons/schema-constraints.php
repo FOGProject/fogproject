@@ -655,4 +655,13 @@ return [
     // Revoking the API token clears the inbound enrollment binding while
     // keeping the peer's other Remote FOG Servers functions configured.
     ['child' => 'remoteServers', 'column' => 'rsPeerApprovalTokenID', 'parent' => 'apiTokens', 'pcolumn' => 'atID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 24],
+    // A hardware model grants bundles (gh3178-model-bundle-grants, #3178). A
+    // row goes with either its model or its bundle (`junction`, CASCADE). The
+    // table is new, so there is nothing to sweep. hmbaOSID is the OS the
+    // host's image must have, NULL for any: `config` and RESTRICT, so an OS
+    // that a grant names cannot be deleted from under it (NULL is no
+    // constraint, so there is no sentinel row).
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
+    ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaOSID', 'parent' => 'os', 'pcolumn' => 'osID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 25],
 ];

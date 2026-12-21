@@ -3299,14 +3299,18 @@ class FOGConfigurationPage extends FOGPage
                 );
                 break;
             case 'FOG_API_TOKEN':
+                // Show-once (#3169): only the token's hash is stored, so the
+                // field renders empty. Reset Token shows the new token once.
                 $input = '<div class="input-group">';
                 $input .= self::makeInput(
                     'form-control token',
                     $row['settingID'],
-                    '',
+                    '' !== (string)$row['settingValue']
+                        ? _('Unchanged - use Reset Token to replace')
+                        : '',
                     'text',
                     $row['settingKey'],
-                    base64_encode($row['settingValue']),
+                    '',
                     false,
                     false,
                     -1,
@@ -3320,6 +3324,13 @@ class FOGConfigurationPage extends FOGPage
                     'btn btn-warning resettoken'
                 );
                 $input .= '</div>';
+                $input .= '<small class="form-text text-muted">'
+                    . _(
+                        'FOG keeps only a hash of this token. '
+                        . 'A new token is shown once: copy it before you '
+                        . 'leave this page.'
+                    )
+                    . '</small>';
                 break;
             case 'FOG_AD_DEFAULT_PASSWORD':
             case 'FOG_API_ETAG_KEY':
@@ -3636,7 +3647,11 @@ class FOGConfigurationPage extends FOGPage
                         );
                         break;
                     case 'FOG_API_TOKEN':
-                        $set = base64_decode($set);
+                        // Stored as its hash (#3169). The field renders
+                        // empty, so an empty post keeps the stored token.
+                        $set = '' === trim((string)$set)
+                            ? self::getSetting($name)
+                            : self::apiTokenHash(base64_decode($set));
                         break;
                     case 'FOG_API_TRUSTED_PROXIES':
                         // The proxies whose X-Forwarded-Proto is believed

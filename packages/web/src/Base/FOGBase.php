@@ -3259,6 +3259,24 @@ abstract class FOGBase
         return $token;
     }
     /**
+     * The stored form of an API token (#3169).
+     *
+     * The user token and FOG_API_TOKEN are only compared, never sent on, so
+     * the database holds a one-way hash. The tokens are long and random, so
+     * a fast fixed hash is enough, and a fixed hash keeps the WHERE lookup
+     * of the user token working. An empty token stays empty: '' means "no
+     * token", and an empty header still compares as ''.
+     *
+     * @param string $plain The token as the client sends it.
+     *
+     * @return string
+     */
+    public static function apiTokenHash($plain)
+    {
+        $plain = (string)$plain;
+        return '' === $plain ? '' : 'sha256:' . hash('sha256', $plain);
+    }
+    /**
      * Strips a product key down to its raw alphanumeric characters.
      *
      * Removes hyphens, spaces, bullets and anything else, and uppercases
@@ -5230,30 +5248,6 @@ abstract class FOGBase
         return is_numeric($size) ? $size : 0;
     }
     /**
-     * Returns the shared inter-node secret, lazily generating it if absent.
-     *
-     * Storage nodes read the master's globalSettings (shared DB), so this
-     * value is common to all nodes and is used to authenticate server-to-server
-     * requests that cannot carry a user session -- e.g. the Wake-on-LAN relay
-     * (see wakeUp()/FOGPage::wakeEmUp()).
-     *
-     * @return string
-     */
-    public static function nodeSecret()
-    {
-        $secret = self::getSetting('FOG_NODE_SECRET');
-        if (empty($secret)) {
-            $secret = bin2hex(random_bytes(32));
-            (new Setting())
-                ->set('name', 'FOG_NODE_SECRET')
-                ->set('description', 'Auto-generated shared secret used to authenticate inter-node requests (e.g. the Wake-on-LAN relay). Do not edit.')
-                ->set('value', $secret)
-                ->set('category', 'FOG Boot Settings')
-                ->save();
-        }
-        return $secret;
-    }
-    /**
      * Perform enmass wake on lan.
      *
      * @param array $macs The macs to send
@@ -5313,16 +5307,11 @@ abstract class FOGBase
             self::$httpproto,
             self::urlHost($gHost)
         );
-        $ret = self::$FOGURLRequests->process(
+        // FOGURLRequests adds the node signature that wakeEmUp() checks.
+        self::$FOGURLRequests->process(
             $nodeURLs,
             'POST',
-            ['mac' => $macStr],
-            false,
-            false,
-            false,
-            false,
-            false,
-            ['X-FOG-Node-Secret: ' . self::nodeSecret()]
+            ['mac' => $macStr]
         );
     }
     /**

@@ -486,6 +486,12 @@ $expected = [
     'hardwareModelRules.hwrModelID',
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
+    // A hardware model grants bundles (named step gh3178-model-bundle-grants,
+    // #3178). A grant goes with its model or its bundle (`junction`,
+    // CASCADE); the OS it names is `config` RESTRICT.
+    'hardwareModelBundleAssoc.hmbaModelID',
+    'hardwareModelBundleAssoc.hmbaBundleID',
+    'hardwareModelBundleAssoc.hmbaOSID',
     'hosts.hostSiteScopeID',
     // The storage group a site scope takes its nodes from (#2960). SET NULL.
     'networkScopes.nsStorageGroupID',

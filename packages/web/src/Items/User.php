@@ -901,6 +901,15 @@ class User extends FOGController
         ) {
             $value = self::generateHash($value);
         }
+        // The API token is stored as its hash (#3169). Loading a row writes
+        // $this->data directly, not through set(), so a stored hash is never
+        // hashed twice. The token lookup sets the presented token here too,
+        // so it finds the row by the same hash.
+        if ($this->key($key) == 'token'
+            && !$override
+        ) {
+            $value = self::apiTokenHash($value);
+        }
         return parent::set($key, $value);
     }
     /**
