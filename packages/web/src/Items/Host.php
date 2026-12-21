@@ -206,6 +206,19 @@ class Host extends FOGController
         'name'
     ];
     /**
+     * The fields stored sealed (#3156).
+     *
+     * @var array
+     */
+    protected $sealedFields = [
+        'ADPass',
+        'ADPassLegacy',
+        'productKey',
+        'pub_key',
+        'sec_tok',
+        'prev_sec_tok'
+    ];
+    /**
      * Additional fields
      *
      * @var array

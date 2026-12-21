@@ -35,6 +35,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
+use FOG\Util\StoredSecret;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -3511,7 +3512,9 @@ abstract class FOGBase
      */
     public static function decodeStoredText($stored)
     {
-        $pass = trim((string)$stored);
+        // A sealed value (#3156) opens first. The text inside is what the
+        // column held before sealing, so the old decoders below still apply.
+        $pass = trim((string)StoredSecret::open(trim((string)$stored)));
         if ('' === $pass) {
             return '';
         }
@@ -4464,9 +4467,12 @@ abstract class FOGBase
             }
         }
 
+        // The cache and the shared settings file keep a sealed value as it
+        // is stored (#3156); it opens here, at the return, so no file on
+        // disk holds a plain secret.
         if (is_string($key)) {
             return isset(self::$_settingsCache[$key])
-                ? self::$_settingsCache[$key]['value']
+                ? self::_openSetting($key, self::$_settingsCache[$key]['value'])
                 : null;
         }
 
@@ -4485,11 +4491,28 @@ abstract class FOGBase
         $vals = [];
         foreach ($keys as $k) {
             $vals[] = isset(self::$_settingsCache[$k])
-                ? self::$_settingsCache[$k]['value']
+                ? self::_openSetting($k, self::$_settingsCache[$k]['value'])
                 : null;
         }
 
         return $vals;
+    }
+    /**
+     * The plain value of a cached setting.
+     *
+     * Only the keys in StoredSecret::SETTINGS can hold a sealed value.
+     *
+     * @param string $key   The setting key.
+     * @param mixed  $value The cached (stored) value.
+     *
+     * @return mixed
+     */
+    protected static function _openSetting($key, $value)
+    {
+        if (null === $value || !in_array($key, StoredSecret::SETTINGS, true)) {
+            return $value;
+        }
+        return StoredSecret::open($value);
     }
     /**
      * Set global setting value by key.
@@ -4503,10 +4526,18 @@ abstract class FOGBase
      */
     public static function setSetting($key, $value)
     {
+        $value = trim($value);
+        // A secret setting is stored sealed (#3156). The cache below keeps
+        // the stored form, as getSetting() opens at its return.
+        // seal() throws InvalidArgumentException for a sealed value that
+        // this server's key does not open.
+        if (in_array($key, StoredSecret::SETTINGS, true)) {
+            $value = StoredSecret::seal($value);
+        }
         $result = (new SettingManager())->update(
             ['name' => $key],
             '',
-            ['value' => trim($value)]
+            ['value' => $value]
         );
 
         // Only refresh the cache on a successful write, and normalize exactly
@@ -6160,7 +6191,13 @@ abstract class FOGBase
                 . "VALUES (%s, %s, %s, %s)",
                 self::$DB->escape($key),
                 self::$DB->escape($desc),
-                self::$DB->escape($candidate),
+                // Sealed before the INSERT (#3156). The re-read below
+                // opens whichever value won the race.
+                self::$DB->escape(
+                    in_array($key, StoredSecret::SETTINGS, true)
+                        ? StoredSecret::seal($candidate)
+                        : $candidate
+                ),
                 self::$DB->escape($category)
             )
         );
@@ -6219,7 +6256,8 @@ abstract class FOGBase
         if (count($rows) < 1) {
             return '';
         }
-        return trim((string) ($rows[0]['ngmKey'] ?? ''));
+        // ngmKey is stored sealed (#3156): open it before it signs.
+        return trim((string) StoredSecret::open($rows[0]['ngmKey'] ?? ''));
     }
     /**
      * Every key a signature reaching THIS server could legitimately carry.
@@ -6267,7 +6305,10 @@ abstract class FOGBase
             . "WHERE `ngmKey` <> ''"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         foreach ((array) $rows as $row) {
-            $candidate = trim((string) ($row['ngmKey'] ?? ''));
+            // Open the sealed key (#3156); an unopenable one is '' and skipped.
+            $candidate = trim(
+                (string) StoredSecret::open($row['ngmKey'] ?? '')
+            );
             if ($candidate !== '') {
                 $keys[] = $candidate;
             }

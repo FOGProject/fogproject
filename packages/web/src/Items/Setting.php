@@ -18,6 +18,7 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
 
 /**
  * The global settings class.
@@ -56,6 +57,25 @@ class Setting extends FOGController
     protected $databaseFieldsRequired = [
         'name'
     ];
+    /**
+     * Is this key a sealed field (#3156)?
+     *
+     * Only the value of a setting named in StoredSecret::SETTINGS is sealed,
+     * so get('value') opens it and save() seals it, by the row's own name.
+     *
+     * @param string $key the friendly name, already normalized by key()
+     *
+     * @return bool
+     */
+    protected function _isSealedField($key)
+    {
+        if ('value' !== $key) {
+            return false;
+        }
+        // The raw data first: load() calls this while it fills the row.
+        $name = $this->data['name'] ?? $this->get('name');
+        return in_array(trim((string)$name), StoredSecret::SETTINGS, true);
+    }
     /**
      * Saves the setting. The FOG_DEBUG_SSH_KEYS value is validated before the
      * write. The audit runs after a successful write, and it covers a rename

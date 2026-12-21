@@ -16,6 +16,7 @@ namespace FOG\Net;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Exception\DuplicateKey;
+use FOG\Util\StoredSecret;
 
 /**
  * Registers a storage node, and changes its credentials and its address, for
@@ -342,12 +343,37 @@ class NodeRegisterEndpoint extends FOGBase
         $db = self::$DB->link();
         $changed = false;
         foreach ($ids as $id) {
+            // The stored password is sealed (#3156), so SQL cannot compare
+            // it. Read the row, compare the opened password here, and write
+            // the sealed one. The UPDATE still holds the stored text it
+            // read, so two nodes that set the pair at once do not mix.
+            $read = $db->prepare(
+                'SELECT `ngmUser`, `ngmPass` FROM `nfsGroupMembers`'
+                . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
+            );
+            $read->execute([$id, $ip]);
+            $row = $read->fetch(\PDO::FETCH_ASSOC);
+            $read->closeCursor();
+            if (false === $row) {
+                continue;
+            }
+            $storedPass = (string)$row['ngmPass'];
+            if ((string)$row['ngmUser'] === $user
+                && StoredSecret::open($storedPass) === $pass
+            ) {
+                continue;
+            }
+            try {
+                $sealedPass = StoredSecret::seal($pass);
+            } catch (\InvalidArgumentException $e) {
+                return [400, 'the password is sealed text this server cannot open'];
+            }
             $st = $db->prepare(
                 'UPDATE `nfsGroupMembers` SET `ngmUser` = ?, `ngmPass` = ?'
                 . ' WHERE `ngmID` = ? AND `ngmHostname` = ?'
-                . ' AND (`ngmUser` <> ? OR `ngmPass` <> ?)'
+                . ' AND BINARY `ngmPass` = ?'
             );
-            $st->execute([$user, $pass, $id, $ip, $user, $pass]);
+            $st->execute([$user, $sealedPass, $id, $ip, $storedPass]);
             $changed = $changed || $st->rowCount() > 0;
         }
         return [200, $changed];

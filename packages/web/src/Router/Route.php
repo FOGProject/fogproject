@@ -84,6 +84,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
 use FOG\Webhook\Endpoints;
 use FOG\Util\ImagingEngine;
@@ -17204,7 +17205,45 @@ class Route extends FOGBase
         } else {
             $rows = is_array($data) ? $data : [];
         }
+        // An internal caller reads the plain credential (#3156). The API
+        // emitters (listem(), indiv()) stay sealed and stripped.
+        foreach ($rows as $at => $row) {
+            $rows[$at] = self::_openSealedRow($class, $row);
+        }
         return self::objectify($rows);
+    }
+    /**
+     * Opens the sealed fields of one row an internal caller reads (#3156).
+     *
+     * @param string $class The class the row belongs to.
+     * @param mixed  $row   The row, keyed by the friendly names.
+     *
+     * @return mixed the row, with its sealed fields open
+     */
+    private static function _openSealedRow($class, $row)
+    {
+        if (!is_array($row)) {
+            return $row;
+        }
+        if ('setting' === strtolower((string)$class)) {
+            if (isset($row['value'], $row['name'])
+                && in_array(trim((string)$row['name']), StoredSecret::SETTINGS, true)
+            ) {
+                $row['value'] = StoredSecret::open($row['value']);
+            }
+            return $row;
+        }
+        try {
+            $vars = self::_classVars((string)$class);
+        } catch (\Throwable $e) {
+            return $row;
+        }
+        foreach ((array)($vars['sealedFields'] ?? []) as $field) {
+            if (isset($row[$field])) {
+                $row[$field] = StoredSecret::open($row[$field]);
+            }
+        }
+        return $row;
     }
     /**
      * Builds the object graph json_decode() would have produced, without the
@@ -17278,7 +17317,7 @@ class Route extends FOGBase
         }
         // getter() builds an associative array; hand back the object graph so
         // call sites read the same as the json_decode() form they replace.
-        return self::objectify($data);
+        return self::objectify(self::_openSealedRow($class, $data));
     }
     /**
      * Runs any router call as a value rather than as a response.

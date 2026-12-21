@@ -145,15 +145,16 @@ $t->check('with the key gone, a sealed value reads as an empty string', '' === S
 $t->check('and seal() leaves a plain value plain', 'hunter2' === StoredSecret::seal('hunter2'));
 $t->check('and a sealed value passes through', $other === StoredSecret::seal($other));
 
-// The registry.
+// The registry, read at run time so static analysis does not fold it.
+$registry = (array)(new \ReflectionClassConstant(StoredSecret::class, 'SETTINGS'))->getValue();
 $t->check(
     'the settings registry names the eight sealed settings',
-    8 === count(StoredSecret::SETTINGS)
+    8 === count($registry)
 );
 $t->check(
     'and holds neither FOG_API_TOKEN nor FOG_STORAGENODE_MYSQLPASS',
-    !in_array('FOG_API_TOKEN', StoredSecret::SETTINGS, true)
-    && !in_array('FOG_STORAGENODE_MYSQLPASS', StoredSecret::SETTINGS, true)
+    !in_array('FOG_API_TOKEN', $registry, true)
+    && !in_array('FOG_STORAGENODE_MYSQLPASS', $registry, true)
 );
 
 $t->finish();

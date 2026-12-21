@@ -504,7 +504,7 @@ class StoredSecret
     protected static function _pluginTargets(\PDO $pdo): array
     {
         $targets = [];
-        if (!class_exists('Initiator')) {
+        if (!class_exists('\Initiator')) {
             return $targets;
         }
         try {
