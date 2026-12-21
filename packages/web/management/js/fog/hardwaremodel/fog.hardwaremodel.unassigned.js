@@ -51,16 +51,24 @@
       {data: 'sysproduct', render: function(d) { return e(d); }},
       {data: 'sysversion', render: function(d) { return e(d); }},
       {data: 'mbproductname', render: function(d) { return e(d); }},
-      {data: 'reason', render: function(d) { return e(d); }}
+      // The matcher computes the reason for the rows of one page, so the
+      // server can neither order nor search by it.
+      {
+        data: 'reason',
+        orderable: false,
+        searchable: false,
+        render: function(d) { return e(d); }
+      }
     ],
     order: [[0, 'asc']],
     rowId: 'id',
     select: {style: 'single'},
     processing: true,
-    serverSide: false,
+    // The server counts, searches, orders and cuts the page (#3203).
+    serverSide: true,
     ajax: {
       url: base + 'getUnassignedList',
-      type: 'get'
+      type: 'post'
     }
   });
 

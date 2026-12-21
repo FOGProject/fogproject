@@ -1465,6 +1465,11 @@ class HardwareModelManagement extends FOGPage
      * rule can pre-fill the form. The inventory endpoint stores the strings
      * HTML-escaped, so they are decoded here and the page escapes them once.
      *
+     * The list pages on the server (#3203): the count, the search, the order
+     * and the page are SQL, and the matcher runs for the rows of the current
+     * page only. The host columns are orderable and searchable; Why no model
+     * is neither, because the matcher computes it after the page is cut.
+     *
      * @return void
      */
     public function getUnassignedList()
@@ -1493,25 +1498,88 @@ class HardwareModelManagement extends FOGPage
                 'UTF-8'
             );
         };
+        // The paging, the order and the search of DataTables (server side).
+        $draw = (int)self::requestParam('draw', 0);
+        $start = max(0, (int)self::requestParam('start', 0));
+        $length = (int)self::requestParam('length', 10);
+        $search = self::requestParam('search', []);
+        $search = trim(
+            is_array($search) ? (string)($search['value'] ?? '') : ''
+        );
+        // The orderable columns, by the data name the grid sends for each
+        // column: a user can drag a column (ColReorder), which changes its
+        // index and not its name. The last column (Why no model) is computed
+        // by the matcher for the rows of one page, so it is neither
+        // orderable nor searchable.
+        $by = [
+            'name' => '`hostName`',
+            'sysman' => '`iSysman`',
+            'sysproduct' => '`iSysproduct`',
+            'sysversion' => '`iSysversion`',
+            'mbproductname' => '`iMbproductname`'
+        ];
+        $order = self::requestParam('order', []);
+        $columns = self::requestParam('columns', []);
+        $key = is_array($order) && isset($order[0]['column'])
+            && is_array($columns)
+            ? (string)($columns[(int)$order[0]['column']]['data'] ?? '')
+            : '';
+        $dir = is_array($order) && isset($order[0]['dir'])
+            && 'desc' === strtolower((string)$order[0]['dir'])
+            ? 'DESC'
+            : 'ASC';
+        // A host a person set to None is a choice, not a gap: only
+        // automatic hosts with no model are listed. The scope is the site
+        // scope of the caller: it bounds the total, the filtered count and
+        // the rows alike.
+        $base = 'FROM `hosts` INNER JOIN `inventory` '
+            . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
+            . 'WHERE `hostHardwareModelID` IS NULL '
+            . 'AND `hostHardwareModelManual` = 0'
+            . (null === $scope ? '' : ' AND (' . $scope . ')')
+            . ' GROUP BY `hostID`, `hostName`, `hostHardwareModelManual`';
+        // One row per host, with the inventory strings as stored.
+        $grouped = 'SELECT `hostID`, `hostName`, `hostHardwareModelManual`, '
+            . 'MIN(`iSysman`) AS `iSysman`, '
+            . 'MIN(`iSysproduct`) AS `iSysproduct`, '
+            . 'MIN(`iSysversion`) AS `iSysversion`, '
+            . 'MIN(`iMbproductname`) AS `iMbproductname` ' . $base;
+        $where = '';
+        $params = [];
+        if ('' !== $search) {
+            // The inventory endpoint stores the strings HTML-escaped. The
+            // search runs on the text as the page shows it, so the five
+            // entities are undone in SQL (&amp; last). A search for A&B
+            // finds the stored A&amp;B, and a search for amp does not.
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $parts = [];
+            foreach ($by as $name => $col) {
+                $parts[] = 'name' === $name
+                    ? $col . ' LIKE ?'
+                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(' . $col
+                        . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
+                        . "'&#039;', CHAR(39)), '&amp;', '&') LIKE ?";
+                $params[] = $like;
+            }
+            $where = ' WHERE (' . implode(' OR ', $parts) . ')';
+        }
+        $total = (int)(HardwareCatalogJson::rows(
+            'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`'
+        )[0]['n'] ?? 0);
+        $filtered = '' === $search ? $total : (int)(HardwareCatalogJson::rows(
+            'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`' . $where,
+            $params
+        )[0]['n'] ?? 0);
+        $sql = 'SELECT * FROM (' . $grouped . ') `g`' . $where
+            . ' ORDER BY ' . ($by[$key] ?? $by['name'])
+            . ' ' . $dir . ', `hostID` ASC';
+        // A length of -1 asks for every row.
+        if ($length > 0) {
+            $sql .= ' LIMIT ' . $length . ' OFFSET ' . $start;
+        }
         $data = [];
-        foreach (
-            HardwareCatalogJson::rows(
-                'SELECT `hostID`, `hostName`, `hostHardwareModelManual`, '
-                . 'MIN(`iSysman`) AS `iSysman`, '
-                . 'MIN(`iSysproduct`) AS `iSysproduct`, '
-                . 'MIN(`iSysversion`) AS `iSysversion`, '
-                . 'MIN(`iMbproductname`) AS `iMbproductname` '
-                . 'FROM `hosts` INNER JOIN `inventory` '
-                . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
-                // A host a person set to None is a choice, not a gap: only
-                // automatic hosts with no model are listed.
-                . 'WHERE `hostHardwareModelID` IS NULL '
-                . 'AND `hostHardwareModelManual` = 0'
-                . (null === $scope ? '' : ' AND (' . $scope . ')')
-                . ' GROUP BY `hostID`, `hostName`, `hostHardwareModelManual` '
-                . 'ORDER BY `hostName`'
-            ) as $row
-        ) {
+        // The matcher runs for the rows of this page only.
+        foreach (HardwareCatalogJson::rows($sql, $params) as $row) {
             $fields = [
                 'sysman' => $decode($row['iSysman']),
                 'sysproduct' => $decode($row['iSysproduct']),
@@ -1532,7 +1600,19 @@ class HardwareModelManagement extends FOGPage
                 'reason' => self::reasonLabel($found['reason'])
             ] + $fields;
         }
-        $this->jsonSend(...HardwareCatalogJson::listing($data));
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(
+                [
+                    'draw' => $draw,
+                    'recordsTotal' => $total,
+                    'recordsFiltered' => $filtered,
+                    'data' => $data
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
     }
     /**
      * Dispatch anchor for sub=applyrules. A GET never does the work.

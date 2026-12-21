@@ -153,6 +153,10 @@ $list = static function ($text, $start = 0, $length = 25, $dir = 'asc', $col = 0
             'start' => $start,
             'length' => $length,
             'search' => ['value' => $text],
+            'columns' => [
+                ['data' => 'mainlink'], ['data' => 'aliases'],
+                ['data' => 'aliascount'], ['data' => 'rulecount']
+            ],
             'order' => [['column' => $col, 'dir' => $dir]]
         ]
     );
