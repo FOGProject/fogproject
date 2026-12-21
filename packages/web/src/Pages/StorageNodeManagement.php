@@ -115,7 +115,7 @@ class StorageNodeManagement extends FOGPage
             '/images/';
         $ftppath = filter_input(INPUT_POST, 'ftppath') ?:
             '/images/';
-        $snapinpath = filter_input(INPUT_POST, 'snapinppath') ?:
+        $snapinpath = filter_input(INPUT_POST, 'snapinpath') ?:
             '/opt/fog/snapins/';
         $sslpath = filter_input(INPUT_POST, 'sslpath') ?:
             '/opt/fog/pki/client/';
