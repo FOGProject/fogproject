@@ -8,6 +8,7 @@ bundleitem	(nothing)
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID
+group	scheduledtask	hostID,isGroupTask
 group	sitegroupmember	groupID
 groupassociation	(nothing)	
 groupbundleassociation	(nothing)	
