@@ -22,6 +22,15 @@ Tom merged the base with #3272 into the draft at [`ecbf5e7944`](https://github.c
 
 On the same head, local route-table, unversioned OpenAPI, v1 OpenAPI, cancel response and named-schema checks passed. The generation tab and site-scoped bulk cancel tests also passed against a disposable local MariaDB.
 
+### Published ADR 0066 documentation
+
+The documentation commit [`e64e115e48`](https://github.com/placix/fogproject/commit/e64e115e482b2575cb5a0b52bf1e24642987b4dc) passed the [GitHub Tests workflow](https://github.com/FOGProject/fogproject/actions/runs/50917233867). The local pre-push check passed with `working-1.9` at `1e04bed22b`.
+
+- **Passed:** The PHP 7.4 documentation subset ran `us-spelling.test.php` and `foreign-key-map.test.php`. Change classification and the schema plan also passed.
+- **Skipped:** PHPStan, vendor verification, release pin resolution, upgrade rehearsal, regeneration and the [Auto-merge job](https://github.com/FOGProject/fogproject/actions/runs/50917233032). The stable-upgrade exercise, schema execution and DB-backed tests were skipped inside the green reporting jobs. The MariaDB 11.8 and MySQL 8.0.13 schema legs did not run.
+
+See the [draft checks](https://github.com/FOGProject/fogproject/pull/3187/checks) for later documentation heads. T03 and feature qualification remain open.
+
 | Task | Integration point or regression check |
 |---|---|
 | T03 | Trace generation reads through `RouteImages` and `ImageGenerations`. Keep reconstruction and manifest verification in shared deployment and node logic. |
