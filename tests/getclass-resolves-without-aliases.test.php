@@ -290,7 +290,7 @@ foreach (fogRouteFiles() as $routeFile) {
             if (preg_match('/^\s*(?:public|protected|private)\s.*function\s/', $routeLines[$j])) {
                 break;
             }
-            if (preg_match('/\$' . $var . '\s*=\s*(new\s|self::_newEntity\()/', $routeLines[$j])) {
+            if (preg_match('/\$' . $var . '\s*=\s*(new\s|(?:self|Route)::_newEntity\()/', $routeLines[$j])) {
                 $origin = 'object';
                 break;
             }

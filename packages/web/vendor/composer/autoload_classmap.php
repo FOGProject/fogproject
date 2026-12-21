@@ -517,6 +517,7 @@ return array(
     'FOG\\Router\\Route' => $baseDir . '/src/Router/Route.php',
     'FOG\\Router\\RouteAuth' => $baseDir . '/src/Router/RouteAuth.php',
     'FOG\\Router\\RouteFieldPolicy' => $baseDir . '/src/Router/RouteFieldPolicy.php',
+    'FOG\\Router\\RouteListing' => $baseDir . '/src/Router/RouteListing.php',
     'FOG\\Router\\RoutePrefixShim' => $baseDir . '/src/Router/RoutePrefixShim.php',
     'FOG\\Router\\RouteQuery' => $baseDir . '/src/Router/RouteQuery.php',
     'FOG\\Router\\RouteRequest' => $baseDir . '/src/Router/RouteRequest.php',

@@ -1115,7 +1115,7 @@ final class RouteQuery extends FOGBase
      */
     public static function cursorUrl($cursor)
     {
-        return Route::_requestUrlWith(['cursor' => $cursor], ['start']);
+        return RouteListing::_requestUrlWith(['cursor' => $cursor], ['start']);
     }
     /**
      * Turn the caller-facing wildcards '*' and '+' into the SQL '%'.

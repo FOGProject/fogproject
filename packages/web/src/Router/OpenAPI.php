@@ -2073,11 +2073,11 @@ class OpenAPI extends FOGBase
      * Whether /{class}/search/{item} can return anything for this class.
      *
      * An entity whose model has no `name` field has nothing to match on and
-     * nothing to label a result with, so Route::_searchRows() returns null
+     * nothing to label a result with, so RouteListing::_searchRows() returns null
      * for it and the route answers an empty set. Documenting search there
      * advertises an operation the server cannot honor.
      *
-     * The test is deliberately the same isset() Route::_searchRows()
+     * The test is deliberately the same isset() RouteListing::_searchRows()
      * applies, against the same reflected $databaseFields, rather than a
      * list of class names written out here. $validClasses is mutated at
      * runtime by the API_VALID_CLASSES hook, so a hand-kept list would
