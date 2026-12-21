@@ -165,6 +165,26 @@ jobs:
 
           # release pins resolve: the files the job reads the pins from.
           PINS='^packages/web/src/Base/System\.php$|^packages/web/lib/fog/system\.class\.php$|^lib/common/functions\.sh$'
+          # A release-pin line: define('FOG_<NAME>_VERSION', '<value>');
+          # A pin needs a middle segment, so FOG_VERSION (a release's own
+          # version constant) never matches. \x27 is the single quote. The
+          # value is a non-empty tag of [A-Za-z0-9._+-]: a backslash would
+          # escape the closing quote and break System.php, and an empty pin
+          # is skipped by the pins job, so neither may pass as a pin.
+          PIN_LINE='^[+-]\s*define\(\x27FOG_[A-Z]+(_[A-Z]+)*_VERSION\x27, \x27[A-Za-z0-9][A-Za-z0-9._+-]*\x27\);\s*$'
+          # A change is pin-only when EVERY changed file matches PIN_FILES and
+          # EVERY added or removed line in every patch matches PIN_LINE (a
+          # bump such as v1.6.37 -> v1.6.38). It skips everything except
+          # `release pins resolve`, which reads the pins, and these tests.
+          # Add a test here when it starts to read a pin value or the pin
+          # line format. installer-udpcast-ipv6 reads FOG_UDPCAST_VERSION
+          # through lib/common/config.sh and downloads that release.
+          PIN_TESTS='tests/installer-udpcast-ipv6.test.sh'
+          # Only System.php can be pin-only. functions.sh also matches PINS,
+          # but its define('FOG_JPGRAPH_VERSION', ...) sits in a config
+          # template that the config-writer golden test pins, so a change
+          # there must run the suite.
+          PIN_FILES='^packages/web/src/Base/System\.php$'
 
           # ---- The diff. Any failure leaves the outputs empty: run all. ----
           case "$EVENT" in
@@ -178,8 +198,9 @@ jobs:
           fi
           # Renames list both paths: moving a file out of a filtered path is
           # a change to that path.
-          if ! files=$(gh api "repos/$REPO/compare/$base...$head" \
-                --jq '.files[] | .filename, (.previous_filename // empty)'); then
+          if ! resp=$(gh api "repos/$REPO/compare/$base...$head") \
+             || ! files=$(printf '%s' "$resp" \
+                | jq -r '.files[] | .filename, (.previous_filename // empty)'); then
             echo "::warning::The compare API failed. Everything runs."
             exit 0
           fi
@@ -208,10 +229,41 @@ jobs:
             docs_only=false all=false
           fi
 
+          # Pin-only: every file matches PIN_FILES AND every changed line in every
+          # patch is a pin line. Any doubt (a file without a patch, a jq
+          # failure) leaves pin_only=false: the filter fails toward running
+          # more. The API patch has no ---/+++ file header; a line that
+          # starts with them is treated as a changed line and so fails the
+          # check. Hunk headers (@@) and context lines (a leading space) are
+          # not changes.
+          pin_only=false
+          if [ "$all" = false ] && [ "$docs_only" = false ]; then
+            notpin=$(printf '%s\n' "$files" | grep -Ev -- "$PIN_FILES" || true)
+            if [ -z "$notpin" ]; then
+              if badlines=$(printf '%s' "$resp" | PIN_LINE="$PIN_LINE" jq -r '
+                  .files[]
+                  | if (.patch == null or .patch == "") then "NOPATCH " + .filename
+                    else .patch | split("\n")[]
+                      | select(startswith("+") or startswith("-") or startswith("\\"))
+                      | select(test($ENV.PIN_LINE) | not)
+                    end'); then
+                if [ -z "$badlines" ]; then
+                  pin_only=true
+                else
+                  printf 'Not pin-only. First non-pin lines:\n%s\n' "$(printf '%s\n' "$badlines" | head -5)"
+                fi
+              else
+                echo "::warning::Could not read the patches. Not treating this as pin-only."
+              fi
+            fi
+          fi
+
           if [ "$all" = true ]; then
             suite_tests= phpstan=true db_floor=true schema=true upgrade=true vendor=true pins=true
           elif [ "$docs_only" = true ]; then
             suite_tests=$DOC_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=false
+          elif [ "$pin_only" = true ]; then
+            suite_tests=$PIN_TESTS phpstan=false db_floor=false schema=false upgrade=false vendor=false pins=true
           else
             suite_tests= phpstan=true db_floor=true
             schema=$(bool matches "$SCHEMA")
@@ -240,6 +292,8 @@ jobs:
             echo "| upgrade rehearsal, upgrade from stable | $upgrade |"
             echo "| vendor matches composer.lock | $vendor |"
             echo "| release pins resolve | $pins |"
+            echo ''
+            echo "Classes: everything=$all, docs-only=$docs_only, pin-only=$pin_only"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Regenerates the derived files -- PSR2 formatting and the gettext catalogue
