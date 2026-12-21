@@ -96,7 +96,7 @@ function runChild($case)
             $classVars = FogTestHarness::callStatic('Route', '_classVars', ['os']);
             try {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteEntityDelete',
                     '_deleteRows',
                     // The 5th argument is the event pre-read (#3216); an os
                     // row has no events.

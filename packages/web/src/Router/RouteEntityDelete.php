@@ -1,0 +1,1247 @@
+<?php
+/**
+ * Deletes: single, mass and recycle-bin removal, the cascade, and the destroy events around them.
+ *
+ * Split out of Route (ADR 0066). Route keeps the public entry points
+ * and the per-request state; this class holds the code.
+ *
+ * PHP version 7.4+
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Db\ConstraintViolation;
+use FOG\Items\BootPin;
+use FOG\Items\Bundle;
+use FOG\Items\BundleItem;
+use FOG\Items\Group;
+use FOG\Items\HardwareManufacturer;
+use FOG\Items\HardwareModel;
+use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\Host;
+use FOG\Items\PXEMenuOptions;
+use FOG\Items\RecycleBin;
+use FOG\Items\RowSnapshot;
+use FOG\Items\Setting;
+use FOG\Items\Site;
+use FOG\Managers\HostManager;
+use FOG\Managers\SnapinJobManager;
+use FOG\Managers\TaskManager;
+use FOG\Util\DebugSshKeys;
+use FOG\Util\WebLogo;
+use FOG\Webhook\EntityEvents;
+
+/**
+ * Deletes: single, mass and recycle-bin removal, the cascade, and the destroy events around them.
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class RouteEntityDelete extends FOGBase
+{
+    /**
+     * Recursion depth of deletemass(), so the lockout guard runs once per
+     * operation rather than once per cascaded table.
+     *
+     * @var int
+     */
+    private static $_deleteDepth = 0;
+    /**
+     * Refuse deleting a bundle, bundle items, or a bundle grant when that
+     * would shed or use the lock on a bundle shared outside the user's
+     * sites (#2707).
+     *
+     * Runs before any write: from the outermost deletemass() for a bundle,
+     * and from delete() for the REST delete of a bundle item or a grant.
+     * deletemass() does not judge those row classes, because
+     * Software::destroy() and Snapin::destroy() delete bundle items there
+     * for a caller whose own delete permission governs. A cascade from a
+     * bundle delete (depth above 0) never reaches it.
+     *
+     * A bundle or bundleitem delete is refused when a grantor of the bundle
+     * is outside the user's sites. A grant delete is judged by the STORED
+     * owner: unlinking an out-of-scope grantor would defeat that lock. A
+     * grant on a host or group out of the user's scope is a 404, so the
+     * answer does not confirm it exists; a grant on a group in scope with a
+     * member outside their sites is a 403 with the unlink refusal.
+     *
+     * The rows are chosen by the same filter deletemass() deletes by: a
+     * mass delete carries its filter in the body, not in $whereItems.
+     *
+     * @param string $classname  the lowercased class name
+     * @param array  $whereItems the filter the rows are chosen by
+     * @param string $operator   AND or OR between the filter terms
+     *
+     * @throws \Exception code 403 or 404, as above
+     *
+     * @return void
+     */
+    private static function _assertBundleDeleteInScope(
+        $classname,
+        $whereItems,
+        $operator
+    ) {
+        if (!in_array(
+            $classname,
+            [
+                'bundle',
+                'bundleitem',
+                'groupbundleassociation',
+                'bundleassociation',
+                'hardwaremodelbundleassociation'
+            ],
+            true
+        )) {
+            return;
+        }
+        // A model grant reaches every host of the model, so deleting one is
+        // refused to a bounded caller and to one without both edit rights
+        // (#3178). The rows are not judged one by one.
+        if ('hardwaremodelbundleassociation' === $classname) {
+            HardwareModelBundleAssociation::assertChangeable();
+            return;
+        }
+        if (count($whereItems ?: []) < 1) {
+            $whereItems = RouteListing::getsearchbody($classname);
+        }
+        if ('groupbundleassociation' === $classname
+            || 'bundleassociation' === $classname
+        ) {
+            $isGroup = 'groupbundleassociation' === $classname;
+            $ownerIDs = (array)Route::getIds(
+                $classname,
+                $whereItems,
+                $isGroup ? 'groupID' : 'hostID',
+                $operator,
+                'id'
+            );
+            foreach (array_unique(array_map('intval', $ownerIDs)) as $ownerID) {
+                if ($isGroup) {
+                    (new Group($ownerID))->assertUnlinkInScope();
+                } else {
+                    (new Host($ownerID))->assertUnlinkInScope();
+                }
+            }
+            return;
+        }
+        $bundleIDs = (array)Route::getIds(
+            $classname,
+            $whereItems,
+            'bundle' === $classname ? 'id' : 'bundleID',
+            $operator,
+            'id'
+        );
+        foreach (array_unique(array_map('intval', $bundleIDs)) as $bundleID) {
+            (new Bundle($bundleID))->assertItemsChangeable();
+        }
+    }
+    /**
+     * Refuses a REST delete of a row that references a host or group outside
+     * the caller's scope (#2708).
+     *
+     * A delete is a change, so it follows the edit rules: a row whose stored
+     * host (or, one hop away, the host of its job or task) is out of scope
+     * gives 404, and a group grant row whose stored group has a member
+     * outside the caller's sites gives 403. Called only from delete(), the
+     * REST entry, before anything is written. deletemass() does not call it:
+     * the in-process callers (the legacy client, a model's destroy(), a
+     * group's remove methods) run with no bound user and must not be judged.
+     * The row is loaded by its own id and its stored fields are read, with no
+     * site-scope fragment. A group scheduled task counts through every member
+     * of its group, and a multicast session through every task host in it
+     * (_rowHosts()). The host or group object itself is not judged here: its
+     * own node is already scope-gated. A caller with no bound is not changed.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $row       the loaded row the delete takes
+     *
+     * @throws \Exception 404 for an out-of-scope host or group (#2727), 403
+     *                    for a mixed group
+     *
+     * @return void
+     */
+    private static function _assertDeleteRowInScope(
+        $classname,
+        $classVars,
+        $row
+    ) {
+        Route::_assertReferencesInScope(
+            'host',
+            Route::_rowHosts($classname, $classVars, $row)
+        );
+        if (Route::_isGroupGrantClass($classname)) {
+            $groupID = (int)$row->get(Route::GRANT_CLASS_FIELDS[$classname][1]);
+            if ($groupID > 0) {
+                // A hidden stored group is a 404 before the 403 (#2727).
+                $stored = new Group($groupID);
+                $stored->assertVisibleInScope();
+                $stored->assertGrantInScope();
+            }
+        }
+    }
+    /**
+     * Deletes an element.
+     *
+     * @param string $class The class to work with.
+     * @param int    $id    The id of class to remove.
+     *
+     * @return object|null whatever deletemass() gave back; it is this
+     *                     method's own return statement, not a side effect
+     */
+    public static function delete($class, $id)
+    {
+        $lock = null;
+        try {
+            $classname = strtolower($class);
+            $classVars = Route::_classVars($class);
+            $vars = RouteRequest::_requestBody();
+            $whereItems = ['id' => $id];
+            // If-Match: hold the object lock from before the existence test
+            // until the delete is done (see ETag). deletemass() ends the
+            // request, so the lock is freed with the connection.
+            $ifMatch = Route::_ifMatch();
+            if ('' !== $ifMatch) {
+                $lock = ETag::lock($classVars['databaseTable'], $id);
+            }
+            $count = RouteListing::getCount($classname, $whereItems);
+            if (!$count) {
+                RouteResponse::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound($classname)
+                );
+            }
+            if ('' !== $ifMatch) {
+                Route::_requirePrecondition(
+                    Route::_newEntity($class, $id),
+                    $classname,
+                    $ifMatch
+                );
+            }
+            // A delete is a change: the row's stored host or group (#2708).
+            // Here and not in deletemass(), which in-process callers reach.
+            self::_assertDeleteRowInScope(
+                $classname,
+                $classVars,
+                Route::_newEntity($class, $id)
+            );
+            // The bundle lock on a bundle item or grant row (#2707). Not the
+            // same check as the one above: that one hides another site's
+            // stored host or group; this one refuses a change to a bundle a
+            // grantor outside the caller's sites holds. Also not in
+            // deletemass(), for the same reason.
+            if (in_array(
+                $classname,
+                [
+                    'bundleitem',
+                    'groupbundleassociation',
+                    'bundleassociation',
+                    'hardwaremodelbundleassociation'
+                ],
+                true
+            )) {
+                self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
+            }
+            // Funnel REST single-delete through the shared cascade authority so it
+            // runs the same removeItems map and fires DELETEMASS_API for plugins,
+            // instead of a bare row delete that orphaned every association.
+            return self::deletemass($class, $whereItems);
+        } catch (\Exception $e) {
+            // A 404 answers the class's own not-found body, so a row the
+            // caller cannot see reads the same as a row that is missing.
+            RouteResponse::_sendCaughtFor($e, $classname);
+        } finally {
+            ETag::unlock($lock);
+        }
+        // See deletemass(): only reachable if _sendCaught() stops throwing.
+        return null;
+    }
+    /**
+     * Announces each object about to be destroyed.
+     *
+     * Fired here rather than from Host::destroy()/Image::destroy(), which
+     * is where these two events used to live: Route::delete() funnels the
+     * REST single-delete straight into deletemass() and deliberately never
+     * builds the object, so the override -- and with it the event -- never
+     * ran, and a plugin watching for a host being removed simply did not
+     * hear about it when the host went out over the API.
+     *
+     * Called BEFORE the cascade so a listener still sees the row and its
+     * associations intact, which is the order destroy() used.
+     *
+     * Building an object per id is the whole cost of doing this, and
+     * deletemass() is the mass path, so it is only paid when a hook is
+     * actually registered. With nothing listening the event name is still
+     * announced -- that is what records it in the hook catalog, and is
+     * unchanged -- just without a payload nobody would read.
+     *
+     * Refs https://github.com/FOGProject/fogproject/issues/895
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $itemIDs   The ids about to be deleted.
+     *
+     * @return void
+     */
+    private static function _fireDestroyEvents($classname, $itemIDs)
+    {
+        // Per-object destroy events.
+        //
+        // DESTROY_HOST and DESTROY_IMAGE used to be fired by
+        // Host::destroy()/Image::destroy(), which meant they only ever
+        // reached a listener on the UI path: Route::delete() funnels the
+        // REST single-delete straight into here and deliberately never
+        // builds the object, so the override -- and with it the event --
+        // never ran. A plugin watching for a host being removed simply
+        // did not hear about it when the host went out over the API.
+        //
+        // Firing here instead puts the announcement on the one path every
+        // delete already shares, so it happens exactly once per object no
+        // matter which door the delete came in. It is fired BEFORE the
+        // switch below so a listener still sees the row and its
+        // associations intact, which is the order destroy() used.
+        //
+        // Building an object per id is the whole cost of doing this, and
+        // deletemass() is the mass path, so it is only paid when a hook is
+        // actually registered. With nothing listening the event name is
+        // still announced -- that is what records it in the hook catalog,
+        // and is unchanged -- just without a payload nobody would read.
+        //
+        // Refs https://github.com/FOGProject/fogproject/issues/895
+        $destroyEvents = [
+            'host' => ['DESTROY_HOST', 'Host'],
+            'image' => ['DESTROY_IMAGE', 'Image']
+        ];
+        if (isset($destroyEvents[$classname])) {
+            list($destroyEvent, $destroyKey) = $destroyEvents[$classname];
+            if (count($itemIDs ?: [])
+                && self::$HookManager->hasListeners($destroyEvent)
+            ) {
+                foreach ((array) $itemIDs as $destroyID) {
+                    $destroyObj = self::getClass($classname, $destroyID);
+                    self::$HookManager->processEvent(
+                        $destroyEvent,
+                        [$destroyKey => &$destroyObj]
+                    );
+                    unset($destroyObj);
+                }
+            } else {
+                self::$HookManager->processEvent($destroyEvent);
+            }
+        }
+    }
+    /**
+     * The cascade: what else has to go when these ids do.
+     *
+     * Returns a table => where map that deletemass() re-enters itself with,
+     * one entry per dependent table. A class with nothing depending on it
+     * returns an empty map, which is the `default:` arm.
+     *
+     * Three arms do work of their own as well as building the map, and it
+     * has to happen here rather than in the caller because it is part of
+     * what deleting THAT class means: image cancels the tasks that were
+     * still going to use it and nulls the hosts that pointed at it, and
+     * snapin deletes its snapintask rows inline -- before the map is
+     * processed, not through it -- so the job counts below can mean
+     * "anything OTHER than what we just removed".
+     *
+     * ADR 0031 is gradually moving this into the schema as declared foreign
+     * keys. Until every group in that series lands, this map is still what
+     * does it.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $itemIDs   The ids about to be deleted.
+     *
+     * @return array table => where map
+     */
+    private static function _removeItemsFor($classname, $itemIDs)
+    {
+        switch ($classname) {
+            case 'host':
+                $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];
+                $findWhere = ['hostID' => $itemIDs];
+                $removeItems = [
+                    'nodefailure' => $findWhere,
+                    'snapintask' => $snapinjobIDs,
+                    'snapinjob' => $findWhere,
+                    'task' => $findWhere,
+                    // stGroupHostID holds a group ID when stIsGroup is 1,
+                    // so match host schedules only. Without the filter,
+                    // deleting host N deleted group N's schedules (#3206).
+                    'scheduledtask' => $findWhere + ['isGroupTask' => 0],
+                    'hostautologout' => $findWhere,
+                    'groupassociation' => $findWhere,
+                    'snapinassociation' => $findWhere,
+                    'printerassociation' => $findWhere,
+                    'moduleassociation' => $findWhere,
+                    'inventory' => $findWhere,
+                    'macaddressassociation' => $findWhere,
+                    'powermanagement' => $findWhere,
+                    // Network Discovery rows (#2546). Neither table has a
+                    // foreign key in effect, so they outlived the host.
+                    'hostnetworkneighbor' => $findWhere,
+                    'hostnetworkconnection' => $findWhere,
+                    // The bundles the host grants (#2707).
+                    'bundleassociation' => $findWhere
+                ];
+                break;
+            case 'group':
+                $findWhere = ['groupID' => $itemIDs];
+                $removeItems = [
+                    'groupassociation' => $findWhere,
+                    // The bundles the group grants (#2707).
+                    'groupbundleassociation' => $findWhere,
+                    // The group's own schedules. stGroupHostID holds a host
+                    // ID when stIsGroup is 0, so match group schedules only,
+                    // or deleting group N would delete host N's (#3208).
+                    'scheduledtask' => ['hostID' => $itemIDs, 'isGroupTask' => 1]
+                ];
+                break;
+            case 'image':
+                $findWhere = ['imageID' => $itemIDs];
+                (new HostManager())->update(
+                    $findWhere,
+                    '',
+                    // NULL, not 0 -- see schema step 386.
+                    ['imageID' => null]
+                );
+                // Cancel the tasks that were still going to use it.
+                //
+                // A queued or in-progress task pointing at an image that
+                // no longer exists can never finish: TaskingElement
+                // cannot build the Image, so the host is turned away at
+                // check-in and the task sits in Active Tasks forever.
+                // Worse, it is unreadable while it sits there -- the
+                // list renders from buildQuery()'s LEFT OUTER JOINs, so
+                // the dead imageID yields NULL for every image column
+                // and the row shows "() -" with no name to act on.
+                // Reported as "null tasks" in forum topics 18228/18230.
+                //
+                // Canceled rather than added to $removeItems, which is
+                // where the host case puts its tasks. Deleting a host
+                // takes its history with it because the subject of that
+                // history is gone; deleting an image does not -- the
+                // HOSTS survive, and their finished tasks are still
+                // their imaging record. Only the live ones are stuck.
+                //
+                // TaskManager::cancel() rather than a state update: it
+                // is what already reissues the host token, unwinds any
+                // multicast session behind the task and records the
+                // state change in the task log.
+                $activeImageTaskIDs = Route::getIds(
+                    'task',
+                    [
+                        'imageID' => $itemIDs,
+                        'stateID' => self::fastmerge(
+                            (array)self::getQueuedStates(),
+                            (array)self::getProgressState()
+                        )
+                    ]
+                );
+                if (count($activeImageTaskIDs ?: [])) {
+                    (new TaskManager())
+                        ->cancel($activeImageTaskIDs);
+                }
+                // Boot PINs for the image (#2213): revoked here, while the
+                // image row still exists for the audit label. Redemption
+                // refuses a deleted image anyway; this keeps the PIN from
+                // looking active and from opening a reused image id.
+                BootPin::revokeForImages((array)$itemIDs);
+                $removeItems = [
+                    'imageassociation' => $findWhere
+                ];
+                break;
+            case 'module':
+                $findWhere = ['moduleID' => $itemIDs];
+                $removeItems = [
+                    'moduleassociation' => $findWhere
+                ];
+                break;
+            case 'printer':
+                $findWhere = ['printerID' => $itemIDs];
+                $removeItems = [
+                    'printerassociation' => $findWhere,
+                    'groupprinterassociation' => $findWhere,
+                    // Its items in bundles (#2707). The type filter keeps
+                    // software 5 and snapin 5 apart: biItemID has no FK.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_PRINTER]
+                ];
+                break;
+            case 'software':
+                // Design 0003: an entry's assignments, grants and the
+                // status rows hosts reported for it go with it. No tasks
+                // to cancel; software is state, not a job.
+                $findWhere = ['softwareID' => $itemIDs];
+                $removeItems = [
+                    'softwareassociation' => $findWhere,
+                    'groupsoftwareassociation' => $findWhere,
+                    'softwarestatus' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SOFTWARE]
+                ];
+                break;
+                // hardwaremodel and hardwaremanufacturer (#2651) have no case
+                // here. Their rules and aliases go with them through the
+                // foreign keys (ON DELETE CASCADE), in the same statement as
+                // the parent row; deletemass() sweeps any left over after the
+                // delete lands, for a server without those keys. A separate
+                // delete first would leave them gone when the parent delete
+                // then fails.
+            case 'bundle':
+                // A bundle's items and every grant of it (#2707).
+                $findWhere = ['bundleID' => $itemIDs];
+                $removeItems = [
+                    'bundleitem' => $findWhere,
+                    'groupbundleassociation' => $findWhere,
+                    'bundleassociation' => $findWhere,
+                    // The hardware models that grant it (#3178).
+                    'hardwaremodelbundleassociation' => $findWhere
+                ];
+                break;
+            case 'regprofile':
+                // The menu entry a profile owns goes with it (#2201). Here
+                // and not only in RegProfile::destroy(), which is the UI
+                // path: the REST delete funnels to deletemass() without
+                // building the object. Only the ids the profiles hold in
+                // rpMenuID, and never an empty list, which would match
+                // every entry.
+                $menuIDs = array_values(
+                    array_filter(
+                        (array)Route::getIds(
+                            'regprofile',
+                            ['id' => $itemIDs],
+                            'menuID'
+                        )
+                    )
+                );
+                $removeItems = (
+                    count($menuIDs) ?
+                    ['pxemenuoptions' => ['id' => $menuIDs]] :
+                    []
+                );
+                break;
+            case 'snapin':
+                $findWhere = ['snapinID' => $itemIDs];
+                $snapinjobIDs = Route::getIds(
+                    'snapintask',
+                    $findWhere,
+                    'jobID'
+                );
+                $removeItems = [
+                    'snapinassociation' => $findWhere,
+                    'snapingroupassociation' => $findWhere,
+                    // Its items in bundles (#2707), by type: see printer.
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_SNAPIN]
+                ];
+                // Drop this snapin's tasks HERE, inline, and not by adding
+                // 'snapintask' to $removeItems above.
+                //
+                // Two things depend on it, and both were broken:
+                //
+                //  - $removeItems is not processed until after this switch
+                //    returns, so a snapin deleted over the REST path left
+                //    its snapintask rows behind pointing at a snapin that
+                //    no longer exists. Snapin::destroy() deletes them, so
+                //    the UI path was clean and only the API orphaned them.
+                //  - The loop below cancels any queued job this snapin was
+                //    the last remaining task of, which it decides by
+                //    counting the tasks still on each job. With those tasks
+                //    still present every count came back non-zero, every
+                //    job hit the `continue`, and the cancel was unreachable
+                //    -- the job stayed queued forever against a deleted
+                //    snapin. Deleting first is what makes the count mean
+                //    "anything OTHER than what we just removed", which is
+                //    the order Snapin::destroy() already used.
+                //
+                // Refs https://github.com/FOGProject/fogproject/issues/885
+                self::deletemass('snapintask', $findWhere);
+                $queuedStates = self::getQueuedStates();
+                $queuedStates[] = self::getProgressState();
+                $snapinjobIDs = Route::getIds(
+                    'snapinjob',
+                    [
+                        'id' => $snapinjobIDs,
+                        'stateID' => $queuedStates
+                    ]
+                );
+                $sjIDs = [];
+                foreach ((array)$snapinjobIDs as &$sjID) {
+                    $jobCount = RouteListing::getCount(
+                        'snapintask',
+                        ['jobID' => $sjID]
+                    );
+                    if ($jobCount) {
+                        continue;
+                    }
+                    $sjIDs[] = $sjID;
+                    unset($sjID);
+                }
+                if (count($sjIDs ?: [])) {
+                    (new SnapinJobManager())->cancel($sjIDs);
+                }
+                break;
+            case 'user':
+                $findWhere = ['userID' => $itemIDs];
+                $removeItems = [
+                    'roleuserassociation' => $findWhere,
+                    'usergroupmember' => $findWhere,
+                    // A token outlives its owner as a WORKING credential
+                    // if this is missed, which is why it goes here rather
+                    // than in User::destroy(): destroy() is only the UI
+                    // path, and the REST delete funnels to deletemass()
+                    // without ever calling it. That split is what left
+                    // orphans before (see the snapintask note below), and
+                    // an orphaned API token is a live way in belonging to
+                    // an account that no longer exists.
+                    //
+                    // APIToken::lookup() also refuses a token whose
+                    // owner will not load, so a future miss here fails
+                    // closed rather than authenticating as nobody. Both,
+                    // deliberately: this is the fix and that is the net.
+                    'apitoken' => $findWhere,
+                    // ADR 0054 D6: a client is bound to this user and goes
+                    // with the account. The tokens it issued go with it
+                    // (apiTokens.atClientID, ON DELETE CASCADE), and
+                    // APIToken::lookup() refuses one whose client is gone.
+                    'oauthclient' => $findWhere
+                ];
+                break;
+            case 'role':
+                $findWhere = ['roleID' => $itemIDs];
+                $removeItems = [
+                    'rolepermission' => $findWhere,
+                    'roleuserassociation' => $findWhere,
+                    'roleusergroupassociation' => $findWhere
+                ];
+                break;
+            case 'usergroup':
+                $findWhere = ['usergroupID' => $itemIDs];
+                $removeItems = [
+                    'usergroupmember' => $findWhere,
+                    'roleusergroupassociation' => $findWhere
+                ];
+                break;
+            case 'site':
+                // Deleting a site clears its four membership lists.
+                // The CATCH-ALL site may be deleted, but only by an
+                // unrestricted user: deleting it clears the flag, and
+                // deletemass() refuses the call for anyone else
+                // (Site::assertCatchAllDeletable()). What it costs is
+                // real -- every user who relied on it for blanket
+                // access falls back to their own sites, and a user
+                // with none then sees nothing. It is audited.
+                $findWhere = ['siteID' => $itemIDs];
+                $removeItems = [
+                    'sitehostmember' => $findWhere,
+                    'siteusermember' => $findWhere,
+                    'sitegroupmember' => $findWhere,
+                    'siteusergroupmember' => $findWhere,
+                    // ...and the two grant lists. A grant naming a
+                    // site that no longer exists would keep putting
+                    // its holders "in scope" for an id that resolves
+                    // to nothing, which reads as deny-all.
+                    'siterolegrant' => $findWhere,
+                    'siteusergroupgrant' => $findWhere
+                ];
+                break;
+            default:
+                $findWhere = [];
+                $removeItems = [];
+        }
+
+        return $removeItems;
+    }
+    /**
+     * Adds the site membership and grant rows these ids leave behind.
+     *
+     * Appended to the cascade map rather than repeated across six of its
+     * arms, and before DELETEMASS_API so a listener still sees the full map.
+     *
+     * @param array  $removeItems The cascade map so far.
+     * @param string $classname   The lowercased class name.
+     * @param array  $itemIDs     The ids about to be deleted.
+     *
+     * @return array the map, with the site cleanup in it
+     */
+    private static function _withSiteCleanup($removeItems, $classname, $itemIDs)
+    {
+        // Core site membership cleanup. Added after the switch rather
+        // than repeated across four of its cases, and before
+        // DELETEMASS_API so a listener still sees the full map.
+        //
+        // A leftover membership row is not merely untidy: if the id it
+        // names is ever handed to a different object, the row silently
+        // puts that object into a site nobody put it in.
+        //
+        // The mechanism this comment used to name -- "InnoDB recomputes
+        // AUTO_INCREMENT as MAX(id)+1 on restart" -- is NOT true of the
+        // servers FOG runs on today, and was measured rather than
+        // reasoned about while surveying for ADR 0031: MariaDB 10.5.29
+        // and 11.8.8 both keep the counter across a clean restart and a
+        // SIGKILL. MariaDB has persisted it since 10.2.4 and MySQL since
+        // 8.0. The hazard is real anyway and does not depend on that
+        // path: MySQL 5.7 and older do recompute, and a table rebuilt
+        // from a dump takes its counter from the rows it was given, so
+        // ids above the surviving maximum come back after a restore.
+        // The row is wrong the moment its object is gone, whichever
+        // server is underneath.
+        //
+        // ADR 0031 makes this cleanup a property of the schema instead
+        // of a thing this function has to remember -- but the site
+        // tables are group 2 of that series and are not constrained
+        // yet, so this code is still what does it.
+        $siteMemberTables = [
+            'host' => 'sitehostmember',
+            'user' => 'siteusermember',
+            'group' => 'sitegroupmember',
+            'usergroup' => 'siteusergroupmember'
+        ];
+        if (isset($siteMemberTables[$classname])) {
+            $removeItems[$siteMemberTables[$classname]] = [
+                $classname . 'ID' => $itemIDs
+            ];
+        }
+
+        // The grant side of the same cleanup, and the same id-reuse
+        // hazard with a sharper edge: a grant row left behind by a
+        // deleted role can later put every holder of an unrelated NEW
+        // role into the site the old one granted. Membership leaks one
+        // object into a site; a stale grant leaks a whole population.
+        //
+        // Its own map rather than an entry in the one above because
+        // that one derives the column as "{$classname}ID", and these
+        // columns are grantroleID and grantusergroupID -- the "grant"
+        // prefix being what keeps them distinct from the membership
+        // sense of the same two ids.
+        $siteGrantTables = [
+            'role' => ['siterolegrant', 'grantroleID'],
+            'usergroup' => ['siteusergroupgrant', 'grantusergroupID']
+        ];
+        if (isset($siteGrantTables[$classname])) {
+            list($grantTable, $grantCol) = $siteGrantTables[$classname];
+            $removeItems[$grantTable] = [$grantCol => $itemIDs];
+        }
+
+        return $removeItems;
+    }
+    /**
+     * Issues the DELETE itself, and turns a refusal into a 409.
+     *
+     * @param array  $classVars  The class's reflected variables.
+     * @param array  $whereItems The filter the rows are chosen by.
+     * @param string $operator   AND or OR between the filter terms.
+     * @param string $orderby    The order the filter is applied in.
+     * @param array  $preRead    What _eventPreRead() or _eventPreReadIds()
+     *                           answered before the cascade.
+     *
+     * @return object the query result
+     */
+    private static function _deleteRows(
+        $classVars,
+        $whereItems,
+        $operator,
+        $orderby,
+        array $preRead
+    ) {
+        // #3216: a host, an image or a snapin sends `*.deleted`. This raw
+        // DELETE is the one place every route to it passes (Host::destroy(),
+        // Image::destroy(), Snapin::destroy(), the REST delete and the
+        // archive arm). Each caller reads the ids and the audience before
+        // its cascade, because the cascade removes the site membership the
+        // audience depends on.
+        list($eventKey, $eventIDs, $audience) = $preRead;
+        $sql = 'DELETE FROM `'
+            . $classVars['databaseTable']
+            . '`';
+
+        $sqlResult = RouteQuery::_buildSql(
+            $sql,
+            $classVars,
+            $whereItems,
+            false,
+            $operator,
+            $orderby
+        );
+
+        $result = self::$DB->query(
+            $sqlResult['sql'],
+            [],
+            $sqlResult['params']
+        );
+        // A rejected DELETE is swallowed by PDODB -- it records the
+        // failure on ->error and returns ITSELF, which is truthy. This
+        // arm used to `return` that object directly, so a delete the
+        // server refused answered 200 with the row still there, and the
+        // UI drew a success toast over it. Unreachable until ADR 0031
+        // gave the database something to refuse with; reachable now.
+        //
+        // 409, not the default 406: the request was well formed and the
+        // caller may legitimately retry it once whatever is referring to
+        // the record is gone. _sendCaught() honors a 4xx/5xx code on
+        // the exception and falls back to 406 otherwise.
+        //
+        // The status keys off isRefusal(), NOT off whether explain()
+        // found words for it -- those are separate questions. A refusal
+        // naming a constraint the map does not describe is still a
+        // conflict and still retryable; only its wording degrades. Any
+        // OTHER error here (a lock timeout, a lost connection) is not a
+        // conflict and correctly falls through to 406.
+        if (self::$DB->error) {
+            $error = (string)self::$DB->error;
+            $explained = ConstraintViolation::explain(
+                $error,
+                ConstraintViolation::label($classVars['databaseTable'])
+            );
+            // ADR 0049 rule 5: anything that is not a refusal is the
+            // database failing, not the client's request. Its driver text
+            // never reaches the body. _sendCaught() logs a PDOException with
+            // the request id and answers the generic sentence.
+            if (!ConstraintViolation::isRefusal($error)) {
+                throw new \PDOException(self::stripQueryDebug($error));
+            }
+            // The raw fallback goes into the response body, so without
+            // PDODB's debug tail and the bound values it prints.
+            throw new \Exception(
+                $explained ?? self::stripQueryDebug($error),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+
+        if (null !== $eventKey && [] !== $eventIDs) {
+            EntityEvents::deleted($eventKey, $eventIDs, $audience);
+        }
+
+        // The query result, not self::$DB -- they are the same object,
+        // PDODB::query() returning $this, but returning what the call
+        // gave back keeps this arm's value identical to what it was
+        // before the check above was added.
+        return $result;
+    }
+    /**
+     * Refuses to delete a host whose directory operation may have changed the
+     * computer or its account, or whose state is unreadable. An operator
+     * clears it first on the host's Active Directory tab.
+     *
+     * @param string $classname lower-case class being deleted
+     * @param array  $itemIDs   ids being deleted
+     *
+     * @throws \Exception 409 when a host is protected
+     *
+     * @return void
+     */
+    private static function _assertNoDirectoryReview($classname, array $itemIDs)
+    {
+        if (!in_array($classname, ['host', 'hostdirectory'], true) || !$itemIDs) {
+            return;
+        }
+        $hostIDs = array_map('intval', $itemIDs);
+        if ('hostdirectory' === $classname) {
+            $marks = implode(',', array_fill(0, count($hostIDs), '?'));
+            $q = self::$DB->link()->prepare(
+                'SELECT hdHostID FROM hostDirectory WHERE hdID IN (' . $marks . ')'
+            );
+            $q->execute($hostIDs);
+            $hostIDs = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
+            $q->closeCursor();
+        }
+        $protected = \FOG\Agent\DirectoryRejoin::protectedHosts($hostIDs);
+        if (!$protected) {
+            return;
+        }
+        $q = self::$DB->link()->prepare(
+            'SELECT hostName FROM hosts WHERE hostID = ?'
+        );
+        $q->execute([(int)$protected[0]]);
+        $name = (string)$q->fetchColumn();
+        $q->closeCursor();
+        throw new \Exception(
+            sprintf(
+                _('Host %s has a directory operation in progress or awaiting review. Clear it on the Active Directory tab before deleting.'),
+                $name
+            ),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
+    }
+    /**
+     * Delete items in mass.
+     *
+     * Four phases, in order: announce what is going, work out what else has
+     * to go with it, hand that map to a plugin, then delete. The cascade
+     * re-enters this function once per dependent table, which is what
+     * $_deleteDepth is counting.
+     *
+     * @param string $class      The class we're to remove items.
+     * @param array  $whereItems The items we're removing.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    The order the filter is applied in.
+     *
+     * @param bool   $archiveTopLevel false only for internal rollback cleanup.
+     *
+     * @return object|null the query result, or null when _sendCaught() has
+     *                     already answered the request
+     */
+    public static function deletemass(
+        $class,
+        $whereItems = [],
+        $operator = 'AND',
+        $orderby = 'name',
+        $archiveTopLevel = true
+    ) {
+        // Set when this call deletes the catch-all site, so the ALLOWED
+        // audit row is written only once the delete has landed.
+        $catchAllDeleted = null;
+        // The printers a failed archive delete was about, for its History row.
+        $failedPrinters = [];
+        $entered = false;
+        try {
+            if (empty($operator)) {
+                $operator = 'AND';
+            }
+            if (empty($orderby)) {
+                $orderby = 'name';
+            }
+            $data = [];
+            $classname = strtolower($class);
+            $classVars = Route::_classVars($class);
+            // The archive is for top-level object deletions. A dependent
+            // cleanup joins its caller's work and does not create its own entry.
+            $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            $archivePrinters = $archive && 'printer' === $classname;
+            $vars = RouteRequest::_requestBody();
+
+            // getIds(), not ids()+getData(): the payload carries a `data`
+            // envelope now, and decoding it whole leaves $itemIDs holding
+            // the envelope rather than the ids -- which every cascade below
+            // then uses as a WHERE value.
+            if ('setting' === $classname) {
+                // Match the filter and operator that the DELETE will use.
+                $whereItems = $whereItems ?: RouteListing::getsearchbody($classname);
+                $itemIDs = Route::getIds($classname, $whereItems, 'id', $operator, $orderby);
+            } else {
+                $itemIDs = $archive ? [] : Route::getIds($classname, $whereItems);
+            }
+            // Lockout guard. Only at the outermost call: the cascade below
+            // re-enters deletemass() for each dependent table, and those
+            // intermediate states are part of one operation that has
+            // already been judged as a whole -- checking them individually
+            // would refuse deletes that are actually fine.
+            if (self::$_deleteDepth < 1) {
+                Authorization::assertAdminRemainsAfterDelete(
+                    $classname,
+                    $itemIDs
+                );
+                self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                // Only a bundle delete is judged here. The row classes
+                // (bundleitem and the two grants) are deleted at depth 0 by
+                // Software::destroy() and Snapin::destroy(), which a scoped
+                // caller may run on an item in a shared bundle; their REST
+                // delete is judged in delete(), and the model paths
+                // (Bundle::removeItems(), Group::removeBundles(),
+                // Host::removeBundles()) judge their own.
+                if ('bundle' === $classname) {
+                    self::_assertBundleDeleteInScope(
+                        $classname,
+                        $whereItems,
+                        $operator
+                    );
+                }
+                // A bounded caller cannot delete a model that grants bundles
+                // (#3178): the grants go with it.
+                if ('hardwaremodel' === $classname) {
+                    HardwareModelBundleAssociation::assertModelsDeletable(
+                        (array)$itemIDs
+                    );
+                }
+                if ('group' === $classname) {
+                    // A bounded caller cannot delete a group that reaches a
+                    // host outside their sites (#2713). Over exactly the ids
+                    // this call deletes, before any write. A caller with no
+                    // principal gets a null scope and passes, as today.
+                    // $itemIDs is resolved from the caller's filter only; the
+                    // delete itself falls back to the request body below, so
+                    // resolve the same filter here.
+                    $groupWhere = count($whereItems ?: []) < 1
+                        ? RouteListing::getsearchbody($classname)
+                        : $whereItems;
+                    Group::assertDeleteInScope(
+                        (array)Route::getIds(
+                            $classname,
+                            $groupWhere,
+                            'id',
+                            $operator,
+                            $orderby
+                        )
+                    );
+                }
+                if ('hardwaremanufacturer' === $classname) {
+                    // A rule that still names the manufacturer refuses the
+                    // delete with a 409 that counts them (#2651). The
+                    // foreign key is RESTRICT, so it would refuse too, with
+                    // no count.
+                    HardwareManufacturer::assertNoRulesLeft((array)$itemIDs);
+                }
+            }
+            if ('site' === $classname) {
+                // Deleting the catch-all site clears the flag, so only an
+                // unrestricted user may. The whole call is refused when its
+                // ids include it, before any write. At every depth, not only
+                // the outermost: a plugin's DELETEMASS_API listener can add
+                // 'site' to removeItems, and that cascade deletes sites too.
+                // Every site delete funnels here: REST DELETE, the UI single
+                // and mass delete, and Site::destroy(). The ids come from the
+                // same filter the delete itself uses, as the group case does.
+                $siteWhere = count($whereItems ?: []) < 1
+                    ? RouteListing::getsearchbody($classname)
+                    : $whereItems;
+                $catchAllDeleted = Site::assertCatchAllDeletable(
+                    (array)Route::getIds(
+                        $classname,
+                        $siteWhere,
+                        'id',
+                        $operator,
+                        $orderby
+                    )
+                );
+            }
+            self::$_deleteDepth++;
+            $entered = true;
+            if ($archive) {
+                $filters = $whereItems ?: RouteListing::getsearchbody($classname);
+                $firedIDs = [];
+                $fired = [];
+                if ($archivePrinters) {
+                    // Preserve the established printer hook contract.
+                    $firedIDs = Route::getIds($classname, $filters, 'id', $operator, $orderby);
+                    $failedPrinters = $firedIDs;
+                    RecycleBin::assertPrintersDeletable((array)$firedIDs);
+                    $fired = self::_fireDeleteMassHook(
+                        $classname,
+                        $firedIDs,
+                        self::_removeItemsFor($classname, $firedIDs)
+                    );
+                }
+                return self::$DB->transaction(
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired) {
+                        $table = $classVars['databaseTable'];
+                        $key = $classVars['databaseFields']['id'];
+                        $name = $classVars['databaseFields']['name'];
+                        $selection = RouteQuery::_buildSql(
+                            'SELECT * FROM `' . $table . '`',
+                            $classVars,
+                            $filters,
+                            false,
+                            $operator,
+                            'id'
+                        );
+                        $rows = RowSnapshot::rows($selection['sql'] . ' FOR UPDATE', $selection['params']);
+                        $ids = array_map('intval', array_column($rows, $key));
+                        self::_assertNoDirectoryReview($classname, $ids);
+                        if ('pxemenuoptions' === $classname) {
+                            PXEMenuOptions::assertNoItemsLeftBehind($ids, true);
+                        }
+                        // #3216: before the cascade removes the site
+                        // membership. The ids are the ones locked above.
+                        $preRead = Route::_eventPreReadIds($table, $ids);
+                        foreach ($rows as $row) {
+                            RecycleBin::capture($classname, $row);
+                        }
+                        if ($ids && !$archivePrinters) {
+                            self::_fireDestroyEvents($classname, $ids);
+                            self::_runDeleteCascade(
+                                $classname,
+                                $ids,
+                                self::_withSiteCleanup(self::_removeItemsFor($classname, $ids), $classname, $ids)
+                            );
+                        } elseif ($ids) {
+                            $same = array_map('intval', (array)$firedIDs);
+                            if (array_intersect($ids, $same)) {
+                                self::_removeDependents($fired);
+                            }
+                            $late = array_values(array_diff($ids, $same));
+                            if ($late) {
+                                self::_removeDependents(self::_removeItemsFor($classname, $late));
+                            }
+                        }
+                        $deleted = self::_deleteRows(
+                            $classVars,
+                            ['id' => $ids],
+                            'AND',
+                            $orderby,
+                            $preRead
+                        );
+                        foreach ($rows as $row) {
+                            RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
+                        }
+                        if (count($ids) === 1 && 'pxemenuoptions' !== $classname) {
+                            Audit::identify($classname, $ids[0], (string)$rows[0][$name]);
+                        }
+                        return $deleted;
+                    }
+                );
+            }
+
+            if ('setting' === $classname
+                && array_intersect((array)$itemIDs, Route::getIds('setting', ['name' => WebLogo::SETTING], 'id'))
+            ) {
+                throw new \InvalidArgumentException(_('Remove the organization logo in FOG Configuration.'), 400);
+            }
+
+            // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
+            // and _deleteRows() is a raw DELETE that never reaches
+            // Setting::save(). Read the keys now, while the row exists, so the
+            // audit row below can name the fingerprints that were removed.
+            $debugKeys = 'setting' === $classname
+                ? Setting::storedDebugSshKeys((array)$itemIDs)
+                : null;
+
+            // The hosts a person pinned to a model about to go (#2651), read
+            // while the id is still on the host. Here and not only in
+            // HardwareModel::destroy(), which is the UI path: the REST
+            // delete funnels to deletemass() without building the object.
+            // #3216: also every host that holds the model, for its
+            // host.updated after the foreign key clears hardwareModelID.
+            $pinnedHosts = [];
+            $modelHosts = [];
+            if ('hardwaremodel' === $classname) {
+                $pinnedHosts = HardwareModel::pinnedHostIDs((array)$itemIDs);
+                $modelHosts = HardwareModel::modelHostIDs((array)$itemIDs);
+            }
+            self::_fireDestroyEvents($classname, $itemIDs);
+            $removeItems = self::_removeItemsFor($classname, $itemIDs);
+
+            if (count($whereItems ?: []) < 1) {
+                $whereItems = RouteListing::getsearchbody($classname);
+            }
+
+            // #3216: the ids and the audience of a host, an image or a
+            // snapin, read before the cascade removes its site membership.
+            $preRead = Route::_eventPreRead(
+                $classVars,
+                $whereItems,
+                $operator,
+                $orderby
+            );
+
+            $removeItems = self::_withSiteCleanup(
+                $removeItems,
+                $classname,
+                $itemIDs
+            );
+
+            self::_runDeleteCascade($classname, $itemIDs, $removeItems);
+
+            $deleted = self::_deleteRows(
+                $classVars,
+                $whereItems,
+                $operator,
+                $orderby,
+                $preRead
+            );
+            // After the delete: _deleteRows() throws when the DELETE fails,
+            // so an audit row is written only for a change that landed.
+            // The pinned hosts return to automatic for the same reason.
+            if (count($pinnedHosts) || count($modelHosts)) {
+                HardwareModel::releaseHosts($pinnedHosts, $modelHosts);
+            }
+            // The rules and aliases left behind on a server without the
+            // cascade keys (#2651); with the keys there is nothing to sweep.
+            if ('hardwaremodel' === $classname) {
+                HardwareModel::dropOrphanRules();
+            } elseif ('hardwaremanufacturer' === $classname) {
+                HardwareManufacturer::dropOrphanAliases();
+            }
+            if (null !== $catchAllDeleted) {
+                Site::auditCatchAllDeleted($catchAllDeleted);
+            }
+            // A deleted setting must not linger in other processes' cache
+            // (#2684): the same flush Setting::save() does after a write.
+            if ('setting' === $classname) {
+                FOGBase::clearSettingsCache();
+            }
+            if (null !== $debugKeys) {
+                DebugSshKeys::recordChange($debugKeys, '', 'settings.delete');
+            }
+            return $deleted;
+        } catch (\Throwable $e) {
+            // A nested delete must unwind the caller's transaction before
+            // the request handler can turn the exception into a response.
+            if (self::$_deleteDepth > ($entered ? 1 : 0)) {
+                throw $e;
+            }
+            RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
+            RouteResponse::_sendCaught($e);
+        } finally {
+            if ($entered) {
+                self::$_deleteDepth--;
+            }
+        }
+        // Only reachable if _sendCaught() ever stops throwing. Explicit
+        // because the method now declares what it hands back, and falling
+        // off the end of a typed return is the shape that made delete()
+        // look like it returned nothing for years.
+        return null;
+    }
+    /**
+     * Lets listeners extend the association cleanup, then deletes those rows.
+     *
+     * @param string $classname  the parent class
+     * @param array  $itemIDs    the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _runDeleteCascade($classname, $itemIDs, $removeItems)
+    {
+        $removeItems = self::_fireDeleteMassHook($classname, $itemIDs, $removeItems);
+        self::_removeDependents($removeItems);
+    }
+    /**
+     * Fires DELETEMASS_API and returns the map the listeners left.
+     *
+     * @param string $classname   the parent class
+     * @param array  $itemIDs     the parent IDs
+     * @param array  $removeItems the filters by dependent class
+     *
+     * @return array
+     */
+    private static function _fireDeleteMassHook($classname, $itemIDs, $removeItems)
+    {
+        self::$HookManager->processEvent(
+            'DELETEMASS_API',
+            [
+                'classname' => &$classname,
+                'itemIDs' => &$itemIDs,
+                'removeItems' => &$removeItems
+            ]
+        );
+        return (array)$removeItems;
+    }
+    /**
+     * Deletes the dependent rows a cascade map names.
+     *
+     * @param array $removeItems the filters by dependent class
+     *
+     * @return void
+     */
+    private static function _removeDependents($removeItems)
+    {
+        foreach ((array)$removeItems as $item => &$vals) {
+            self::deletemass(
+                $item,
+                $vals
+            );
+            unset($vals);
+        }
+    }
+}

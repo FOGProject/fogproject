@@ -618,7 +618,7 @@ $t->check('found the removeItems cascade loop', false !== $start);
 $loop = substr($route, (int)$start, 200);
 $t->check(
     'the cascade deletes through Route::deletemass(), not through a route',
-    false !== strpos($loop, 'Route::deletemass(')
+    1 === preg_match('/(?:Route|self)::deletemass\(/', $loop)
 );
 $deletemass = (string)substr(
     $route,

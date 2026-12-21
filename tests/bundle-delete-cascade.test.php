@@ -206,7 +206,7 @@ cascadeCase(
     'host: the cascade map takes the host grant, and only that host',
     function () {
         $map = FogTestHarness::callStatic(
-            'Route',
+            'RouteEntityDelete',
             '_removeItemsFor',
             ['host', [5]]
         );

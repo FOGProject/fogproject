@@ -70,7 +70,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$ref = new \ReflectionClass(Route::class);
+$ref = new \ReflectionClass(\FOG\Router\RouteEntityDelete::class);
 $removeItemsFor = $ref->getMethod('_removeItemsFor');
 $removeItemsFor->setAccessible(true);
 $withSiteCleanup = $ref->getMethod('_withSiteCleanup');

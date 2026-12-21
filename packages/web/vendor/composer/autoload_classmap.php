@@ -516,6 +516,7 @@ return array(
     'FOG\\Router\\RateLimit' => $baseDir . '/src/Router/RateLimit.php',
     'FOG\\Router\\Route' => $baseDir . '/src/Router/Route.php',
     'FOG\\Router\\RouteAuth' => $baseDir . '/src/Router/RouteAuth.php',
+    'FOG\\Router\\RouteEntityDelete' => $baseDir . '/src/Router/RouteEntityDelete.php',
     'FOG\\Router\\RouteFieldPolicy' => $baseDir . '/src/Router/RouteFieldPolicy.php',
     'FOG\\Router\\RouteListing' => $baseDir . '/src/Router/RouteListing.php',
     'FOG\\Router\\RoutePrefixShim' => $baseDir . '/src/Router/RoutePrefixShim.php',
