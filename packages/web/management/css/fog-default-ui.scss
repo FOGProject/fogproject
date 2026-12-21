@@ -1707,6 +1707,16 @@ table.dataTable {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  // A badge is smaller text than the cell, and inline-block, so it sits on the
+  // cell's baseline and its padding makes the line box 0.17 px taller than the
+  // 21 px line. The row is then 33.17 px, and DataTables Scroller counts whole
+  // pixels (33), so the body falls short and the last row is clipped (#3215).
+  // Top alignment keeps the badge inside the line box. The margin centers it.
+  td .badge {
+    margin-top: 0.15em;
+    vertical-align: top;
+  }
 }
 
 // The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
