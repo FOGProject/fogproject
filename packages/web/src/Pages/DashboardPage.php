@@ -135,6 +135,13 @@ class DashboardPage extends FOGPage
                 ($StorageNode->isMaster ? ' data-master="1"' : ''),
                 \Initiator::e($StorageNode->name)
             );
+            // The bandwidth graph polls status/bandwidth.php, which an
+            // external node (a NAS) does not have. Skip it for the graph; the
+            // three lists below stay parallel to each other.
+            if ($StorageNode->isExternal) {
+                unset($StorageNode);
+                continue;
+            }
             self::$_nodeNames[] = $StorageNode->name;
             self::$_nodeURLs[] = sprintf(
                 '%sstatus/bandwidth.php?dev=%s',
@@ -618,6 +625,24 @@ class DashboardPage extends FOGPage
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
+     * The disk usage answer for an external node: free space is unknown.
+     *
+     * @return array
+     */
+    public static function externalDiskUsage(): array
+    {
+        return [
+            '_labels' => [
+                _('Free'),
+                _('Used')
+            ],
+            'free' => 0,
+            'used' => 0,
+            'error' => _('Free space is not available for external storage'),
+            'title' => _('External storage')
+        ];
+    }
+    /**
      * Gets the disk usage of the selected node.
      *
      * @return void
@@ -625,6 +650,14 @@ class DashboardPage extends FOGPage
     public function diskusage()
     {
         header('Content-type: application/json');
+        // An external node has no freespace.php to ask: say so, with a 200,
+        // so the chart shows the message instead of an offline node.
+        if ($this->obj->get('isExternal')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(self::externalDiskUsage())
+            );
+        }
         $url = sprintf(
             '%s://%s/fog/status/freespace.php?path=%s',
             self::$httpproto,
