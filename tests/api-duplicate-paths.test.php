@@ -2,8 +2,8 @@
 /**
  * An alias spelling of a route is deprecated and still answers (#3216).
  *
- * Each alias gets a Link rel="successor-version" to its canonical path on
- * the prefix the request used, the Deprecation header, and one
+ * Each alias gets one Link rel="successor-version", to its canonical path
+ * under /api/v1 on either prefix, the Deprecation header, and one
  * `FOG API deprecated ... alias path` log line. The canonical spelling gets
  * none of them. The answer itself is not part of this test: the signal is
  * sent before the handler runs.
@@ -85,13 +85,20 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $base => $label) {
         $links = aliasSuccessors($r);
         $logged = preg_match_all('/FOG API deprecated .*: alias path /', (string)$r['log']);
         if (null === $canonical) {
-            $t->check("$label $method $path: canonical, no successor Link (got " . implode(',', $links) . ')', [] === $links);
+            // A canonical path keeps only the unversioned prefix's own Link,
+            // to the same path under /api/v1 (tests/api-tls-required).
+            $t->check(
+                "$label $method $path: canonical, no alias successor Link (got " . implode(',', $links) . ')',
+                '/fog' === $base
+                    ? 1 === count($links) && 0 === strpos($links[0], '/fog/api/v1' . strtok($path, '?'))
+                    : [] === $links
+            );
             $t->check("$label $method $path: canonical, no alias log line", 0 === $logged);
             continue;
         }
         $t->check(
-            "$label $method $path: Link successor-version $base$canonical (got " . implode(',', $links) . ", status {$r['status']})",
-            [$base . $canonical] === $links
+            "$label $method $path: one Link successor-version /fog/api/v1$canonical (got " . implode(',', $links) . ", status {$r['status']})",
+            ['/fog/api/v1' . $canonical] === $links
         );
         $t->check("$label $method $path: one alias log line", 1 === $logged);
         $t->check(

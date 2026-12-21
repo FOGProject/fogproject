@@ -66,19 +66,7 @@ class Deprecation extends FOGBase
         }
         self::$_signaled[$item] = true;
         if (!headers_sent()) {
-            // One response carries one Deprecation date (RFC 9745). When
-            // several items are deprecated (plain HTTP, a legacy credential,
-            // a column key, an alias path), the earliest date is sent, in
-            // whatever order they are signaled (#3216).
-            $queued = null;
-            foreach (headers_list() as $line) {
-                if (1 === preg_match('/^Deprecation:\s*@(\d+)/i', $line, $m)) {
-                    $queued = (int)$m[1];
-                }
-            }
-            if (null === $queued || (int)$since < $queued) {
-                header('Deprecation: @' . (int)$since);
-            }
+            self::date($since);
             if (null !== $sunsetHttpDate && '' !== $sunsetHttpDate) {
                 header('Sunset: ' . $sunsetHttpDate);
             }
@@ -137,5 +125,72 @@ class Deprecation extends FOGBase
         $clean = (string)preg_replace('/[^\x21-\x7e]/', '_', (string)$value);
 
         return '' === $clean ? '-' : $clean;
+    }
+    /**
+     * Queues the Deprecation date, keeping the earliest one (#3216).
+     *
+     * One response carries one Deprecation date (RFC 9745). When several
+     * items are deprecated (plain HTTP, the unversioned prefix, a legacy
+     * credential, a column key, an alias path), the earliest date is sent,
+     * in whatever order they are signaled. Every sender of the header calls
+     * this, so there is one rule.
+     *
+     * @param int $since The Unix time the item was deprecated.
+     *
+     * @return void
+     */
+    public static function date($since)
+    {
+        if (headers_sent()) {
+            return;
+        }
+        $queued = null;
+        foreach (headers_list() as $line) {
+            if (1 === preg_match('/^Deprecation:\s*@(\d+)/i', $line, $m)) {
+                $queued = (int)$m[1];
+            }
+        }
+        if (null === $queued || (int)$since < $queued) {
+            header('Deprecation: @' . (int)$since);
+        }
+    }
+    /**
+     * Sends the one `Link: <...>; rel="successor-version"` of the response.
+     *
+     * A later call replaces an earlier one, so the most specific successor
+     * wins: an alias path replaces the unversioned prefix's same-path Link
+     * with its canonical path (#3216). The other Link lines are kept.
+     * Anything outside the URI characters is encoded, so a '>' or ','
+     * cannot end the Link value early.
+     *
+     * @param string $url The successor path, already percent-encoded.
+     *
+     * @return void
+     */
+    public static function successor($url)
+    {
+        if (headers_sent()) {
+            return;
+        }
+        $url = (string)preg_replace_callback(
+            "#[^A-Za-z0-9\\-._~!$&'()*+;=:@/%?]#",
+            static function ($m) {
+                return rawurlencode($m[0]);
+            },
+            (string)$url
+        );
+        $keep = [];
+        foreach (headers_list() as $line) {
+            if (0 === stripos($line, 'Link:')
+                && false === stripos($line, 'rel="successor-version"')
+            ) {
+                $keep[] = $line;
+            }
+        }
+        header_remove('Link');
+        foreach ($keep as $line) {
+            header($line, false);
+        }
+        header('Link: <' . $url . '>; rel="successor-version"', false);
     }
 }

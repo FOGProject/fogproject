@@ -242,6 +242,16 @@ class Route extends FOGBase
      */
     const DUPLICATE_PATHS_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning#duplicate-paths';
     /**
+     * The unversioned prefix is deprecated on every scheme from this Unix
+     * time (2026-12-21T00:00:00Z) (#3216). Over plain HTTP the earlier
+     * PLAIN_HTTP_DEPRECATED_SINCE stands.
+     */
+    const UNVERSIONED_DEPRECATED_SINCE = 1797811200;
+    /**
+     * The page that explains /api/v1 and how to move to it.
+     */
+    const UNVERSIONED_DOCS = 'https://docs.fogproject.org/en/latest/1.6/kb/integrations/api-versioning';
+    /**
      * The logical request path, with the webroot and no query: the path
      * after the /api/v1 prefix is removed, or the raw path when the request
      * is not versioned. Computed once in the constructor. Every auth test
@@ -1822,18 +1832,7 @@ class Route extends FOGBase
             } elseif (!headers_sent()) {
                 // Keep a Deprecation header another layer already set: two
                 // would be ambiguous. The Link below is still appended.
-                $hasDeprecation = false;
-                foreach (headers_list() as $line) {
-                    if (0 === stripos($line, 'Deprecation:')) {
-                        $hasDeprecation = true;
-                        break;
-                    }
-                }
-                if (!$hasDeprecation) {
-                    header(
-                        'Deprecation: @' . self::PLAIN_HTTP_DEPRECATED_SINCE
-                    );
-                }
+                Deprecation::date(self::PLAIN_HTTP_DEPRECATED_SINCE);
                 header(
                     sprintf(
                         'Link: <%s>; rel="deprecation"; type="text/html"',
@@ -1842,6 +1841,31 @@ class Route extends FOGBase
                     false
                 );
             }
+        }
+        /**
+         * #3216: the unversioned prefix is deprecated on every scheme, not
+         * only over plain HTTP. Each answer carries a Deprecation date (an
+         * earlier one set above, for plain HTTP, stands), a Link
+         * rel="successor-version" to the same path under /api/v1, and a
+         * Link rel="deprecation" to the versioning page. No Sunset: no date
+         * is decided. No log line: the web interface calls these routes on
+         * every page, and a line per call would bury the ones that matter.
+         * Not the agent or FOS channels, which carry their own version.
+         */
+        if (!$apiVersion && !$isAgentRoute && !$isFosRoute && !headers_sent()) {
+            Deprecation::date(self::UNVERSIONED_DEPRECATED_SINCE);
+            // The path as the client sent it, so it is already encoded.
+            Deprecation::successor(
+                $webrootbase . self::API_V1_SEGMENT . '/'
+                . substr($requripath, strlen($webrootbase))
+            );
+            header(
+                sprintf(
+                    'Link: <%s>; rel="deprecation"; type="text/html"',
+                    self::UNVERSIONED_DOCS
+                ),
+                false
+            );
         }
         /**
          * Routes reachable without API auth. The wildcard routes below
@@ -4834,19 +4858,13 @@ class Route extends FOGBase
             null,
             self::DUPLICATE_PATHS_DOCS
         );
-        if (!headers_sent()) {
-            // The class and id came through the route's own patterns (a
-            // listed class name, digits), so the target needs no escaping.
-            header(
-                sprintf(
-                    'Link: <%s%s%s>; rel="successor-version"',
-                    rtrim(self::$_webrootbase, '/'),
-                    Problem::$strict ? '/' . self::API_V1_SEGMENT : '',
-                    $canonical
-                ),
-                false
-            );
-        }
+        // Always the /api/v1 spelling: on the unversioned prefix this
+        // replaces the prefix's same-path successor, which would name the
+        // alias again (#3216).
+        Deprecation::successor(
+            rtrim(self::$_webrootbase, '/') . '/' . self::API_V1_SEGMENT
+            . $canonical
+        );
     }
     /**
      * Gets the matches.

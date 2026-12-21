@@ -19,8 +19,34 @@ what the route does; keeping 0 would make the frozen document false. No key,
 type, status code or required field changed. Existing nodes keep their value.
 The fixture was captured again with `--capture`.
 
-Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated.
-See the amendment below.
+Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated,
+and so is the unversioned prefix on every scheme. See the amendments below.
+
+## Amended 2026-12-21 — the unversioned prefix is deprecated over HTTPS too (#3216)
+
+The maintainer directed this change on 2026-12-21. It reverses the
+provisional call in section 2 ("not marked deprecated in 1.x") and the first
+open question. The answers do not change: the routes stay frozen.
+
+- Every unversioned answer carries `Deprecation`, a
+  `Link: <<webroot>api/v1/<same path>>; rel="successor-version"` and a
+  `Link` rel="deprecation" to the versioning page. Before, only plain HTTP
+  carried a Deprecation header.
+- The date is `@1797811200` (2026-12-21). Over plain HTTP the earlier
+  plain-HTTP date (`@1797206400`) stands.
+- No `Sunset`: no removal date is decided.
+- No log line, unlike section 4. The web interface calls these routes on
+  every page, so a line per call would bury the lines that find a script.
+- Not the agent or FOS channels: they carry their own version.
+
+**One date per answer.** A response can deprecate several things at once: the
+prefix, plain HTTP, a legacy credential, a column key, an alias path. RFC 9745
+allows one `Deprecation` value. `Deprecation::signal()` and the prefix both
+keep the earliest date queued on the answer, whatever order they run in. Each
+item keeps its own `Link` rel="deprecation".
+
+The unversioned document says so in its description and in `servers[]`
+("Unversioned (frozen, deprecated) contract").
 
 ## Amended 2026-12-21 — one canonical path per operation (#3216)
 
@@ -29,7 +55,10 @@ answer changes. Every alias answers as before, on both prefixes, plus three
 signals from section 4: `Deprecation: @1797811200`, a `Link` rel="deprecation"
 to `api-versioning#duplicate-paths`, and one `FOG API deprecated` log line. A
 fourth header names the replacement: `Link: <canonical>; rel="successor-version"`
-(RFC 5829), on the prefix the request used. No `Sunset`: no date is decided.
+(RFC 5829). The canonical path is always under `/api/v1`, on either prefix.
+A response has one successor Link. On the unversioned prefix the alias Link
+replaces the prefix's same-path Link, which would name the alias again. No
+`Sunset`: no date is decided.
 
 | Operation | Canonical | Deprecated spellings |
 |---|---|---|
@@ -558,7 +587,7 @@ are the fixes of #2740 and #2741.
 
 | Question | Provisional call |
 |---|---|
-| When do the unversioned routes get a `Deprecation` header? | With the first 2.0 beta, never in 1.x |
+| When do the unversioned routes get a `Deprecation` header? | ~~With the first 2.0 beta, never in 1.x~~ Answered 2026-12-21 (#3216): now, on every scheme, with no Sunset |
 | Does 2.0 serve v1? | Yes, the generic classes and task create and cancel; size it first |
 | `info.version` 1.0.0, or start at the FOG minor (1.6.0)? | 1.0.0: the contract and the release move independently |
 | Should `servers[0]` be v1, which moves regenerated fog-sdk clients to the new status codes? | Yes. fog-sdk is for new integrations |

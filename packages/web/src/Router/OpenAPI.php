@@ -1442,7 +1442,11 @@ class OpenAPI extends FOGBase
                 'Versions: `<base>/api/v1` is version 1 of this contract. It',
                 'serves its own document at `<base>/api/v1/system/openapi`.',
                 'The unversioned routes under `<base>` are frozen: they keep',
-                'today\'s status codes and body keys. Version 1 differs from',
+                'today\'s status codes and body keys. They are also',
+                'deprecated: every answer carries a `Deprecation` header and',
+                'a `Link` with `rel="successor-version"` to the same path',
+                'under `<base>/api/v1`. No removal date is set, so there is',
+                'no `Sunset`. Version 1 differs from',
                 'them in its errors and in its data layer. A validation',
                 'failure is 422 where the unversioned route answers 400. An',
                 'object outside the caller\'s sites is 404, the same answer',
@@ -1514,7 +1518,7 @@ class OpenAPI extends FOGBase
         return [
             [
                 'url' => self::_unversionedBase(),
-                'description' => _('Unversioned (frozen) contract')
+                'description' => _('Unversioned (frozen, deprecated) contract')
             ]
         ];
     }
