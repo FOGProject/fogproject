@@ -251,11 +251,13 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
 - Amended for #3224: the API Documentation page offers both API versions
   through Swagger UI's definition selector and defaults to API v1. The
   selector switches contracts and the server URL used by Try it out.
-  The page renders v1 using a separate OpenAPI 3.0.3 representation from
-  the same generator to avoid the 3.1 resolver cost. The UI links the
+  The page renders v1 using an OpenAPI 3.0.3 representation at
+  `<webroot>api/v1/system/openapi/ui` from the same generator to avoid
+  the 3.1 resolver cost. The UI links the
   canonical OpenAPI 3.1.0 document, which includes webhook definitions.
   The canonical v1 document and the frozen unversioned document retain
-  their formats and URLs.
+  their formats and URLs. See [API Documentation](../development/api-documentation.md)
+  for browser integration and verification.
 
 ### 8. The 2.0 stance
 

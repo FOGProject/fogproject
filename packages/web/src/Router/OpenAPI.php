@@ -113,8 +113,8 @@ class OpenAPI extends FOGBase
      * ever needs actual JSON Schema features, this decision has to be
      * revisited rather than extended. The v1 document is that revisit:
      * _to31() is the only place 3.1 spelling is produced, and the Swagger UI
-     * resolver cost above is still measured for the unversioned document the
-     * API Documentation page renders.
+     * resolver cost above also motivates the v1 display document, which
+     * uses the generator's native 3.0 spelling.
      */
     const OAS_VERSION = '3.0.3';
     /**
@@ -180,17 +180,18 @@ class OpenAPI extends FOGBase
      *
      * @param bool|null $v1 True for the v1 document. Null reads the request:
      *                      Problem::$strict is on for a /api/v1 request.
+     * @param bool $forDisplay Use the 3.0.3 representation of v1 for Swagger UI.
      *
      * @return array
      */
-    public static function document($v1 = null)
+    public static function document($v1 = null, bool $forDisplay = false)
     {
         $before = self::$_v1;
         self::$_v1 = null === $v1 ? (bool)Problem::$strict : (bool)$v1;
         try {
             $doc = [
                 'openapi' => self::OAS_VERSION,
-                'info' => self::_info(),
+                'info' => self::_info($forDisplay),
                 'servers' => self::_servers(),
                 'security' => self::_globalSecurity(),
                 'x-fog-paging' => self::pagingLimits(),
@@ -200,17 +201,23 @@ class OpenAPI extends FOGBase
                     'securitySchemes' => self::_securitySchemes(),
                     'parameters' => self::_commonParameters(),
                     'headers' => self::_commonHeaders(),
-                    'schemas' => self::_schemas()
+                    'schemas' => self::_schemas($forDisplay)
                 ]
             ];
             if (self::$_v1) {
-                $doc['openapi'] = self::OAS_VERSION_V1;
-                // Webhooks are a 3.1 construct, so only this document has
-                // them. Written in the generator's 3.0 spelling, they go
-                // through _to31() with everything else.
-                $doc['webhooks'] = self::_webhooks();
-                $doc = self::_to31($doc);
-                // After the conversion, so a sample reads the final schema.
+                if ($forDisplay) {
+                    // OpenAPI 3.0 requires a nonempty required list. Omit
+                    // it where all fields of a webhook update are optional.
+                    foreach (['put', 'patch'] as $method) {
+                        unset($doc['paths']['/webhook/{id}'][$method]['requestBody']['content']['application/json']
+                            ['schema']['required']);
+                    }
+                } else {
+                    $doc['openapi'] = self::OAS_VERSION_V1;
+                    $doc['webhooks'] = self::_webhooks();
+                    $doc = self::_to31($doc);
+                }
+                // Sample the final schema in the document's own dialect.
                 $doc = self::_addRequestExamples($doc);
                 $doc['tags'] = self::_declareUsedTags($doc);
             }
@@ -713,7 +720,7 @@ class OpenAPI extends FOGBase
         $tags = $doc['tags'];
         $declared = array_column($tags, 'name');
         foreach (['paths', 'webhooks'] as $group) {
-            foreach ($doc[$group] as $item) {
+            foreach ($doc[$group] ?? [] as $item) {
                 foreach ($item as $op) {
                     foreach ((is_array($op) ? ($op['tags'] ?? []) : []) as $tag) {
                         if (!in_array($tag, $declared, true)) {
@@ -1367,9 +1374,11 @@ class OpenAPI extends FOGBase
     /**
      * Document metadata.
      *
+     * @param bool $forDisplay Whether Swagger UI renders the v1 document.
+     *
      * @return array
      */
-    private static function _info()
+    private static function _info(bool $forDisplay)
     {
         // A paragraph of its own: the blank line comes first.
         $v1Note = self::$_v1 ? "\n\n" . implode("\n", [
@@ -1385,7 +1394,9 @@ class OpenAPI extends FOGBase
             'and envelopes. Count, status and the other system routes',
             'keep the unversioned bodies.',
             '',
-            'Webhooks (v1 only): this document lists the events FOG sends',
+            $forDisplay
+                ? 'Webhooks (v1 only): the full OpenAPI 3.1 document lists the events FOG sends'
+                : 'Webhooks (v1 only): this document lists the events FOG sends',
             'in its top-level `webhooks`. A delivery is a POST with a JSON',
             'body and the headers `X-FOG-Event`, `X-FOG-Delivery`,',
             '`X-FOG-Timestamp` and `X-FOG-Signature`. The signature is',
@@ -2263,9 +2274,11 @@ class OpenAPI extends FOGBase
     /**
      * Every entity schema, plus the shared list envelope.
      *
+     * @param bool $forDisplay Whether Swagger UI renders the v1 document.
+     *
      * @return array
      */
-    private static function _schemas()
+    private static function _schemas(bool $forDisplay)
     {
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
@@ -2312,8 +2325,10 @@ class OpenAPI extends FOGBase
                     'error_description' => ['type' => 'string']
                 ]
             ];
-            // The bodies FOG sends to a consumer, for `webhooks`.
-            $schemas += self::_webhookEventSchemas();
+            if (!$forDisplay) {
+                // These schemas are used only by the OpenAPI 3.1 webhooks.
+                $schemas += self::_webhookEventSchemas();
+            }
             // Scorecard row 13: names and unisearch answer typed values on
             // v1 only. The unversioned document keeps ValueList and a bare
             // object. Written 3.0 style; _to31() converts `nullable`.

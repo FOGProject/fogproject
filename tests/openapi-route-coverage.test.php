@@ -41,6 +41,9 @@
  * since been documented, has to be removed rather than left to rot.
  */
 const ALLOWED = [
+    'openapiForUi' =>
+        'The v1 display document for Swagger UI. Client generators use the '
+        . 'canonical 3.1 document at /system/openapi under the v1 prefix.',
     'openapiSwaggerAlias' =>
         'The /swagger.json alias of /system/openapi. Same handler, same '
         . 'document, and the canonical path says so in its own description. '
