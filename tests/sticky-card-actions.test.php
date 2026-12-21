@@ -68,6 +68,64 @@ if (false === strpos($rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)
         . 'so a pinned actionbox leaves its buttons below the window';
 }
 
+// The Active Directory tabs (host, and group through adFieldsToDisplay) put a
+// <form> and a <div> between the card and its footer. A selector that only
+// takes `.card > .card-footer` leaves that footer below the fold.
+$twoWrappers = '.app-main .card:not(.modal .card)>:not(.card,.modal)>'
+    . ':not(.card,.modal)>.card-footer:has(>:not(.modal))';
+if (false === strpos($rules($twoWrappers), 'position:sticky')) {
+    $fails[] = 'a card footer behind a form and a wrapper div (the Active '
+        . 'Directory tabs) is not sticky';
+}
+// The other half: the AD markup still has at most those two wrappers. A third
+// one would put the footer out of the selector's reach with nothing failing.
+$adCards = 0;
+foreach (['Pages/HostManagement.php', 'Base/FOGPage.php'] as $file) {
+    $src = file_get_contents($root . '/packages/web/src/' . $file);
+    $at = strpos($src, '-active-directory" class="">');
+    if (false === $at) {
+        continue;
+    }
+    $before = substr($src, max(0, $at - 900), 900);
+    $after = substr($src, $at, 400);
+    $body = strpos($after, 'card-body');
+    $foot = strpos($after, 'card-footer');
+    // card, then the form, then the wrapper div holding the card-body and,
+    // after the one </div> that closes the body, the footer.
+    if (false !== strpos($before, '<div class="card card-primary card-outline">')
+        && false !== strpos($before, 'makeFormTag(')
+        && false !== $body && false !== $foot && $body < $foot
+        && 1 === substr_count(substr($after, $body, $foot - $body), '</div>')
+    ) {
+        $adCards++;
+    }
+}
+if ($adCards < 2) {
+    $fails[] = 'the host and group Active Directory cards no longer render as '
+        . 'card > form > div > (card-body, card-footer): check the footer is '
+        . 'still within two wrappers of its card, then update this check';
+}
+
+// Above all in-flow content (input-group focus is 5, DataTables' processing
+// box is 10), below dropdowns (1000); the info card stays on top of the bar.
+$z = function ($body) {
+    return preg_match('#z-index:(\d+)#', $body, $m) ? (int)$m[1] : null;
+};
+$barZ = $z($rules('.app-main .card:not(.modal .card)>.card-footer:has(>:not(.modal))'));
+$boxZ = $z($rules('.app-main .btn-actionbox:not(.modal .btn-actionbox)'));
+$infoZ = $z($rules('#edit-info-card'));
+foreach (['footer' => $barZ, 'actionbox' => $boxZ] as $what => $v) {
+    if (null === $v || $v <= 10 || $v >= 100) {
+        $fails[] = "the pinned $what's z-index is " . var_export($v, true)
+            . ': it must be over in-flow content (up to 10) and under '
+            . 'DataTables\' responsive modal (100) and dropdowns';
+    }
+}
+if (null === $infoZ || null === $barZ || $infoZ <= $barZ) {
+    $fails[] = '#edit-info-card is not above the pinned footer: on a short '
+        . 'window the footer would cover the record\'s name';
+}
+
 $open = $rules('.modal[aria-modal=true]');
 if (!preg_match('#position:static#', $open)) {
     $fails[] = 'a row with an open modal stays sticky: the modal is painted '
