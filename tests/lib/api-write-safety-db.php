@@ -90,7 +90,7 @@ function wsafeSeed(\PDO $pdo)
     foreach (
         [
             'FOG_API_ENABLED' => '1',
-            'FOG_API_TOKEN' => 'servertoken',
+            'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'servertoken'),
             'FOG_WEB_ROOT' => '/fog/',
             // The defaults the schema step 553 ships.
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
@@ -106,8 +106,8 @@ function wsafeSeed(\PDO $pdo)
     $users = $pdo->prepare(
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
-    $users->execute([1, 'snapshot', 'x', 'usertoken']);
-    $users->execute([2, 'second', 'x', 'usertoken2']);
+    $users->execute([1, 'snapshot', 'x', 'sha256:' . hash('sha256', 'usertoken')]);
+    $users->execute([2, 'second', 'x', 'sha256:' . hash('sha256', 'usertoken2')]);
     $pdo->prepare(
         'INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`) VALUES (1, ?, ?, 1)'
     )->execute(['write-safety', hash('sha256', WSAFE_BEARER)]);

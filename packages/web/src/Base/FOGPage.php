@@ -65,6 +65,21 @@ abstract class FOGPage extends FOGBase
      */
     const RESOURCE_NODES = ['license'];
     /**
+     * Sub menu entries of a node that open a page of ANOTHER node:
+     * node => [menu key => [target node, target sub]].
+     *
+     * The key still resolves its permission through the node that lists it
+     * (Authorization::resolvePagePermission($node, $key)). The menu links to
+     * the target directly, and the parent node stays open while the target
+     * node is on screen. A redirect cannot do this: it would leave
+     * Common.node on the old node.
+     */
+    const MENU_SUB_NODE = [
+        'hardwaremodel' => [
+            'manufacturers' => ['hardwaremanufacturer', 'list']
+        ]
+    ];
+    /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
      * lowers it to use a small chunk.
@@ -207,6 +222,7 @@ abstract class FOGPage extends FOGBase
         'bundle',
         'regprofile',
         'hardwaremodel',
+        'hardwaremanufacturer',
         'plugin',
         'printer',
         'task',
@@ -1279,7 +1295,13 @@ abstract class FOGPage extends FOGBase
     {
         global $node;
         global $sub;
-        $activelink = ($node == $link);
+        // The menu keys of this node that open a page of another node, as
+        // key => that node. The parent stays open while that node is shown.
+        $otherNode = [];
+        foreach (self::MENU_SUB_NODE[$link] ?? [] as $key => $target) {
+            $otherNode[$key] = $target[0];
+        }
+        $activelink = ($node == $link || in_array($node, $otherNode, true));
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
@@ -1322,14 +1344,19 @@ abstract class FOGPage extends FOGBase
                     echo '<li class="nav-header">' . $text . '</li>';
                     continue;
                 }
+                $target = self::MENU_SUB_NODE[$link][$subItem] ?? null;
                 echo '<li class="nav-item">';
                 echo '<a class="nav-link ajax-page-link'
-                    . ($activelink && $sub == $subItem ? ' active' : '')
+                    . (
+                        null !== $target ?
+                        ($node == $target[0] ? ' active' : '') :
+                        ($node == $link && $sub == $subItem ? ' active' : '')
+                    )
                     . '" '
                     . 'href="../management/index.php?node='
-                    . $link
+                    . (null !== $target ? $target[0] : $link)
                     . '&sub='
-                    . $subItem
+                    . (null !== $target ? $target[1] : $subItem)
                     . '">';
                 echo '<i class="nav-icon far fa-circle"></i>';
                 echo '<p>' . $text . '</p>';
@@ -2771,11 +2798,17 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // A page that passes its own #deleteSelected in $buttons
+                    // (API tokens, Boot PINs, Webhooks) gets one button, not
+                    // two: the second had no handler, so it never disabled
+                    // and sat beside the real one.
+                    if (false === strpos($buttons, 'id="deleteSelected"')) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
@@ -2794,6 +2827,13 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
                     }
+                    // Set hardware model (#3205): the same seam. It acts on
+                    // the ticked rows, so it sits left beside Mass edit.
+                    if (method_exists($this, 'hardwareModelActions')) {
+                        $hwm = $this->hardwareModelActions();
+                        $actionbox .= $hwm['button'];
+                        $modals .= $hwm['modal'];
+                    }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
                     // stays generic: a page that can task its selection says
@@ -2803,13 +2843,11 @@ abstract class FOGPage extends FOGBase
                     // do nothing -- so the primary "Add" stays rightmost.
                     if (method_exists($this, 'queueTaskActions')) {
                         $queue = $this->queueTaskActions();
+                        // The one-click task buttons, ahead of Queue Task.
+                        // Empty when the page offers none.
+                        $actionbox .= $queue['quick'] ?? '';
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
-                        // Hidden data, not markup: the one-click task
-                        // buttons are drawn by the browser into the grid's
-                        // own button bar, and this is what tells it which
-                        // ones to draw. Empty when the page offers none.
-                        $modals .= $queue['quick'] ?? '';
                     }
                     if (method_exists($this, 'addModal')) {
                         if ($node == 'host') {
@@ -2834,6 +2872,11 @@ abstract class FOGPage extends FOGBase
                         $add = ob_get_clean();
                         $modals .= self::makeModal(
                             'createnewModal',
+                            // A page whose node reads badly capitalized
+                            // ("Hardwaremanufacturer") says the whole title
+                            // itself.
+                            method_exists($this, 'createModalTitle') ?
+                            $this->createModalTitle() :
                             _('Create New') . ' ' . ucfirst(_($node)),
                             $add,
                             self::makeButton(
@@ -4404,6 +4447,17 @@ abstract class FOGPage extends FOGBase
             if (strlen($key) !== 64) {
                 throw new \Exception('#!ihc');
             }
+            // A sealed token or key that this server cannot open (stored.key
+            // is missing or is another server's, #3156) reads as '', and ''
+            // is the first-handshake path below. Treated as one, any caller
+            // with the MAC would be accepted and would replace the key and
+            // rotate the token. Refuse it as a wrong token is refused.
+            if (self::$Host->isSealedUnreadable('sec_tok')
+                || self::$Host->isSealedUnreadable('prev_sec_tok')
+                || self::$Host->isSealedUnreadable('pub_key')
+            ) {
+                throw new \Exception('#!ist');
+            }
             $secTok = (string)self::$Host->get('sec_tok');
             $prevTok = (string)self::$Host->get('prev_sec_tok');
             // hash_equals is hygiene, not the crux -- both operands are
@@ -4967,14 +5021,12 @@ abstract class FOGPage extends FOGBase
     public function wakeEmUp()
     {
         // This is an inter-node relay (master -> storage nodes) that runs
-        // without a user session, so it is gated by the shared node secret
+        // without a user session, so it is gated by the node signature
         // rather than checkAuthAndCSRF. No browser flow calls it directly.
-        $provided = $_SERVER['HTTP_X_FOG_NODE_SECRET'] ?? null;
-        $secret = self::getSetting('FOG_NODE_SECRET');
-        if (empty($secret)
-            || !is_string($provided)
-            || !hash_equals($secret, $provided)
-        ) {
+        // FOGURLRequests signs every request to a FOG host with the node's
+        // own key (ADR 0063 D6). It was the shared FOG_NODE_SECRET, which a
+        // node on the read views cannot read, so every relay got 403 (#3168).
+        if (!self::validNodeSignature()) {
             http_response_code(403);
             return;
         }
@@ -7734,6 +7786,28 @@ abstract class FOGPage extends FOGBase
             $search = filter_input(INPUT_GET, 'search');
         }
         Route::unisearch($search, 5);
+    }
+    /**
+     * Resolve the two inventory tag labels as plain text in field order.
+     *
+     * @param array{string, string}|null $defaults Translated defaults for other views.
+     *
+     * @return array{string, string}
+     */
+    public static function otherTagLabels(?array $defaults = null): array
+    {
+        $defaults = $defaults ?? [_('Other Tag #1'), _('Other Tag #2')];
+        [$first, $second] = (array) self::getSetting([
+            'FOG_OTHER_TAG_1_LABEL',
+            'FOG_OTHER_TAG_2_LABEL',
+        ]);
+        $first = trim((string) $first);
+        $second = trim((string) $second);
+
+        return [
+            $first === '' ? $defaults[0] : $first,
+            $second === '' ? $defaults[1] : $second,
+        ];
     }
     /**
      * Makes a label element.

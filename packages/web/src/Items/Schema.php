@@ -1458,7 +1458,103 @@ class Schema extends FOGController
         } catch (\Throwable $e) {
             return ['data' => null, 'error' => $e->getMessage()];
         }
+        // The steps directory (#3193) follows the frozen file. The checks
+        // below then read one list, so a duplicate across the two, or a
+        // requires that names a later step, is refused as before.
+        if (is_array($data) && is_array($data['steps'] ?? null)) {
+            $dir = self::_loadNamedDir();
+            if (null !== $dir['error']) {
+                return ['data' => null, 'error' => $dir['error']];
+            }
+            // No array_values(): a keyed steps array must stay keyed, so
+            // namedFileProblems() still refuses it. array_merge() keeps a
+            // string key and renumbers a list.
+            $data['steps'] = array_merge($data['steps'], $dir['steps']);
+        }
         return ['data' => $data, 'error' => null];
+    }
+    /**
+     * The directory of named steps, one file per step (#3193).
+     *
+     * commons/schema-named.php is frozen. A new step is the file
+     * commons/schema-named/<id>.php, which returns one step array. Two
+     * branches that each add a step then add two files, and git merges them
+     * without a conflict. It sits beside the frozen file, so a test that
+     * points $namedFile at a fixture gets that fixture's directory.
+     *
+     * @return string
+     */
+    public static function namedDirPath(): string
+    {
+        return dirname(self::namedFilePath()) . DS . 'schema-named';
+    }
+    /**
+     * Load the steps directory, in run order.
+     *
+     * Files are read in name order. A step runs after every step it
+     * requires, so a step whose requires are not loaded yet waits for them;
+     * name order breaks every tie. A requires that never loads is left for
+     * namedFileProblems() to name. The file name must be the step's ID, so
+     * one directory cannot hold one ID twice.
+     *
+     * @return array ['steps' => array, 'error' => string|null]
+     */
+    private static function _loadNamedDir(): array
+    {
+        $dir = self::namedDirPath();
+        $files = is_dir($dir) ? (glob($dir . DS . '*.php') ?: []) : [];
+        sort($files, SORT_STRING);
+        $pending = [];
+        foreach ($files as $file) {
+            try {
+                $step = (static function ($file) {
+                    return include $file;
+                })($file);
+            } catch (\Throwable $e) {
+                return ['steps' => [], 'error' => $e->getMessage()];
+            }
+            $name = basename($file, '.php');
+            if (!is_array($step) || ($step['id'] ?? null) !== $name) {
+                return [
+                    'steps' => [],
+                    'error' => sprintf(
+                        'schema-named/%s.php does not return a step with the ID %s',
+                        $name,
+                        $name
+                    ),
+                ];
+            }
+            $pending[$name] = $step;
+        }
+        $steps = [];
+        while ($pending) {
+            $ready = null;
+            foreach ($pending as $name => $step) {
+                $needs = is_array($step['requires'] ?? null)
+                    ? $step['requires']
+                    : [];
+                $waiting = false;
+                foreach ($needs as $need) {
+                    // A requires that is not a string is left for
+                    // namedFileProblems() to name, as in the frozen file.
+                    if (is_string($need) && isset($pending[$need])) {
+                        $waiting = true;
+                        break;
+                    }
+                }
+                if (!$waiting) {
+                    $ready = $name;
+                    break;
+                }
+            }
+            // A cycle: keep name order, and the requires check reports it.
+            if (null === $ready) {
+                $ready = array_key_first($pending);
+            }
+            $steps[] = $pending[$ready];
+            unset($pending[$ready]);
+        }
+        return ['steps' => $steps, 'error' => null];
     }
     /**
      * Whether a value is a well-formed named step ID.

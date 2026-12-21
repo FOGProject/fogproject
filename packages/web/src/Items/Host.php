@@ -206,6 +206,19 @@ class Host extends FOGController
         'name'
     ];
     /**
+     * The fields stored sealed (#3156).
+     *
+     * @var array
+     */
+    protected $sealedFields = [
+        'ADPass',
+        'ADPassLegacy',
+        'productKey',
+        'pub_key',
+        'sec_tok',
+        'prev_sec_tok'
+    ];
+    /**
      * Additional fields
      *
      * @var array
@@ -386,23 +399,22 @@ class Host extends FOGController
      * @param string $key the key to remove
      *
      * @throws Exception
-     * @return object
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
-        // DESTROY_HOST is fired by Route::deletemass(), not here. Firing it
-        // here only reached the UI path -- the REST delete goes straight to
-        // deletemass and never builds a Host, so no listener ever heard about
-        // a host deleted over the API. See the destroy-event block there.
-        //
-        // Funnel the child/association cleanup through the single cascade
-        // authority (Route::deletemass) so the host single-delete path runs the
-        // exact same removeItems map and fires DELETEMASS_API for plugins
-        // (location/ou/windowskey/site), instead of duplicating the map here.
-        // deletemass also deletes the host row; the trailing parent::destroy()
-        // is then a harmless no-op that preserves the audit-log/history entry.
-        Route::deletemass('host', ['id' => $this->get('id')]);
-        return parent::destroy($key);
+        $key = $key ?: 'id';
+        if (!$this->key($key) || !isset($this->databaseFields[$key])) {
+            return false;
+        }
+        $value = $this->get($key);
+        if (null === $value || '' === $value || ('id' === $key && (int)$value < 1)) {
+            return false;
+        }
+        Route::asValue(static function () use ($key, $value) {
+            Route::deletemass('host', [$key => [$value]]);
+        });
+        return $this;
     }
     /**
      * Checks the hardware model of this save, and pins a changed one.

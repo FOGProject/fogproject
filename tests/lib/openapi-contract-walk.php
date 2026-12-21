@@ -82,7 +82,7 @@ function apiRouteRigHook($db)
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {
-        FogTestHarness::setStatic('Route', '_sysClassNet', (string)getenv('CFW_SYSNET'));
+        FogTestHarness::setStatic('RouteSystem', '_sysClassNet', (string)getenv('CFW_SYSNET'));
     }
     // GET /system/export dumps the database with the installer's generated
     // config (DATABASE_*). The scratch database, by its unix socket: the
@@ -200,7 +200,7 @@ const CFW_NO_2XX = [
  */
 const CFW_NO_2XX_UNVERSIONED = [
     'POST /hostdirectory' => 'Route::$serverOwnedFields lists hostID for hostdirectory, so a create that sends it is refused, and a create that omits it is refused too (HostDirectory::$databaseFieldsRequired): 400. The document marks hostID readOnly, which matches the router. Reported, not changed.',
-    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
+    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and RouteEntityWrite::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
 /**
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.
@@ -1080,7 +1080,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
 $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
-    // made (the child points Route::$_sysClassNet at it).
+    // made (the child points RouteSystem::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
     $probes['bandwidth'] = $r['status'] . ' ' . $r['body'];
     // A node's log files come from the node over the network: offline here, so

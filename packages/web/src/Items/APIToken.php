@@ -23,10 +23,9 @@ use FOG\Base\FOGController;
  * One hashed API token belonging to one user.
  *
  * ADR 0027. A Bearer credential, separate from users.uAPIToken rather than a
- * new spelling of it: uAPIToken stays plaintext, stays visible in the UI and
- * keeps working as fog-user-token beside fog-api-token, untouched. These are
- * stored hashed, shown once, and are the only thing Authorization: Bearer
- * accepts.
+ * new spelling of it: uAPIToken keeps working as fog-user-token beside
+ * fog-api-token (stored as a hash since #3169). These are the only thing
+ * Authorization: Bearer accepts.
  *
  * DELIBERATELY ABSENT FROM Route::$validClasses. A token-management REST
  * surface would let one API credential mint another, which turns any leaked

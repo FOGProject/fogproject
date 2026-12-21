@@ -19,6 +19,7 @@ use FOG\Db\NodeReadSchema;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\StoredSecret;
 
 /**
  * Handles the display of schema and schema updating in general.
@@ -85,6 +86,9 @@ class SchemaUpdaterPage extends FOGPage
                 // logged (rebuildQuietly) and does not fail a current schema;
                 // the installer reads the view count itself.
                 NodeReadSchema::rebuildQuietly(self::$DB->link());
+                // Stored secrets (#3156): seal any value a plain write left
+                // behind while stored.key was missing. Never fails a deploy.
+                StoredSecret::sweepQuietly(self::$DB->link());
                 echo _('Database schema is already up to date.');
                 if ('' !== $check['line']) {
                     echo "\n" . $check['line'];
@@ -686,6 +690,9 @@ class SchemaUpdaterPage extends FOGPage
                     )
                 );
             }
+            // Stored secrets (#3156), sealed after the columns are widened
+            // and the plugins' tables exist. It never fails the deploy.
+            StoredSecret::sweepQuietly(self::$DB->link());
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {

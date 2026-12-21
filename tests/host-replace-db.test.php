@@ -518,8 +518,17 @@ namespace {
     ];
     $f = $base();
     $macs = $macsOf($preview($f));
+    $pdo->exec('TRUNCATE TABLE `webhookEvents`');
     $body = $request(['action' => 'commit', 'expectmacs' => $macs] + $f);
     $t->check('(h) the commit answers #!ok and says without imaging: ' . $body, "#!ok\nDone, without imaging" === $body);
+    // #3216: the raw UPDATE announces the three fields it changed.
+    $evs = $rows('SELECT `wevWireName`, `wevPayload` FROM `webhookEvents`');
+    $evData = 1 === count($evs) ? json_decode($evs[0]['wevPayload'], true)['data'] : [];
+    $t->check(
+        '(h) the replace sends one host.updated naming archID, hardwareModelID and hardwareModelManual: ' . json_encode($evs),
+        1 === count($evs) && 'host.updated' === $evs[0]['wevWireName'] && 1 === $evData['hostID']
+        && ['archID', 'hardwareModelID', 'hardwareModelManual'] === $evData['fields']
+    );
     $t->check(
         '(h) the record keeps its id, name, description, image, AD and kernel settings',
         $keptHost === $rows("SELECT $hostColumns FROM `hosts` WHERE `hostID` = 1")
@@ -684,6 +693,32 @@ namespace {
     (new \ReflectionClass(HostReplace::class))->newInstanceWithoutConstructor()->handle();
     $body = (string)ob_get_clean();
     $t->check('(n) credentials in the query string answer #!il, nothing changes: ' . $body, '#!il' === $body && $s === $state());
+
+    // (w) #3216: only the fields whose value the replace changed are sent.
+    // Nothing to change in archID, the model and the manual flag: no event.
+    $reset();
+    $pdo->exec('UPDATE `hosts` SET `hostArchID` = NULL, `hostHardwareModelID` = NULL, `hostHardwareModelManual` = 0 WHERE `hostID` = 1');
+    $pdo->exec('TRUNCATE TABLE `webhookEvents`');
+    $f = $base();
+    $macs = $macsOf($preview($f));
+    $body = $request(['action' => 'commit', 'expectmacs' => $macs] + $f);
+    $t->check(
+        '(w) a replace that changes none of archID, model and manual flag sends no host.updated: ' . $body,
+        0 === $count('SELECT COUNT(*) FROM `webhookEvents`')
+    );
+    // Only the architecture is set: only archID is named.
+    $reset();
+    $pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = NULL, `hostHardwareModelManual` = 0 WHERE `hostID` = 1');
+    $pdo->exec('TRUNCATE TABLE `webhookEvents`');
+    $f = $base();
+    $macs = $macsOf($preview($f));
+    $request(['action' => 'commit', 'expectmacs' => $macs] + $f);
+    $evs = $rows('SELECT `wevPayload` FROM `webhookEvents`');
+    $evData = 1 === count($evs) ? json_decode($evs[0]['wevPayload'], true)['data'] : [];
+    $t->check(
+        '(w) a replace that changes only archID names only archID: ' . json_encode($evs),
+        1 === count($evs) && ['archID'] === ($evData['fields'] ?? null)
+    );
 
     // A failure under the transaction leaves the hardware as it was.
     $reset();

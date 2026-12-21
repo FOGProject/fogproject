@@ -78,14 +78,15 @@
       }
     });
   });
-  // Reserve, from a lease row on the DHCP Leases page: the add form, filled
-  // from the lease. The row is read from the lease grid at click time, so
-  // this file shares no variable with fog.network.netleases.js. The FOG
-  // host's name wins over the name the client chose for itself. The server
-  // checks every value, so a name it refuses shows as a field error.
-  $('#dataTable').on('click', '.lease-reserve', function(e) {
+  // Reserve selected, below the lease grid on the DHCP Leases page: the add
+  // form, filled from the selected lease. The row is read from the lease grid
+  // at click time, so this file shares no variable with
+  // fog.network.netleases.js. The FOG host's name wins over the name the
+  // client chose for itself. The server checks every value, so a name it
+  // refuses shows as a field error.
+  $('#leaseReserve').on('click', function(e) {
     e.preventDefault();
-    var row = $('#dataTable').DataTable().row($(this).closest('tr')).data();
+    var row = $('#dataTable').DataTable().row({selected: true}).data();
     if (!row) {
       return;
     }

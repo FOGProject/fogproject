@@ -458,7 +458,9 @@ eval "$(sed -n '/^isSchemaNamedId() {/,/^}/p;/^schemaNamedIdFilter() {/,/^}/p;/^
 # and the ledger check passing on "0 known". Refuse that instead.
 declare -F isSchemaNamedId schemaNamedIdFilter schemaNamedIdsFromText >/dev/null \
     || fail "could not load the named step ID functions from lib/common/functions.sh"
-named=$(schemaNamedIdsFromText < "$REPO/packages/web/commons/schema-named.php")
+# The frozen file and the steps directory, one file per step (#3193).
+named=$(cat "$REPO/packages/web/commons/schema-named.php" \
+    "$REPO"/packages/web/commons/schema-named/*.php 2>/dev/null | schemaNamedIdsFromText)
 for side in "$DB" "$FRESH"; do
     have=$(sql "SHOW TABLES FROM \`$side\` LIKE 'schemaNamedSteps'") \
         || fail "could not look for the named step ledger in $side"

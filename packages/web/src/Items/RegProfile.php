@@ -501,7 +501,7 @@ class RegProfile extends FOGController
         $row = self::_menuRow($menuID);
         if (!$this->_managesMenu()) {
             if ($row) {
-                $row->destroy();
+                $row->destroyGenerated();
             }
             if ($menuID && !$this->_storeMenuID(null)) {
                 throw new \Exception(_('The profile was saved. Its menu entry was not.'));
@@ -555,7 +555,7 @@ class RegProfile extends FOGController
         // Unlinked, the new entry would be orphaned, and the next save would
         // create another beside it.
         if (!$this->_storeMenuID((int) $item->get('id'))) {
-            $item->destroy();
+            $item->destroyGenerated();
             throw new \Exception($failure);
         }
     }
@@ -619,7 +619,7 @@ class RegProfile extends FOGController
         $result = parent::destroy($key);
         $row = $result ? self::_menuRow((int) ($stored['menuID'] ?? 0)) : null;
         if ($row) {
-            $row->destroy();
+            $row->destroyGenerated();
         }
         return $result;
     }

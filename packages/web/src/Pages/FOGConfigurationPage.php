@@ -36,7 +36,9 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
+use FOG\Util\WebLogo;
 
 /**
  * The FOG Configuration Page display.
@@ -2573,6 +2575,9 @@ class FOGConfigurationPage extends FOGPage
             // Accept a Bearer token on /api/v1 over plain HTTP (schema 568):
             // a 1/0 flag, so a checkbox.
             'FOG_API_ALLOW_HTTP' => true,
+            // Refuse Basic auth and the legacy token pair (#3216): a 1/0
+            // flag, so a checkbox.
+            'FOG_API_REFUSE_LEGACY_AUTH' => true,
             // Firmware CAB files from a site storage node (schema 570): a
             // 1/0 flag, so a checkbox.
             'FOG_FIRMWARECACHE_NODES' => true,
@@ -2715,6 +2720,8 @@ class FOGConfigurationPage extends FOGPage
         //   FOG_TABLE_SCROLL_MODE  -> shell #scrollMode (other/index.php)
         //   FOG_PLUGINSYS_ENABLED  -> plugin menus/pages loaded at boot
         $refresh = [
+            WebLogo::SETTING => true,
+            WebLogo::BRAND_SETTING => true,
             'FOG_THEME' => true,
             'FOG_VIEW_DEFAULT_SCREEN' => true,
             'FOG_TABLE_SCROLL_MODE' => true,
@@ -2869,6 +2876,31 @@ class FOGConfigurationPage extends FOGPage
                 false,
                 true
             );
+        }
+        if (StoredSecret::isSecretSetting($row['settingKey'])) {
+            // Secrets that never go into the page (#3156): every setting
+            // that is stored sealed, which includes FOG_AD_DEFAULT_PASSWORD
+            // and FOG_API_ETAG_KEY (the key of the API entity tags,
+            // ETag::key()). The mask stands for the stored value, and the
+            // save below keeps the stored value when the mask comes back.
+            // Whether the row is empty is read from the stored text, so a
+            // sealed value that does not open still shows the mask and a
+            // save does not clear it.
+            $input = '<div class="input-group">'
+                . self::makeInput(
+                    'form-control',
+                    $row['settingID'],
+                    '',
+                    'password',
+                    $row['settingKey'],
+                    (
+                        $row['settingValue'] ?
+                        '********************************' :
+                        ''
+                    )
+                )
+                . '</div>';
+            return $input . self::_apiHttpNote($row['settingKey']);
         }
         switch ($row['settingKey']) {
             /**
@@ -3241,6 +3273,21 @@ class FOGConfigurationPage extends FOGPage
                     . $osname
                     . '</p>';
                 break;
+            case WebLogo::SETTING:
+                $hasLogo = WebLogo::url() !== '';
+                if (!$mayEdit) {
+                    $input = '<span class="form-control-plaintext">'
+                        . ($hasLogo ? _('Organization logo configured') : _('Default branding'))
+                        . '</span>';
+                    break;
+                }
+                $input = '<input class="form-control" type="file" id="FOG_WEB_LOGO" '
+                    . 'name="FOG_WEB_LOGO" accept=".png,.jpg,.jpeg,image/png,image/jpeg">';
+                if ($hasLogo) {
+                    $input .= '<button type="button" class="btn btn-danger btn-sm mt-2" '
+                        . 'id="fog-web-logo-remove">' . _('Remove logo') . '</button>';
+                }
+                break;
             case 'FOG_CLIENT_BANNER_IMAGE':
                 $input = '<div class="input-group">'
                     . self::makeLabel(
@@ -3299,14 +3346,18 @@ class FOGConfigurationPage extends FOGPage
                 );
                 break;
             case 'FOG_API_TOKEN':
+                // Show-once (#3169): only the token's hash is stored, so the
+                // field renders empty. Reset Token shows the new token once.
                 $input = '<div class="input-group">';
                 $input .= self::makeInput(
                     'form-control token',
                     $row['settingID'],
-                    '',
+                    '' !== (string)$row['settingValue']
+                        ? _('Unchanged - use Reset Token to replace')
+                        : '',
                     'text',
                     $row['settingKey'],
-                    base64_encode($row['settingValue']),
+                    '',
                     false,
                     false,
                     -1,
@@ -3320,27 +3371,13 @@ class FOGConfigurationPage extends FOGPage
                     'btn btn-warning resettoken'
                 );
                 $input .= '</div>';
-                break;
-            case 'FOG_AD_DEFAULT_PASSWORD':
-            case 'FOG_API_ETAG_KEY':
-                // Secrets that never go into the page. FOG_API_ETAG_KEY is the
-                // key of the API entity tags (ETag::key()). The mask stands
-                // for the stored value, and the save below keeps the stored
-                // value when the mask comes back.
-                $input = '<div class="input-group">'
-                    . self::makeInput(
-                        'form-control',
-                        $row['settingID'],
-                        '',
-                        'password',
-                        $row['settingKey'],
-                        (
-                            $row['settingValue'] ?
-                            '********************************' :
-                            ''
-                        )
+                $input .= '<small class="form-text text-muted">'
+                    . _(
+                        'FOG keeps only a hash of this token. '
+                        . 'A new token is shown once: copy it before you '
+                        . 'leave this page.'
                     )
-                    . '</div>';
+                    . '</small>';
                 break;
             case (preg_match('#pass#i', $row['settingKey'])
                 && !preg_match('#(valid|min)#i', $row['settingKey'])):
@@ -3461,7 +3498,8 @@ class FOGConfigurationPage extends FOGPage
         return $input . self::_apiHttpNote($row['settingKey']);
     }
     /**
-     * The warning under the plain-HTTP API settings (schema 568).
+     * The warning under the plain-HTTP API settings (schema 568) and under
+     * FOG_API_REFUSE_LEGACY_AUTH (#3216).
      *
      * Names the risk before an administrator turns the setting on. Each
      * sentence is its own msgid.
@@ -3477,6 +3515,12 @@ class FOGConfigurationPage extends FOGPage
                 _('Turning this on lets an API credential cross the network in clear text: a Bearer token, a Basic auth password, or the fog-api-token and fog-user-token headers.'),
                 _('Anyone on the path can read it and use it until it expires or you change or revoke it.'),
                 _('The token endpoint (oauth/token) refuses plain HTTP whatever this setting says.'),
+            ];
+        } elseif ('FOG_API_REFUSE_LEGACY_AUTH' === $key) {
+            $lines = [
+                _('Turning this on stops every script that signs in to the API with a user name and password, or with the fog-api-token and fog-user-token headers.'),
+                _('Move those scripts to a fog_ API token from the API tab of a user, or to an OAuth client, first.'),
+                _('Each request that still uses them logs a line that starts with FOG API deprecated, so you can find them.'),
             ];
         } elseif ('FOG_API_TRUSTED_PROXIES' === $key) {
             $lines = [
@@ -3538,6 +3582,12 @@ class FOGConfigurationPage extends FOGPage
         header('Content-type: application/json');
         self::$HookManager->processEvent('SETTINGS_POST');
         $meta = $this->_settingsMeta();
+        if (isset($_FILES[WebLogo::SETTING])
+            || self::hasRequestParam(WebLogo::SETTING)
+            || self::hasRequestParam('webLogoUpload')
+        ) {
+            $this->_saveWebLogo(isset($meta['hidden'][WebLogo::SETTING]));
+        }
         $checkbox = $meta['checkbox'];
         $needstobenumeric = $meta['numeric'];
         $needstobeip = $meta['ip'];
@@ -3580,14 +3630,26 @@ class FOGConfigurationPage extends FOGPage
                 if (isset($meta['hidden'][$name])) {
                     continue;
                 }
+                // Only the upload and removal handler can write the logo.
+                if ($name === WebLogo::SETTING) {
+                    continue;
+                }
                 if (!$pxemenuEventFired
                     && in_array($name, self::PXEMENU_EVENT_KEYS, true)
                 ) {
                     self::$HookManager->processEvent('PXEMENU_POST');
                     $pxemenuEventFired = true;
                 }
+                // getItem() hands back the opened value of a sealed setting
+                // (#3156), so this compares the plain text. A post that
+                // sends the mask keeps the stored value untouched.
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {
+                    continue;
+                }
+                if (StoredSecret::isSecretSetting($name)
+                    && preg_match('/^\*{32}$/', (string)($set ?? ''))
+                ) {
                     continue;
                 }
                 if (isset($checkbox[$name])) {
@@ -3627,16 +3689,12 @@ class FOGConfigurationPage extends FOGPage
                     }
                 }
                 switch ($name) {
-                    case 'FOG_AD_DEFAULT_PASSWORD':
-                    case 'FOG_API_ETAG_KEY':
-                        $set = (
-                            preg_match('/^\*{32}$/', $set) ?
-                            self::getSetting($name) :
-                            $set
-                        );
-                        break;
                     case 'FOG_API_TOKEN':
-                        $set = base64_decode($set);
+                        // Stored as its hash (#3169). The field renders
+                        // empty, so an empty post keeps the stored token.
+                        $set = '' === trim((string)$set)
+                            ? self::getSetting($name)
+                            : self::apiTokenHash(base64_decode($set));
                         break;
                     case 'FOG_API_TRUSTED_PROXIES':
                         // The proxies whose X-Forwarded-Proto is believed
@@ -3891,6 +3949,16 @@ class FOGConfigurationPage extends FOGPage
                         );
                     }
                 }
+                // A secret setting is stored sealed (#3156). A sealed value
+                // this server's key does not open is refused with a normal
+                // save error, not a 500.
+                if (StoredSecret::isSecretSetting($name)) {
+                    try {
+                        $set = StoredSecret::seal((string)$set);
+                    } catch (\InvalidArgumentException $e) {
+                        throw new \Exception($name . ' ' . $e->getMessage());
+                    }
+                }
                 $items[] = [
                     $id,
                     $name,
@@ -3990,6 +4058,51 @@ class FOGConfigurationPage extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
+    }
+
+    /**
+     * Save the uploaded logo or perform the explicit remove action.
+     *
+     * @param bool $hidden Whether a plugin has taken this setting over.
+     *
+     * @return never
+     */
+    private function _saveWebLogo(bool $hidden)
+    {
+        self::requirePostMethod();
+        $title = _('Organization Logo Update');
+        if ($hidden || Authorization::refuses('settings.edit')) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_FORBIDDEN, [
+                'error' => _('You do not have permission to change the organization logo.'),
+                'title' => $title,
+            ]);
+        }
+        try {
+            $upload = $_FILES[WebLogo::SETTING] ?? null;
+            $remove = filter_input(INPUT_POST, WebLogo::SETTING) === 'remove';
+            if ($remove && $upload === null) {
+                WebLogo::remove();
+            } elseif (!$remove && is_array($upload)) {
+                WebLogo::upload($upload);
+            } else {
+                throw new \InvalidArgumentException(_('Choose a PNG or JPEG file to upload, or remove the current logo.'));
+            }
+        } catch (\InvalidArgumentException | UploadException $e) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_BAD_REQUEST, [
+                'error' => $e->getMessage(),
+                'title' => $title,
+            ]);
+        } catch (\Exception $e) {
+            self::error('Organization logo update: ' . $e->getMessage());
+            $this->_jsonExit(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, [
+                'error' => _('The organization logo could not be updated. Check the FOG log.'),
+                'title' => $title,
+            ]);
+        }
+        $this->_jsonExit(HTTPResponseCodes::HTTP_ACCEPTED, [
+            'msg' => _('Organization logo updated.'),
+            'title' => $title,
+        ]);
     }
     /**
      * Flushes the per-process settings cache and raises the cross-process
@@ -4212,6 +4325,11 @@ class FOGConfigurationPage extends FOGPage
             if ($row['settingKey'] === Snapins::SECRET_SETTING) {
                 continue;
             }
+            // The canary (#3156): a sealed known text FOG writes and reads
+            // itself. An edit would break the stored-key check.
+            if ($row['settingKey'] === StoredSecret::CANARY_SETTING) {
+                continue;
+            }
             // Taken over by a plugin (SETTINGS_HIDDEN in _settingsMeta()).
             if (isset($meta['hidden'][$row['settingKey']])) {
                 continue;
@@ -4274,6 +4392,7 @@ class FOGConfigurationPage extends FOGPage
                 $haystack = strtolower(
                     $row['settingKey'] . ' ' . $desc . ' '
                     . (Route::isSensitiveSetting($row['settingKey'])
+                        || StoredSecret::isSecretSetting($row['settingKey'])
                         ? ''
                         : substr((string) $row['settingValue'], 0, 200))
                     . ($wantsrefresh ? ' refresh reload hard refresh' : '')

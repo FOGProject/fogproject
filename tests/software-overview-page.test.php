@@ -173,19 +173,28 @@ $t->check(
     [1, 2, 3] === array_column($hosts, 'id')
         && ['direct', 'by-group', 'shadowed'] === array_column($hosts, 'name')
 );
-// A bundle that holds the entry as software, granted to a host or to a group
-// (#2707), targets the same way. The fake DB cannot run the statement, so
-// the checks read it: both grants reach `bundleItems` by type and entry, and
-// the parentheses balance so the OR chain stays inside the one fragment.
+// A bundle that holds the entry as software, granted to a host, to a group
+// (#2707) or to the host's hardware model (#3178), targets the same way. The
+// fake DB cannot run the statement, so the checks read it: the three grants
+// reach `bundleItems` by type and entry, and the parentheses balance so the
+// OR chain stays inside the one fragment.
 $t->check(
-    'a bundle granted to the host or to its group targets the host',
+    'a bundle granted to the host, to its group or to its model targets the host',
     false !== strpos($db->sql[0], 'SELECT `baHostID` FROM `bundleAssoc`')
         && false !== strpos($db->sql[0], 'SELECT `gbaGroupID` FROM `groupBundleAssoc`')
-        && 2 === substr_count(
+        && false !== strpos($db->sql[0], 'FROM `hardwareModelBundleAssoc` `hma`')
+        && 3 === substr_count(
             $db->sql[0],
             '`bundleItems` WHERE `biType` = \'software\' AND `biItemID` = 9'
         )
         && substr_count($db->sql[0], '(') === substr_count($db->sql[0], ')')
+);
+// The model arm reads the host's image for its OS. A grant that names an OS
+// compares it with that image's OS, so a host with no image never matches.
+$t->check(
+    'a model grant that names an OS is compared with the OS of the host image',
+    false !== strpos($db->sql[0], '`hma`.`hmbaModelID` = `hosts`.`hostHardwareModelID`')
+        && false !== strpos($db->sql[0], '`hma`.`hmbaOSID` IS NULL OR `hma`.`hmbaOSID` = (SELECT `hmi`.`imageOSID` FROM `images` `hmi` WHERE `hmi`.`imageID` = `hosts`.`hostImage`)')
 );
 // Host 3's direct link points at entry 8, which holds the same package as 9
 // and comes first, so the Resolver does not send 9 to it.

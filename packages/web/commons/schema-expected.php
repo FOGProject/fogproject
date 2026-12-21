@@ -602,6 +602,15 @@ return [
                 'hwfCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'hardwareModelBundleAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelBundleAssoc` ( `hmbaID` int(11) NOT NULL AUTO_INCREMENT, `hmbaModelID` int(11) NOT NULL, `hmbaBundleID` int(11) NOT NULL, `hmbaOSID` mediumint(9) DEFAULT NULL, PRIMARY KEY (`hmbaID`), UNIQUE KEY `hmbaModelBundle` (`hmbaModelID`,`hmbaBundleID`), KEY `hmbaBundleID` (`hmbaBundleID`), KEY `hmbaOSID` (`hmbaOSID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hmbaID' => 'int(11) NOT NULL',
+                'hmbaModelID' => 'int(11) NOT NULL',
+                'hmbaBundleID' => 'int(11) NOT NULL',
+                'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
+            ],
+        ],
         'hardwareModelRules' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -852,7 +861,7 @@ return [
             ],
         ],
         'hosts' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` varchar(250) NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostSbRegistrationPending` varchar(85) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', `hostHardwareModelID` int(11) DEFAULT NULL, `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0, `hostSiteScopeID` int(10) unsigned DEFAULT NULL, `hostReplacedTime` datetime DEFAULT NULL, PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`), KEY `hostHardwareModelID` (`hostHardwareModelID`), KEY `hostSiteScopeID` (`hostSiteScopeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hosts` ( `hostID` int(11) NOT NULL AUTO_INCREMENT, `hostName` varchar(16) NOT NULL, `hostDesc` longtext NOT NULL DEFAULT \'\', `hostIP` varchar(45) NOT NULL DEFAULT \'\', `hostImage` int(11) DEFAULT NULL, `hostBuilding` int(11) NOT NULL DEFAULT 0, `hostCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `hostLastDeploy` datetime DEFAULT NULL, `hostCreateBy` varchar(50) NOT NULL DEFAULT \'\', `hostUseAD` char(1) NOT NULL DEFAULT \'\', `hostADDomain` varchar(250) NOT NULL DEFAULT \'\', `hostADOU` longtext NOT NULL DEFAULT \'\', `hostADUser` varchar(250) NOT NULL DEFAULT \'\', `hostADPass` text NOT NULL DEFAULT \'\', `hostADPassLegacy` longtext NOT NULL DEFAULT \'\', `hostProductKey` longtext DEFAULT NULL, `hostPrinterLevel` varchar(2) NOT NULL DEFAULT \'\', `hostSoftwareLevel` varchar(16) NOT NULL DEFAULT \'\', `hostKernelArgs` varchar(250) NOT NULL DEFAULT \'\', `hostKernel` varchar(250) NOT NULL DEFAULT \'\', `hostDevice` varchar(250) NOT NULL DEFAULT \'\', `hostInit` longtext DEFAULT NULL, `hostPending` tinyint(1) NOT NULL DEFAULT 0, `hostPubKey` longtext NOT NULL DEFAULT \'\', `hostSecToken` longtext NOT NULL DEFAULT \'\', `hostSecTime` timestamp NULL DEFAULT NULL, `hostPingCode` varchar(20) DEFAULT NULL, `hostExitBios` longtext DEFAULT NULL, `hostExitEfi` longtext DEFAULT NULL, `hostEnforce` tinyint(1) NOT NULL DEFAULT 1, `hostInfoKey` varchar(255) DEFAULT NULL, `hostInfoLock` tinyint(1) DEFAULT 0, `hostInfoLockTime` int(10) unsigned NOT NULL DEFAULT 0, `hostSecTokenPrev` longtext NOT NULL DEFAULT \'\', `hostLastPing` datetime DEFAULT NULL, `hostLastCheckin` datetime DEFAULT NULL, `hostPingMethod` varchar(10) DEFAULT NULL, `hostArchID` mediumint(9) DEFAULT NULL, `hostSbState` varchar(16) DEFAULT NULL, `hostSbStateTime` datetime DEFAULT NULL, `hostSbEnrolled` datetime DEFAULT NULL, `hostSbEnrollCert` varchar(95) DEFAULT NULL, `hostSbEnrollVia` varchar(16) DEFAULT NULL, `hostSbRegistrationPending` varchar(85) DEFAULT NULL, `hostAgentFingerprint` varchar(64) NOT NULL DEFAULT \'\', `hostAgentNotAfter` datetime DEFAULT NULL, `hostAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentCheckin` datetime DEFAULT NULL, `hostAgentDesiredVersion` varchar(50) NOT NULL DEFAULT \'\', `hostAgentUpdateState` varchar(16) NOT NULL DEFAULT \'\', `hostAgentUpdateRing` varchar(4) NOT NULL DEFAULT \'\', `hostSecVouched` tinyint(1) NOT NULL DEFAULT 0, `hostAuthFailSince` datetime DEFAULT NULL, `hostAuthFailCode` varchar(8) NOT NULL DEFAULT \'\', `hostAuthFailCount` int(10) unsigned NOT NULL DEFAULT 0, `hostAuthFailIP` varchar(45) NOT NULL DEFAULT \'\', `hostHardwareModelID` int(11) DEFAULT NULL, `hostHardwareModelManual` tinyint(1) NOT NULL DEFAULT 0, `hostSiteScopeID` int(10) unsigned DEFAULT NULL, `hostReplacedTime` datetime DEFAULT NULL, PRIMARY KEY (`hostID`), UNIQUE KEY `hostName` (`hostName`), KEY `new_index` (`hostName`), KEY `new_index1` (`hostIP`), KEY `new_index4` (`hostUseAD`), KEY `fk_hosts_hostImage` (`hostImage`), KEY `fk_hosts_hostArchID` (`hostArchID`), KEY `hostAgentFingerprint` (`hostAgentFingerprint`), KEY `hostHardwareModelID` (`hostHardwareModelID`), KEY `hostSiteScopeID` (`hostSiteScopeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hostID' => 'int(11) NOT NULL',
                 'hostName' => 'varchar(16) NOT NULL',
@@ -867,7 +876,7 @@ return [
                 'hostADDomain' => 'varchar(250) NOT NULL DEFAULT \'\'',
                 'hostADOU' => 'longtext NOT NULL DEFAULT \'\'',
                 'hostADUser' => 'varchar(250) NOT NULL DEFAULT \'\'',
-                'hostADPass' => 'varchar(250) NOT NULL DEFAULT \'\'',
+                'hostADPass' => 'text NOT NULL DEFAULT \'\'',
                 'hostADPassLegacy' => 'longtext NOT NULL DEFAULT \'\'',
                 'hostProductKey' => 'longtext DEFAULT NULL',
                 'hostPrinterLevel' => 'varchar(2) NOT NULL DEFAULT \'\'',
@@ -1086,6 +1095,14 @@ return [
                 'ivReadAt' => 'datetime DEFAULT NULL',
                 'ivRepairAt' => 'datetime DEFAULT NULL',
                 'ivRepairAttempts' => 'int(11) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'installedSoftwareMappings' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `installedSoftwareMappings` ( `ismSource` varchar(16) NOT NULL DEFAULT \'\', `ismName` varchar(255) NOT NULL DEFAULT \'\', `ismSoftwareID` int(11) NOT NULL, PRIMARY KEY (`ismSource`,`ismName`), KEY `fk_installedSoftwareMappings_ismSoftwareID` (`ismSoftwareID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ismSource' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'ismName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'ismSoftwareID' => 'int(11) NOT NULL',
             ],
         ],
         'inventory' => [
@@ -1345,7 +1362,7 @@ return [
             ],
         ],
         'nfsGroupMembers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` varchar(250) NOT NULL, `ngmKey` varchar(250) NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ngmID' => 'int(11) NOT NULL',
                 'ngmMemberName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1364,8 +1381,8 @@ return [
                 'ngmMaxClients' => 'int(11) NOT NULL DEFAULT 0',
                 'ngmBandwidthLimit' => 'int(20) NOT NULL DEFAULT 0',
                 'ngmUser' => 'varchar(250) NOT NULL',
-                'ngmPass' => 'varchar(250) NOT NULL',
-                'ngmKey' => 'varchar(250) NOT NULL DEFAULT \'\'',
+                'ngmPass' => 'text NOT NULL DEFAULT \'\'',
+                'ngmKey' => 'text NOT NULL DEFAULT \'\'',
                 'ngmInterface' => 'varchar(25) NOT NULL DEFAULT \'\'',
                 'ngmGraphEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'ngmWebroot' => 'longtext NOT NULL DEFAULT \'\'',
@@ -1378,6 +1395,7 @@ return [
                 'ngmServeHttps' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'ngmPullHttps' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmAcceptUpload' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'ngmIsExternal' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'nfsGroups' => [
@@ -2230,15 +2248,16 @@ return [
             ],
         ],
         'webhookEvents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) NOT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEvents` ( `wevID` int(11) NOT NULL AUTO_INCREMENT, `wevUuid` char(36) NOT NULL, `wevTaskID` int(11) DEFAULT NULL, `wevWireName` varchar(32) NOT NULL, `wevPayload` longtext NOT NULL, `wevOccurredAt` datetime NOT NULL DEFAULT current_timestamp(), `wevFannedOut` tinyint(1) NOT NULL DEFAULT 0, `wevAudience` text DEFAULT NULL, PRIMARY KEY (`wevID`), UNIQUE KEY `wevUuid` (`wevUuid`), UNIQUE KEY `wevTaskWire` (`wevTaskID`,`wevWireName`), KEY `wevOccurredAt` (`wevOccurredAt`), KEY `wevFannedOut` (`wevFannedOut`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wevID' => 'int(11) NOT NULL',
                 'wevUuid' => 'char(36) NOT NULL',
-                'wevTaskID' => 'int(11) NOT NULL',
+                'wevTaskID' => 'int(11) DEFAULT NULL',
                 'wevWireName' => 'varchar(32) NOT NULL',
                 'wevPayload' => 'longtext NOT NULL',
                 'wevOccurredAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'wevFannedOut' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'wevAudience' => 'text DEFAULT NULL',
             ],
         ],
         'winpeMedia' => [

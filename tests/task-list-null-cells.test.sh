@@ -82,9 +82,22 @@ const cases = [
     [null, 'display', {snapinid: 5}]],
   ['active snapin tasks: host', "node=host&sub=edit&id='\n",
     [null, 'display', {hostid: null}]],
-  ['recent tasks: redeploy label', 'data-task-name',
-    [null, 'display', {hostid: 3, typeID: 1, tasktypename: null, hostname: 'lab'}]],
 ];
+// The Run this task again target is built by recentRunTarget() now that the
+// per-row link is gone. A deleted type's name is null from the LEFT JOIN.
+{
+  const m = tasks.match(/function recentRunTarget\(row\) \{[\s\S]*?\n  \}\n/);
+  if (!m) {
+    console.log('FAIL: recent tasks: redeploy label -- recentRunTarget not found');
+  } else {
+    // eslint-disable-next-line no-new-func
+    const fn = new Function(m[0] + '; return recentRunTarget;')();
+    const out = JSON.stringify(
+      fn({hostid: 3, typeID: 1, tasktypename: null, hostname: 'lab'}));
+    console.log((/null/.test(out) ? 'FAIL' : 'PASS')
+      + ': recent tasks: redeploy label prints no "null" for a missed join -> ' + out);
+  }
+}
 for (const [what, anchor, args] of cases) {
   const fn = lift(anchor);
   if (!fn) {

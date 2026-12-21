@@ -145,7 +145,7 @@ class Bundle extends FOGController
      *
      * The checks here cast to int, and MySQL rounds a value such as 5.6 to 6
      * when it stores it, so the id checked would not be the id stored. The
-     * same rule as Route::_assertReferencesInScope(): an int, or a string of
+     * same rule as RouteEntityWrite::_assertReferencesInScope(): an int, or a string of
      * digits. A caller with no bound (scopedObjectIDs() null: a '*' holder,
      * a site-less install) keeps the old behavior. An empty value is "no
      * reference" and passes.
@@ -178,7 +178,8 @@ class Bundle extends FOGController
      * the bundle is outside their sites.
      *
      * True when any granting group is outside the user's group scope or has
-     * a member outside their sites, or any granting host is outside them.
+     * a member outside their sites, or any granting host is outside them, or
+     * (for a user bounded to sites) any hardware model grants the bundle.
      * assertNewItemInScope() uses it, so a page that warns and the write
      * that refuses cannot disagree. One query per grant table: the group
      * members are read for every granting group at once, then compared with
@@ -195,6 +196,13 @@ class Bundle extends FOGController
         }
         $scope = Authorization::scopedObjectIDs('host');
         $groupScope = Authorization::scopedObjectIDs('group');
+        // A hardware model grant reaches every host of the model, in every
+        // site (#3178), so a bounded caller never holds such a bundle.
+        if (null !== $scope
+            && HardwareModelBundleAssociation::bundleHasGrants($bundleID)
+        ) {
+            return true;
+        }
         if (null !== $scope || null !== $groupScope) {
             $groupIDs = self::positiveIntIds(
                 Route::getIds(

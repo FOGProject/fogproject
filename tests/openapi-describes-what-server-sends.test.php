@@ -191,7 +191,7 @@ $featureHeaderDescription = (string)($featureHeader['description'] ?? '');
 // The handler cannot run here (it sends headers and exits), so read its
 // source: it must build the header from the two FEATURE constants joined by
 // ', ', and the example must equal what that produces.
-$featuresMethod = new \ReflectionMethod(\FOG\Router\Route::class, 'agentFeatures');
+$featuresMethod = new \ReflectionMethod(\FOG\Router\RouteAgent::class, 'agentFeatures');
 $featuresSource = implode('', array_slice(
     file((string)$featuresMethod->getFileName()),
     $featuresMethod->getStartLine() - 1,

@@ -29,6 +29,8 @@ use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -74,6 +76,14 @@ abstract class FOGController extends FOGBase
      * @var array
      */
     protected $databaseFields = [];
+    /**
+     * The fields that hold a sealed credential (#3156): friendly names, each
+     * a key of $databaseFields. get($key) opens one, save() seals one, and
+     * StoredSecret::sweep() seals the rows that are already stored.
+     *
+     * @var array
+     */
+    protected $sealedFields = [];
     /**
      * The required DB fields.
      *
@@ -370,16 +380,67 @@ abstract class FOGController extends FOGBase
         }
 
         $retVal = isset($this->data[$key]) ? $this->data[$key] : '';
+        // A sealed field (#3156) reads back plain, whatever the row holds.
+        // $this->data keeps the stored form, so a whole-row get() stays
+        // sealed and a field nobody set is not rewritten by save().
+        $sealed = $this->_isSealedField($key);
+        if ($sealed) {
+            $retVal = StoredSecret::open($retVal);
+        }
         $msg = sprintf(
             '%s: %s, %s: %s',
             _('Returning value of key'),
             $key,
             _('Value'),
-            print_r($retVal, 1)
+            $sealed ? '[sealed]' : print_r($retVal, 1)
         );
         self::info($msg);
 
         return $retVal;
+    }
+    /**
+     * Does a field hold a sealed value that this server cannot open (#3156)?
+     *
+     * get() reads such a value as '', the same as a field nobody set. A
+     * caller that treats '' as "not set yet, so create or accept" must ask
+     * this first and refuse.
+     *
+     * @param string $key the friendly name
+     *
+     * @return bool
+     */
+    public function isSealedUnreadable($key)
+    {
+        $key = $this->key($key);
+        if (!$key || !$this->_testFields($key)) {
+            return false;
+        }
+        if (!$this->isLoaded($key)) {
+            $this->loadItem($key);
+        }
+        $raw = isset($this->data[$key]) ? $this->data[$key] : '';
+
+        return StoredSecret::isSealed($raw)
+            && '' === StoredSecret::open($raw);
+    }
+    /**
+     * Is this key one of the model's sealed fields (#3156)?
+     *
+     * @param string $key the friendly name, already normalized by key()
+     *
+     * @return bool
+     */
+    protected function _isSealedField($key)
+    {
+        if (count($this->sealedFields) < 1) {
+            return false;
+        }
+        foreach ($this->sealedFields as $field) {
+            if ($this->key($field) === $key) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Set value to key.
@@ -669,6 +730,24 @@ abstract class FOGController extends FOGBase
         // This state is now the state of record. Without it a second save in
         // the same request re-reports the first save's changes.
         $this->original = $this->data;
+        $this->_openSealedOriginal();
+    }
+    /**
+     * Opens the sealed fields of the snapshot (#3156).
+     *
+     * The snapshot is what save() compares against, and what an edit page's
+     * baseline hash was made from. Both see the plain value, as get() does,
+     * so a sealed value does not read as a change on every write.
+     *
+     * @return void
+     */
+    protected function _openSealedOriginal()
+    {
+        foreach (array_keys($this->original) as $key) {
+            if ($this->_isSealedField($key)) {
+                $this->original[$key] = StoredSecret::open($this->original[$key]);
+            }
+        }
     }
     /**
      * Is this model one of the tables that RECORDS what happened?
@@ -1365,6 +1444,22 @@ abstract class FOGController extends FOGBase
             $isExisting = !$isNew
                 && $this->found
                 && isset($this->databaseFields['id']);
+            // #3216: the properties the caller marked, read before the
+            // save clears the marks. Only a host, an image or a snapin
+            // sends a webhook event, and only an object with an id it did
+            // not load needs this list (the others report what they wrote).
+            $eventDirty = [];
+            if (!$isNew
+                && !$isExisting
+                && null !== EntityEvents::keyOf($this)
+            ) {
+                $eventDirty = array_values(
+                    array_intersect(
+                        array_keys($this->dirty),
+                        $this->_columnKeys()
+                    )
+                );
+            }
             // Columns written, dirty and different, on an existing row.
             $changed = [];
             // #2693: columns the user changed that another writer changed
@@ -1425,6 +1520,7 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                $sealedKey = $this->_isSealedField($key);
                 $bound = $this->_bindValue(
                     $key,
                     $column,
@@ -1436,6 +1532,17 @@ abstract class FOGController extends FOGBase
                     continue; // omit id column entirely
                 }
                 list($val, $writeNull) = $bound;
+                // A sealed field (#3156): get() above opened the value. A
+                // caller that holds sealed text (a copied row) binds that
+                // text, not the '' an unopenable value opens to, so seal()
+                // below can refuse another server's key instead of
+                // overwriting it with ''.
+                if ($sealedKey && is_string($val)) {
+                    $held = trim((string)($this->data[$key] ?? ''));
+                    if (StoredSecret::isSealed($held)) {
+                        $val = $held;
+                    }
+                }
                 // #2760: a caller that set() NULL on a nullable column asked
                 // for NULL. get() above read it as '' and _bindValue() mapped
                 // that to '' for a string column, so NULL was stored as ''.
@@ -1517,6 +1624,22 @@ abstract class FOGController extends FOGBase
                     ) {
                         continue;
                     }
+                    // A sealed field (#3156): the plain value that equals
+                    // the opened stored one is no change either, since a
+                    // new seal would differ on every write. seal() throws
+                    // for a sealed value this key does not open; the catch
+                    // below makes that a failed save.
+                    if ($sealedKey && is_string($val) && '' !== $val) {
+                        if (array_key_exists($key, $this->original)
+                            && !self::_boundDiffers(
+                                $val,
+                                StoredSecret::open($this->original[$key])
+                            )
+                        ) {
+                            continue;
+                        }
+                        $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
+                    }
                     $changed[$key] = true;
                     $writtenBound[$key] = $val;
                     $setParts[] = sprintf('%s=%s', $eColumn, $paramSet);
@@ -1524,6 +1647,10 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                // A new row stores a sealed field sealed (#3156).
+                if ($sealedKey && is_string($val) && '' !== $val) {
+                    $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
+                }
                 $insertKeys[] = $eColumn;
                 $insertValKeys[] = $paramInsert;
                 $insertValues[] = $val;
@@ -1803,6 +1930,15 @@ abstract class FOGController extends FOGBase
                 }
             }
             $this->_savedClean();
+            // #3216: the row is stored. A host, an image or a snapin tells
+            // the webhook outbox. Best effort: it never throws.
+            if (null !== EntityEvents::keyOf($this)) {
+                EntityEvents::saved(
+                    $this,
+                    $isNew,
+                    $isExisting ? array_keys($changed) : $eventDirty
+                );
+            }
         } catch (\Exception $e) {
             // #2693: an edit conflict is the caller's to answer, not a
             // failed write to log.
@@ -2015,6 +2151,7 @@ abstract class FOGController extends FOGBase
             }
             if (count($this->original) < 1 || (!$pending && $this->found)) {
                 $this->original = $this->data;
+                $this->_openSealedOriginal();
             }
         } catch (\Exception $e) {
             $str = sprintf(
@@ -2259,6 +2396,14 @@ abstract class FOGController extends FOGBase
                 (array) $paramKey,
                 (array) $val
             );
+            // #3216: who could see the object, decided while it exists.
+            $eventKey = EntityEvents::keyOf($this);
+            $eventAudience = null === $eventKey
+                ? []
+                : EntityEvents::audienceBefore(
+                    $eventKey,
+                    [(int)$this->get('id')]
+                );
             self::$DB->query($query, [], $queryArray);
             // Same reason as save()'s, above: a rejected DELETE is swallowed
             // by PDODB, so destroy() reported success for a row still there.
@@ -2282,6 +2427,11 @@ abstract class FOGController extends FOGBase
                     $explained ?? (string) self::$DB->error
                 );
             }
+            // #3216: read before any other query replaces the count. Image
+            // and Snapin delete through Route::deletemass() first and then
+            // call here, so a DELETE that removed nothing announces nothing:
+            // the event was sent once, by RouteEntityDelete::_deleteRows().
+            $removed = (int) self::$DB->affectedRows();
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText('has been successfully destroyed');
                 // ADR 0020 phase 3: the frame beside the prose. The
@@ -2312,6 +2462,14 @@ abstract class FOGController extends FOGBase
                     strtolower(self::shortName($this)),
                     (int)$this->get('id'),
                     (string)$this->get('name')
+                );
+            }
+            // #3216: the row is gone. Best effort: it never throws.
+            if (null !== $eventKey && $removed > 0) {
+                EntityEvents::deleted(
+                    $eventKey,
+                    [(int)$this->get('id')],
+                    $eventAudience
                 );
             }
         } catch (\Exception $e) {

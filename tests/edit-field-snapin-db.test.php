@@ -99,8 +99,8 @@ const EFS_OPTOUT = [
     'snapinfile' => ['file', 'hash', 'size'],
 ];
 // The sibling tables a snapin edit may write, apart from the snapins row: the
-// audit row of a write. Nothing else.
-const EFS_SIBLINGS = ['history'];
+// audit row of a write, and its snapin.updated webhook event (#3216). Nothing else.
+const EFS_SIBLINGS = ['history', 'webhookEvents'];
 
 /**
  * The fixtures: one snapin, with a stored hash and size so a different file
