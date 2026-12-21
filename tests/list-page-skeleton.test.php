@@ -190,12 +190,15 @@ check(
     . 'passed one in $buttons'
 );
 
-if (count($failures)) {
-    fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");
-    foreach ($failures as $f) {
+// check() writes the globals; read them back so the analyzer sees the writes.
+$failed = $GLOBALS['failures'];
+$total = $GLOBALS['checks'];
+if (count($failed)) {
+    fwrite(STDERR, 'FAIL (' . count($failed) . " of $total):\n");
+    foreach ($failed as $f) {
         fwrite(STDERR, "  - $f\n");
     }
     exit(1);
 }
-echo "OK: $checks checks\n";
+echo "OK: $total checks\n";
 exit(0);
