@@ -18076,7 +18076,13 @@ class Route extends FOGBase
             // envelope now, and decoding it whole leaves $itemIDs holding
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
-            $itemIDs = $archivePrinters ? [] : self::getIds($classname, $whereItems);
+            if ('setting' === $classname) {
+                // Match the filter and operator that the DELETE will use.
+                $whereItems = $whereItems ?: self::getsearchbody($classname);
+                $itemIDs = self::getIds($classname, $whereItems, 'id', $operator, $orderby);
+            } else {
+                $itemIDs = $archivePrinters ? [] : self::getIds($classname, $whereItems);
+            }
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has

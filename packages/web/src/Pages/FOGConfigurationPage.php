@@ -3611,7 +3611,11 @@ class FOGConfigurationPage extends FOGPage
                 $name = trim($Setting->name);
                 // A plugin owns this setting while it is installed, so a
                 // stale form field must not overwrite it from here.
-                if (isset($meta['hidden'][$name]) || $name === WebLogo::SETTING) {
+                if (isset($meta['hidden'][$name])) {
+                    continue;
+                }
+                // Only the upload and removal handler can write the logo.
+                if ($name === WebLogo::SETTING) {
                     continue;
                 }
                 if (!$pxemenuEventFired
