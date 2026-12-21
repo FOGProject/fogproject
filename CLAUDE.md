@@ -762,6 +762,7 @@ button stand out — pick the one that matches what kind of action it is.
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
 | Genuinely different operation (Resume, Pause, Reset token) | `btn btn-success` / `btn-warning` | per case |
+| One-click task beside a solid tasking button (host list Deploy, Capture, Multi-Cast beside Queue Task) | `btn btn-outline-success` | in that button's group |
 | File "Browse" prefix inside an `input-group` | `btn btn-info` (via `makeLabel`) | n/a |
 
 **Why destructive goes left:** most people click with their right hand, so
