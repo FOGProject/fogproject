@@ -15,6 +15,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Db\SchemaReconciler;
 
 /** Host policy for the generic row engine. */
 class HostSnapshot extends FOGBase
@@ -85,7 +86,69 @@ class HostSnapshot extends FOGBase
                 }
             }
         }
+        // Agent-reported state goes with the host and is not restored: the
+        // agent sends it again. Count it, so the restore report names it.
+        foreach (self::agentStateTables(self::_installedKeys()) as $table => $columns) {
+            foreach ($columns as $column) {
+                $count = self::_countRows($table, $column, $id);
+                if ($count) {
+                    $omitted[$table] = ($omitted[$table] ?? 0) + $count;
+                }
+            }
+        }
         return RowSnapshot::encode('hosts', array_intersect_key($row, array_flip(self::FIELDS)), $tables, $omitted);
+    }
+
+    /**
+     * The core tables an installed CASCADE key removes with a host, less
+     * the tables this policy restores or counts as runtime work. Plugin
+     * tables (a string group) are captured by RowSnapshot::captureExtensions().
+     * A declared key that is not installed removes nothing, so it is skipped.
+     *
+     * @param array $installed SchemaReconciler::constraintSnapshot()
+     *
+     * @return array table => host key columns
+     */
+    public static function agentStateTables(array $installed)
+    {
+        $known = self::LINKS + self::RUNTIME;
+        $tables = [];
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if ('hosts' !== ($relation['parent'] ?? '') || 'CASCADE' !== ($relation['action'] ?? '')
+                || empty($relation['enabled']) || is_string($relation['group'] ?? null)
+                || isset($known[$relation['child']])
+                || 'CASCADE' !== ($installed[strtolower(SchemaReconciler::constraintName($relation))]['action'] ?? '')
+            ) {
+                continue;
+            }
+            $tables[$relation['child']][] = $relation['column'];
+        }
+        return $tables;
+    }
+
+    /** The installed foreign keys, read on the delete connection. */
+    private static function _installedKeys()
+    {
+        $installed = SchemaReconciler::constraintSnapshot();
+        if (null === $installed) {
+            throw new \PDOException('Unable to read installed host constraints');
+        }
+        return $installed;
+    }
+
+    /** Counts the host rows a CASCADE key is about to remove. */
+    private static function _countRows($table, $column, $id)
+    {
+        $query = self::$DB->query(
+            'SELECT COUNT(*) AS `c` FROM `' . $table . '` WHERE `' . $column . '` = :id',
+            [],
+            [':id' => (int)$id]
+        );
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to count host state rows');
+        }
+        $rows = (array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return (int)($rows[0]['c'] ?? 0);
     }
 
     /** Tests the archived scope independently of any live row using the ID. */
@@ -105,7 +168,15 @@ class HostSnapshot extends FOGBase
         ) {
             throw new \RuntimeException(_('The host snapshot is incomplete or invalid.'), 409);
         }
-        $report = ['skipped' => [], 'defaultOff' => [], 'omitted' => $snapshot['omitted'] ?? []];
+        // Runtime work and agent-reported state get separate report lines.
+        $omitted = (array)($snapshot['omitted'] ?? []);
+        $runtime = array_intersect_key($omitted, self::RUNTIME + ['snapinTasks' => true]);
+        $report = [
+            'skipped' => [],
+            'defaultOff' => [],
+            'omitted' => $runtime,
+            'omittedState' => array_diff_key($omitted, $runtime)
+        ];
         $row = array_intersect_key($row, array_flip(self::FIELDS));
         foreach (self::FOREIGN_KEYS as $column => list($table, $key, $node)) {
             $owner = (int)($row[$column] ?? 0);

@@ -247,6 +247,17 @@ class RecycleBinManagement extends FOGPage
                 $omitted
             );
         }
+        $state = array_sum((array)($report['omittedState'] ?? []));
+        if ($state) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row of agent-reported data was left out. The agent sends it again.',
+                    '%d rows of agent-reported data were left out. The agent sends them again.',
+                    $state
+                ),
+                $state
+            );
+        }
         $defaultOff = [];
         foreach ($report['defaultOff'] as $item) {
             $format = $defaultOffText[$item['type']]

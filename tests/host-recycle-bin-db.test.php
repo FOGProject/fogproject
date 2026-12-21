@@ -152,6 +152,11 @@ $pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (101,'02:00:00
 $pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (101,'group-task'),(111,'removed group')");
 $pdo->exec("INSERT INTO groupMembers (gmHostID,gmGroupID) VALUES (101,111)");
 $pdo->exec("INSERT INTO inventory (iHostID,iSysman) VALUES (101,'synthetic')");
+// Agent-reported state: a declared CASCADE child outside the host policy.
+// The key is installed here, as the reconciler installs it on a server.
+$pdo->exec('ALTER TABLE hostFactState ADD CONSTRAINT fk_hostFactState_hfsHostID'
+    . ' FOREIGN KEY (hfsHostID) REFERENCES hosts (hostID) ON DELETE CASCADE');
+$pdo->exec("INSERT INTO hostFactState (hfsHostID,hfsKind,hfsHash) VALUES (101,'hardware','synthetic')");
 $pdo->exec("INSERT INTO scheduledTasks (stType,stTaskTypeID,stGroupHostID,stIsGroup)"
     . " VALUES ('C',1,101,'0'),('C',1,101,'1')");
 $status('single UI delete', 200, $page('single', '', ['BIN_HOST' => '101']));
@@ -184,6 +189,10 @@ $status('restore surviving configuration with an absent group', 200, $restored);
 $t->check('the report includes the missing group and omitted runtime work',
     false !== strpos($restored['body'], 'Group #111')
     && false !== strpos($restored['body'], 'runtime row'));
+$t->check('the report counts agent-reported data apart from runtime work',
+    false !== strpos($restored['body'], '1 row of agent-reported data was left out'));
+$t->check('agent-reported data is not restored',
+    0 === $count('SELECT COUNT(*) FROM hostFactState WHERE hfsHostID=101'));
 $t->check('original host ID, inventory and MAC are restored without credentials or jobs',
     'restore-fixture' === $scalar("SELECT hostName FROM hosts WHERE hostID=101 AND hostADPass='' AND hostSecToken=''")
     && 'synthetic' === $scalar('SELECT iSysman FROM inventory WHERE iHostID=101')
