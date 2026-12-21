@@ -251,6 +251,7 @@ const TABLE = [
     'RouteEntityWrite' => 'Router',
     'RouteTasking' => 'Router',
     'RouteJoining' => 'Router',
+    'RouteSystem' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

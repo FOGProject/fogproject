@@ -525,6 +525,7 @@ return array(
     'FOG\\Router\\RouteQuery' => $baseDir . '/src/Router/RouteQuery.php',
     'FOG\\Router\\RouteRequest' => $baseDir . '/src/Router/RouteRequest.php',
     'FOG\\Router\\RouteResponse' => $baseDir . '/src/Router/RouteResponse.php',
+    'FOG\\Router\\RouteSystem' => $baseDir . '/src/Router/RouteSystem.php',
     'FOG\\Router\\RouteTasking' => $baseDir . '/src/Router/RouteTasking.php',
     'FOG\\Router\\V1Shape' => $baseDir . '/src/Router/V1Shape.php',
     'FOG\\Service\\AgentReleaseSync' => $baseDir . '/src/Service/AgentReleaseSync.php',

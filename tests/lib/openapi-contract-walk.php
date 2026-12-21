@@ -82,7 +82,7 @@ function apiRouteRigHook($db)
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {
-        FogTestHarness::setStatic('Route', '_sysClassNet', (string)getenv('CFW_SYSNET'));
+        FogTestHarness::setStatic('RouteSystem', '_sysClassNet', (string)getenv('CFW_SYSNET'));
     }
     // GET /system/export dumps the database with the installer's generated
     // config (DATABASE_*). The scratch database, by its unix socket: the
@@ -1080,7 +1080,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
 $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
-    // made (the child points Route::$_sysClassNet at it).
+    // made (the child points RouteSystem::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
     $probes['bandwidth'] = $r['status'] . ' ' . $r['body'];
     // A node's log files come from the node over the network: offline here, so
