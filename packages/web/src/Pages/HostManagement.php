@@ -9876,11 +9876,17 @@ class HostManagement extends FOGPage
             // exactly what the first cut of this did. The accordion above
             // reads properties because ITS objects come from
             // Route::getList(), which hands back plain decoded objects.
+            // Outline green, not solid. These sit touching Queue Task (solid
+            // btn-success) in one btn-group, and four touching solid greens
+            // read as one wide button. Outline keeps them in the tasking
+            // color family while each one-click task reads as its own
+            // button. Queue Task stays solid: gray would put it against the
+            // gray Edit groups beside it, the case its own comment avoids.
             $items .= self::makeButton(
                 'quicktask-' . (int)$TaskType->get('id'),
                 '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
                 . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                'btn btn-success quicktask',
+                'btn btn-outline-success quicktask',
                 ' type="button" disabled="disabled"'
                 . ' data-type="' . (int)$TaskType->get('id') . '"'
                 . ' data-access="' . \Initiator::e($TaskType->get('access'))

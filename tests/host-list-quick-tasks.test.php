@@ -172,18 +172,18 @@ $t->check(
 );
 $t->check(
     'host.task with tasktype.* is enough',
-    false !== strpos($emit(['host.task', 'tasktype.*']), 'class="btn btn-success quicktask"')
+    false !== strpos($emit(['host.task', 'tasktype.*']), 'class="btn btn-outline-success quicktask"')
 );
 $t->check(
     'a role granted only Deploy is offered only Deploy',
     1 === substr_count(
         $emit(['host.task', 'tasktype.' . TaskType::DEPLOY]),
-        'class="btn btn-success quicktask"'
+        'class="btn btn-outline-success quicktask"'
     )
 );
 $t->check(
     'and so is a wildcard',
-    false !== strpos($emit(['*']), 'class="btn btn-success quicktask"')
+    false !== strpos($emit(['*']), 'class="btn btn-outline-success quicktask"')
 );
 
 // -------------------------------------------------------------------------
@@ -192,7 +192,7 @@ $t->check(
 $markup = $emit(['*']);
 
 preg_match_all(
-    '/<button id="quicktask-\d+" class="btn btn-success quicktask"\s+'
+    '/<button id="quicktask-\d+" class="btn btn-outline-success quicktask"\s+'
     . 'type="button" disabled="disabled" data-type="(\d+)" '
     . 'data-access="([^"]*)" data-name="([^"]*)"><i class="fas fa-([^"]*)">'
     . '<\/i> /',

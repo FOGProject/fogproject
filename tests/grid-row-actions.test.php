@@ -327,7 +327,7 @@ $t->check(
 $t->check(
     'the quick tasks are server-built buttons in the actionbox, read back by class',
     false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
-    && 1 === preg_match("/'btn btn-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
+    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
 );
 $t->check(
     'the quick tasks keep host.task and the per-type grant',
