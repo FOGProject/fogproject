@@ -64,11 +64,12 @@
     }
   });
 
-  // A reload drops the selection without calling onSelect, so the button
-  // is disabled by hand.
+  // A reload can drop the selection without calling onSelect (a host that
+  // got a model leaves the list), so the button is set from what is still
+  // selected.
   function reload() {
     table.ajax.reload(function() {
-      createBtn.prop('disabled', true);
+      createBtn.prop('disabled', table.rows({selected: true}).count() !== 1);
     }, false);
   }
 

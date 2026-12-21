@@ -56,12 +56,12 @@
   // rows again: the redraw $.deleteSelected does keeps the removed ones.
   deleteBtn.on('click', function() {
     deleteBtn.prop('disabled', true);
-    $.deleteSelected(table, function(err) {
-      table.ajax.reload(null, false);
-      // The rows still exist and are selected when the delete failed.
-      if (err) {
-        deleteBtn.prop('disabled', false);
-      }
+    $.deleteSelected(table, function() {
+      // The button follows what is still selected: nothing after a delete,
+      // the same rows after a refusal.
+      table.ajax.reload(function() {
+        deleteBtn.prop('disabled', table.rows({selected: true}).count() === 0);
+      }, false);
     }, {noun: t('noun')});
   });
 

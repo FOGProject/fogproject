@@ -66,23 +66,23 @@ $(function() {
           return;
         }
         $.hideModal(modal);
-        // A reload drops the selection without calling onSelect, so
-        // Remove selected is disabled by hand.
+        // A reload can drop the selection without calling onSelect, so
+        // Remove selected is set from what is still selected.
         o.table.ajax.reload(function() {
-          removeBtn.prop('disabled', true);
+          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
         }, false);
       });
     });
     removeBtn.on('click', function() {
       removeBtn.prop('disabled', true);
-      $.deleteSelected(o.table, function(err) {
+      $.deleteSelected(o.table, function() {
         // The grid is fed by ajax, so pull the rows again: the redraw
-        // $.deleteSelected does keeps the removed ones.
-        o.table.ajax.reload(null, false);
-        // The rows still exist and are selected when the delete failed.
-        if (err) {
-          removeBtn.prop('disabled', false);
-        }
+        // $.deleteSelected does keeps the removed ones. The button follows
+        // what is still selected: nothing after a delete, the same rows
+        // after a refusal.
+        o.table.ajax.reload(function() {
+          removeBtn.prop('disabled', o.table.rows({selected: true}).count() === 0);
+        }, false);
       }, {
         url: base + o.delSub + '&id=' + encodeURIComponent(Common.id),
         // Its own modal: the edit page has no #deleteModal.
