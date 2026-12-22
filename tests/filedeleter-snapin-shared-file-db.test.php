@@ -193,6 +193,11 @@ FogTestHarness::setStatic('FOGBase', 'FOGUser', new class {
     {
         return 'tester';
     }
+    // No permissions to judge: the queue row is not limited.
+    public function isValid()
+    {
+        return false;
+    }
 });
 $own = new \FOG\Items\Snapin(7);
 $own->deleteFile();

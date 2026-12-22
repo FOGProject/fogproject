@@ -3173,6 +3173,9 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
+            // As delete() does, for the whole request and before "and file"
+            // queues a file delete.
+            Route::assertNoneProtected($this->childClass, $where);
             if (in_array($this->childClass, ['Image', 'image'], true)) {
                 // Refuse the whole request when a host outside the user's
                 // sites uses one of the images (#3299), before "and file"

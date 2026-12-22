@@ -3435,7 +3435,7 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.') . self::_roleAssignNote($class),
+                _('Also reachable as /create and /new.') . self::_writeRuleNote($class),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
@@ -3497,7 +3497,7 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.') . self::_roleAssignNote($class),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3524,12 +3524,16 @@ class OpenAPI extends FOGBase
                 sprintf(_('Delete a %s'), $class),
                 _('Also reachable as /delete and /remove. A success answers '
                     . '200 with no object or message; the body is a '
-                    . 'placeholder to ignore.'),
+                    . 'placeholder to ignore.')
+                . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : ''),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
+                    . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
+                        . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );
@@ -3770,7 +3774,7 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.') . self::_roleAssignNote($class),
+                        . 'changing anything.') . self::_writeRuleNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -5318,13 +5322,15 @@ class OpenAPI extends FOGBase
     /**
      * The grant rule of the classes that give a user a role or a role a
      * permission, and of a setting that names a role (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * Also the rule of a class whose write needs more than its own
+     * permission (assertAssignable()).
      * It starts with a space, to follow the text before it.
      *
      * @param string $class The class the operation writes.
      *
      * @return string
      */
-    private static function _roleAssignNote($class)
+    private static function _writeRuleNote($class)
     {
         if ('rolepermission' === $class) {
             return ' ' . _('The caller must hold the permission. '
@@ -5344,6 +5350,20 @@ class OpenAPI extends FOGBase
                 . 'The caller must hold every permission of that role. '
                 . 'Otherwise the answer is 403 and nothing is written.');
         }
+        if ('storagenode' === $class) {
+            return ' ' . _('Only a caller with full access can create a storage node, or change its '
+                . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller.');
+        }
+        if ('filedeletequeue' === $class) {
+            return ' ' . _('The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. '
+                . 'A path that is not exactly the path of an image or the file of a snapin needs full access. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
+                . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
+                . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check.');
+        }
         if (!in_array(
             $class,
             ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
@@ -5353,6 +5373,7 @@ class OpenAPI extends FOGBase
         }
         return ' ' . _('The caller must hold every permission that the role grants. '
             . 'For a user group, that is every role of the group. '
+            . 'The caller must also be in every site that the role or the user group grants. '
             . 'Otherwise the answer is 403 and nothing is written.');
     }
 
