@@ -85,6 +85,10 @@ final class V2Routes
             'snapinjob' => 'snapin-jobs',
             'snapintask' => 'snapin-tasks',
         ],
+        'printers' => [
+            'printer' => 'printers',
+            'printerassociation' => 'printer-associations',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
