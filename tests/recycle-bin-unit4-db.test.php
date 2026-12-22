@@ -306,6 +306,14 @@ foreach (['image' => 901, 'storagenode' => 8201] as $entity => $id) {
 $t->check('refused delete leaves the task active and queues no files',
     1 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001') && [] === $queue('u4img'));
 $pdo->exec("UPDATE imageDeploySources SET idsState='done' WHERE idsOwnerID=7001");
+$pdo->exec('RENAME TABLE imageArchive TO imageArchive_test_unavailable');
+try {
+    $r = $api('image', 901);
+    $t->check('image delete refuses when the archive hold lookup is unavailable',
+        $r['status'] >= 400 && 1 === $count('SELECT COUNT(*) FROM images WHERE imageID=901') && [] === $queue('u4img'));
+} finally {
+    $pdo->exec('RENAME TABLE imageArchive_test_unavailable TO imageArchive');
+}
 
 // --- An image with its files: delete, wait, restore ------------------------
 $saved = ['images' => 'imageID=901', 'imageGroupAssoc' => 'igaImageID=901', 'imageArchive' => 'iaImageID=901'];
