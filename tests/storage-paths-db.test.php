@@ -65,6 +65,35 @@ $t->check('a later report cannot replace the original UUID', !StoragePaths::reco
 $t->check('native UUID stored once', 'abcd-1234' === $pdo->query(
     'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
 )->fetchColumn());
+$t->check('only pools at the requested native installer address are listed',
+    1 === count(StoragePaths::installerPools('192.0.2.10')) && [] === StoragePaths::installerPools('192.0.2.20'));
+$legacyPool = (int)$pdo->query('SELECT snpID FROM storageNodePaths WHERE snpNodeID = 1')->fetchColumn();
+StoragePaths::replaceFilesystemUuid(1, $legacyPool, 'ABCD-1234', 'ABCD-5678');
+$t->check('intentional replacement records the new UUID for that pool', 'abcd-5678' === $pdo->query(
+    'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
+)->fetchColumn());
+foreach ([[1, 'abcd-1234'], [3, 'abcd-5678']] as [$owner, $expected]) {
+    try {
+        StoragePaths::replaceFilesystemUuid($owner, $legacyPool, $expected, 'abcd-9876');
+        $t->check('a stale UUID or different owner cannot replace the identity', false);
+    } catch (\RuntimeException $e) {
+        $t->check('a stale UUID or different owner cannot replace the identity', 'abcd-5678' === $pdo->query(
+            'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = 1'
+        )->fetchColumn());
+    }
+}
+$pair = "/second\\040pool\t*(ro,sync)\n/second\\040pool/dev\t*(rw,async)\n";
+$t->check('a complete active export pair allows a new pool', StoragePaths::hasExportPair('/second pool', $pair));
+$t->check('a read-only staging export fails the pool write guard', !StoragePaths::hasExportPair('/second pool', str_replace('(rw,', '(ro,', $pair)));
+$t->check('a missing export pair fails the pool write guard', !StoragePaths::hasExportPair('/second pool', "/second\\040pool\t*(ro)\n"));
+$t->check('mountd lists both installer exports when its table is root-readable', StoragePaths::hasMountdPair(
+    '/second pool', "/second pool    (everyone)\n/second pool/dev  *\n"
+));
+$t->check('mountd still needs a distinct staging export', !StoragePaths::hasMountdPair(
+    '/second pool', "/second pool    (everyone)\n/second pool/devices  *\n"
+));
+StoragePaths::assertPoolWrite(3, '/peer');
+$t->check('an unregistered native default keeps legacy write behavior', true);
 
 // Analyze the real editor through its base class. Several tests declare
 // unrelated StorageNode stubs that PHPStan sees in the same pass.

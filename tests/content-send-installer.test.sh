@@ -253,6 +253,57 @@ for line in $calls; do
 done
 is "$owners" "listPackages installPackages " "the helper is called by listPackages and installPackages"
 
+echo "== additional storage pools =="
+SVC_user=$(id -un)
+plan=$'42\t/second pool\n39\t/third'
+printf '/admin *(ro,fsid=2)\n' > "$WORK/admin.exports"
+renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
+mv "$WORK/pools.exports.new" "$WORK/pools.exports"
+is "$(grep -cF '/second\040pool *(ro,' "$WORK/pools.exports")" 1 'pool root is a readable export'
+is "$(grep -cF '/second\040pool/dev *(rw,' "$WORK/pools.exports")" 1 'dev is a writable export'
+is "$(grep -cF 'fsid=3)' "$WORK/pools.exports")" 1 'new ID leaves the admin export ID alone'
+renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
+cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisioning preserves IDs' || bad 'repeat provisioning changed IDs'
+printf '"/second pool/dev" *(rw,fsid=12)\n' >> "$WORK/admin.exports"
+if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/conflict" 2>/dev/null; then
+    bad 'the installer accepted a duplicate admin export'
+else
+    ok 'the existing admin export prevents duplicate provisioning'
+fi
+renderStoragePoolSend "$plan" "$WORK/locations" "$WORK/params" "$WORK/apache"
+has "$(cat "$WORK/locations")" 'location ^~ /fog-internal-images-42/' 'nginx pool location'
+is "$(grep -cF 'alias "/second pool/";' "$WORK/locations")" 1 'nginx quoted pool root'
+is "$(grep -cF 'FOG_SEND_POOLS 42:' "$WORK/params")" 1 'the PHP allowlist matches the generated pool location'
+is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool root'
+
+(
+    mkdir "$WORK/activation" "$WORK/activation/exports.d"
+    nfsconfig="$WORK/activation/admin.exports"
+    nfsfogexports="$WORK/activation/exports.d/fog.exports"
+    error_log="$WORK/activation/error.log"
+    WEB_server_engine=nginx
+    novhost=no
+    echo '/legacy *(ro,fsid=0)' > "$nfsconfig"
+    _reloadStoragePoolWeb() { return 0; }
+    exportfs() { return 0; }
+    nginx() { return 0; }
+    configureStoragePools "$plan" "$WORK/activation/web" || exit 1
+    cp "$WORK/activation/exports.d/fog-pools.exports" "$WORK/previous-pools"
+    cp "$WORK/activation/web/fog-pools-nginx-location.conf" "$WORK/previous-locations"
+    nginx() { return 1; }
+    if configureStoragePools $'77\t/replacement' "$WORK/activation/web"; then exit 1; fi
+    cmp -s "$WORK/previous-pools" "$WORK/activation/exports.d/fog-pools.exports" &&
+        cmp -s "$WORK/previous-locations" "$WORK/activation/web/fog-pools-nginx-location.conf" &&
+        [[ $(cat "$nfsconfig") == '/legacy *(ro,fsid=0)' ]]
+) && ok 'a rejected web config restores the prior managed exports and send entries' || bad 'rejected web configuration did not roll back'
+(
+    _runMaintenanceScript() { echo 'simulated UUID mismatch'; return 1; }
+    configureNFS() { touch "$WORK/unsafe-reexport"; }
+    error_log="$WORK/mount-mismatch.log"
+    configureImageStorageExports && exit 1
+    [[ ! -e $WORK/unsafe-reexport ]]
+) && ok 'a UUID mismatch stops export activation before the existing NFS installer' || bad 'NFS exports were activated after a UUID mismatch'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0
