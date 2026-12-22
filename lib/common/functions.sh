@@ -8802,8 +8802,14 @@ renderStoragePoolSend() {
 configureStoragePools() {
     local plan="$1" dir="${2:-/etc/fog}"
     local exports="${nfsfogexports%.exports}-pools.exports"
+    local oldExports="$exports"
+    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
     local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
-    [[ -n $plan || -e $exports ]] || return 0
+    [[ -n $plan || -e $oldExports ]] || return 0
+    if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
+        printf 'Additional storage pool exports are managed by the administrator.\n' >> "$error_log"
+        return 1
+    fi
     if [[ -n $plan && ${novhost,,} == y* ]]; then
         printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
         return 1
@@ -8825,7 +8831,7 @@ configureStoragePools() {
         fi
     done
     if [[ $rc -eq 0 ]]; then
-        renderStoragePoolExports "$plan" "$exports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
             renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
     fi
     if [[ $rc -eq 0 ]]; then
@@ -8857,6 +8863,9 @@ configureStoragePools() {
         _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
     fi
     rm -f "${next[@]}" "${previous[@]}"
+    if [[ $rc -eq 0 && $oldExports != "$exports" ]]; then
+        rm -f "$oldExports"
+    fi
     return "$rc"
 }
 
@@ -8867,19 +8876,48 @@ _reloadStoragePoolWeb() {
     esac
 }
 
-configureImageStorageExports() {
-    local plan
-    dots "Checking image storage pool filesystems"
-    if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}"); then
-        printf 'Storage pool provisioning failed: %s\n' "$plan" >> "$error_log"
-        errorStat 1
-        return 1
+_installerOwnsPoolExports() {
+    [[ -f $1 && ! -L $1 ]] &&
+        grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
+}
+
+# The legacy NFS setup restarts mountd. Hold the previous generated pool file
+# outside the exports glob until the additional filesystems are verified.
+# Its previous IDs are reused on a successful run.
+suspendManagedStoragePoolExports() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
+    _installerOwnsPoolExports "$exports" || return 0
+    if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
+        ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
+        printf 'Warning: could not set aside the previous additional storage pool exports.\n'
     fi
-    errorStat 0
-    configureNFS
-    dots "Provisioning additional image storage pools"
-    configureStoragePools "$plan"
-    errorStat $?
+    return 0
+}
+
+configureAdditionalStoragePools() {
+    local plan id path paths='' mode=auto
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
+    if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        printf 'Warning: additional storage pool provisioning skipped. %s\n' "$plan"
+        printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
+        return 0
+    fi
+    if [[ $mode == manual ]]; then
+        while IFS=$'\t' read -r id path; do
+            [[ -n $id ]] || continue
+            _storagePoolPlanLineValid "$id" "$path" || continue
+            printf -v paths '%s %q' "$paths" "$path"
+        done <<< "$plan"
+        if [[ -n $paths ]]; then
+            printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
+        fi
+        return 0
+    fi
+    if ! configureStoragePools "$plan"; then
+        printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+    fi
+    return 0
 }
 
 configureNFS() {

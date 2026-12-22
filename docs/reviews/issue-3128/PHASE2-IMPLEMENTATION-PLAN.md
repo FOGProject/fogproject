@@ -15,7 +15,7 @@ Start the implementation after [Phase 1 PR #3270](https://github.com/FOGProject/
 | --- | --- |
 | Existing single-path upgrade | Existing defaults, aliases, legacy exports and installer registration remain usable. A remote node may be offline during the main-server upgrade and record its local UUID later. |
 | Mount identity | Reboot or remount with the same UUID preserves access. A missing mount, unreadable UUID or different UUID refuses writes to a path with a recorded identity. An intentional system-disk default is accepted with its recorded UUID. |
-| Export and send configuration | Repeated generation preserves unrelated entries. NFSv3/v4 retain the root read and `dev` write behavior. A missing pair blocks writes to a newly managed pool. Send entries select the expected root and preserve confinement. |
+| Export and send configuration | Legacy NFSv3/v4 keep the existing root and `dev` exports. Additional pools are NFSv3 only. Failed pool provisioning leaves the installer running. With export rebuilding disabled, the installer lists the additional roots for manual export and preserves administrator exports. |
 | Replacement and interruption | A mismatched disk stays blocked until explicit replacement succeeds. A failed or conflicting replacement leaves the prior UUID and placement intact. An authorized replacement preserves image assignments and passes the write check using the newly recorded identity. |
 | External and snapin storage | External NAS continues using its single legacy image default and existing NFS/SFTP behavior. Snapin roots and handling remain independent. |
 
@@ -25,7 +25,7 @@ Keep the Phase 2 changes within installer registration, root-side provisioning, 
 
 ## Root-side operation
 
-The installer reads only enabled pools belonging to its own native node address. Before it configures an additional pool, the mount and its `dev` directory must exist and report the stored UUID. Leave the legacy export pair in place. The additional pools use a separate installer-owned exports drop-in and their own Apache or nginx send entries. Existing NFSv4 clients can continue to use the established pseudo-root. Additional disjoint paths use NFSv3 until their NFSv4 presentation is agreed with the maintainer.
+The installer reads only enabled pools belonging to its own native node address. Before it configures an additional pool, the mount and its `dev` directory must exist and report the stored UUID. The legacy NFS setup runs at its usual point in the installer. A pool step failure is reported and the installer continues without activating the failed pools. With `STORAGE_rebuild_nfs_exports` set to anything other than `yes`, the installer lists the additional roots for manual export and preserves administrator-managed files. The additional pools are **NFSv3 only**. Existing NFSv4 clients continue to use the legacy pseudo-root. [NFSv4 pool follow-up #3322](https://github.com/FOGProject/fogproject/issues/3322)
 
 For planned disk replacement, identify the native node ID and pool ID in the main FOG database before taking that pool out of service. Keep the existing path and image assignments. Mount the replacement and use `findmnt -rn -o UUID --target` on the storage node for both the pool root and its `dev` directory. Both paths must report the same new UUID. Before authorizing the identity change, verify that the replacement contains the expected image data. Run the existing CLI as root on the main server using the identity stored before the replacement and the UUID confirmed on the owning node.
 

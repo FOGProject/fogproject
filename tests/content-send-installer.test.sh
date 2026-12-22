@@ -318,11 +318,46 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
 ) && ok 'a rejected web config restores the prior managed exports and send entries' || bad 'rejected web configuration did not roll back'
 (
     _runMaintenanceScript() { echo 'simulated UUID mismatch'; return 1; }
-    configureNFS() { touch "$WORK/unsafe-reexport"; }
+    configureNFS() { touch "$WORK/legacy-export"; }
+    configureStoragePools() { touch "$WORK/unsafe-reexport"; }
+    updateStorageNodeCredentials() { touch "$WORK/credentials"; }
     error_log="$WORK/mount-mismatch.log"
-    configureImageStorageExports && exit 1
-    [[ ! -e $WORK/unsafe-reexport ]]
-) && ok 'a UUID mismatch stops export activation before the existing NFS installer' || bad 'NFS exports were activated after a UUID mismatch'
+    STORAGE_rebuild_nfs_exports=yes
+    configureNFS && configureAdditionalStoragePools && updateStorageNodeCredentials &&
+        [[ -e $WORK/legacy-export && -e $WORK/credentials && ! -e $WORK/unsafe-reexport ]] &&
+        grep -q 'UUID mismatch' "$error_log"
+) && ok 'a UUID mismatch preserves legacy exports and installer continuation' || bad 'a UUID mismatch did not isolate the additional pools'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    _runMaintenanceScript() { printf '42\t/new-pool\n'; }
+    configureStoragePools() { return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* ]]
+) && ok 'a pool apply failure is reported and returns success to the installer' || bad 'a pool failure stopped installer continuation'
+(
+    STORAGE_rebuild_nfs_exports=no
+    nfsfogexports="$WORK/manual.exports"
+    printf '%s\n' '# administrator managed' > "$WORK/manual-pools.exports"
+    _runMaintenanceScript() {
+        [[ $* == *'--mode=manual'* ]] || return 1
+        printf '42\t/second pool\n39\t/third\n'
+    }
+    configureStoragePools() { touch "$WORK/unsafe-manual-export"; }
+    output=$(configureAdditionalStoragePools) &&
+        [[ $output == *'/second\ pool'*'/third'* && $output != *$'\n'* && ! -e $WORK/unsafe-manual-export ]] &&
+        [[ $(cat "$WORK/manual-pools.exports") == '# administrator managed' ]]
+) && ok 'manual exports are preserved and additional roots are listed in one line' || bad 'manual export preference was not respected'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/ordered.exports"
+    error_log="$WORK/ordered.log"
+    cp "$WORK/pools.exports" "$WORK/ordered-pools.exports"
+    suspendManagedStoragePoolExports && [[ ! -e $WORK/ordered-pools.exports ]] &&
+        cmp -s "$WORK/pools.exports" "$WORK/ordered-pools.exports.inactive"
+) && ok 'the legacy restart cannot activate an unverified managed pool' || bad 'the previous pool file was exposed to the legacy restart'
+
+installSource=$(cat "$REPO/bin/installfog.sh")
+originalOrder=$(grep -E '^[[:space:]]+(configureNFS|configureFirewall|configureAdditionalStoragePools)[[:space:]]*$' <<< "$installSource" | awk '{$1=$1; print}')
+is "$originalOrder" $'configureNFS\nconfigureFirewall\nconfigureAdditionalStoragePools\nconfigureNFS\nconfigureFirewall\nconfigureAdditionalStoragePools' 'both installer roles keep their native NFS order'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1

@@ -47,7 +47,7 @@ use FOG\Util\StoragePaths;
 //   nodePass   ip user pass
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
-//   poolPlan   ip (local installer export and send configuration)
+//   poolPlan   ip mode (local installer export and send configuration)
 //   replacePoolUuid nodeID poolID expectedUUID filesystemUUID (root on main server)
 //
 // --pass=- takes the password from stdin (all of it, trimmed) instead of the
@@ -433,20 +433,24 @@ if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
                 throw new \RuntimeException(_('The storage address is not local to this machine'));
             }
             $paths = [];
+            $manual = ($stripped['mode'] ?? '') === 'manual';
             foreach (StoragePaths::installerPools($ip) as $pool) {
                 $path = rtrim($pool['snpPath'], '/');
                 if ($path === rtrim($pool['ngmRootPath'], '/')) {
-                    StoragePaths::assertFilesystem($pool['ngmRootPath'], $pool['snpFilesystemUUID']);
                     continue;
                 }
-                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)
-                    || realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
-                    || !is_dir($path . '/dev') || null === $pool['snpFilesystemUUID']
-                ) {
+                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)) {
                     throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
                 }
-                StoragePaths::assertFilesystem($path, $pool['snpFilesystemUUID']);
-                StoragePaths::assertFilesystem($path . '/dev', $pool['snpFilesystemUUID']);
+                if (!$manual) {
+                    if (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
+                        || !is_dir($path . '/dev') || null === $pool['snpFilesystemUUID']
+                    ) {
+                        throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
+                    }
+                    StoragePaths::assertFilesystem($path, $pool['snpFilesystemUUID']);
+                    StoragePaths::assertFilesystem($path . '/dev', $pool['snpFilesystemUUID']);
+                }
                 $paths[$path] = $paths[$path] ?? (int)$pool['snpID'];
             }
             foreach ($paths as $path => $id) {
