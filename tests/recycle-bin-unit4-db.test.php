@@ -144,7 +144,12 @@ if ('1' === getenv('SNAP_CHILD')) {
         $GLOBALS['node'] = $node;
         $GLOBALS['sub'] = 'single' === getenv('BIN_MODE') ? 'delete' : 'deletemulti';
         $GLOBALS['id'] = 'single' === getenv('BIN_MODE') ? (int)getenv('BIN_ID') : null;
-        $page = 'image' === $node ? new \FOG\Pages\ImageManagement() : new \FOG\Pages\SnapinManagement();
+        $pages = [
+            'image' => \FOG\Pages\ImageManagement::class,
+            'snapin' => \FOG\Pages\SnapinManagement::class,
+            'storagenode' => \FOG\Pages\StorageNodeManagement::class,
+        ];
+        $page = new $pages[$node]();
         if ('single' === getenv('BIN_MODE')) {
             $page->delete();
         } else {
@@ -324,6 +329,57 @@ $r = $api('image', 901);
 $status('image: delete refuses a session deployment', 409, $r);
 $t->check('image: the conflict names the multicast session', false !== strpos($r['body'], 'Multicast session 6101'));
 $pdo->exec("UPDATE imageDeploySources SET idsOwnerType='task', idsOwnerID=7001 WHERE idsOwnerID=6101");
+// The 409 names the owner only when the caller can see its host (#3129,
+// as the #2713 group refusal). The caller is bounded to site 30. Host 501,
+// the task's host, starts in site 40.
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (30,'Caller site'),(40,'Other site')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (30,1)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (40,501)');
+$scoped = ['BIN_GRANTS' => 'image.view,image.delete,storagenode.view,storagenode.delete,host.view'];
+$refused = static function ($label, $node, $id, $show, array $more) use ($pageDelete, $t, $entry, $queue, $count) {
+    $r = $pageDelete($node, $id, 'mass', 1, $more);
+    $generic = 'storagenode' === $node
+        ? 'A deployment outside your sites uses this storage node.'
+        : 'A deployment outside your sites uses this image.';
+    $named = null === $show ? false !== strpos($r['body'], $generic)
+        && false === strpos($r['body'], '7001') && false === strpos($r['body'], '6101')
+        : false !== strpos($r['body'], $show) && false === strpos($r['body'], $generic);
+    $t->check(
+        $label . ' (' . $r['status'] . ' ' . substr($r['body'], 0, 200) . '); refused, no entry, nothing queued',
+        $named && 200 !== $r['status'] && 0 === $entry('image', 901) && [] === $queue('u4img')
+        && 1 === $count('SELECT COUNT(*) FROM images WHERE imageID=901')
+        && 1 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=8201')
+        && 1 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001')
+    );
+};
+$refused('image: a caller whose sites exclude the task host gets the generic text', 'image', 901, null, $scoped);
+$refused('storagenode: the same caller gets the storage node text', 'storagenode', 8201, null, $scoped);
+$refused('image: a global caller sees the task', 'image', 901, 'Task 7001', []);
+$pdo->exec('UPDATE siteHostMembers SET shmSiteID=30 WHERE shmHostID=501');
+$refused('image: a caller whose sites include the task host sees the task', 'image', 901, 'Task 7001', $scoped);
+// A session counts by every task host in it, as a write on it does.
+$pdo->exec("UPDATE imageDeploySources SET idsOwnerType='session', idsOwnerID=6101 WHERE idsOwnerID=7001");
+$refused('image: a session with no task host is generic to a bounded caller', 'image', 901, null, $scoped);
+$pdo->exec('UPDATE tasks SET taskMulticastSessionID=6101 WHERE taskID=7001');
+$refused('image: a session whose hosts are all in scope is named', 'image', 901, 'Multicast session 6101', $scoped);
+$pdo->exec('INSERT INTO hosts (hostID,hostName) VALUES (505,\'u4-site40\')');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (40,505)');
+$pdo->exec("INSERT INTO tasks (taskID,taskName,taskHostID,taskImageID,taskStateID,taskTypeID,taskMulticastSessionID)"
+    . " VALUES (7002,'u4-mc-other',505,901,1,8,6101)");
+$refused('image: a session with one host outside the sites is generic', 'image', 901, null, $scoped);
+$pdo->exec('DELETE FROM tasks WHERE taskID=7002');
+$pdo->exec('DELETE FROM hosts WHERE hostID=505');
+$pdo->exec('UPDATE tasks SET taskMulticastSessionID=0 WHERE taskID=7001');
+$pdo->exec("UPDATE imageDeploySources SET idsOwnerType='task', idsOwnerID=7001 WHERE idsOwnerID=6101");
+// Fails closed: a task whose host is gone, or has none, is generic.
+$pdo->exec('UPDATE tasks SET taskHostID=599 WHERE taskID=7001');
+$refused('image: a task whose host was deleted is generic', 'image', 901, null, $scoped);
+$pdo->exec('UPDATE tasks SET taskHostID=0 WHERE taskID=7001');
+$refused('image: a task with no host is generic', 'image', 901, null, $scoped);
+$pdo->exec('UPDATE tasks SET taskHostID=501 WHERE taskID=7001');
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM siteHostMembers');
+$pdo->exec('DELETE FROM sites');
 $pdo->exec("UPDATE imageDeploySources SET idsState='done' WHERE idsOwnerID=7001");
 $pdo->exec('RENAME TABLE imageArchive TO imageArchive_test_unavailable');
 try {

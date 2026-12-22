@@ -790,6 +790,49 @@ final class RouteEntityDelete extends FOGBase
         return $removeItems;
     }
     /**
+     * The 409 text for an image or storage node delete that an open deploy
+     * source refuses (#3129).
+     *
+     * The text names the task or multicast session only when the caller
+     * can see every host it runs on. The hosts come from
+     * RouteTasking::rowHostIDs(), the resolver a write on a task or a
+     * session uses: a task names its host, and a session names the host of
+     * every task in it. The scope is Authorization::scopedObjectIDs('host'),
+     * as Group::assertDeleteInScope() reads it (#2713). A caller with no
+     * bound (null) sees the ID. A bounded caller sees the generic text when
+     * a host is outside their sites, and also when no host can be shown:
+     * a task with no host, or a session with no task host
+     * (Route::UNPROVABLE_HOST). The delete is refused in every case.
+     *
+     * @param array  $owner     the open source: idsOwnerType, idsOwnerID
+     * @param string $classname image or storagenode
+     *
+     * @return string
+     */
+    private static function _openDeploymentMessage(array $owner, $classname)
+    {
+        $isSession = 'session' === $owner['idsOwnerType'];
+        $ownerID = (int)$owner['idsOwnerID'];
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null !== $scope) {
+            $hosts = RouteTasking::rowHostIDs(
+                $isSession ? 'multicastsession' : 'task',
+                [$ownerID]
+            );
+            if (count($hosts) < 1
+                || count(array_diff($hosts, array_map('intval', (array)$scope))) > 0
+            ) {
+                return 'storagenode' === $classname
+                    ? _('A deployment outside your sites uses this storage node.')
+                    : _('A deployment outside your sites uses this image.');
+            }
+        }
+        $message = $isSession
+            ? _('Multicast session %d is using an archived generation.')
+            : _('Task %d is using an archived generation.');
+        return sprintf($message, $ownerID);
+    }
+    /**
      * The 409 for a foreign key refusal of a DELETE: the sentence that
      * names what still refers to the record. The raw fallback goes into the
      * response body, so without PDODB's debug tail and the bound values.
@@ -1264,10 +1307,10 @@ final class RouteEntityDelete extends FOGBase
                         if (in_array($classname, ['image', 'storagenode'], true)) {
                             $owner = (new ImageArchiveManager())->openDeploymentForDelete($ids, 'storagenode' === $classname);
                             if (null !== $owner) {
-                                $message = 'session' === $owner['idsOwnerType']
-                                    ? _('Multicast session %d is using an archived generation.')
-                                    : _('Task %d is using an archived generation.');
-                                throw new \RuntimeException(sprintf($message, (int)$owner['idsOwnerID']), 409);
+                                throw new \RuntimeException(
+                                    self::_openDeploymentMessage($owner, $classname),
+                                    409
+                                );
                             }
                         }
                         // A submenu's own items are not rows its copy locks,
