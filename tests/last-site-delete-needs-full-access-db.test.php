@@ -189,6 +189,45 @@ foreach ([0, 1] as $depth) {
         0 === $got && [0] === $free() && 1 === $after && '1,2' === $left()
     );
 }
+// A cascade of a class that is not archived has no transaction of its own:
+// the site delete opens one, so the check and the DELETE see one state.
+$inside = new class extends \FOG\Db\PDODB {
+    /** @var bool[] */
+    public $open = [];
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        if (false !== strpos((string)$sql, '`siteID` NOT IN') || 0 === strpos((string)$sql, 'DELETE FROM `sites`')) {
+            $this->open[] = $this->hasActiveTransaction();
+        }
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+$opened = static function () use ($inside): array {
+    return $inside->open;
+};
+$reset([2, 3]);
+FogTestHarness::setStatic('FOGBase', 'DB', $inside);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 1);
+$got = $mass([3]);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 0);
+FogTestHarness::setStatic('FOGBase', 'DB', $real);
+$t->check(
+    "a cascade checks and deletes a site in one transaction, got $got " . json_encode($opened()),
+    0 === $got && [true, true] === $opened() && '1,2' === $left() && !$real->link()->inTransaction()
+);
+// A cascade counts in a transaction that is open already. A site that another
+// request deleted after its first read does not count as one that remains.
+$reset([2, 3]);
+$real->link()->beginTransaction();
+$real->link()->query('SELECT COUNT(*) FROM `sites`')->fetchColumn();
+$pdo->exec('DELETE FROM `sites` WHERE `siteID` = 3');
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 1);
+$got = $mass([2]);
+FogTestHarness::setStatic('RouteEntityDelete', '_deleteDepth', 0);
+if ($real->link()->inTransaction()) {
+    $real->link()->rollBack();
+}
+$t->check("a count in an open transaction sees a site that is gone, got $got", 403 === $got && '1,2' === $left());
 $as('*');
 $reset([2, 3]);
 $got = $mass([2, 3]);
