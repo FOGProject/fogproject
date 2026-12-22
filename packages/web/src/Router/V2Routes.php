@@ -127,6 +127,12 @@ final class V2Routes
             'site' => 'sites',
             'usertracking' => 'user-tracking-entries',
         ],
+        'boot' => [
+            'ipxe' => 'ipxe-entries',
+            'keysequence' => 'key-sequences',
+            'pxemenuoptions' => 'pxe-menu-options',
+            'regprofile' => 'registration-profiles',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
