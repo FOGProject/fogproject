@@ -42,6 +42,42 @@ class ImageArchiveManager extends FOGManagerController
         . ' WHERE `idsArchiveID` = `iaID` AND `idsState` IN (\'preparing\', \'ready\'))';
 
     /**
+     * Lock archives before checking their sources in the parent delete transaction.
+     *
+     * @param int[] $ids Locked image or storage-node IDs.
+     * @param bool $storageNodes Whether the IDs name storage nodes.
+     * @return array|null The first open deployment owner, if any.
+     */
+    public function openDeploymentForDelete(array $ids, bool $storageNodes): ?array
+    {
+        if (!$ids) {
+            return null;
+        }
+        $db = self::$DB->link();
+        if (!$db->inTransaction()) {
+            throw new \LogicException('The archive delete guard requires a transaction');
+        }
+        $parent = $storageNodes ? '`iaNodeID`' : '`iaImageID`';
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $archives = $db->prepare(
+            'SELECT `iaID` FROM `imageArchive` WHERE ' . $parent . ' IN (' . $marks . ') ORDER BY `iaID` FOR UPDATE'
+        );
+        $archives->execute($ids);
+        $archiveIDs = $archives->fetchAll(\PDO::FETCH_COLUMN);
+        if (!$archiveIDs) {
+            return null;
+        }
+        $marks = implode(',', array_fill(0, count($archiveIDs), '?'));
+        $sources = $db->prepare(
+            'SELECT `idsOwnerType`, `idsOwnerID` FROM `imageDeploySources` WHERE `idsArchiveID` IN (' . $marks . ')'
+            . " AND `idsState` IN ('preparing', 'ready') ORDER BY `idsID` LIMIT 1 FOR UPDATE"
+        );
+        $sources->execute($archiveIDs);
+        $owner = $sources->fetch(\PDO::FETCH_ASSOC);
+        return false === $owner ? null : $owner;
+    }
+
+    /**
      * The image settings read by the native boot and sender paths.
      *
      * @param Image $image The image at capture or legacy deployment selection.

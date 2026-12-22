@@ -174,7 +174,7 @@ $pdo = wsafePdo($db);
 // The installed keys that point at the tables under test, as a server has
 // them. Core declarations only; a key the scratch schema cannot take is left
 // out.
-$wanted = ['images', 'snapins', 'deletedObjects'];
+$wanted = ['images', 'snapins', 'deletedObjects', 'imageArchive'];
 foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
     if (empty($rel['enabled']) || is_string($rel['group'] ?? null) || !in_array($rel['parent'], $wanted, true)) {
         continue;
@@ -201,7 +201,7 @@ $t->check(
     'setup: the keys the checks need are installed, the hold key among them',
     [] === array_diff([
         'fk_imageGroupAssoc_igaImageID', 'fk_snapinGroupAssoc_sgaSnapinID', 'fk_imageArchive_iaImageID',
-        'fk_hosts_hostImage', 'fk_fileDeleteQueue_fdqHoldDoID'
+        'fk_hosts_hostImage', 'fk_fileDeleteQueue_fdqHoldDoID', 'fk_imageDeploySources_idsArchiveID'
     ], $installedKeys)
 );
 
@@ -296,6 +296,17 @@ $pdo->exec('INSERT INTO snapinGroupAssoc (sgaID,sgaSnapinID,sgaStorageGroupID,sg
     . '(9511,951,801,1),(9521,952,801,1),(9531,953,801,1)');
 $pdo->exec('INSERT INTO snapinAssoc (saID,saHostID,saSnapinID) VALUES (9512,501,951)');
 
+$pdo->exec("INSERT INTO imageDeploySources (idsArchiveID,idsOwnerType,idsOwnerID,idsRoot,idsSettings,idsState)"
+    . " VALUES (1,'task',7001,'/images','{}','ready')");
+foreach (['image' => 901, 'storagenode' => 8201] as $entity => $id) {
+    $r = $api($entity, $id);
+    $status($entity . ': delete refuses an open deployment', 409, $r);
+    $t->check($entity . ': the conflict names the task', false !== strpos($r['body'], '7001'));
+}
+$t->check('refused delete leaves the task active and queues no files',
+    1 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001') && [] === $queue('u4img'));
+$pdo->exec("UPDATE imageDeploySources SET idsState='done' WHERE idsOwnerID=7001");
+
 // --- An image with its files: delete, wait, restore ------------------------
 $saved = ['images' => 'imageID=901', 'imageGroupAssoc' => 'igaImageID=901', 'imageArchive' => 'iaImageID=901'];
 $before = [];
@@ -340,6 +351,8 @@ foreach ($saved as $table => $where) {
     }
 }
 $t->check('image 901: the image, its group link and its archive rows are back, identical: ' . implode(', ', $diff), [] === $diff);
+$t->check('image 901: restore does not revive its deployment source',
+    0 === $count('SELECT COUNT(*) FROM imageDeploySources WHERE idsOwnerID=7001'));
 $t->check(
     'image 901: both hosts name it again; the task stays canceled; the file delete is canceled',
     2 === $count('SELECT COUNT(*) FROM hosts WHERE hostImage=901 AND hostID IN (501,502)')

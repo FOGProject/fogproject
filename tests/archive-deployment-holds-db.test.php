@@ -45,6 +45,22 @@ $t->check(
     'archived' === $pdo->query('SELECT `iaState` FROM `imageArchive` WHERE `iaID` = 11')->fetchColumn()
 );
 $t->check('the sweep keeps even a deleting row with an open source', in_array('3/2', $archives->keepList([7]), true));
+// @phpstan-ignore function.alreadyNarrowedType (The red run uses the reviewed base manager.)
+if (method_exists($archives, 'openDeploymentForDelete')) {
+    $pdo->beginTransaction();
+    try {
+        $imageOwner = $archives->openDeploymentForDelete([3], false);
+        $nodeOwner = $archives->openDeploymentForDelete([7], true);
+        $t->check('whole-image delete finds the open task',
+            'task' === ($imageOwner['idsOwnerType'] ?? null) && 1 === (int)($imageOwner['idsOwnerID'] ?? 0));
+        $t->check('storage-node delete finds the same open task', $nodeOwner === $imageOwner);
+        $t->check('an unrelated storage node can be deleted', null === $archives->openDeploymentForDelete([8], true));
+    } finally {
+        $pdo->rollBack();
+    }
+} else {
+    $t->check('whole-image and storage-node delete can check open deployments', false);
+}
 $pdo->exec("UPDATE `imageDeploySources` SET `idsState` = 'canceled' WHERE `idsOwnerType` = 'task'");
 $t->check('one remaining active session still holds the archive', !$archives->markDeleting(3, 0));
 $pdo->exec("UPDATE `imageDeploySources` SET `idsState` = 'done' WHERE `idsOwnerType` = 'session'");

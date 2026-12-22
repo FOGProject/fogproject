@@ -36,6 +36,7 @@ use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\SyncPath;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Util\DebugSshKeys;
@@ -1259,6 +1260,15 @@ final class RouteEntityDelete extends FOGBase
                                 _('Nothing you can delete matches the request.'),
                                 HTTPResponseCodes::HTTP_NOT_FOUND
                             );
+                        }
+                        if (in_array($classname, ['image', 'storagenode'], true)) {
+                            $owner = (new ImageArchiveManager())->openDeploymentForDelete($ids, 'storagenode' === $classname);
+                            if (null !== $owner) {
+                                $message = 'session' === $owner['idsOwnerType']
+                                    ? _('Multicast session %d is using an archived generation.')
+                                    : _('Task %d is using an archived generation.');
+                                throw new \RuntimeException(sprintf($message, (int)$owner['idsOwnerID']), 409);
+                            }
                         }
                         // A submenu's own items are not rows its copy locks,
                         // so this read may come first.
