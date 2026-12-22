@@ -2010,7 +2010,16 @@ class Host extends FOGController
                 if (!$Image->isValid()) {
                     throw new \Exception(_('Image is not valid'));
                 }
-                ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+                // A WIM image needs a registered host, no target-disk menu
+                // and no firmware-first step (#3029 U5).
+                ImagingEngine::assertTaskAllowed(
+                    $Image,
+                    (int)$TaskType->id,
+                    (bool)$TaskType->isMulticast,
+                    !$this->get('pending'),
+                    $diskSelectMode,
+                    $firmwareFirst && TaskType::DEPLOY == $TaskType->id
+                );
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }

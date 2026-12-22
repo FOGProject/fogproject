@@ -2920,7 +2920,14 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
         }
-        $reason = ImagingEngine::refusal($Image, (bool)$mc);
+        // A hostless or boot PIN deploy has no registered host, so the
+        // creation rule refuses a WIM image here, by name (#3029 U5).
+        $reason = ImagingEngine::taskRefusal(
+            $Image,
+            (int)$TaskType->get('id'),
+            (bool)$mc,
+            false
+        );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
             return;

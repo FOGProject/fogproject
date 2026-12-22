@@ -3342,9 +3342,12 @@ class OpenAPI extends FOGBase
                         . 'created and cannot change later: a PUT that '
                         . 'names a different engine is refused with a 400. '
                         . 'Any other value is refused with a 400. An image '
-                        . 'created without it uses partclone. The server '
-                        . 'refuses every task for a wim image until WIM '
-                        . 'imaging is available.'
+                        . 'created without it uses partclone. A wim image '
+                        . 'is captured and deployed through WinPE: only a '
+                        . 'unicast deploy or capture of a registered host, '
+                        . 'with no target-disk menu and no firmware-first '
+                        . 'step; any other task for it is refused with a '
+                        . '400. A wim image cannot allow remote pull.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
