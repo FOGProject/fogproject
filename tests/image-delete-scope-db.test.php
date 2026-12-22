@@ -9,9 +9,12 @@
  * that to the hosts of every other site.
  *
  * THE RULE (2026-12-22). The delete is refused with a 409 that names the
- * count: "<n> hosts outside your sites use this image." A caller with no
- * boundary ('*', or no sites) is never refused. A mass delete with one
- * refused image is refused whole, as the #2713 group delete is.
+ * count: "<n> hosts outside your sites use this image.", or "use these
+ * images." for a delete of several. A host counts when it uses the image or
+ * has an active (queued or in progress) task for it, because the cascade
+ * cancels that task. A caller with no boundary ('*', or no sites) is never
+ * refused. A mass delete with one refused image is refused whole, as the
+ * #2713 group delete is.
  *
  * THE WORLD. Site 10 holds hosts 1 and 4. Site 20 holds hosts 2 and 3. User 1
  * is bound to site 10, or holds '*'.
@@ -269,19 +272,101 @@ foreach (['ui-single', 'ui-mass', 'rest', 'rest-mass', 'model'] as $path) {
 
 // --- mass delete with one refused image: refused whole --------------------
 
+// Several images name them in the plural.
+$twoMass = '2 hosts outside your sites use these images.';
 foreach (['ui-mass', 'rest-mass'] as $path) {
     idsSeed($pdo);
     idsAs(true);
     $before = idsState($pdo);
     list($status, $text) = idsDelete($path, [2, 1]);
     $t->check(
-        "$path: bounded, images 2 (clean) and 1 (site 20): refused, got $status $text",
-        $refusedStatus[$path] === (int)$status && false !== strpos($text, $two)
+        "$path: bounded, images 2 (clean) and 1 (site 20): refused with \"$twoMass\", got $status $text",
+        $refusedStatus[$path] === (int)$status && false !== strpos($text, $twoMass)
     );
     $t->check(
         "$path: bounded, refused whole: image 2 is not deleted either",
         $before === idsState($pdo)
     );
+}
+
+// --- mass delete of images 1 and 3: three distinct hosts, plural ----------
+
+foreach (['ui-mass', 'rest-mass'] as $path) {
+    idsSeed($pdo);
+    idsAs(true);
+    $before = idsState($pdo);
+    list($status, $text) = idsDelete($path, [1, 3]);
+    $three = '3 hosts outside your sites use these images.';
+    $t->check(
+        "$path: bounded, images 1 and 3 (site 20): refused with \"$three\", got $status $text",
+        $refusedStatus[$path] === (int)$status && false !== strpos($text, $three)
+    );
+    $t->check(
+        "$path: bounded, images 1 and 3 refused: nothing changed",
+        $before === idsState($pdo)
+    );
+}
+
+// --- an active task on an outside host counts, a finished one does not ---
+
+/**
+ * Adds image 4, set on host 1 (site 10) only, and task 2 on host 5 (site
+ * 20, whose hostImage is 3) for image 4 in the given state.
+ *
+ * @param \PDO $pdo   the connection
+ * @param int  $state the taskStateID of task 2
+ *
+ * @return void
+ */
+function idsSeedTask(\PDO $pdo, $state)
+{
+    idsSeed($pdo);
+    $pdo->exec(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, '
+        . "`imagePartitionTypeID`, `imageOSID`) VALUES (4, 'ids-task', 'idstask', 1, 1, 1)"
+    );
+    $pdo->exec(
+        'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) '
+        . 'VALUES (4, 1, 1)'
+    );
+    $pdo->exec('UPDATE `hosts` SET `hostImage` = 4 WHERE `hostID` = 1');
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskImageID`, `taskStateID`, `taskTypeID`) '
+        . 'VALUES (2, 5, 4, ' . (int)$state . ', 1)'
+    );
+}
+
+// Queued (1) and in progress (3): the states the cascade cancels.
+foreach ([1, 3] as $state) {
+    foreach (['ui-single', 'ui-mass', 'rest', 'rest-mass', 'model'] as $path) {
+        idsSeedTask($pdo, $state);
+        idsAs(true);
+        $before = idsState($pdo);
+        list($status, $text) = idsDelete($path, [4]);
+        $t->check(
+            "$path: bounded, image 4 set on no outside host, active task (state $state) on host 5 in site 20: "
+            . "$refusedStatus[$path] with \"$one\", got $status $text",
+            $refusedStatus[$path] === (int)$status && false !== strpos($text, $one)
+        );
+        $t->check(
+            "$path: bounded, state $state refused: nothing changed, task 2 not canceled",
+            $before === idsState($pdo)
+        );
+    }
+}
+
+// Complete (4) and canceled (5): not active, so not counted.
+foreach ([4, 5] as $state) {
+    foreach (['ui-single', 'ui-mass', 'rest', 'rest-mass', 'model'] as $path) {
+        idsSeedTask($pdo, $state);
+        idsAs(true);
+        list($status, $text) = idsDelete($path, [4]);
+        $taskState = (int)$pdo->query('SELECT `taskStateID` FROM `tasks` WHERE `taskID` = 2')->fetchColumn();
+        $t->check(
+            "$path: bounded, image 4 with a finished task (state $state) on host 5 in site 20: deleted, got $status $text",
+            200 === (int)$status && [1, 2, 3] === idsImages($pdo) && $state === $taskState
+        );
+    }
 }
 
 $t->finish();
