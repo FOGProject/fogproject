@@ -2476,10 +2476,6 @@ msgstr ""
 msgid "All"
 msgstr "Tout"
 
-#, php-format
-msgid "All %s"
-msgstr "Tous les %s"
-
 msgid "All Boot Menu Items"
 msgstr "Tous les éléments du menu de démarrage"
 
@@ -6702,6 +6698,10 @@ msgid "Export Image"
 msgstr "Exporter des images"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Exporter %s"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "hôte Lieu"
 
@@ -9235,6 +9235,10 @@ msgid "Import Image"
 msgstr "Importer les images"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "Importer les images"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "hôte Lieu"
 
@@ -10405,9 +10409,6 @@ msgstr "Linux et macOS, en tant que superutilisateur :"
 
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
-
-msgid "List"
-msgstr "Liste"
 
 #, php-format
 msgid "List %s"
@@ -25609,6 +25610,10 @@ msgstr[1] "Problème"
 #~ msgid "Alias removed!"
 #~ msgstr "Supprimé"
 
+#, php-format
+#~ msgid "All %s"
+#~ msgstr "Tous les %s"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "Tous les groupes de stockage"
 
@@ -26198,6 +26203,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Link and sign in"
 #~ msgstr "Version client"
+
+#~ msgid "List"
+#~ msgstr "Liste"
 
 #~ msgid "Log contents."
 #~ msgstr "Contenu du journal."

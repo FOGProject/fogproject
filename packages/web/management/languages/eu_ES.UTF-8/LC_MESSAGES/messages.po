@@ -2594,10 +2594,6 @@ msgstr ""
 msgid "All"
 msgstr "Alle"
 
-#, fuzzy, php-format
-msgid "All %s"
-msgstr "Alle Hosts"
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -7111,6 +7107,10 @@ msgid "Export Image"
 msgstr "Images exportieren"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Export"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "Standorte exportieren"
 
@@ -9891,6 +9891,10 @@ msgid "Import Image"
 msgstr "Images importieren"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "Images importieren"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "Standorte exportieren"
 
@@ -11185,10 +11189,6 @@ msgstr ""
 
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
-
-#, fuzzy
-msgid "List"
-msgstr "Zeige"
 
 #, fuzzy, php-format
 msgid "List %s"
@@ -27250,6 +27250,10 @@ msgstr[1] "Keine Zahl"
 #~ msgid "Alias removed!"
 #~ msgstr "Entfernt"
 
+#, fuzzy, php-format
+#~ msgid "All %s"
+#~ msgstr "Alle Hosts"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "Alle Speichergruppen"
 
@@ -27829,6 +27833,10 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "Link and sign in"
 #~ msgstr "Client-Version"
+
+#, fuzzy
+#~ msgid "List"
+#~ msgstr "Zeige"
 
 #, fuzzy
 #~ msgid "Login accepted"
