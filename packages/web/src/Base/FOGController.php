@@ -3018,16 +3018,28 @@ abstract class FOGController extends FOGBase
         if (!count($added ?: []) && !count($removed ?: [])) {
             return $this;
         }
-        self::$HookManager->processEvent(
-            'ASSOCIATION_UPDATED',
-            [
-                'association' => $classCall,
-                'owner' => $this,
-                'item' => $alterItem,
-                'added' => array_values(array_map('intval', (array)$added)),
-                'removed' => array_values(array_map('intval', (array)$removed))
-            ]
+        $event = [
+            'association' => $classCall,
+            'owner' => $this,
+            'item' => $alterItem,
+            'added' => array_values(array_map('intval', (array)$added)),
+            'removed' => array_values(array_map('intval', (array)$removed))
+        ];
+        $fire = static function () use ($event) {
+            self::$HookManager->processEvent('ASSOCIATION_UPDATED', $event);
+        };
+        // Inside a transaction the rows can still be rolled back, so the
+        // listeners hear of them after the COMMIT, or not at all (#3392).
+        $held = PDODB::afterTransaction(
+            static function ($committed) use ($fire) {
+                if ($committed) {
+                    $fire();
+                }
+            }
         );
+        if (!$held) {
+            $fire();
+        }
         return $this;
     }
     /**

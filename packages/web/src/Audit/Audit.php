@@ -16,6 +16,7 @@ namespace FOG\Audit;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
@@ -348,7 +349,26 @@ class Audit extends FOGBase
             return false;
         }
 
+        $before = self::$_current;
         self::$_current = $audit;
+
+        // A rollback takes the row with it. Give the header back to the row
+        // that is still stored, and write a refusal again (#3392).
+        PDODB::afterTransaction(
+            static function ($committed) use ($row, $audit, $before) {
+                if ($committed) {
+                    return;
+                }
+                $header = self::$_current === $audit;
+                if ($header) {
+                    self::$_current = $before;
+                }
+                if (self::DENIED !== ($row['outcome'] ?? '')) {
+                    return;
+                }
+                $header ? self::record($row) : self::recordAside($row);
+            }
+        );
 
         return $audit;
     }

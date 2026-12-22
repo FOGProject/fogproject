@@ -1179,6 +1179,11 @@ class Group extends FOGController
         ) {
             throw new \Exception(_('Select a valid image'));
         }
+        // NULL, not '': the database refuses '' for a number, and in the
+        // transaction of a write that refusal fails the whole request (#3392).
+        if ('' === $imageID || false === $imageID) {
+            $imageID = null;
+        }
         $Image = new Image($imageID);
         if (!$Image->isValid() && is_numeric($imageID)) {
             throw new \Exception(_('Select a valid image'));

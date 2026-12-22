@@ -161,22 +161,29 @@ class Printer extends FOGController
         return $this;
     }
     /**
+     * The printer types. A row of another type does not load.
+     *
+     * @var string[]
+     */
+    public const TYPES = ['iprint', 'network', 'local', 'cups'];
+    /**
+     * Whether the type is one of TYPES.
+     *
+     * @return bool
+     */
+    public function hasKnownType()
+    {
+        $type = strtolower(trim((string)$this->get('config')));
+        return in_array($type, self::TYPES, true);
+    }
+    /**
      * Returns if the printer is valid
      *
      * @return bool
      */
     public function isValid()
     {
-        $validTypes = [
-            'iprint',
-            'network',
-            'local',
-            'cups'
-        ];
-        $curtype = $this->get('config');
-        $curtype = trim($this->get('config'));
-        $curtype = strtolower($curtype);
-        if (!in_array($curtype, $validTypes)) {
+        if (!$this->hasKnownType()) {
             return false;
         }
         return parent::isValid();

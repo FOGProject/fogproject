@@ -715,6 +715,7 @@ class PDODB extends DatabaseManager
 
     /**
      * Work to run once the open transaction() ends, by COMMIT or ROLLBACK.
+     * Each is called with true after a COMMIT, else false.
      *
      * @var callable[]
      */
@@ -727,7 +728,8 @@ class PDODB extends DatabaseManager
      * earlier, a second request can read the rows before this one commits
      * (#3351).
      *
-     * @param callable $work runs after the transaction ends
+     * @param callable $work runs after the transaction ends, and gets true
+     *                       when it committed
      *
      * @return bool false when no transaction is open, so the caller runs it
      */
@@ -744,17 +746,23 @@ class PDODB extends DatabaseManager
      * Runs, once, the work afterTransaction() held. A failure in one does
      * not stop the rest.
      *
+     * @param bool $committed whether the transaction committed
+     *
      * @return void
      */
-    private static function _runAfterTransaction()
+    private static function _runAfterTransaction($committed)
     {
         $held = self::$_afterTransaction;
         self::$_afterTransaction = [];
         foreach ($held as $work) {
             try {
-                $work();
+                $work($committed);
             } catch (\Throwable $e) {
-                // The held work is cleanup; the outcome is already decided.
+                // The outcome is already decided, so it stands.
+                self::logFault(
+                    'work held for the end of a transaction failed: '
+                    . $e->getMessage()
+                );
             }
         }
     }
@@ -805,10 +813,11 @@ class PDODB extends DatabaseManager
             $this->query('START TRANSACTION');
             self::$_txDepth++;
             self::$_txPriorThrow = $throwing;
+            $committed = false;
             try {
                 $result = $work();
                 $this->query('COMMIT');
-                self::_runAfterTransaction();
+                $committed = true;
                 return $result;
             } catch (\Throwable $e) {
                 try {
@@ -818,10 +827,13 @@ class PDODB extends DatabaseManager
                     // The server rolls back an uncommitted transaction when
                     // the connection closes, and $e is the error worth keeping.
                 }
-                self::_runAfterTransaction();
                 throw $e;
             } finally {
+                // Held work runs outside the transaction, with the caller's
+                // own error handling.
                 self::$_txDepth--;
+                self::$throwOnQueryError = $throwing;
+                self::_runAfterTransaction($committed);
             }
         } finally {
             self::$throwOnQueryError = $throwing;
@@ -851,7 +863,7 @@ class PDODB extends DatabaseManager
         }
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
-        self::_runAfterTransaction();
+        self::_runAfterTransaction(false);
         return true;
     }
 
