@@ -579,7 +579,7 @@ class Image extends FOGController
      *
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
-     * of any site do. Letter case matters, as on the disk.
+     * of any site do. Letter case does not matter: see plainPath().
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group

@@ -1250,8 +1250,7 @@ class StorageNode extends FOGController
      * An item is there when it is on the node's group, or on a group with a
      * node at the same address and path. An item with no group row is on the
      * lowest group id. Every row counts: disabled, any site. A failed read
-     * throws. The caller compares the paths in PHP: the database compares
-     * without letter case, and the disk does not.
+     * throws. The caller compares the paths in PHP, as plainPath() gives them.
      *
      * @param string $type    'image' or 'snapin'
      * @param int    $groupId the node's group
@@ -1276,11 +1275,11 @@ class StorageNode extends FOGController
             . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
             . "WHERE $on = :group OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` "
             . "WHERE `n`.`ngmGroupID` = $on AND `n`.`ngmHostname` = :ip "
-            . "AND TRIM(BOTH '/' FROM `n`.`$nodePath`) = :path) "
+            . "AND REPLACE(TRIM(BOTH '/' FROM `n`.`$nodePath`), '//', '/') = :path) "
             . "ORDER BY `o`.`$id`"
         );
         $statement->execute(
-            [':group' => $groupId, ':ip' => $ip, ':path' => trim($path, '/')]
+            [':group' => $groupId, ':ip' => $ip, ':path' => str_replace('//', '/', trim($path, '/'))]
         );
         $rows = [];
         foreach ($statement->fetchAll(\PDO::FETCH_NUM) as $row) {
@@ -1293,8 +1292,11 @@ class StorageNode extends FOGController
         return $rows;
     }
     /**
-     * A stored or queued path without the slashes that do not change what it
-     * names: around it, and doubled.
+     * A stored or queued path in one spelling, to ask whether two paths can
+     * name the same file: no slash around it, no doubled slash, no '.' part,
+     * and in lower case. A node's disk can ignore letter case (SMB, exFAT),
+     * and a delete that keeps too much is safer than one that keeps too
+     * little. Never use the answer as a path on the disk.
      *
      * @param string $path the path
      *
@@ -1302,7 +1304,7 @@ class StorageNode extends FOGController
      */
     public static function plainPath(string $path): string
     {
-        $path = str_replace('\\', '/', trim($path));
-        return trim((string)preg_replace('#/+#', '/', $path), '/');
+        $parts = explode('/', str_replace('\\', '/', trim($path)));
+        return mb_strtolower(implode('/', array_diff($parts, ['', '.'])), 'UTF-8');
     }
 }

@@ -855,7 +855,7 @@ class Snapin extends FOGController
      * snapin with no group row is on the lowest group id. Every snapin row
      * counts: disabled, hidden, any site. The same hash is no exemption: the
      * delete removes the shared bytes. A failed read throws, so the caller
-     * refuses (fails closed). Letter case matters, as on the disk.
+     * refuses (fails closed). Letter case does not matter: see plainPath().
      *
      * @param string $file     the file the delete would remove
      * @param int    $exceptId a snapin id that does not count (the deleted

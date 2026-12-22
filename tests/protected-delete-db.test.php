@@ -152,6 +152,29 @@ try {
 FogTestHarness::setStatic('FOGBase', 'DB', $real);
 $t->check("a flag that cannot be read refuses, got $got", 409 === $got);
 
+// A delete that fails queues no file: the item still needs it.
+$stuck = new class extends \FOG\Db\PDODB {
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        $sql = preg_replace('/^(\s*DELETE\s.*?FROM\s+)`(images|snapins)`/is', '$1`nosuch`', (string)$sql, 1, $hit);
+        $GLOBALS['deletesFailed'] += $hit;
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+foreach ($left as $class => $sql) {
+    foreach (['ui-single', 'ui-mass'] as $path) {
+        $seed();
+        $GLOBALS['deletesFailed'] = 0;
+        FogTestHarness::setStatic('FOGBase', 'DB', $stuck);
+        list($status) = $delete($path, $class, [1]);
+        FogTestHarness::setStatic('FOGBase', 'DB', $real);
+        $t->check(
+            "$class, $path: a failed delete queues no file, got $status, {$GLOBALS['deletesFailed']} deletes, left {$list($sql)}, queue {$list($queue)}",
+            0 < $GLOBALS['deletesFailed'] && '1,2,3' === $list($sql) && '' === $list($queue)
+        );
+    }
+}
+
 // Internal paths, with no user.
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
 foreach ($left as $class => $sql) {

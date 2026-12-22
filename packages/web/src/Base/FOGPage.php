@@ -3173,13 +3173,12 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
-            // As delete() does, for the whole request and before "and file"
-            // queues a file delete.
+            $insert_fields = $insert_values = [];
+            // As delete() does, for the whole request.
             Route::assertNoneProtected($this->childClass, $where);
             if (in_array($this->childClass, ['Image', 'image'], true)) {
                 // Refuse the whole request when a host outside the user's
-                // sites uses one of the images (#3299), before "and file"
-                // queues a file delete; deletemass() refuses only after it.
+                // sites uses one of the images (#3299).
                 Image::assertDeleteInScope((array)$remitems);
             }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
@@ -3203,7 +3202,6 @@ abstract class FOGPage extends FOGBase
                     'createdBy',
                     'storagegroupID'
                 ];
-                $insert_values = [];
                 $items = Route::getList(
                     $this->childClass,
                     $where
@@ -3227,11 +3225,6 @@ abstract class FOGPage extends FOGBase
                         ];
                     }
                 }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
             }
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
@@ -3249,6 +3242,15 @@ abstract class FOGPage extends FOGBase
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
+            // After the delete: the file deleter keeps a file that a row
+            // still names, and a failed delete must queue nothing.
+            if ($insert_values) {
+                (new FileDeleteQueueManager())
+                    ->insertBatch(
+                        $insert_fields,
+                        $insert_values
+                    );
+            }
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4926,19 +4928,17 @@ abstract class FOGPage extends FOGBase
             }
             if ($this->obj instanceof Image) {
                 // Refuse an image a host outside the user's sites uses
-                // (#3299) before "and file" queues the file delete;
-                // destroy() would refuse it only after the queue write.
+                // (#3299) before anything is deleted.
                 Image::assertDeleteInScope([$this->obj->get('id')]);
             }
-            if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
-                // == 1, for the reason given on andHosts above. This one
-                // queues the image or snapin file for deletion, so reading
-                // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
+            // == 1, for the reason given on andHosts above. This one queues
+            // the image or snapin file for deletion, so reading an explicit
+            // 0 as yes destroys data the operator kept.
+            $andfile = ($this->obj instanceof Image || $this->obj instanceof Snapin)
+                && isset($_POST['andFile']) && $_POST['andFile'] == 1;
+            if ($andfile) {
+                // Read now: the delete removes these rows.
+                $this->obj->get('storagegroups');
             }
             if (!$this->obj->destroy()) {
                 $serverFault = true;
@@ -4947,6 +4947,11 @@ abstract class FOGPage extends FOGBase
                     . ': '
                     . \Initiator::e($this->obj->get('name'))
                 );
+            }
+            // After the delete: the file deleter keeps a file that a row
+            // still names, and a failed delete must queue nothing.
+            if ($andfile && !$this->obj->deleteFile()) {
+                throw new \Exception(_('Unable to delete file data'));
             }
             $hook = "{$ucnode}_DELETE_SUCCESS";
             $code = HTTPResponseCodes::HTTP_SUCCESS;

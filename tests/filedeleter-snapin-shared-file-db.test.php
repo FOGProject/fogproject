@@ -233,9 +233,10 @@ function fdSeedImage(\PDO $pdo, $path)
 $pdo->exec("SET SESSION sql_mode = ''");
 $both = ['10.9.0.1 /images/win11', '10.9.0.2 /images/win11'];
 
-// (f) image 7 uses the folder on group 2, also with slashes around it, or has
-// its own folder in it: node 2 keeps it, node 1 loses it.
-foreach (['win11', '/win11/', '//win11', 'win11/office', 'win11//office'] as $path) {
+// (f) image 7 uses the folder on group 2, also in another spelling that a disk
+// can take for the same one, or has its own folder in it: node 2 keeps it,
+// node 1 loses it.
+foreach (['win11', '/win11/', '//win11', './win11', 'WIN11', 'win11/office', 'win11//office', 'win11/./office'] as $path) {
     fdSeedImage($pdo, $path);
     list($deleted, $text) = fdRun($ssh, $log);
     $t->check("(f) $path: only the node of group 1 gets the delete", ['10.9.0.1 /images/win11'] === $deleted);
@@ -251,10 +252,15 @@ fdSeedImage($pdo, 'win11');
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.2', `ngmFTPPath` = '/images/' WHERE `ngmGroupID` = 1");
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(f) two groups on one node: nothing is deleted', [] === $deleted);
+fdSeedImage($pdo, 'win11');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.2', `ngmFTPPath` = '/data//images' WHERE `ngmGroupID` = 1");
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/data/images' WHERE `ngmGroupID` = 2");
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(f) the same with a doubled slash in one node path', [] === $deleted);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images' WHERE `ngmGroupID` = 2");
 
-// (g) an image with another folder, a name that only starts the same, or
-// another letter case: another folder on the disk.
-foreach (['win10', 'win11x', 'office/win11', 'WIN11', 'WIN11/office'] as $path) {
+// (g) an image with another folder, or a name that only starts the same.
+foreach (['win10', 'win11x', 'office/win11'] as $path) {
     fdSeedImage($pdo, $path);
     list($deleted, $text) = fdRun($ssh, $log);
     sort($deleted);
