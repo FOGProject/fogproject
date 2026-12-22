@@ -1,6 +1,7 @@
 <?php
 /**
- * A name server that never answers makes no other node look down (ADR 0067 D8).
+ * A name server that never answers makes no other node look down, and does not
+ * hold the answer (ADR 0067 D8 and D9).
  *
  * FOG_TEST_SERIAL: it asserts the wall-clock time of one deadline.
  *
@@ -25,6 +26,7 @@
  */
 
 use FOG\Net\NodeProbe;
+use FOG\Router\MetricsCache;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP node probe slow dns: FOG_TEST_DSN not set\n";
@@ -48,7 +50,11 @@ if ('inside' !== ($argv[1] ?? '')) {
         exec('unshare -rmn sh -c ' . escapeshellarg($setup . 'exec "$0" "$1" inside') . ' '
             . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>&1', $lines, $code);
         $t->check('in the namespace: ' . implode(' / ', $lines), 0 === $code);
-        echo 'in the namespace: ', end($lines), "\n";
+        $t->check(
+            'the reply is sent once, after every other shutdown function',
+            ['end: recorder last finish'] === array_values(preg_grep('/^end:/', $lines))
+        );
+        echo 'in the namespace: ', implode(' / ', preg_grep('/^(ok|FAIL|end:)/', $lines)), "\n";
     } else {
         echo 'SKIP node probe slow dns: no namespace here (', implode(' ', $lines), ")\n";
         $t->check('CI allows unshare', 'true' !== getenv('CI'));
@@ -59,6 +65,23 @@ if ('inside' !== ($argv[1] ?? '')) {
     exit(0);
 }
 
+/** What ran at the end of the request, in order. */
+$GLOBALS['order'] = [];
+if (!function_exists('fastcgi_finish_request')) {
+    /**
+     * Stands in for the function of PHP-FPM, and shows the output so far.
+     *
+     * @return void
+     */
+    function fastcgi_finish_request()
+    {
+        echo 'end: ', implode(' ', $GLOBALS['order']), " finish\n";
+    }
+}
+// HttpMetrics registers its recorder before the scrape starts.
+register_shutdown_function(static function () {
+    $GLOBALS['order'][] = 'recorder';
+});
 $db = FogTestHarness::fakeDb();
 $db->responder = static function ($sql) {
     return false !== strpos($sql, 'globalSettings')
@@ -96,13 +119,16 @@ foreach ([true, false] as $quick) {
         '_testOptions',
         $local + (!$quick && defined('CURLOPT_QUICK_EXIT') ? [constant('CURLOPT_QUICK_EXIT') => 0] : [])
     );
+    $name = $quick ? 'quick' : 'held';
     $start = hrtime(true);
     // The web server of 127.0.0.2 hangs, so its answer is SSH, which comes
     // after the slow name had its share of the time.
-    $got = NodeProbe::ask(
-        [1 => $node('slow.test'), 2 => $node('127.0.0.2', false, 2222), 3 => $node('127.0.0.3'), 4 => $node('slow.test', true)],
-        3
-    );
+    $got = MetricsCache::remember($name, 60, 0, static function () use ($node) {
+        return NodeProbe::ask(
+            [1 => $node('slow.test'), 2 => $node('127.0.0.2', false, 2222), 3 => $node('127.0.0.3'), 4 => $node('slow.test', true)],
+            3
+        );
+    });
     $took = (hrtime(true) - $start) / 1e9;
     $how = $quick ? 'curl can leave a lookup' : 'curl waits for a lookup';
     $t->check(
@@ -112,9 +138,19 @@ foreach ([true, false] as $quick) {
             3 => ['up' => true, 'free' => 1234], 4 => ['up' => false, 'free' => null]
         ] === $got
     );
-    if ($quick) {
-        // The lookup itself takes 8 seconds.
-        $t->check(sprintf('%s: the deadline of 3 s holds (took %.2f s)', $how, $took), $took < 7);
-    }
+    // The lookup itself takes 8 seconds.
+    $t->check(sprintf('%s: the deadline of 3 s holds (took %.2f s)', $how, $took), $took < 7);
+    $t->check(
+        "$how: the answers are kept by then",
+        $got === MetricsCache::remember($name, 60, 0, static function () {
+            return [];
+        })
+    );
+    $lock = fopen(MetricsCache::file($name) . '.lock', 'r+b');
+    $t->check("$how: ...and the lock is free for the next scrape", false !== $lock && flock($lock, LOCK_EX | LOCK_NB));
+    fclose($lock);
 }
+register_shutdown_function(static function () {
+    $GLOBALS['order'][] = 'last';
+});
 $t->finish();

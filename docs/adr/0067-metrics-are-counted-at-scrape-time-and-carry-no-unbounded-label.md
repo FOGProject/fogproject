@@ -153,8 +153,8 @@ deadline for the whole set.
 - Free space counts only from a 200 with no `error` and a whole number of 0 or
   more. An error answer carries `free: 0`, which is not a full disk.
 - No redirect is followed, and the answer has a size limit.
-- Before PHP 8.3 a name lookup that hangs can still delay the answer of the
-  scrape, but it does not change what the scrape says about another node.
+- A name lookup that hangs does not change what the scrape says about another
+  node. D9 says what it can still delay.
 
 The answers are kept for 60 seconds, so most scrapes ask no node. A group's free
 space is the least free space of its nodes that reported, because an image must
@@ -170,6 +170,12 @@ asked with less than 1 second left. The nodes are last, so they cannot take the
 time of another family. A family that fails or does not start is left out, and
 `fog_scrape_family_success` is 0 for it. A missing sample is honest, and a 0
 that means "could not count" is not.
+
+One case can still pass the 8 seconds. Before PHP 8.3, PHP waits at the end of
+the request for a name lookup that hangs. With PHP-FPM the reply is sent before
+that wait, and only the PHP process is busy for longer. Without PHP-FPM the
+scraper waits too, for as long as the resolver takes. The results are already
+kept by then, so the next scrape does not wait.
 
 A lock file keeps two scrapes from asking the nodes at the same time. The second
 one waits 4 seconds, which is longer than the nodes may take. If the first one
@@ -190,6 +196,13 @@ next one. When APCu is on, one shutdown function counts each API request. When
 it is off, the two families are absent and `fog_http_metrics_available` is 0.
 The values are per web server and start again at 0 when PHP restarts, which
 Prometheus handles for a counter.
+
+A request that ends before the router starts is not counted, for example when
+the database is down or the schema is old. The scrape fails then too, and
+Prometheus shows that as `up` 0.
+
+Other software can fill APCu. When `apc.ttl` is above 0, APCu can then drop a
+single bucket, and Prometheus reads that as a counter reset.
 
 ## Rejected
 

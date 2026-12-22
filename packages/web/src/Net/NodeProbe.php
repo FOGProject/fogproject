@@ -27,10 +27,11 @@ use FOG\Base\FOGBase;
  * address that a URL would read as something else is not asked. The answer
  * holds node IDs only. No name and no address leaves this class.
  *
- * Before PHP 8.3, curl cannot leave a name lookup that is still running: to end
- * the request waits for the resolver. So nothing ends before the deadline, and
- * the answers are fixed by then: a slow name cannot make another node look
- * down. But ask() can then return late, by the time that the resolver takes.
+ * Before PHP 8.3, curl cannot leave a name lookup that is still running: to
+ * remove its handle waits for the resolver. So ask() keeps the handles, and PHP
+ * frees them at the end of the request, after the answers are used and kept.
+ * PHP-FPM sends the reply before that wait. Another server (php-cgi, php -S)
+ * cannot, so there the client waits for the resolver too.
  *
  * @category NodeProbe
  * @package  FOGProject
@@ -60,6 +61,12 @@ final class NodeProbe extends FOGBase
      * @var array
      */
     private static $_testOptions = [];
+    /**
+     * The curl handles that PHP frees at the end of the request.
+     *
+     * @var array
+     */
+    private static $_held = [];
     /**
      * Asks every node.
      *
@@ -143,13 +150,50 @@ final class NodeProbe extends FOGBase
                 $answers[$id]['up'] = true;
             }
         }
-        // The answers are fixed. From here on it may take longer.
+        if (!self::_canLeave()) {
+            self::_hold([$multi, $requests]);
+
+            return $answers;
+        }
         foreach ($requests as list($curl)) {
             curl_multi_remove_handle($multi, $curl);
         }
         curl_multi_close($multi);
 
         return $answers;
+    }
+    /**
+     * Can curl leave a name lookup that is still running?
+     *
+     * @return bool
+     */
+    private static function _canLeave()
+    {
+        return defined('CURLOPT_QUICK_EXIT')
+            && 0 !== (self::$_testOptions[constant('CURLOPT_QUICK_EXIT')] ?? 1);
+    }
+    /**
+     * Keeps curl handles until the end of the request, and lets PHP-FPM send
+     * the reply before PHP frees them.
+     *
+     * @param array $handles The handles.
+     *
+     * @return void
+     */
+    private static function _hold(array $handles)
+    {
+        if ([] === self::$_held) {
+            register_shutdown_function(static function () {
+                // A function that is registered now runs after all others, so
+                // HttpMetrics has counted and the output is complete.
+                register_shutdown_function(static function () {
+                    if (function_exists('fastcgi_finish_request')) {
+                        fastcgi_finish_request();
+                    }
+                });
+            });
+        }
+        self::$_held[] = $handles;
     }
     /**
      * The free bytes in an answer of status/freespace.php.
