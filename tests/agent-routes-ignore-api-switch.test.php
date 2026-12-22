@@ -106,7 +106,7 @@ function apiSwitchRunChild($case)
         '_pluginRoutes',
         [
             ['name' => 'signIn', 'path' => '/ext/demo/start', 'auth' => 'public'] + $route,
-            ['name' => 'data', 'path' => '/ext/demo/data', 'auth' => 'api'] + $route,
+            ['name' => 'data', 'path' => '/ext/demo/data', 'auth' => 'required'] + $route,
         ]
     );
     ob_start();
@@ -181,15 +181,16 @@ $t->check(
     308 === $code
 );
 
-foreach (['/fog/ext/demo/start', '/fog/ext/demo/start/', '/fog/ext/demo/start?provider=1'] as $uri) {
+foreach (['/fog/ext/demo/start', '/fog/ext/demo/start?provider=1'] as $uri) {
     list($code, $body) = apiSwitchChild('0', $uri);
     $t->check(
-        "a public plugin route with the API off is not redirected: $uri (got $code $body)",
-        0 !== $code && ($code < 300 || $code >= 400)
+        "a public plugin route with the API off is served: $uri (got $code $body)",
+        200 === $code
     );
 }
 $closed = [
     'a plugin route that needs a login' => '/fog/ext/demo/data',
+    'a public plugin route with a slash after it' => '/fog/ext/demo/start/',
     'a path under a public plugin route' => '/fog/ext/demo/start/more',
     'the versioned spelling of a public plugin route' => '/fog/api/v1/ext/demo/start',
 ];

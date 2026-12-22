@@ -837,6 +837,7 @@ self::$HookManager->register('API_PLUGIN_ROUTES', function ($args) {
 | Route name is registered as `ext:<name>` | The name is what the permission layer keys on; without a prefix a route called `status` would inherit core's "no check" |
 | `auth` is `'public'` only when it is exactly that string | A typo, or a truthy value someone thought meant "needs auth", must not open a route |
 | A public route must be a literal path | The unauthenticated test is an exact string match, so a path with `[i:id]` in it cannot be expressed there |
+| A public route works with the REST API switched off (`FOG_API_ENABLED`) | It is a page a browser signs in through, not an API call. Its exact path only, and not the `/api/v1` spelling. Every other plugin route stays behind the switch |
 | No `permission` and not public → **403**, not 404 | The route still registers, so you get a log line telling you what to declare instead of a silent miss |
 
 Registered after every core route, so a core path always matches first.
