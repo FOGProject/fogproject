@@ -346,6 +346,39 @@ else
     bad "a failed lookup skipped the move -- got: $(printf '%s' "$out" | tr '\n' '|')"
 fi
 
+# The real lookup script, on stand-ins for the boot and the two classes it
+# uses. A query that failed must not look like "no node there".
+mkdir -p "$tmp/web/maintenance" "$tmp/web/commons"
+cp "$(dirname "$FUNCS")/../../packages/web/maintenance/check_node_exists.php" "$tmp/web/maintenance/"
+cat > "$tmp/web/commons/base.inc.php" <<'PHP'
+<?php
+namespace FOG\Db {
+    class DatabaseManager
+    {
+        public static function getDB()
+        {
+            return (object) ['error' => (string) getenv('LOOKUP_ERROR')];
+        }
+    }
+}
+namespace FOG\Managers {
+    class StorageNodeManager
+    {
+        public function exists($val, $id, $field)
+        {
+            return $val === '10.0.0.5' && '' === (string) getenv('LOOKUP_ERROR');
+        }
+    }
+}
+PHP
+lookup() { LOOKUP_ERROR=$2 php "$tmp/web/maintenance/check_node_exists.php" --ip="$1"; }
+out=$(lookup 10.0.0.5 ""); rc=$?
+[[ $rc -eq 0 && $out == exists ]] && ok "the lookup finds a node" || bad "the lookup missed a node -- got: $rc $out"
+out=$(lookup 10.0.0.6 ""); rc=$?
+[[ $rc -eq 0 && -z $out ]] && ok "the lookup answers nothing for no node" || bad "the lookup for no node -- got: $rc $out"
+out=$(lookup 10.0.0.5 "server has gone away"); rc=$?
+[[ $rc -eq 1 && $out == failed:* ]] && ok "a query that failed exits 1" || bad "a query that failed looked like no node -- got: $rc $out"
+
 out=$(run_move conflict 10.0.0.5)
 if [[ $out == *Failed* && $out == *'already registered at 10.0.0.9'* ]]; then
     ok "a refusal reports Failed and shows the script's reason"
