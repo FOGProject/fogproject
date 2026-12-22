@@ -25,17 +25,18 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
+use FOG\Items\RecycleBin;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
 
 /**
@@ -64,6 +65,21 @@ abstract class FOGPage extends FOGBase
      * section instead of under a heading of the main menu.
      */
     const RESOURCE_NODES = ['license'];
+    /**
+     * Sub menu entries of a node that open a page of ANOTHER node:
+     * node => [menu key => [target node, target sub]].
+     *
+     * The key still resolves its permission through the node that lists it
+     * (Authorization::resolvePagePermission($node, $key)). The menu links to
+     * the target directly, and the parent node stays open while the target
+     * node is on screen. A redirect cannot do this: it would leave
+     * Common.node on the old node.
+     */
+    const MENU_SUB_NODE = [
+        'hardwaremodel' => [
+            'manufacturers' => ['hardwaremanufacturer', 'list']
+        ]
+    ];
     /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
@@ -207,6 +223,7 @@ abstract class FOGPage extends FOGBase
         'bundle',
         'regprofile',
         'hardwaremodel',
+        'hardwaremanufacturer',
         'plugin',
         'printer',
         'task',
@@ -834,6 +851,10 @@ abstract class FOGPage extends FOGBase
             'client' => [
                 _('FOG Client'),
                 'fas fa-cloud-arrow-down'
+            ],
+            'recyclebin' => [
+                _('Recently Deleted'),
+                'fas fa-trash-restore'
             ]
         ];
         $pluginSysOn = (bool)self::getSetting('FOG_PLUGINSYS_ENABLED');
@@ -1017,6 +1038,60 @@ abstract class FOGPage extends FOGBase
         return ob_get_clean();
     }
     /**
+     * The server identity shown on every signed-in page (#3044).
+     *
+     * An admin with several FOG servers (production, test, backup, remote
+     * site) needs to tell them apart at a glance. The color goes into a
+     * style attribute, so it is validated here and an invalid one gives ''
+     * and is never echoed.
+     *
+     * @param string|null $label Label override; null reads FOG_SERVER_LABEL.
+     * @param string|null $color Color override; null reads FOG_SERVER_COLOR.
+     *
+     * @return array label, color ('#rrggbb' or ''), textColor, host, ip.
+     */
+    public static function serverIdentity(?string $label = null, ?string $color = null): array
+    {
+        if (null === $label) {
+            $label = (string)self::getSetting('FOG_SERVER_LABEL');
+        }
+        if (null === $color) {
+            $color = (string)self::getSetting('FOG_SERVER_COLOR');
+        }
+        $label = trim($label);
+        if (function_exists('mb_substr')) {
+            $label = mb_substr($label, 0, 32, 'UTF-8');
+        } else {
+            $label = substr($label, 0, 32);
+        }
+        $color = trim($color);
+        $textColor = '';
+        if (preg_match('/^#?([0-9A-Fa-f]{6})$/', $color, $m)) {
+            $hex = strtolower($m[1]);
+            $color = '#' . $hex;
+            // Relative luminance (WCAG): black text on a light color, white
+            // text on a dark one.
+            $lin = [];
+            foreach ([0, 2, 4] as $i) {
+                $c = hexdec(substr($hex, $i, 2)) / 255;
+                $lin[] = $c <= 0.03928
+                    ? $c / 12.92
+                    : pow(($c + 0.055) / 1.055, 2.4);
+            }
+            $lum = 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2];
+            $textColor = $lum > 0.179 ? '#000' : '#fff';
+        } else {
+            $color = '';
+        }
+        return [
+            'label' => $label,
+            'color' => $color,
+            'textColor' => $textColor,
+            'host' => (string)gethostname(),
+            'ip' => (string)($_SERVER['SERVER_ADDR'] ?? ''),
+        ];
+    }
+    /**
      * Splits an already permission-filtered menu into its sections.
      *
      * Public so a test can drive it with a node the core does not know.
@@ -1109,7 +1184,7 @@ abstract class FOGPage extends FOGBase
                 'label' => _('Administration'),
                 'nodes' => [
                     'about', 'apidocs', 'apitokens', 'webhooks', 'user',
-                    'usergroup', 'role', 'site', 'plugin',
+                    'usergroup', 'role', 'site', 'plugin', 'recyclebin',
                 ],
             ],
             ['label' => _('Plugins'), 'nodes' => null],
@@ -1221,7 +1296,13 @@ abstract class FOGPage extends FOGBase
     {
         global $node;
         global $sub;
-        $activelink = ($node == $link);
+        // The menu keys of this node that open a page of another node, as
+        // key => that node. The parent stays open while that node is shown.
+        $otherNode = [];
+        foreach (self::MENU_SUB_NODE[$link] ?? [] as $key => $target) {
+            $otherNode[$key] = $target[0];
+        }
+        $activelink = ($node == $link || in_array($node, $otherNode, true));
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
@@ -1264,14 +1345,19 @@ abstract class FOGPage extends FOGBase
                     echo '<li class="nav-header">' . $text . '</li>';
                     continue;
                 }
+                $target = self::MENU_SUB_NODE[$link][$subItem] ?? null;
                 echo '<li class="nav-item">';
                 echo '<a class="nav-link ajax-page-link'
-                    . ($activelink && $sub == $subItem ? ' active' : '')
+                    . (
+                        null !== $target ?
+                        ($node == $target[0] ? ' active' : '') :
+                        ($node == $link && $sub == $subItem ? ' active' : '')
+                    )
                     . '" '
                     . 'href="../management/index.php?node='
-                    . $link
+                    . (null !== $target ? $target[0] : $link)
                     . '&sub='
-                    . $subItem
+                    . (null !== $target ? $target[1] : $subItem)
                     . '">';
                 echo '<i class="nav-icon far fa-circle"></i>';
                 echo '<p>' . $text . '</p>';
@@ -1638,6 +1724,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'recyclebin':
                 $menu = [];
                 break;
                 // Kernel Update and Initrd Update, moved out of the 'about'
@@ -2712,11 +2799,17 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // A page that passes its own #deleteSelected in $buttons
+                    // (API tokens, Boot PINs, Webhooks) gets one button, not
+                    // two: the second had no handler, so it never disabled
+                    // and sat beside the real one.
+                    if (false === strpos($buttons, 'id="deleteSelected"')) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
@@ -2735,6 +2828,13 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
                     }
+                    // Set hardware model (#3205): the same seam. It acts on
+                    // the ticked rows, so it sits left beside Mass edit.
+                    if (method_exists($this, 'hardwareModelActions')) {
+                        $hwm = $this->hardwareModelActions();
+                        $actionbox .= $hwm['button'];
+                        $modals .= $hwm['modal'];
+                    }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
                     // stays generic: a page that can task its selection says
@@ -2744,13 +2844,11 @@ abstract class FOGPage extends FOGBase
                     // do nothing -- so the primary "Add" stays rightmost.
                     if (method_exists($this, 'queueTaskActions')) {
                         $queue = $this->queueTaskActions();
+                        // The one-click task buttons, ahead of Queue Task.
+                        // Empty when the page offers none.
+                        $actionbox .= $queue['quick'] ?? '';
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
-                        // Hidden data, not markup: the one-click task
-                        // buttons are drawn by the browser into the grid's
-                        // own button bar, and this is what tells it which
-                        // ones to draw. Empty when the page offers none.
-                        $modals .= $queue['quick'] ?? '';
                     }
                     if (method_exists($this, 'addModal')) {
                         if ($node == 'host') {
@@ -2775,6 +2873,11 @@ abstract class FOGPage extends FOGBase
                         $add = ob_get_clean();
                         $modals .= self::makeModal(
                             'createnewModal',
+                            // A page whose node reads badly capitalized
+                            // ("Hardwaremanufacturer") says the whole title
+                            // itself.
+                            method_exists($this, 'createModalTitle') ?
+                            $this->createModalTitle() :
                             _('Create New') . ' ' . ucfirst(_($node)),
                             $add,
                             self::makeButton(
@@ -2841,7 +2944,12 @@ abstract class FOGPage extends FOGBase
                         _('Confirm delete'),
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
-                        '<p>' . _('This cannot be undone.') . '</p>'
+                        // A type Recently Deleted keeps can be restored (#3158).
+                        '<p>' . (
+                            isset(RecycleBin::types()[$node])
+                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                : _('This cannot be undone.')
+                        ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
                             self::makeLabel(
@@ -2868,7 +2976,7 @@ abstract class FOGPage extends FOGBase
                                 . ' '
                                 . (
                                     in_array($node, ['snapin', 'image']) ?
-                                    _('Remove associated files') :
+                                    _('Remove associated files when they leave Recently Deleted') :
                                     _('Delete associated hosts')
                                 )
                             ) :
@@ -3173,63 +3281,13 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
-            if (in_array($this->childClass, ['Image', 'image'], true)) {
-                // Refuse the whole request when a host outside the user's
-                // sites uses one of the images (#3299), before "and file"
-                // queues a file delete; deletemass() refuses only after it.
-                Image::assertDeleteInScope((array)$remitems);
-            }
-            if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $insert_values = [];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-            }
+            // A protected image or snapin is refused before any write.
+            // deletemass() judges the ids it locks again.
+            RouteEntityDelete::assertNoneProtected($this->childClass, (array)$remitems);
+            // The files of an image or snapin are queued by the delete
+            // itself, in its transaction, and held by the Recently Deleted
+            // entry until it is purged or ages out (#3158).
+            $andfiles = $andfiles && in_array(strtolower($this->childClass), ['snapin', 'image'], true);
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
             // Same scope rule as deletePost() (#2384): targetHostIDs().
@@ -3245,7 +3303,15 @@ abstract class FOGPage extends FOGBase
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
-            Route::deletemass($this->childClass, $where);
+            $childClass = $this->childClass;
+            $delete = static function () use ($childClass, $where) {
+                Route::deletemass($childClass, $where);
+            };
+            if ($andfiles) {
+                RouteEntityDelete::withFileDelete($delete);
+            } else {
+                $delete();
+            }
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -3644,96 +3710,11 @@ abstract class FOGPage extends FOGBase
                     if (preg_match('/\./', $destFilename)) {
                         throw new \Exception(_('Dot in Filename not allowed!'));
                     }
-                    $dlUrl = $_SESSION['dl-kernel-file'];
-                    if (!(0 === stripos($dlUrl, 'https://fogproject.org/') ||
-                        0 === stripos($dlUrl, 'https://github.com/FOGProject/'))
-                    ) {
-                        throw new \Exception(_('Specified download URL not allowed!'));
-                    }
-                    $fh = fopen(
-                        $_SESSION['tmp-kernel-file'],
-                        'wb'
-                    );
-                    if ($fh === false) {
-                        throw new \Exception(
-                            _('Error: Failed to open temp file')
-                        );
-                    }
-                    // The transfer's HTTP status was previously discarded, so a
-                    // 404, a rate-limit reply or a proxy's error page was
-                    // written to disk and treated as the kernel -- and an HTML
-                    // error page can easily clear the size floor below. The
-                    // status is only reachable through the callback argument;
-                    // process() hands it (output, http_code, request).
-                    // Redirects are followed (CURLOPT_FOLLOWLOCATION in
-                    // _getOptions), so this is the final code, not the 302 that
-                    // GitHub answers asset URLs with.
-                    $httpCode = 0;
-                    self::$FOGURLRequests->process(
+                    self::_downloadBootFile(
                         $_SESSION['dl-kernel-file'],
-                        'GET',
-                        false,
-                        false,
-                        false,
-                        function ($output, $info) use (&$httpCode) {
-                            $httpCode = (int)$info;
-                        },
-                        $fh
+                        $_SESSION['tmp-kernel-file'],
+                        true
                     );
-                    if ($httpCode < 200 || $httpCode > 299) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s (HTTP %d)',
-                                _('Error'),
-                                _('Download Failed'),
-                                $httpCode
-                            )
-                        );
-                    }
-                    if (!file_exists($_SESSION['tmp-kernel-file'])) {
-                        throw new \Exception(
-                            _('Error: Failed to download kernel')
-                        );
-                    }
-                    $filesize = self::getFilesize(
-                        $_SESSION['tmp-kernel-file']
-                    );
-                    // Parenthesised: `!$filesize > 1048576` parsed as
-                    // `(!$filesize) > 1048576`, i.e. a bool against an int,
-                    // which is always false -- so a truncated or failed
-                    // download sailed straight through to be signed and
-                    // shipped to the TFTP server. The sprintf was also one
-                    // argument long, swallowing the size it meant to report.
-                    if ($filesize < 1048576) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s: %s - %s',
-                                _('Error'),
-                                _('Download Failed'),
-                                _('filesize'),
-                                $filesize
-                            )
-                        );
-                    }
-                    // Shape, not just size. Every FOS kernel asset -- bzImage,
-                    // bzImage32 and arm_Image alike -- is built with
-                    // CONFIG_EFI_STUB and is therefore a PE/COFF image starting
-                    // "MZ"; on arm64 the boot header's first instruction is
-                    // deliberately encoded so that it reads as MZ, for exactly
-                    // this purpose. One check covers all three, and it is also
-                    // the precondition sbsign imposes, so it doubles as "can
-                    // this be signed at all" -- better to name the problem here
-                    // than to fail inside the signing helper, or to hand Secure
-                    // Boot clients something that was never a kernel.
-                    if (self::readMagic($_SESSION['tmp-kernel-file'], 2) !== 'MZ') {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s',
-                                _('Error'),
-                                _('Downloaded file is not a bootable kernel image')
-                            )
-                        );
-                    }
                     $code = HTTPResponseCodes::HTTP_SUCCESS;
                     $this->jsonSend($code, json_encode(
                         [
@@ -3744,6 +3725,9 @@ abstract class FOGPage extends FOGBase
                 } elseif ($msg == 'tftp') {
                     $destfile = $_SESSION['dest-kernel-file'];
                     $tmpfile = $_SESSION['tmp-kernel-file'];
+                    if (!is_file($tmpfile)) {
+                        throw new \Exception(_('The download has not completed.'));
+                    }
                     unset(
                         $_SESSION['dest-kernel-file'],
                         $_SESSION['tmp-kernel-file'],
@@ -3854,6 +3838,83 @@ abstract class FOGPage extends FOGBase
             ));
         }
     }
+    /**
+     * Download and validate a boot file before exposing it to the install step.
+     *
+     * @param string $url    The selected upstream download URL
+     * @param string $path   The unique staging path from the start step
+     * @param bool   $kernel Whether an EFI-stub kernel is expected
+     *
+     * @return void
+     */
+    private static function _downloadBootFile($url, $path, $kernel)
+    {
+        if (!(0 === stripos($url, 'https://fogproject.org/')
+            || 0 === stripos($url, 'https://github.com/FOGProject/'))
+        ) {
+            throw new \Exception(_('Specified download URL not allowed!'));
+        }
+        $partial = $path . '.part';
+        $file = @fopen($partial, 'xb');
+        if ($file === false) {
+            throw new \Exception(_('Error: Failed to open temp file'));
+        }
+        try {
+            if (is_file($path)) {
+                throw new \Exception(_('A completed download is already staged.'));
+            }
+            $httpCode = 0;
+            $complete = false;
+            self::$FOGURLRequests->process(
+                $url,
+                'GET',
+                false,
+                false,
+                false,
+                function ($output, $info) use (&$httpCode, &$complete) {
+                    $httpCode = (int)$info;
+                    $complete = false !== $output;
+                },
+                $file
+            );
+            $closed = fclose($file);
+            if (!$complete || !$closed || $httpCode !== 200) {
+                throw new \Exception(sprintf(
+                    '%s: %s (HTTP %d)',
+                    _('Error'),
+                    _('Download Failed'),
+                    $httpCode
+                ));
+            }
+            clearstatcache(true, $partial);
+            $filesize = self::getFilesize($partial);
+            if ($filesize < 1048576) {
+                throw new \Exception(sprintf(
+                    '%s: %s: %s - %s',
+                    _('Error'),
+                    _('Download Failed'),
+                    _('filesize'),
+                    $filesize
+                ));
+            }
+            // bzImage, bzImage32, and arm_Image all have an EFI stub.
+            if ($kernel && self::readMagic($partial, 2) !== 'MZ') {
+                throw new \Exception(_('Downloaded file is not a bootable kernel image'));
+            }
+            if (!rename($partial, $path)) {
+                throw new \Exception(_('Unable to stage the completed download.'));
+            }
+            $partial = null;
+        } finally {
+            if (is_resource($file)) {
+                fclose($file);
+            }
+            if ($partial !== null && is_file($partial)) {
+                unlink($partial);
+            }
+        }
+    }
+
     /**
      * Reads the first $len bytes of a file, for magic-number checks.
      *
@@ -4024,80 +4085,17 @@ abstract class FOGPage extends FOGBase
             $msg = filter_input(INPUT_POST, 'msg');
             $br_ver = filter_input(INPUT_POST, 'buildroot');
             $tg_ver = filter_input(INPUT_POST, 'tag_name');
-            if ($_SESSION['allow_ajax_idl']
-                && $_SESSION['dest-initrd-file']
-                && $_SESSION['tmp-initrd-file']
-                && $_SESSION['dl-initrd-file']
+            if (($_SESSION['allow_ajax_idl'] ?? false)
+                && ($_SESSION['dest-initrd-file'] ?? '')
+                && ($_SESSION['tmp-initrd-file'] ?? '')
+                && ($_SESSION['dl-initrd-file'] ?? '')
             ) {
                 if ($msg == 'dl') {
-                    $destFilename = $_SESSION['dest-initrd-file'];
-                    $dlUrl = $_SESSION['dl-initrd-file'];
-                    if (!(0 === stripos($dlUrl, 'https://fogproject.org/') ||
-                        0 === stripos($dlUrl, 'https://github.com/FOGProject/'))
-                    ) {
-                        throw new \Exception(_('Specified download URL not allowed!'));
-                    }
-                    $fh = fopen(
-                        $_SESSION['tmp-initrd-file'],
-                        'wb'
-                    );
-                    if ($fh === false) {
-                        throw new \Exception(
-                            _('Error: Failed to open temp file')
-                        );
-                    }
-                    // Same discarded-status problem as kernelfetch(); see the
-                    // note there. No magic-number check follows this one: an
-                    // initrd is a compressed cpio, not a PE image, and it is
-                    // never signed, so there is no equivalent single test that
-                    // would not just be guessing at compression formats.
-                    $httpCode = 0;
-                    self::$FOGURLRequests->process(
+                    self::_downloadBootFile(
                         $_SESSION['dl-initrd-file'],
-                        'GET',
-                        false,
-                        false,
-                        false,
-                        function ($output, $info) use (&$httpCode) {
-                            $httpCode = (int)$info;
-                        },
-                        $fh
+                        $_SESSION['tmp-initrd-file'],
+                        false
                     );
-                    if ($httpCode < 200 || $httpCode > 299) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s (HTTP %d)',
-                                _('Error'),
-                                _('Download Failed'),
-                                $httpCode
-                            )
-                        );
-                    }
-                    if (!file_exists($_SESSION['tmp-initrd-file'])) {
-                        throw new \Exception(
-                            _('Error: Failed to download initrd')
-                        );
-                    }
-                    $filesize = self::getFilesize(
-                        $_SESSION['tmp-initrd-file']
-                    );
-                    // Parenthesised: `!$filesize > 1048576` parsed as
-                    // `(!$filesize) > 1048576`, i.e. a bool against an int,
-                    // which is always false -- so a truncated or failed
-                    // download sailed straight through to be signed and
-                    // shipped to the TFTP server. The sprintf was also one
-                    // argument long, swallowing the size it meant to report.
-                    if ($filesize < 1048576) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s: %s - %s',
-                                _('Error'),
-                                _('Download Failed'),
-                                _('filesize'),
-                                $filesize
-                            )
-                        );
-                    }
                     $code = HTTPResponseCodes::HTTP_SUCCESS;
                     $this->jsonSend($code, json_encode(
                         [
@@ -4108,6 +4106,9 @@ abstract class FOGPage extends FOGBase
                 } elseif ($msg == 'tftp') {
                     $destfile = $_SESSION['dest-initrd-file'];
                     $tmpfile = $_SESSION['tmp-initrd-file'];
+                    if (!is_file($tmpfile)) {
+                        throw new \Exception(_('The download has not completed.'));
+                    }
                     unset(
                         $_SESSION['dest-initrd-file'],
                         $_SESSION['tmp-initrd-file'],
@@ -4275,7 +4276,7 @@ abstract class FOGPage extends FOGBase
                     self::fogNoField()
                 )
                 . ' '
-                . _('Remove file data')
+                . _('Remove file data when it leaves Recently Deleted')
             );
         } elseif ($this->obj instanceof SyncPath) {
             // Deleting a sync item removes the row only (#2336).
@@ -4415,6 +4416,17 @@ abstract class FOGPage extends FOGBase
              */
             if (strlen($key) !== 64) {
                 throw new \Exception('#!ihc');
+            }
+            // A sealed token or key that this server cannot open (stored.key
+            // is missing or is another server's, #3156) reads as '', and ''
+            // is the first-handshake path below. Treated as one, any caller
+            // with the MAC would be accepted and would replace the key and
+            // rotate the token. Refuse it as a wrong token is refused.
+            if (self::$Host->isSealedUnreadable('sec_tok')
+                || self::$Host->isSealedUnreadable('prev_sec_tok')
+                || self::$Host->isSealedUnreadable('pub_key')
+            ) {
+                throw new \Exception('#!ist');
             }
             $secTok = (string)self::$Host->get('sec_tok');
             $prevTok = (string)self::$Host->get('prev_sec_tok');
@@ -4921,23 +4933,21 @@ abstract class FOGPage extends FOGBase
                     );
                 }
             }
-            if ($this->obj instanceof Image) {
-                // Refuse an image a host outside the user's sites uses
-                // (#3299) before "and file" queues the file delete;
-                // destroy() would refuse it only after the queue write.
-                Image::assertDeleteInScope([$this->obj->get('id')]);
-            }
+            $andFile = false;
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
                 // == 1, for the reason given on andHosts above. This one
                 // queues the image or snapin file for deletion, so reading
                 // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
+                $andFile = isset($_POST['andFile']) && $_POST['andFile'] == 1;
             }
-            if (!$this->obj->destroy()) {
+            $obj = $this->obj;
+            $destroy = static function () use ($obj) {
+                return $obj->destroy();
+            };
+            // The delete queues the files in its transaction, held by the
+            // Recently Deleted entry (#3158).
+            $destroyed = $andFile ? RouteEntityDelete::withFileDelete($destroy) : $destroy();
+            if (!$destroyed) {
                 $serverFault = true;
                 throw new \Exception(
                     _('Failed to remove')
@@ -6886,6 +6896,15 @@ abstract class FOGPage extends FOGBase
                                 $field,
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
+                        } elseif ($Item instanceof Image
+                            && 'engine' === $field
+                            && '' === trim((string)$rowVals[$lc])
+                        ) {
+                            // A file from before the engine column, or a
+                            // blank cell: the image keeps the default
+                            // (partclone). Setting '' would fail the row in
+                            // Image::save().
+                            continue;
                         } else {
                             $Item->set($field, $rowVals[$lc]);
                         }
@@ -7743,6 +7762,28 @@ abstract class FOGPage extends FOGBase
         Route::unisearch($search, 5);
     }
     /**
+     * Resolve the two inventory tag labels as plain text in field order.
+     *
+     * @param array{string, string}|null $defaults Translated defaults for other views.
+     *
+     * @return array{string, string}
+     */
+    public static function otherTagLabels(?array $defaults = null): array
+    {
+        $defaults = $defaults ?? [_('Other Tag #1'), _('Other Tag #2')];
+        [$first, $second] = (array) self::getSetting([
+            'FOG_OTHER_TAG_1_LABEL',
+            'FOG_OTHER_TAG_2_LABEL',
+        ]);
+        $first = trim((string) $first);
+        $second = trim((string) $second);
+
+        return [
+            $first === '' ? $defaults[0] : $first,
+            $second === '' ? $defaults[1] : $second,
+        ];
+    }
+    /**
      * Makes a label element.
      *
      * @param string $class The class to give the label.
@@ -8204,15 +8245,16 @@ abstract class FOGPage extends FOGBase
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
      *
-     * @param string $path full path to the file
+     * @param string $path     full path to the file
+     * @param bool   $readOnly inspect the file and existing cache only
      *
      * @return array
      */
-    public static function bootFileInfo($path)
+    public static function bootFileInfo($path, $readOnly = false)
     {
         $name = basename($path);
         $stat = @stat($path);
-        if ($stat === false) {
+        if ($stat === false || ($readOnly && !is_readable($path))) {
             return [
                 'name' => $name,
                 'exists' => false,
@@ -8227,6 +8269,7 @@ abstract class FOGPage extends FOGBase
             ];
         }
         $size = (int)$stat['size'];
+        $notRecorded = _('not recorded in the boot file inventory');
         /**
          * mtime, not ctime. The old panel used ctime and reported every
          * file's "Installed Date" as the date of the last install, because
@@ -8245,7 +8288,9 @@ abstract class FOGPage extends FOGBase
         if ($fresh) {
             $tagValue = trim((string)$row->get('releaseTag'));
             $tagReason = '';
-            if ('' === $tagValue) {
+            if ('' === $tagValue && $readOnly) {
+                $tagReason = $notRecorded;
+            } elseif ('' === $tagValue) {
                 /**
                  * No stored tag, so ask again rather than reporting a
                  * remembered failure. Two reasons, and both matter:
@@ -8288,6 +8333,22 @@ abstract class FOGPage extends FOGBase
 
         $role = self::bootFileRole($path);
         $version = self::bootFileKernelVersion($path);
+        if ($readOnly) {
+            // Stale records cannot identify the current init or release, and
+            // the version overview must never run attr or update the cache.
+            return [
+                'name' => $name,
+                'exists' => true,
+                'role' => $role,
+                'size' => $size,
+                'mtime' => $mtime,
+                'checksum' => '',
+                'kernelVersion' => $version,
+                'releaseTag' => '',
+                'tagReason' => $notRecorded,
+                'pinned' => (bool)($row ? (int)$row->get('pinned') : 0)
+            ];
+        }
         $tag = self::bootFileXattr($path, 'tag_name');
         /**
          * An init records its Buildroot version under `version` where a
@@ -9059,7 +9120,7 @@ abstract class FOGPage extends FOGBase
     public function getKernels()
     {
         header('Content-type: application/json');
-        Route::availablekernels();
+        Route::availablekernels(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }
@@ -9071,7 +9132,7 @@ abstract class FOGPage extends FOGBase
     public function getInitrds()
     {
         header('Content-type: application/json');
-        Route::availableinitrds();
+        Route::availableinitrds(self::requestParam('fosChannel'));
         echo Route::getData();
         exit;
     }

@@ -26,6 +26,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $repo = dirname(__DIR__);
 $routeFile = $repo . '/packages/web/src/Router/Route.php';
 $funcsFile = $repo . '/lib/common/functions.sh';
@@ -39,7 +41,7 @@ foreach ([$routeFile, $funcsFile] as $f) {
     }
 }
 
-$route = file_get_contents($routeFile);
+$route = fogRouteSource();
 $funcs = file_get_contents($funcsFile);
 
 // --- the PHP side: the const's entries, in order -------------------------

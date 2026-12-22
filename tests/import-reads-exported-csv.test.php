@@ -145,5 +145,63 @@ $t->check(
     (bool)preg_match("/bodyEl\\.style\\.whiteSpace = 'pre-line'/", $js)
 );
 
+/*
+ * 6. An image file with no engine value imports (the imaging engine, #3029).
+ *    A file from before the engine column has no such header, a headerless
+ *    one has a short row, and an export can hold a blank cell. Each used to
+ *    set the engine to '' and fail the row in Image::save(). Needs a real
+ *    database to save a row; skips without FOG_TEST_DSN.
+ */
+if (getenv('FOG_TEST_DSN')) {
+    require_once __DIR__ . '/lib/api-write-safety-db.php';
+    $db = wsafeSetup();
+    $pdo = wsafePdo($db);
+    error_reporting(E_ERROR | E_PARSE);
+    FogTestHarness::fakeDb();
+    apiRouteBindRealDb($db);
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    $admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $pdo->exec("INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (1, 'Linux')");
+    $pdo->exec(
+        "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`)"
+        . " VALUES (1, 'Single Disk', 'n')"
+    );
+    $importImage = static function ($header, $row, $name) use ($pdo) {
+        $page = \FOG\Router\Route::importExportPage('image', 'import');
+        $page->importText(($header !== '' ? $header . "\n" : '') . $row . "\n", false);
+        $q = $pdo->prepare('SELECT `imageEngine` FROM `images` WHERE `imageName` = ?');
+        $q->execute([$name]);
+        $r = $q->fetchColumn();
+
+        return false === $r ? null : $r;
+    };
+    $r = $importImage('name,path,osID,imageTypeID', 'impeng1,/images/impeng1,1,1', 'impeng1');
+    $t->check('a pre-engine image export (no engine column) imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    $r = $importImage('name,path,osID,imageTypeID,engine', 'impeng2,/images/impeng2,1,1,', 'impeng2');
+    $t->check('a blank engine cell imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    $r = $importImage('name,path,osID,imageTypeID,engine', 'impeng3,/images/impeng3,1,1,wim', 'impeng3');
+    $t->check('an engine cell of wim is kept, got ' . json_encode($r), 'wim' === $r);
+    // A headerless file from before the engine column: every field in order
+    // up to archiveKeep, then the associations cell, and no engine cell.
+    $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
+    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine']));
+    $old = array_fill_keys($imageKeys, '');
+    $old['name'] = 'impeng4';
+    $old['path'] = '/images/impeng4';
+    $old['imageTypeID'] = '1';
+    $old['osID'] = '1';
+    $oldRow = fopen('php://memory', 'w+b');
+    fputcsv($oldRow, array_merge(array_values($old), ['']));
+    rewind($oldRow);
+    $r = $importImage('', rtrim((string)stream_get_contents($oldRow)), 'impeng4');
+    $t->check('a headerless pre-engine image row imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+} else {
+    echo "SKIP image engine import rows: FOG_TEST_DSN not set\n";
+}
+
 FogTestHarness::cleanup();
 $t->finish();

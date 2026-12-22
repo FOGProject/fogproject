@@ -12,7 +12,7 @@
  * pre-pass applies the body to an unsaved copy of each schedule and checks the
  * copy, before the save loop starts. A refusal on any row writes nothing.
  *
- * What this pins, driving Route::_joiningUpdate() on the fake database of
+ * What this pins, driving RouteJoining::_joiningUpdate() on the fake database of
  * tests/lib/two-group-fixture.php (storage groups 3 and 4, and the
  * HOST_NEW_SETTINGS listener standing in for the Location plugin):
  *
@@ -104,7 +104,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['ScheduledTask']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['ScheduledTask']);
 
 /**
  * Run one join body. Returns the error text, or '' when it completed.
@@ -120,9 +120,9 @@ $join = function ($body) use ($classVars, &$updates, &$inserts) {
         Route::asValue(
             function () use ($classVars, $body) {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteJoining',
                     '_joiningUpdate',
-                    ['scheduledtask', $classVars, (object)$body]
+                    [new \FOG\Router\ReadScope(), 'scheduledtask', $classVars, (object)$body]
                 );
             }
         );

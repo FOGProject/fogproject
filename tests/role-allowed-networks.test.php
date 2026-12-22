@@ -41,6 +41,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('role-allowed-networks');
 
@@ -49,7 +50,7 @@ $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 $userSrc = file_get_contents($web . '/src/Items/User.php');
 $roleSrc = file_get_contents($web . '/src/Items/Role.php');
-$routeSrc = file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $schemaSrc = file_get_contents($web . '/commons/schema.php');
 $manifestSrc = file_get_contents($web . '/commons/schema-expected.php');
 $sysSrc = file_get_contents($web . '/src/Base/System.php');
@@ -257,7 +258,9 @@ $t->check(
     'LoadGlobals drops a session sessionPermittedHere() refuses',
     false !== $lgCheck
     && (bool)preg_match(
+        // #3158 U5a audits a disabled account's drop first.
         '/if \(\$currentUser->isValid\(\) && !\$currentUser->sessionPermittedHere\(\)\) \{\s*'
+        . '(?:if \(\$currentUser->isDisabled\(\)\) \{[^{}]*\}\s*)?'
         . 'unset\(\$_SESSION\[\'FOG_USER\'\]\);\s*\$currentUser = new User\(0\);/',
         $lgSrc
     )
@@ -336,7 +339,9 @@ $t->check(
 $t->check(
     'Gate B: _isLoggedIn() returns false when sessionPermittedHere() refuses',
     (bool)preg_match(
-        '/if \(!\$this->sessionPermittedHere\(\)\) \{\s*return false;/',
+        // #3158 U5a audits a disabled account's refusal before returning.
+        '/if \(!\$this->sessionPermittedHere\(\)\) \{\s*'
+        . '(?:if \(\$this->isDisabled\(\)\) \{[^{}]*\}\s*)?return false;/',
         $liBody
     )
 );
@@ -347,7 +352,9 @@ $t->check(
 );
 
 $routeAt = strpos($routeSrc, 'if (!$sessionAuthed' . "\n" . '            && !$isunauth');
-$gateAt = strpos($routeSrc, 'networkAllows(User::requestAddress())');
+$gateAt = false === $routeAt
+    ? false
+    : strpos($routeSrc, 'self::_requireNetwork();', $routeAt);
 $blockEnd = false === $routeAt
     ? false
     : strpos($routeSrc, 'CSRF::requireForStateChanging()', $routeAt);
@@ -358,6 +365,19 @@ $t->check(
     && false !== $blockEnd
     && $gateAt > strpos($routeSrc, 'self::_testAuth();', $routeAt)
     && $gateAt < $blockEnd
+);
+$t->check(
+    'the Route gate asks the role networks',
+    false !== strpos(
+        $bodyOf($routeSrc, 'private static function _requireNetwork('),
+        'networkAllows(User::requestAddress())'
+    )
+);
+$v2Body = $bodyOf($routeSrc, 'private static function _openV2(');
+$t->check(
+    '/api/v2 runs the same gate, after its token test',
+    false !== strpos($v2Body, 'self::_testBearer()')
+    && strpos($v2Body, 'self::_requireNetwork();') > strpos($v2Body, 'self::_testBearer()')
 );
 $t->check(
     'the Route gate audits API_DENIED and answers 403',

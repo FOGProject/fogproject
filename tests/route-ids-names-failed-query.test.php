@@ -196,7 +196,7 @@ check(
 // _rawRows(): a failed fetch must be no rows, not [false] (a phantom row).
 // Private, so reached by reflection; its caller _primeHostGroups() then reads
 // a row's columns, which warns on a false row.
-$rawRows = new \ReflectionMethod(Route::class, '_rawRows');
+$rawRows = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_rawRows');
 $rawRows->setAccessible(true);
 $warnings->exchangeArray([]);
 $rows = $rawRows->invoke(null, 'SELECT 1');
@@ -206,10 +206,10 @@ check(
     $failures,
     $checks
 );
-$prime = new \ReflectionMethod(Route::class, '_primeHostGroups');
+$prime = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_primeHostGroups');
 $prime->setAccessible(true);
 $warnings->exchangeArray([]);
-$prime->invoke(null, [1]);
+$prime->invoke(null, new \FOG\Router\ReadScope(), [1]);
 check(
     '_primeHostGroups() raises no warning when its read fails'
     . (count($warnings) ? ' (' . $warnings[0] . ')' : ''),

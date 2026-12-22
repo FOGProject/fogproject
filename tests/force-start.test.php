@@ -343,11 +343,12 @@ foreach ([
 $pane = forceMethodBody($taskSrc, '_activePane');
 $tabbed = forceMethodBody($taskSrc, '_tabbed');
 $t->check(
-    'the Force Start column header is added only for task.task',
+    'the Force start selected button is added only for task.task, and the pane has no Force Start column',
     1 === preg_match(
-        "/Authorization::can\('task\.task'\)\)\s*\{\s*\\\$this->headerData\[\] = _\('Force Start'\)/",
-        $pane
+        "/'active' === \\\$sub && Authorization::can\('task\.task'\)\) \{.*?'force-start-selected-'/s",
+        forceMethodBody($taskSrc, '_paneButtons')
     )
+    && false === strpos($pane, 'Force Start')
 );
 $t->check(
     'the config marker is emitted only for task.task',
@@ -366,20 +367,21 @@ $t->check(
 $t->check(
     'the JS posts taskid to sub=forcestart after a confirm',
     1 === preg_match(
-        "/\\.force-start'.*?window\\.confirm\\(.*?sub=forcestart'.*?\\{taskid:/s",
+        "/\\.force-start-selected'.*?window\\.confirm\\(.*?sub=forcestart'.*?\\{taskid:/s",
         $jsSrc
     )
 );
 $t->check(
-    'the JS button is the warning color and reads its ids from the marker',
-    false !== strpos($jsSrc, 'btn btn-sm btn-warning')
+    'the JS holds no row button and reads its ids from the marker',
+    false === strpos($jsSrc, 'btn btn-sm btn-warning')
+    && false === strpos($jsSrc, "'.force-start'")
     && false !== strpos($jsSrc, "forceCfg.data('types')")
     && false !== strpos($jsSrc, "forceCfg.data('states')")
 );
 $t->check(
-    'the JS shows "Forced" instead of the button once set',
+    'the JS shows "Forced" in the Status cell once set',
     1 === preg_match(
-        "/isForced, 10\\) > 0\\).*?forceCfg\\.data\\('forced'\\)/s",
+        "/isForced, 10\\) > 0\\s*\\?.*?forceCfg\\.data\\('forced'\\)/s",
         $jsSrc
     )
 );

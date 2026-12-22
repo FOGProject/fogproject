@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Webhook\EntityEvents;
 
 /**
  * Image restore manager class
@@ -190,6 +191,9 @@ class ImageRestoreManager extends FOGManagerController
                 throw new \RuntimeException('The restore is no longer placing');
             }
             $db->commit();
+            // #3216: the raw UPDATE skips Image::save(). After the commit,
+            // so a rolled-back restore announces nothing.
+            EntityEvents::updatedMany('image', [(int)$newImageID], ['isEnabled']);
         } catch (\Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();

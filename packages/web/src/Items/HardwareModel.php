@@ -19,6 +19,7 @@ use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
+use FOG\Webhook\EntityEvents;
 
 /**
  * A hardware model (ADR 0056 D1): a name an administrator gives to a kind of
@@ -118,13 +119,40 @@ class HardwareModel extends FOGController
      */
     public static function pinnedHostIDs(array $ids): array
     {
+        return self::_hostsOfModels($ids, '`hostHardwareModelManual` = 1 AND ');
+    }
+    /**
+     * Returns the ids of every host that holds one of these models.
+     *
+     * Read before the delete, as pinnedHostIDs() is: the foreign key clears
+     * hosts.hostHardwareModelID when the model goes. releaseHosts() announces
+     * that change (#3216).
+     *
+     * @param int[] $ids the models being deleted
+     *
+     * @return int[] the host ids
+     */
+    public static function modelHostIDs(array $ids): array
+    {
+        return self::_hostsOfModels($ids, '');
+    }
+    /**
+     * Returns the ids of the hosts that hold one of these models.
+     *
+     * @param int[]  $ids   the models
+     * @param string $extra a fixed SQL term and its trailing AND, or ''
+     *
+     * @return int[] the host ids
+     */
+    private static function _hostsOfModels(array $ids, string $extra): array
+    {
         $ids = HardwareModelMatcher::positiveIDs($ids);
         if (!count($ids)) {
             return [];
         }
         $q = self::$DB->link()->prepare(
-            'SELECT `hostID` FROM `hosts` WHERE `hostHardwareModelManual` = 1 '
-            . 'AND `hostHardwareModelID` IN ('
+            'SELECT `hostID` FROM `hosts` WHERE ' . $extra
+            . '`hostHardwareModelID` IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ')'
         );
         $q->execute($ids);
@@ -139,20 +167,59 @@ class HardwareModel extends FOGController
      * host a person pinned to the model would hold "no model, never
      * automatic". A deleted model is not a choice of "none", so the flag is
      * cleared. It runs after the delete, and only for the hosts that now hold
-     * no model: if the delete fails, no host changes. Route::deletemass() and
-     * destroy() both call this, so the REST delete and the model delete hold
-     * the same rule.
+     * no model: if the delete fails, no host changes. Route::deletemass()
+     * calls this, and the REST delete and the model destroy() both reach it
+     * (#3158), so both hold the same rule.
      *
-     * @param int[] $hostIDs the hosts pinnedHostIDs() returned
+     * It also sends the `host.updated` events of the delete (#3216). The
+     * foreign key cleared hardwareModelID on every host of $clearedIDs.
+     * This method clears hardwareModelManual on the pinned ones. A host gets
+     * one event that names each field that changed on it.
+     *
+     * @param int[] $hostIDs    the hosts pinnedHostIDs() returned
+     * @param int[] $clearedIDs the hosts modelHostIDs() returned
      *
      * @return void
      */
-    public static function releaseHosts(array $hostIDs)
+    public static function releaseHosts(array $hostIDs, array $clearedIDs = [])
     {
         $hostIDs = HardwareModelMatcher::positiveIDs($hostIDs);
+        // #3216: the ids among $ids that now hold no model and match $term.
+        $noModel = static function (array $ids, $term) {
+            $ids = array_values(HardwareModelMatcher::positiveIDs($ids));
+            if (!count($ids)) {
+                return [];
+            }
+            $marks = [];
+            $params = [];
+            foreach ($ids as $i => $hostID) {
+                $marks[] = ':rel' . $i;
+                $params['rel' . $i] = $hostID;
+            }
+            return EntityEvents::idsBefore(
+                'hosts',
+                'hostID',
+                '`hostHardwareModelID` IS NULL AND ' . $term
+                . '`hostID` IN (' . implode(',', $marks) . ')',
+                $params
+            );
+        };
+        // A server without the foreign key keeps the model id, so only the
+        // hosts that now hold no model changed.
+        $fields = [];
+        foreach ($noModel($clearedIDs, '') as $id) {
+            $fields[$id] = ['hardwareModelID'];
+        }
         if (!count($hostIDs)) {
+            EntityEvents::updatedEach('host', $fields);
             return;
         }
+        // A host that was pinned changes; one already automatic does not.
+        // Read the changing ids while their value still differs.
+        $changed = $noModel(
+            $hostIDs,
+            'NOT (`hostHardwareModelManual` <=> 0) AND '
+        );
         $q = self::$DB->link()->prepare(
             'UPDATE `hosts` SET `hostHardwareModelManual` = 0 '
             . 'WHERE `hostHardwareModelID` IS NULL AND `hostID` IN ('
@@ -160,31 +227,16 @@ class HardwareModel extends FOGController
         );
         $q->execute($hostIDs);
         $q->closeCursor();
-    }
-    /**
-     * Removes the model. Its rules go with it, and the hosts that held it
-     * return to automatic once the delete has landed.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
-        $result = parent::destroy($key);
-        // FOGController::destroy() answers false for a delete that failed.
-        if (false !== $result) {
-            self::releaseHosts($pinned);
-            self::dropOrphanRules();
+        foreach ($changed as $id) {
+            $fields[$id][] = 'hardwareModelManual';
         }
-        return $result;
+        EntityEvents::updatedEach('host', $fields);
     }
     /**
-     * Removes the rules whose model is gone.
+     * Removes the rules and bundle grants whose model is gone.
      *
-     * The hwrModelID foreign key (ON DELETE CASCADE) removes a model's rules
-     * in the same statement as the model. The reconciler logs and goes on
+     * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
+     * a model's rules and bundle grants in the same statement as the model. The reconciler logs and goes on
      * when it cannot add a key, so a server can lack it; there this sweep
      * removes them once the model delete has landed. With the key it finds
      * nothing.
@@ -196,6 +248,12 @@ class HardwareModel extends FOGController
         self::$DB->link()->exec(
             'DELETE `r` FROM `hardwareModelRules` `r` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
+            . 'WHERE `m`.`hwmID` IS NULL'
+        );
+        // The bundle grants of a deleted model (#3178), likewise.
+        self::$DB->link()->exec(
+            'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
             . 'WHERE `m`.`hwmID` IS NULL'
         );
     }

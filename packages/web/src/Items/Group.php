@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
@@ -34,6 +35,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Main class for group objects.
@@ -124,11 +126,8 @@ class Group extends FOGController
         // which the request's group scope can narrow, so this is the check
         // that holds for the page delete whatever that scope drops.
         self::assertDeleteInScope([$this->get('id')]);
-        // Funnel cleanup through the single cascade authority (the group case in
-        // Route::deletemass removes groupassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the group row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('group', ['id' => $this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), which
+        // removes the group, its cascade and fires DELETEMASS_API (#3158).
         return parent::destroy($field);
     }
     /**
@@ -168,14 +167,16 @@ class Group extends FOGController
         if (count(array_diff($members, array_map('intval', (array)$scope))) < 1) {
             return;
         }
-        throw new \Exception(
-            _(
-                'This group has hosts outside your sites. Deleting it removes '
-                . 'its grants from every member, so you cannot delete this '
-                . 'group. Ask an administrator.'
-            ),
-            \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+        $why = _(
+            'This group has hosts outside your sites. Deleting it removes '
+            . 'its grants from every member, so you cannot delete this '
+            . 'group. Ask an administrator.'
         );
+        // The router does not mark a 403, so the request's row would read
+        // allowed. A denial inside the delete transaction is saved again
+        // after the rollback (#3158).
+        Audit::markOutcome(Audit::DENIED, $why);
+        throw new \Exception($why, \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN);
     }
     /**
      * Saves the group elements.
@@ -289,7 +290,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which Route::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteProblem::caught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused
@@ -313,7 +314,7 @@ class Group extends FOGController
      * The one message for a printer, snapin, software, module or bundle
      * grant, so
      * the REST arms that act on the group before the grant call (see
-     * Route::_assertGroupGrantInScope()) say the same thing.
+     * RouteEntityWrite::_assertGroupGrantInScope()) say the same thing.
      *
      * @throws \Exception code 403 when hasMembersOutsideScope()
      *
@@ -1891,6 +1892,26 @@ class Group extends FOGController
             }
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
+            }
+            ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+            // With no image picked, every task row gets its own host's image
+            // and insertBatch() skips Task::save(), so the lowest image above
+            // is not the only one the rows carry. Judge each distinct image
+            // now, before anything is canceled or written.
+            if ($chosenImageID <= 0) {
+                $hostImageIDs = (array)Route::getIds(
+                    'host',
+                    ['id' => $hostids],
+                    'imageID'
+                );
+                foreach (array_unique(array_map('intval', $hostImageIDs)) as $hostImageID) {
+                    if ($hostImageID > 0 && $hostImageID !== (int)$lowestImageID) {
+                        ImagingEngine::assertAllowed(
+                            new Image($hostImageID),
+                            (bool)$TaskType->isMulticast
+                        );
+                    }
+                }
             }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));

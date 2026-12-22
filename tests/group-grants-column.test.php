@@ -54,6 +54,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 FogTestHarness::boot('group-grants-column');
 
@@ -77,7 +78,7 @@ function primeGrants($db, array $ids, array $answer)
     $db->responder = function ($sql) use ($answer) {
         return false !== strpos($sql, 'groupSnapinAssoc') ? $answer : null;
     };
-    FogTestHarness::callStatic('Route', '_primeGroupGrants', [$ids]);
+    FogTestHarness::callStatic('RouteRead', '_primeGroupGrants', [fogRequestScope(), $ids]);
     $db->responder = null;
 
     return $db->log;
@@ -91,9 +92,9 @@ function primeGrants($db, array $ids, array $answer)
 function grantsFor($id)
 {
     return (array)FogTestHarness::callStatic(
-        'Route',
+        'RouteRead',
         '_groupGrants',
-        [['groupID' => $id]]
+        [fogRequestScope(), ['groupID' => $id]]
     );
 }
 
@@ -187,7 +188,7 @@ $t->check(
 );
 $t->check(
     'a row with no group id reads empty',
-    [] === (array)FogTestHarness::callStatic('Route', '_groupGrants', [[]])
+    [] === (array)FogTestHarness::callStatic('RouteRead', '_groupGrants', [fogRequestScope(), []])
 );
 
 // Invariant 4. The ids are interpolated, so this is the whole defense.
@@ -225,7 +226,7 @@ $db->responder = function ($sql) {
         : null;
 };
 $db->error = 'the database went away';
-FogTestHarness::callStatic('Route', '_primeGroupGrants', [[1]]);
+FogTestHarness::callStatic('RouteRead', '_primeGroupGrants', [fogRequestScope(), [1]]);
 $db->error = false;
 $db->responder = null;
 $t->check(
