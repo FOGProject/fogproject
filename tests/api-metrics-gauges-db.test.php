@@ -449,7 +449,7 @@ $t->check(
     && array_keys(array_intersect_key(Metrics::FAMILIES, MetricsCounts::families(0)))
     === array_column(array_column(Metrics::count(8)['fog_scrape_family_success'], 0), 'family')
 );
-$t->check('a scrape waits longer for another one than the nodes may take', Metrics::WAIT > MetricsCounts::NODE_SECONDS);
+$t->check('a scrape waits longer for another one than the nodes may take', constant(Metrics::class . '::WAIT') > constant(MetricsCounts::class . '::NODE_SECONDS'));
 // The first one still asks the nodes when the wait of the second is over.
 @unlink($file);
 @unlink($nodes);
@@ -510,6 +510,38 @@ try {
 $t->check(
     "with less than a second left the nodes are not asked, and the family fails ($error)",
     $before + 1 === count($asked) && 'too little time left to ask the nodes' === $error
+);
+// The same two limits through a whole scrape. A slow machine may have no time
+// left for the nodes, so the check is on each request that was made.
+@unlink($nodes);
+$before = count($asked);
+$got = Metrics::count(2);
+$given = array_column(array_slice($asked, $before), 1);
+$t->check(
+    'a scrape hands its deadline to the nodes (gave ' . json_encode($given) . ')',
+    [] === array_filter($given, static function ($seconds) {
+        return $seconds > 2;
+    })
+    && ([] !== $given || !isset($got['fog_storage_nodes']))
+);
+@unlink($nodes);
+$before = count($asked);
+$got = Metrics::count(0.9);
+$t->check(
+    'a scrape with less than a second does not ask the nodes, and leaves their families out',
+    $before === count($asked) && !isset($got['fog_storage_nodes']) && !isset($got['fog_storage_group_free_bytes'])
+);
+// Another scrape has the lock and does not end.
+@unlink($file);
+$holder = fopen($file . '.lock', 'cb');
+flock($holder, LOCK_EX);
+$start = hrtime(true);
+$got = Metrics::collect();
+$took = (hrtime(true) - $start) / 1e9;
+fclose($holder);
+$t->check(
+    sprintf('a scrape waits for another one before it counts (took %.1f s)', $took),
+    $took >= Metrics::WAIT - 0.1 && isset($got['fog_build_info'])
 );
 // The worst case: the wait for another scrape, then every query hangs.
 @unlink($file);

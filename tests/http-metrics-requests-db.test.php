@@ -207,6 +207,8 @@ $t->check('no key has a part of a path or a method that a client made up', count
 // ---- the real extension: the store alone, then a web server with more than
 // one process.
 if (!extension_loaded('apcu')) {
+    // The CI job that runs this file installs APCu.
+    $t->check('CI has APCu', 'true' !== getenv('CI'));
     echo "SKIP real APCu: the extension is not loaded\n";
     $t->finish();
     exit(0);

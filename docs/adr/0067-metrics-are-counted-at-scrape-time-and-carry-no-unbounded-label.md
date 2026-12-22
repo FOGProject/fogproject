@@ -174,8 +174,8 @@ that means "could not count" is not.
 One case can still pass the 8 seconds. Before PHP 8.3, PHP waits at the end of
 the request for a name lookup that hangs. With PHP-FPM the reply is sent before
 that wait, and only the PHP process is busy for longer. Without PHP-FPM the
-scraper waits too, for as long as the resolver takes. The results are already
-kept by then, so the next scrape does not wait.
+scraper waits too, for as long as the resolver takes. The results are already kept by then,
+so for 60 seconds a scrape asks no node and does not wait.
 
 A lock file keeps two scrapes from asking the nodes at the same time. The second
 one waits 4 seconds, which is longer than the nodes may take. If the first one
