@@ -310,6 +310,11 @@ $r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Bytes 'wake') } $tru
 Check 'capture safety: bitlockerbypass does not skip the hibernation test' ($r.DeleteHiberfil)
 Check 'capture space: 70 % of the used bytes free captures' ('' -eq (Get-FogCaptureSpaceRefusal 70 100))
 Check 'capture space: less stops with the numbers' ((Get-FogCaptureSpaceRefusal 69 100) -like '*69 bytes free*needs 70*')
+Check 'capture safety (who asks): no offline files captures' ('' -eq (Get-FogOfflineRefusal @()))
+Check 'capture safety (fails open): dir printing nothing but blank lines captures' ('' -eq (Get-FogOfflineRefusal @('', '  ')))
+$r = Get-FogOfflineRefusal @('C:\Users\a\OneDrive\Documents\x.pptx', 'C:\Users\b\OneDrive\y.docx')
+Check 'capture safety (edge): OneDrive placeholders stop, with the count and a path' ($r -like '2 files*only in the cloud*C:\Users\a\OneDrive\Documents\x.pptx*capture again.')
+Check 'capture safety (two at once): a text line from dir is not counted as a file' ((Get-FogOfflineRefusal @('File Not Found', 'C:\x')) -like '1 files*')
 Check 'capture: the exclusion list leaves out the capture folders' ("[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n" -ceq (New-FogDismExclusion))
 
 # ----- integrity guard: the manifest

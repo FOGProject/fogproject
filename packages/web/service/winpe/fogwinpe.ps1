@@ -707,6 +707,22 @@ function Get-FogCaptureRefusal {
 
 <#
 .SYNOPSIS
+Why files that are only in the cloud stop the capture, or ''. Paths is
+the output of `dir /s /b /a:o`: files with the Offline attribute, such
+as OneDrive Files On-Demand placeholders. DISM captures them, but
+/Apply-Image fails on them (0x80070001) after the target disk is wiped.
+#>
+function Get-FogOfflineRefusal {
+    param([string[]]$Paths)
+    $files = @($Paths | Where-Object { $_ -match '\A[A-Za-z]:\\' })
+    if (0 -eq $files.Count) {
+        return ''
+    }
+    return "$($files.Count) files on the Windows volume are only in the cloud (OneDrive Files On-Demand or another offline store), such as $($files[0]). DISM captures them, but a deploy cannot apply them. In Windows, make them local (Always keep on this device) or remove them, and capture again."
+}
+
+<#
+.SYNOPSIS
 Why the Windows volume has no room for the capture, or ''. The WIM is
 written on that volume, so it needs free space of 70 % of the used bytes.
 #>
@@ -1694,6 +1710,9 @@ function Invoke-FogCapture {
     $safety = Get-FogCaptureRefusal @($volumes) $hiber ('1' -eq [string]$script:FogInfo['bitlockerbypass']) ('1' -eq [string]$script:FogInfo['ignorepg'])
     if ('' -ne $safety.Error) { Stop-FogTask $safety.Error }
     Test-FogFastStartup $letter
+    Write-FogLog "Looking for files that are only in the cloud on ${letter}:."
+    $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
+    if ('' -ne $offline) { Stop-FogTask $offline }
     $vol = Get-Volume -DriveLetter $letter
     $used = [long]$vol.Size - [long]$vol.SizeRemaining
     $space = Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining) $used
