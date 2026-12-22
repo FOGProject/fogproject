@@ -603,7 +603,7 @@ half-converted column.
 ## Phase D — plugins, and the direction rule
 
 18 plugin tables ship in `FOGProject/fog-plugins`. All 18 clone cleanly into
-the survey and 31 of the map's 248 relationships live in them.
+the survey and 33 of the map's 250 relationships live in them.
 
 ### Direction is the whole rule
 
@@ -757,7 +757,7 @@ reintroducing the early return turns it red.
 
 ### What CI gates
 
-`tests/foreign-key-map.test.php` (248 checks) gates the **map**, not the
+`tests/foreign-key-map.test.php` (250 checks) gates the **map**, not the
 constraint list -- gating the constraints would need a live server, and the
 thing that actually gets forgotten is not the constraint but the *decision*.
 Every `*ID` integer column in the manifest that is not its table's primary

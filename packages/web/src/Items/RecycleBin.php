@@ -522,8 +522,45 @@ class RecycleBin extends FOGBase
         }
     }
 
-    /** Dispatches a shared-grid action without trusting a client-supplied type. */
+    /**
+     * Restores or purges the entry a caller selected.
+     *
+     * Two restores that touch the same rows (a user and their provider) can
+     * lock them in opposite orders. InnoDB then ends one of them (1213), and
+     * MariaDB can refuse a row that changed since it was read (1020). Both
+     * roll back everything, so the restore runs once more from the start.
+     * Everything a restore writes is in its transaction, so nothing happens
+     * twice. Inside a caller's transaction the caller's own work is gone
+     * too, so the error goes to the caller.
+     *
+     * @param int  $id      the deletedObjects id
+     * @param bool $restore whether to restore the object
+     *
+     * @throws \RuntimeException 409 when the second run lost too
+     *
+     * @return array what the restore skipped, cleared or pointed back
+     */
     public static function changeObject($id, $restore)
+    {
+        $runs = $restore && !self::$DB->hasActiveTransaction() ? 2 : 0;
+        do {
+            try {
+                return self::_changeOnce($id, $restore);
+            } catch (\PDOException $e) {
+                if (!$runs || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1020], true)) {
+                    throw $e;
+                }
+            }
+        } while (--$runs);
+        throw new \RuntimeException(
+            _('Nothing was restored, because another change to the same items ran at the same time. Try again.'),
+            409,
+            $e
+        );
+    }
+
+    /** Dispatches a shared-grid action without trusting a client-supplied type. */
+    private static function _changeOnce($id, $restore)
     {
         $row = RowSnapshot::rows(
             'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',

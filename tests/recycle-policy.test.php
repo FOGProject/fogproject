@@ -173,12 +173,21 @@ $t->check(
 );
 $manifest = require $root . '/packages/web/commons/schema-expected.php';
 // A plugin's credential table is not in the core manifest; a declaration
-// names it (oidcIdentity, group oidc).
+// names it (oidcLinkRequest, group oidc).
 $declaredChildren = array_column(require $root . '/packages/web/commons/schema-constraints.php', 'child');
 $t->check(
     'A: every credential table names a core or declared table, and every credential column a core table',
     [] === array_diff(RecyclePolicy::CREDENTIAL_TABLES, array_keys($manifest['tables']), $declaredChildren)
     && [] === array_diff(array_keys(RecyclePolicy::CREDENTIAL_COLUMNS), array_keys($manifest['tables']))
+);
+$t->check(
+    'A: only the copy of a user keeps identity links, and every link table and provider is declared',
+    !RecyclePolicy::leftOut('oidcIdentity', 'users') && !RecyclePolicy::leftOut('ldapIdentity', 'users')
+    && !RecyclePolicy::leftOut('oidcIdentity', 'OIDCProviders') && !RecyclePolicy::leftOut('ldapIdentity', 'LDAPServers')
+    && RecyclePolicy::leftOut('oidcIdentity', 'LDAPServers') && RecyclePolicy::leftOut('oidcIdentity', 'snapins')
+    && RecyclePolicy::leftOut('apiTokens', 'users')
+    && RecyclePolicy::leftOut('oidcLinkRequest', 'users') && !RecyclePolicy::leftOut('userPrefs', 'users')
+    && [] === array_diff(array_keys(RecyclePolicy::IDENTITY_LINKS), $declaredChildren)
 );
 $t->check(
     'A: a copy of a user keeps no open request to link an identity',
