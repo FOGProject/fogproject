@@ -237,6 +237,42 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The schema of one stored field with the versioned types, in the 3.0
+     * spelling, for the v2 document. See V2OpenAPI.
+     *
+     * @param string $class      The lowercased class.
+     * @param string $property   The model's name of the field.
+     * @param string $definition The column definition.
+     *
+     * @return array
+     */
+    public static function versionedFieldSchema($class, $property, $definition)
+    {
+        $before = self::$_v1;
+        self::$_v1 = true;
+        try {
+            return self::_applyModelConstraint(
+                $class,
+                $property,
+                '' === $definition ? ['type' => 'string'] : self::_columnSchema($definition)
+            );
+        } finally {
+            self::$_v1 = $before;
+        }
+    }
+    /**
+     * _to31() for the v2 document.
+     *
+     * @param array $doc The finished document, in the 3.0 spelling.
+     *
+     * @return array
+     */
+    public static function to31(array $doc)
+    {
+        return self::_to31($doc);
+    }
+
+    /**
      * Respells a finished 3.0 document as 3.1, for the v1 document only.
      *
      * The generator writes 3.0 (`nullable: true`, `oneOf` of bare types)

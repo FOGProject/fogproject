@@ -124,8 +124,8 @@ streams the SQL backup, and an agent payload is streamed by its class.
     turns that into the v1 problem document. A new version maps the status,
     the code and the message in the same place.
   - `Problem::$strict` still selects v1 behavior inside some services (which
-    keys are refused, which statuses are used). A new version sets it, or
-    those reads become an argument.
+    keys are refused, which statuses are used). `/api/v2` leaves it off and
+    asks `ApiVersion` (ADR 0050).
   - A service that reads another class in process calls the `Route::getIds()`,
     `getList()`, `getItem()` and `getCount()` facades. They use the request's own scope and
     answer in the v1 or unversioned shape when they fail at the top level.

@@ -245,6 +245,16 @@ final class RouteTasking extends FOGBase
                     ['Retry-After: 1']
                 );
             }
+            // A model refuses with a plain \Exception. On v2 that is the
+            // caller's to fix, unless the model gave it a 5xx (ADR 0050).
+            // class-name consumer: compared with a built-in class.
+            if (ApiVersion::isV2()
+                && 'Exception' === get_class($e)
+                && $e->getCode() < 500
+                && false === strpos($e->getMessage(), 'SQLSTATE')
+            ) {
+                throw RouteProblem::message($e->getMessage(), HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY);
+            }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
             Problem::logInternal($e, 'task create');

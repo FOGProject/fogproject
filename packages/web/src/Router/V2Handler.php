@@ -1,0 +1,624 @@
+<?php
+/**
+ * The operations of /api/v2, over the services v1 uses.
+ *
+ * PHP version 7.4+
+ *
+ * @category V2Handler
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Base\FOGBase;
+use FOG\Items\Host;
+
+/**
+ * Reads a v2 request, calls the service and shapes its answer (ADR 0050).
+ *
+ * Each operation returns [status, body or null, header lines] and throws a
+ * RouteProblem to refuse. Nothing here prints.
+ *
+ * @category V2Handler
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class V2Handler extends FOGBase
+{
+    /**
+     * The page size of a list that names none, and the largest one.
+     */
+    const LIMIT_DEFAULT = 100;
+    const LIMIT_MAX = 1000;
+    /**
+     * The query parameters of each operation. Any other one is refused.
+     */
+    const QUERY = [
+        'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
+        'get' => ['fields'],
+    ];
+    /**
+     * The filter operators, `filter[lastPing][gte]=...`. A plain
+     * `filter[name]=x` is an equal test.
+     */
+    const OPERATORS = ['gt', 'gte', 'lt', 'lte', 'ne', 'like'];
+    /**
+     * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
+     * are for a group only.
+     */
+    const TASK_FIELDS = [
+        'taskTypeID' => ['integer'],
+        'taskName' => ['string'],
+        'shutdown' => ['boolean'],
+        'debug' => ['boolean'],
+        'wol' => ['boolean'],
+        'deploySnapins' => ['boolean', 'integer'],
+        'snapinAbortOnFailure' => ['boolean'],
+        'cancelSnapins' => ['boolean'],
+        'firmwareFirst' => ['boolean'],
+        'passreset' => ['string'],
+        'sessionjoin' => ['string'],
+        'imageID' => ['integer'],
+        'conflicts' => ['string'],
+        'splitByStorageGroup' => ['boolean'],
+    ];
+    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup'];
+    /**
+     * The fields of a task start that name an object: table and id column.
+     */
+    const TASK_REFERENCES = ['taskTypeID' => ['taskTypes', 'ttID'], 'imageID' => ['images', 'imageID']];
+    /**
+     * What a group task start does with a host that already has a task.
+     */
+    const CONFLICTS = ['exclude', 'replace'];
+    /**
+     * Runs one operation.
+     *
+     * @param ReadScope $scope The scope of the read, armed for the route.
+     * @param array     $route An entry of V2Routes::all().
+     * @param int       $id    The id the path names, or 0.
+     *
+     * @return array [status, body or null, header lines]
+     */
+    public static function handle(ReadScope $scope, array $route, $id)
+    {
+        $query = self::_query($route['op']);
+        $class = $route['class'];
+        switch ($route['op']) {
+            case 'openapi':
+                return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
+            case 'list':
+                return self::_list($scope, $class, $query);
+            case 'get':
+                return self::_get($scope, $class, $id, $query);
+            case 'create':
+                RouteRequest::useBody(V2Entity::body($class, RouteRequest::_requestObject()));
+                $newId = RouteEntityWrite::create($class);
+
+                return [
+                    HTTPResponseCodes::HTTP_CREATED,
+                    V2Entity::one($class, RouteRead::_newEntity($class, $newId)),
+                    ['Location: ' . V2Router::base() . V2Routes::pathOf($class) . '/' . $newId]
+                ];
+            case 'replace':
+            case 'patch':
+                return self::_update($scope, $class, $id, 'replace' === $route['op']);
+            case 'delete':
+                RouteEntityDelete::delete($class, $id);
+
+                return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
+            case 'startTask':
+                return self::_startTask($scope, $class, $id);
+            case 'cancel':
+                self::_load($class, $id);
+                RouteTasking::cancel($class, $id);
+
+                return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
+        }
+
+        throw new \LogicException('no v2 operation ' . $route['op']);
+    }
+    /**
+     * Loads an object the caller may see, or refuses with 404.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return object
+     */
+    private static function _load($class, $id)
+    {
+        $entity = RouteRead::_newEntity($class, $id);
+        RouteTasking::_requireFound($entity);
+        // A row on another site's host or group reads as missing (#2719).
+        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+
+        return $entity;
+    }
+    /**
+     * One object.
+     *
+     * Read by the query a list uses, so the two answers are the same. A model
+     * can change a field when it loads: TaskLog sets `ip` to the caller's.
+     *
+     * @param ReadScope $scope The scope of the request, for its entity tag.
+     * @param string    $class The lowercased class.
+     * @param int       $id    The id.
+     * @param array     $query The checked query.
+     *
+     * @return array
+     */
+    private static function _get(ReadScope $scope, $class, $id, array $query)
+    {
+        $only = self::_fieldList($class, $query);
+        // The tag first, and only for a row the caller may see. A change
+        // between the two reads then gives an old tag, which If-Match
+        // refuses. The other order gives an old body with a new tag.
+        $entity = RouteRead::_newEntity($class, $id);
+        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+        RouteEntityWrite::_recordETag($scope, $entity, $class);
+        $list = ReadScope::forRoute('list', $class);
+        $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
+        $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only);
+        if (!count($rows)) {
+            $scope->entityTag = null;
+            throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+        }
+
+        return [HTTPResponseCodes::HTTP_SUCCESS, $rows[0], []];
+    }
+    /**
+     * One page of a list.
+     *
+     * @param ReadScope $scope The scope of the read.
+     * @param string    $class The lowercased class.
+     * @param array     $query The checked query.
+     *
+     * @return array
+     */
+    private static function _list(ReadScope $scope, $class, array $query)
+    {
+        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
+        if (!is_string($limit)
+            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
+            || (int)$limit > self::LIMIT_MAX
+        ) {
+            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
+        }
+        $only = self::_fieldList($class, $query);
+        $scope->useV2List([
+            'filter' => self::_filter($class, $query['filter'] ?? []),
+            'sort' => self::_sort($class, $query),
+            'cursor' => self::_text($query, 'cursor'),
+            'limit' => (int)$limit,
+        ]);
+        $page = RouteRead::listem($scope, $class);
+        $body = [
+            'data' => V2Entity::rows($class, (array)$page['data'], $only),
+            'page' => [
+                'limit' => (int)$limit,
+                'returned' => count((array)$page['data']),
+                'total' => (int)$page['recordsFiltered'],
+                'nextCursor' => $page['nextCursor'],
+                'prevCursor' => $page['prevCursor'],
+            ],
+            'links' => [
+                'next' => $page['nextUrl'],
+                'prev' => $page['prevUrl'],
+            ],
+        ];
+        RouteResponse::emitLinkHeader($page);
+
+        return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+    }
+    /**
+     * Replaces or changes one object and answers it.
+     *
+     * @param ReadScope $scope   The scope of the read.
+     * @param string    $class   The lowercased class.
+     * @param int       $id      The id.
+     * @param bool      $replace Whether the body is the whole object.
+     *
+     * @return array
+     */
+    private static function _update(ReadScope $scope, $class, $id, $replace)
+    {
+        // Two writes of one object run one after the other: the body check,
+        // the write and the answer are one step. The edit service takes the
+        // same lock again for If-Match, which the database counts.
+        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        try {
+            return self::_updateLocked($scope, $class, $id, $replace);
+        } finally {
+            ETag::unlock($lock);
+        }
+    }
+    /**
+     * The work of _update(), under the lock of the object.
+     *
+     * @param ReadScope $scope   The scope of the read.
+     * @param string    $class   The lowercased class.
+     * @param int       $id      The id.
+     * @param bool      $replace Whether the body is the whole object.
+     *
+     * @return array
+     */
+    private static function _updateLocked(ReadScope $scope, $class, $id, $replace)
+    {
+        $given = RouteRequest::_requestObject();
+        $before = self::_load($class, $id);
+        $body = V2Entity::body($class, $given, $before, $replace);
+        self::_write($scope, $class, $id, $before, $body);
+        // Only the changed fields were written. A writer that does not take
+        // the lock (the web interface) can have changed another field since
+        // $before was read, and a PUT says what every field is. Write those
+        // too. A field written once is left alone: some models normalize it.
+        if ($replace && '' === RouteEntityWrite::_ifMatch()) {
+            $now = RouteRead::_newEntity($class, $id);
+            $again = (object)array_diff_key(
+                (array)V2Entity::body($class, $given, $now, true),
+                (array)$body
+            );
+            if ((array)$again) {
+                self::_write($scope, $class, $id, $now, $again);
+            }
+        }
+        // Read again, so the body and the tag describe the same object.
+        $entity = RouteRead::_newEntity($class, $id);
+        RouteEntityWrite::_recordETag($scope, $entity, $class);
+
+        return [HTTPResponseCodes::HTTP_SUCCESS, V2Entity::one($class, $entity), []];
+    }
+    /**
+     * Writes a checked body through the edit service.
+     *
+     * @param ReadScope $scope  The scope of the read.
+     * @param string    $class  The lowercased class.
+     * @param int       $id     The id.
+     * @param object    $before The object as it was read.
+     * @param object    $body   What V2Entity::body() answered.
+     *
+     * @return void
+     */
+    private static function _write(ReadScope $scope, $class, $id, $before, $body)
+    {
+        $oldPrimary = isset($body->primac) ? (string)$before->get('mac') : '';
+        RouteRequest::useBody($body);
+        RouteEntityWrite::edit($scope, $class, $id);
+        // The edit service adds the old primary MAC back as an extra one,
+        // whatever the list says. The v2 list is the whole set.
+        if ('' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true)) {
+            (new Host($id))->removeMAC([$oldPrimary]);
+        }
+    }
+    /**
+     * Starts a task on a host or a group.
+     *
+     * 201 when it made a task, else 200: a snapin task can reuse the task a
+     * host holds, and a wake-up makes none.
+     *
+     * @param ReadScope $scope The scope of the read.
+     * @param string    $class `host` or `group`.
+     * @param int       $id    The id.
+     *
+     * @return array
+     */
+    private static function _startTask(ReadScope $scope, $class, $id)
+    {
+        RouteRequest::useBody(self::_taskBody($class, RouteRequest::_requestObject()));
+        $made = RouteTasking::taskHandles(RouteTasking::task($scope, $class, $id));
+        $base = V2Router::base() . V2Routes::pathOf('task') . '/';
+        $tasks = [];
+        foreach ($made['tasks'] as $task) {
+            $tasks[] = ['id' => (int)$task['id'], 'url' => $base . (int)$task['id']];
+        }
+
+        return [
+            $made['created'] ? HTTPResponseCodes::HTTP_CREATED : HTTPResponseCodes::HTTP_SUCCESS,
+            ['tasks' => $tasks],
+            $made['created'] && 1 === count($tasks) ? ['Location: ' . $tasks[0]['url']] : []
+        ];
+    }
+    /**
+     * Checks the body of a task start and gives it its v1 keys.
+     *
+     * @param string $class `host` or `group`.
+     * @param object $body  The decoded body.
+     *
+     * @return object
+     */
+    private static function _taskBody($class, $body)
+    {
+        $keys = [];
+        foreach (array_keys(self::TASK_FIELDS) as $key) {
+            if ('group' === $class || !in_array($key, self::GROUP_TASK, true)) {
+                $keys[V2Name::field($key)] = $key;
+            }
+        }
+        $vars = new \stdClass();
+        $errors = [];
+        foreach (get_object_vars($body) as $name => $value) {
+            if (!isset($keys[$name])) {
+                $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
+                continue;
+            }
+            $types = self::TASK_FIELDS[$keys[$name]];
+            // gettype() has the JSON names for these three.
+            if (!in_array(gettype($value), $types, true)) {
+                $errors[] = V2Entity::fieldError(
+                    $name,
+                    'validation.invalid',
+                    sprintf(_('This field takes one of these types: %s.'), implode(', ', $types))
+                );
+                continue;
+            }
+            $reference = self::TASK_REFERENCES[$keys[$name]] ?? null;
+            if (null !== $reference && null !== V2Entity::missing($reference, [$value])) {
+                $errors[] = V2Entity::noReference($name, $value);
+                continue;
+            }
+            if ('conflicts' === $name && !in_array($value, self::CONFLICTS, true)) {
+                $errors[] = V2Entity::fieldError(
+                    $name,
+                    'validation.invalid',
+                    sprintf(_('This field takes one of these values: %s.'), implode(', ', self::CONFLICTS))
+                );
+                continue;
+            }
+            $vars->{$keys[$name]} = $value;
+        }
+        if (!isset($vars->taskTypeID) && !property_exists($body, 'taskTypeId')) {
+            $errors[] = V2Entity::fieldError('taskTypeId', 'validation.required', _('This field is required.'));
+        }
+        if (count($errors)) {
+            throw V2Entity::refuse($errors);
+        }
+
+        return $vars;
+    }
+    /**
+     * The query parameters of the request, with an unknown one refused.
+     *
+     * Parsed from the request URI: a web server rewrite can add to
+     * QUERY_STRING or drop it.
+     *
+     * @param string $op The operation.
+     *
+     * @return array
+     */
+    private static function _query($op)
+    {
+        $query = [];
+        $uri = (string)self::$requesturi;
+        $at = strpos($uri, '?');
+        if (false !== $at) {
+            parse_str((string)substr($uri, $at + 1), $query);
+        }
+        $known = self::QUERY[$op] ?? [];
+        // PHP keeps the last of two equal names, and drops filter[a] for a
+        // filter[a][gt] after it. A dropped filter answers too many rows.
+        $errors = [];
+        $names = [];
+        foreach (explode('&', false === $at ? '' : (string)substr($uri, $at + 1)) as $pair) {
+            $name = urldecode(explode('=', $pair, 2)[0]);
+            $bare = (string)preg_replace('/^(filter\[[^\]]*\])\[.*$/', '$1', $name);
+            if ('' !== $name && (isset($names[$name]) || ($bare !== $name && isset($names[$bare])) || isset($names[$name . '[']))) {
+                $errors[] = V2Entity::fieldError(
+                    explode('[', $name)[0],
+                    'validation.invalid',
+                    sprintf(_('%s is there twice, or with and without an operator.'), $bare)
+                );
+            }
+            $names[$name] = true;
+            if ($bare !== $name) {
+                $names[$bare . '['] = true;
+            }
+        }
+        foreach (array_diff(array_map('strval', array_keys($query)), $known) as $name) {
+            $errors[] = V2Entity::fieldError($name, 'validation.unknown_field', _('There is no such query parameter.'));
+        }
+        if (count($errors)) {
+            throw V2Entity::refuse($errors);
+        }
+
+        return $query;
+    }
+    /**
+     * A query parameter that is one string, or '' when absent.
+     *
+     * @param array  $query The query.
+     * @param string $name  The parameter.
+     *
+     * @return string
+     */
+    private static function _text(array $query, $name)
+    {
+        $value = $query[$name] ?? '';
+        if (!is_string($value)) {
+            throw self::_refuse($name, _('This parameter takes one value.'));
+        }
+
+        return $value;
+    }
+    /**
+     * The fields the answer is narrowed to, or null for all. The id is always
+     * one of them.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $query The query.
+     *
+     * @return array|null
+     */
+    private static function _fieldList($class, array $query)
+    {
+        if (!isset($query['fields'])) {
+            return null;
+        }
+        $valid = array_merge(V2Entity::readable($class), array_keys(V2Entity::relations($class)));
+        $names = explode(',', self::_text($query, 'fields'));
+        foreach ($names as $name) {
+            if (!in_array($name, $valid, true)) {
+                throw self::_unknown('fields', $name, $valid);
+            }
+        }
+
+        return array_merge(['id'], $names);
+    }
+    /**
+     * The sort, as RouteQuery::_requestSort() answers it, or null.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $query The query.
+     *
+     * @return array|null
+     */
+    private static function _sort($class, array $query)
+    {
+        if (!isset($query['sort'])) {
+            return null;
+        }
+        $vars = RouteRead::_classVars($class);
+        $fields = V2Entity::fields($class);
+        $valid = V2Entity::sortable($class);
+        $sort = [];
+        foreach (explode(',', self::_text($query, 'sort')) as $item) {
+            $name = ltrim($item, '-');
+            if (!in_array($name, $valid, true) || strlen($item) - strlen($name) > 1) {
+                throw self::_unknown('sort', $item, $valid);
+            }
+            $key = $fields[$name]['key'];
+            if (isset($sort[$key])) {
+                throw self::_refuse('sort', _('sort names a field twice.'));
+            }
+            $sort[$key] = [
+                'key' => $key,
+                'table' => $vars['databaseTable'],
+                'column' => $vars['databaseFields'][$key],
+                'dir' => $item === $name ? 'ASC' : 'DESC'
+            ];
+        }
+        if (count($sort) > Route::SORT_MAX_KEYS) {
+            throw self::_refuse('sort', sprintf(_('sort takes at most %d different fields'), Route::SORT_MAX_KEYS));
+        }
+
+        return array_values($sort);
+    }
+    /**
+     * The filter, keyed by the model's names, with stored values.
+     *
+     * @param string $class  The lowercased class.
+     * @param mixed  $filter The `filter` parameter.
+     *
+     * @return array
+     */
+    private static function _filter($class, $filter)
+    {
+        if (!is_array($filter)) {
+            throw self::_refuse('filter', _('Write a filter as filter[field]=value or filter[field][operator]=value.'));
+        }
+        $fields = V2Entity::fields($class);
+        $valid = V2Entity::readable($class);
+        $out = [];
+        foreach ($filter as $name => $test) {
+            if (!in_array((string)$name, $valid, true)) {
+                throw self::_unknown('filter', (string)$name, $valid);
+            }
+            $field = $fields[$name];
+            if (is_string($test)) {
+                // As a list: a plain string with a % in it is a LIKE there.
+                $out[$field['key']] = [self::_operand($name, $field, '', $test)];
+                continue;
+            }
+            foreach ((array)$test as $operator => $value) {
+                if (!in_array($operator, self::OPERATORS, true) || !is_string($value)) {
+                    throw self::_refuse(
+                        'filter',
+                        sprintf(_('The filter operators are: %s.'), implode(', ', self::OPERATORS))
+                    );
+                }
+                $out[$field['key']][$operator] = self::_operand($name, $field, $operator, $value);
+            }
+        }
+
+        return $out;
+    }
+    /**
+     * One filter value, checked against its column and converted.
+     *
+     * @param string $name     The v2 name.
+     * @param array  $field    The entry of V2Entity::fields().
+     * @param string $operator The operator, or '' for equal.
+     * @param string $value    The value.
+     *
+     * @return string
+     */
+    private static function _operand($name, array $field, $operator, $value)
+    {
+        $kind = V1Shape::kind($field['definition']);
+        if ('like' === $operator) {
+            if (V1Shape::OTHER !== $kind && V1Shape::UNKNOWN !== $kind) {
+                throw self::_refuse('filter', sprintf(_('%s is not text, so like does not apply.'), $name));
+            }
+
+            // `*` is the only wildcard. The query turns it into %.
+            return addcslashes($value, '\\%_');
+        }
+        if (V1Shape::BOOL === $kind) {
+            if (!in_array($value, ['true', 'false'], true)) {
+                throw self::_refuse('filter', sprintf(_('%s takes true or false.'), $name));
+            }
+
+            return 'true' === $value ? '1' : '0';
+        }
+        if (V1Shape::INT === $kind && 1 !== preg_match('/^-?[0-9]{1,19}$/D', $value)) {
+            throw self::_refuse('filter', sprintf(_('%s takes a whole number.'), $name));
+        }
+        $stored = V2Entity::instant($value, $field['definition']);
+        if (null === $stored) {
+            throw self::_refuse(
+                'filter',
+                sprintf(_('%s takes a date, or a date and time with a zone, as the answer shows it.'), $name)
+            );
+        }
+
+        return (string)$stored;
+    }
+    /**
+     * A 422 for one query parameter.
+     *
+     * @param string $name The parameter.
+     * @param string $text The text.
+     *
+     * @return RouteProblem
+     */
+    private static function _refuse($name, $text)
+    {
+        return V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', $text)]);
+    }
+    /**
+     * A 422 for a field name a query parameter may not use.
+     *
+     * @param string $parameter The parameter.
+     * @param string $name      The name it holds.
+     * @param array  $valid     The names it may hold.
+     *
+     * @return RouteProblem
+     */
+    private static function _unknown($parameter, $name, array $valid)
+    {
+        return V2Entity::refuse(
+            [
+                V2Entity::fieldError(
+                    $parameter,
+                    'validation.unknown_field',
+                    sprintf(_('%s is not one of: %s'), $name, implode(', ', $valid))
+                )
+            ]
+        );
+    }
+}
