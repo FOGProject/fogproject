@@ -50,8 +50,13 @@ class TitleTestPage extends \FOG\Base\FOGPage
         $this->childClass = $childClass;
         $this->name = 'Page Name';
     }
-    public function render(...$args)
-    {
+    public function render(
+        $colsize = 12,
+        $tableId = 'dataTable',
+        $buttons = '',
+        $tableClass = 'display table table-bordered table-striped',
+        $serverSide = true
+    ) {
     }
 }
 
