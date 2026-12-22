@@ -864,7 +864,9 @@ class FOGURLRequests extends FOGBase
             $sshPort = (int)$sshPort ?: self::$FOGSSH->port;
         }
         foreach ((array) $urls as $url) {
-            $url = parse_url($url);
+            // A bare IPv6 address needs brackets, or parse_url() and
+            // fsockopen() read its colons as a port (#3295).
+            $url = parse_url(self::urlHost($url));
             if (!isset($url['host']) && isset($url['path'])) {
                 $url['host'] = $url['path'];
             }

@@ -63,6 +63,7 @@ $methods = [];
 foreach (
     [
         '_nodeSignaturePayload',
+        'isIPv6',
         'nodeSigningKeyFor',
         '_nodeVerificationKeys',
         'nodeSignatureHeaders',
@@ -70,7 +71,7 @@ foreach (
     ] as $name
 ) {
     if (!preg_match(
-        '#\n    (?:public|private) static function '
+        '#\n    (?:public|protected|private) static function '
         . preg_quote($name, '#')
         . '\(.*?\n    \}#s',
         $base,
@@ -327,7 +328,7 @@ if (NodeSigProbe::nodeSigningKeyFor('10.0.0.9') !== $peerKey) {
 }
 
 // An IPv6 node (#3295). parse_url() gives the host with brackets, and the row
-// has the address without them, or, in an old row, with them.
+// has the address as it was typed: normally without them.
 foreach (['fd00::5', '[fd00::5]', 'FD00:0::5'] as $stored) {
     NodeSigFakeDb::$nodes = [
         ['ngmHostname' => 'fd00::55', 'ngmKey' => str_repeat('c3', 32)],
@@ -345,9 +346,13 @@ foreach (['fd00::5', '[fd00::5]', 'FD00:0::5'] as $stored) {
             . ' key of that node, so the node refuses it';
     }
 }
-// Another IPv6 host gets no key of a node.
-if (NodeSigProbe::nodeSigningKeyFor('[fd00::6]') !== '') {
-    $fails[] = 'an IPv6 host that matches no node got the key of a node';
+// Another IPv6 host gets no key of a node, and brackets around anything else
+// are not removed.
+NodeSigFakeDb::$nodes[] = ['ngmHostname' => 'node1', 'ngmKey' => $peerKey];
+foreach (['[fd00::6]', '[node1]'] as $other) {
+    if (NodeSigProbe::nodeSigningKeyFor($other) !== '') {
+        $fails[] = "the host $other matches no node and got the key of a node";
+    }
 }
 NodeSigFakeDb::$nodes = [
     ['ngmHostname' => '10.0.0.9', 'ngmKey' => $peerKey],
