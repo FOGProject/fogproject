@@ -1046,6 +1046,10 @@ public function scopeWhere($arguments)
 and is only consulted when nothing answered the fragment event. Register both
 if you like — the fragment wins and the id list is not even asked for.
 
+Some core callers need ids and not SQL, for example the group edit that keeps
+the members its user cannot see. Core runs your fragment for them, so
+`API_SCOPE_WHERE` alone is enough.
+
 **Mind the tri-states. They are not the same tri-state.**
 
 | | means "no boundary" | means "you may see nothing" |

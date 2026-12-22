@@ -3069,8 +3069,54 @@ class Authorization extends FOGBase
         );
         return self::_composeScopeIDs(
             $coreIDs,
-            self::_pluginScopeIDs($node, $userID)
+            self::_pluginBoundaryIDs($node, $userID)
         );
+    }
+    /**
+     * A plugin's boundary as ids, whichever of the two events it answers.
+     *
+     * The twin of the fallback in scopedObjectWhere(). The plugin guide
+     * prefers API_SCOPE_WHERE and calls the id list optional, so a caller
+     * that needs ids has to ask for the fragment too. Without it, a plugin
+     * that answers only the fragment did not bound these callers: an edit of
+     * a group's hosts removed the hosts its user could not see.
+     *
+     * The fragment wins, as for a list. A query that cannot run answers no
+     * ids and not null: a boundary that cannot be read must not read as no
+     * boundary.
+     *
+     * @param string   $node   the node being listed
+     * @param int|null $userID the acting user (defaults to current)
+     *
+     * @return array|null ids to narrow to, or null for no boundary
+     */
+    private static function _pluginBoundaryIDs($node, $userID = null)
+    {
+        $vars = self::_scopeClassVars($node);
+        $where = null === $vars
+            ? null
+            : self::_pluginScopeWhere($node, sprintf('`%s`.`%s`', $vars[0], $vars[1]), $userID);
+        if (null === $where) {
+            return self::_pluginScopeIDs($node, $userID);
+        }
+        try {
+            $res = self::$DB->query(
+                sprintf(
+                    'SELECT `%1$s`.`%2$s` AS `oid` FROM `%1$s` WHERE (%3$s)',
+                    $vars[0],
+                    $vars[1],
+                    $where
+                )
+            );
+            if (false !== $res->error) {
+                return [];
+            }
+            $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Exception $e) {
+            return [];
+        }
+
+        return array_map('intval', array_column(is_array($rows) ? $rows : [], 'oid'));
     }
     /**
      * The same boundary as scopedObjectIDs(), as a SQL WHERE fragment.
