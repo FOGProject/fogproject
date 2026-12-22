@@ -5319,6 +5319,11 @@ class OpenAPI extends FOGBase
                 . 'Otherwise the answer is 403 and nothing is written. '
                 . 'A snapinpath inside the FOG web folder or a FOG program folder is refused for every caller.');
         }
+        if ('filedeletequeue' === $class) {
+            return ' ' . _('The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. '
+                . 'An edit checks the stored pathtype too. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
         if (!in_array(
             $class,
             ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],

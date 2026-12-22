@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 
 /**
@@ -69,8 +70,36 @@ class FileDeleteQueue extends FOGController
         return ltrim($path, '/');
     }
 
+    /**
+     * A queued row deletes the file, so writing one needs the delete
+     * permission of what the file belongs to. On an edit, that is also the
+     * permission of the stored row.
+     *
+     * Public, so the bulk edit can check every row before its transaction
+     * opens (Route::_joiningUpdate()). save() calls it too.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $types = [$this->get('pathtype')];
+        if ((int)$this->get('id') > 0) {
+            $types[] = (new self((int)$this->get('id')))->get('pathtype');
+        }
+        foreach ($types as $type) {
+            $type = strtolower(trim((string)$type));
+            Authorization::assertActorPermission(
+                in_array($type, ['image', 'snapin'], true) ? $type . '.delete' : '*',
+                _('You cannot queue a file delete for a type of object you cannot delete.')
+            );
+        }
+    }
+
     public function save()
     {
+        $this->assertAssignable();
         $type = strtolower(trim((string)$this->get('pathtype')));
         if (!in_array($type, ['image', 'snapin'], true)) {
             throw new \Exception(_('Invalid pathtype'));

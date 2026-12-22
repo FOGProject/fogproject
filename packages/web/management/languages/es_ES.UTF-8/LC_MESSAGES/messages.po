@@ -18557,6 +18557,9 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "No hay grupos en este servidor."
 
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. An edit checks the stored pathtype too. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
@@ -23047,6 +23050,9 @@ msgstr "Haga clic en el botón para exportar la base de datos."
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Haga clic en el botón para exportar la base de datos."
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
