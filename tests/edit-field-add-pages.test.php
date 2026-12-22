@@ -113,9 +113,11 @@ const PINNED = [
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
-    // the only change: a select with a (none) option and its help text.
-    'ipxe add' => 'd64a05539f238a2ec315450355f4fe907bef5d5f:6094:0',
-    'ipxe addModal' => '0c67dbcf52a5ac7aff5078a0141ed31ea010f229:5763:0',
+    // the only change: a select with a (none) option and its help text; and
+    // again for the ids and names in its options, which the fake rows did not
+    // carry before (#3293).
+    'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
+    'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
     // Both create views now include the External storage checkbox (#3257).
     'storagenode add' => '31146ab577d0812864191b674cd55a3fc5be50a7:8178:0',
     'storagenode addModal' => '3eb7a8cbd3ff7773b6a93dcd6bd181d864802e7c:7830:0',
