@@ -1749,7 +1749,7 @@ function Invoke-FogCapture {
         if ('' -eq $name.Trim()) { $name = 'FOG image' }
         Send-FogProgress 0 $used $used -Force
         Write-FogLog "Capturing ${letter}: ($used bytes used)."
-        Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", "/Compress:$(Get-FogWimCompress $script:FogInfo['wimcompress'])",'/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
+        Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", "/Compress:$(Get-FogWimCompress $script:FogInfo['wimcompress'])", '/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
         $info = ConvertFrom-FogWimInfo (Invoke-FogNative dism.exe @('/Get-WimInfo', "/WimFile:$cap\image.wim", '/Index:1'))
         if ($info.Bytes -lt 1) {
             Stop-FogTask 'dism /Get-WimInfo gave no size for the captured image.'

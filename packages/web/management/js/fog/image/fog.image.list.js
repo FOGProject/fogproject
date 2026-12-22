@@ -123,6 +123,7 @@
         });
     }
     $('.slider').slider();
+    $('#create-form').initImageFormUI();
     var image = $('#image'),
         path = $('#path');
     if (path.val().length == 0 || path.val() == null) {

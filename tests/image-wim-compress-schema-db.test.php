@@ -45,7 +45,7 @@ $shape = static function () use ($pdo) {
 
 // ----- the step, on a database from before it
 
-$pdo->exec('ALTER TABLE `images` DROP COLUMN IF EXISTS `imageWimCompress`');
+$pdo->exec('ALTER TABLE `images` DROP COLUMN `imageWimCompress`');
 $pdo->exec("INSERT INTO `os` (`osID`, `osName`) VALUES (1, 'Windows')");
 $pdo->exec(
     "INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`)"
