@@ -4,7 +4,7 @@
  * (ADR 0049 rule 5).
  *
  * WHAT BROKE: FOGManagerController::fatal() echoed the PDO message and the
- * SQL under HTTP 200. _sendCaught() sent getMessage() of every exception,
+ * SQL under HTTP 200. RouteProblem::caught() sent getMessage() of every exception,
  * PDOException included. deletemass() sent driver text. The snapin upload
  * routes sent a storage node address and a remote path.
  *
@@ -12,7 +12,7 @@
  * and the child's PHP error log is captured, so the test reads the body the
  * client gets AND what the administrator gets:
  *
- *  - _sendCaught() with a PDOException, with an \Error, and in strict mode
+ *  - RouteProblem::caught() with a PDOException, with an \Error, and in strict mode
  *    (a PDOException must answer 500 there, never 422);
  *  - FOGManagerController::fatal();
  *  - the delete path's non-refusal database error;
@@ -28,6 +28,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 
 $childCase = null;
@@ -75,13 +76,11 @@ function runChild($case)
 
     switch ($case) {
         case 'pdo':
-            FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException(PROBE_SQL)]);
+            fogSendCaught(new \PDOException(PROBE_SQL));
             break;
         case 'error':
-            FogTestHarness::callStatic(
-                'Route',
-                '_sendCaught',
-                [new \TypeError('Argument 1 passed to /opt/fog/x.php must be int ' . PROBE_SQL)]
+            fogSendCaught(
+                new \TypeError('Argument 1 passed to /opt/fog/x.php must be int ' . PROBE_SQL)
             );
             break;
         case 'fatal':
@@ -93,16 +92,18 @@ function runChild($case)
             // The refusal arm answers 409 and is allowed to say why. Any
             // other database error is the database failing.
             $db->error = PROBE_SQL;
-            $classVars = FogTestHarness::callStatic('Route', '_classVars', ['os']);
+            $classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['os']);
             try {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteEntityDelete',
                     '_deleteRows',
-                    [$classVars, ['id' => 1], 'AND', 'name']
+                    // The 5th argument is the event pre-read (#3216); an os
+                    // row has no events.
+                    [$classVars, ['id' => 1], 'AND', 'name', [null, [], []]]
                 );
             } catch (\Exception $e) {
                 // What deletemass()'s own catch does.
-                FogTestHarness::callStatic('Route', '_sendCaught', [$e]);
+                fogSendCaught($e);
             }
             break;
         case 'snapin':
@@ -113,7 +114,7 @@ function runChild($case)
             break;
         case 'agent':
             echo FogTestHarness::callStatic(
-                'Route',
+                'RouteAgent',
                 '_agentMessage',
                 [new \RuntimeException(PROBE_PATH, 503)]
             ) . "\n";
@@ -137,8 +138,8 @@ function runChild($case)
                 $code->setAccessible(true);
             }
             $code->setValue($pdo, 'HY000');
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 400]) . "\n";
-            echo FogTestHarness::callStatic('Route', '_agentMessage', [$pdo, 404]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 400]) . "\n";
+            echo FogTestHarness::callStatic('RouteAgent', '_agentMessage', [$pdo, 404]) . "\n";
             break;
         case 'refusal':
             Route::sendResponse(409, json_encode(['error' => 'A storage node still refers to it.']));
@@ -188,22 +189,22 @@ $expect = function ($t, $label, $r, $status, $code, $logged) use ($generic) {
     );
 };
 
-// _sendCaught(): a PDOException keeps today's 406 unversioned, 500 strict.
+// RouteProblem::caught(): a PDOException keeps today's 406 unversioned, 500 strict.
 $r = problemCgi($script, 'pdo');
 $all['pdo'] = $r['body'];
-$expect($t, 'a PDOException through _sendCaught', $r, 406, 'server.database', 'SQLSTATE[42S22]');
+$expect($t, 'a PDOException through RouteProblem::caught()', $r, 406, 'server.database', 'SQLSTATE[42S22]');
 $t->check('the log carries the PDOException class', false !== strpos($r['log'], 'PDOException'));
 $t->check('the log carries a trace', false !== strpos($r['log'], '#0 '));
 $r = problemCgi($script, 'pdo', ['PROBE_STRICT' => '1']);
 $all['pdo strict'] = $r['body'];
-$expect($t, 'a PDOException through _sendCaught, strict', $r, 500, 'server.database', 'SQLSTATE[42S22]');
+$expect($t, 'a PDOException through RouteProblem::caught(), strict', $r, 500, 'server.database', 'SQLSTATE[42S22]');
 
 $r = problemCgi($script, 'error');
 $all['error'] = $r['body'];
-$expect($t, 'a PHP \Error through _sendCaught', $r, 406, 'server.internal', 'TypeError');
+$expect($t, 'a PHP \Error through RouteProblem::caught()', $r, 406, 'server.internal', 'TypeError');
 $r = problemCgi($script, 'error', ['PROBE_STRICT' => '1']);
 $all['error strict'] = $r['body'];
-$expect($t, 'a PHP \Error through _sendCaught, strict', $r, 500, 'server.internal', 'TypeError');
+$expect($t, 'a PHP \Error through RouteProblem::caught(), strict', $r, 500, 'server.internal', 'TypeError');
 
 // fatal(): it answered 200 with the SQL.
 $r = problemCgi($script, 'fatal');

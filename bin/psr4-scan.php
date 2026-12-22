@@ -156,6 +156,14 @@ const TABLE = [
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
     'RemotePull' => 'Service',
+    // The overview reads a join across remote sync tables without a model table.
+    'BackgroundOperationOverview' => 'Util',
+    'BackgroundOperationProvider' => 'Util',
+    'ChunkIndexOverview' => 'Util',
+    'ImageVerificationOverview' => 'Util',
+    'RemoteSyncOverview' => 'Util',
+    // Read-only release lookup and comparison shared by the version displays.
+    'UpdateInformation' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -165,6 +173,8 @@ const TABLE = [
     // database handle, so no RULES ancestry rule places it. Util, beside
     // ImageIntegrity, whose capture-state set it reuses.
     'ImageSource' => 'Util',
+    'StoragePaths' => 'Util',
+    'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,
     // so no RULES ancestry rule places it. Util for the same reason as
@@ -181,11 +191,16 @@ const TABLE = [
     // Hardware models (#2651). The matcher is pure and extends nothing; the
     // assignment is static and extends FOGBase only for the database handle.
     // No RULES ancestry rule places either. Util: no entity, no page.
+    // The catalog JSON helper is static and extends FOGBase only for the
+    // database handle, and the two catalog pages share it (the rows and the
+    // answers of a list, a write that worked and a refused write).
+    'HardwareCatalogJson' => 'Util',
     'HardwareModelMatcher' => 'Util',
     'HardwareModelAssignment' => 'Util',
     // WinPE boot media (#2914). The store is static and extends nothing; the
     // transport is its SFTP boundary (an interface and its one adapter). No
     // RULES ancestry rule places any of them. Util: no entity, no page.
+    'WebLogo' => 'Util',
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
@@ -224,6 +239,30 @@ const TABLE = [
     'NodeReadSchema' => 'Db',
     'ConstraintViolation' => 'Db',
     'Route' => 'Router',
+    // ADR 0066: Route split by concern. Each Route<Concern> class holds
+    // code that left Route.php and extends FOGBase as Route does. Router.
+    'RouteAuth' => 'Router',
+    'RoutePrefixShim' => 'Router',
+    'RouteProblem' => 'Router',
+    'RouteRequest' => 'Router',
+    'RouteResponse' => 'Router',
+    'RouteFieldPolicy' => 'Router',
+    'RouteQuery' => 'Router',
+    'RouteListing' => 'Router',
+    'RouteEntityDelete' => 'Router',
+    'RouteEntityWrite' => 'Router',
+    'RouteTasking' => 'Router',
+    'RouteWebhooks' => 'Router',
+    'RouteJoining' => 'Router',
+    'RouteSystem' => 'Router',
+    'RouteImages' => 'Router',
+    'RouteAgent' => 'Router',
+    'RoutePreferences' => 'Router',
+    'RouteImportExport' => 'Router',
+    'RouteRead' => 'Router',
+    // ADR 0066: the state of one API read, passed to the read core as an
+    // argument. A plain object, so no ancestry rule places it. Router.
+    'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
@@ -270,6 +309,8 @@ const TABLE = [
     // was one of them. Same reasoning that puts SiteScope in Auth rather
     // than beside the sites row it reads. See ADR 0038 decision 8.
     'Resolver' => 'Assign',
+    // The inventory action writes an existing host software assignment.
+    'InstalledSoftwareRemoval' => 'Assign',
     // Assign, beside Resolver: it shapes Resolver's per-entry detail into
     // the software grid's rows. It reads associations, it is not one.
     'SoftwareGrid' => 'Assign',
@@ -430,6 +471,14 @@ const TABLE = [
     // board's boot request can be answered, same subsystem as UbootBootMenu.
     'UbootTftpSync' => 'Boot',
     'Registration' => 'Boot',
+    // Extends FOGBase directly, like Registration. Boot: it is the PXE
+    // Replace Existing Host endpoint (#3049) and queues its deploy through
+    // Registration::queueDeploy().
+    'HostReplace' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Auth: it is the
+    // per-IP login lockout that service/checkcredentials.php and
+    // service/replacehost.php share (#3049).
+    'LoginRateLimit' => 'Auth',
     'WakeOnLan' => 'Boot',
     // Boot, not Util, for the same reason WakeOnLan is: it is the vocabulary
     // of what iPXE reports on a boot, and its only writers are the boot menu
@@ -446,6 +495,10 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it reads the
     // form body iPXE posts, and only the boot menu and advanced.php call it.
     'IpxeForm' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it is the
+    // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
+    // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
+    'WinpeConfig' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
@@ -454,6 +507,11 @@ const TABLE = [
     // deletedObjects with no ORM row of its own. Items: it keeps and restores
     // copies of deleted items, and the item page and the Route delete use it.
     'RecycleBin' => 'Items',
+    // Printer-specific persistence for the shared recycle bin.
+    'HostSnapshot' => 'Items',        // Recently Deleted host row policy
+    'PrinterSnapshot' => 'Items',
+    'RowSnapshot' => 'Items',         // Recently Deleted row capture and insertion
+    'RecyclePolicy' => 'Items',       // Recently Deleted type registry and row policy
     // Extends FOGBase directly, like RecycleBin: a static store over
     // hostImagingRates with no ORM row of its own. Items: the checkout
     // writes it, and the host page and the multicast session page read it.
@@ -494,6 +552,7 @@ const TABLE = [
     // The certificate-to-host identity check: its parent chain does not
     // select an Agent bucket, so it is placed here explicitly.
     'MachineIdentity' => 'Agent',
+    'PeerApproval' => 'Agent',
     // The writer for the links a host is on, and the class that asks an
     // awake agent to broadcast a wake for a sleeping neighbor (design
     // 0011). Network and Wake would both be far too general as Items
@@ -542,6 +601,9 @@ const TABLE = [
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.
     'BootToken' => 'TaskHandling',
+    // Checks and stores the progress FOS posts to /fos/v1/task/progress.
+    // Task machinery: it writes the task's progress columns.
+    'FosProgress' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',
@@ -615,6 +677,11 @@ const TABLE = [
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
     'RemoteSecret' => 'Util',
+    // Seals the stored credentials in the database under secrets/stored.key
+    // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:
+    // it reads through PkiSecret, and every entity and page that holds a
+    // credential calls it.
+    'StoredSecret' => 'Util',
     // Outbound webhooks (ADR 0051 section 6). Both are static. The outbox
     // extends FOGBase only for the database handle and the fault log, and
     // the box extends nothing (it calls FOGBase::aesencrypt()), so no RULES
@@ -635,6 +702,9 @@ const TABLE = [
     // FOGBase for the database handle and the clock; WebhookProblem extends
     // \Exception, which RULES does not place.
     'Endpoints' => 'Webhook',
+    // The host, image and snapin events (#3216). Static, extends FOGBase for
+    // the database handle and the fault log, like Outbox.
+    'EntityEvents' => 'Webhook',
     'WebhookProblem' => 'Exception',
 ];
 

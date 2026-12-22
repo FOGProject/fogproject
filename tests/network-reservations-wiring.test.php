@@ -188,9 +188,9 @@ $t->check(
 $resJs = $src('management/js/fog/network/fog.network.netreservations.js');
 $leaseJs = $src('management/js/fog/network/fog.network.netleases.js');
 $t->check(
-    'the reservation JS holds the Reserve click, reading the row from the lease grid',
-    false !== strpos($resJs, "'.lease-reserve'")
-    && false !== strpos($resJs, "\$('#dataTable').DataTable().row(")
+    'the reservation JS holds the Reserve selected click, reading the selected row from the lease grid',
+    false !== strpos($resJs, "'#leaseReserve'")
+    && false !== strpos($resJs, "\$('#dataTable').DataTable().row({selected: true})")
     && false !== strpos($resJs, '#reservationSave')
 );
 $t->check(
@@ -198,7 +198,16 @@ $t->check(
     false === strpos($leaseJs, '#reservationSave')
     && false === strpos($leaseJs, 'openForm')
     && false === strpos($leaseJs, "'.lease-reserve'")
-    && false !== strpos($leaseJs, 'lease-reserve')
+    && false === strpos($leaseJs, 'lease-reserve')
+    && false !== strpos($leaseJs, "\$('#leaseReserve')")
+);
+$t->check(
+    'the lease rows hold no button: Reserve selected and Create host from selected sit below the grid',
+    false !== strpos($leasePage, "'leaseReserve'")
+    && false !== strpos($leasePage, "'leaseCreateHost'")
+    && 1 === preg_match("/'dataTable',\s*\\\$buttons,/", $leasePage)
+    && false === strpos($leaseJs, '<button')
+    && false === strpos($leaseJs, 'lease-create-host')
 );
 $t->check(
     'the menu lists Reservations after DHCP Leases and before DHCP Scopes in both copies',

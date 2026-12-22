@@ -63,6 +63,18 @@ class Problem
      */
     private static $_requestId = null;
     /**
+     * The caller's trace id (#3216), '' for none, null until read.
+     *
+     * @var string|null
+     */
+    private static $_traceId = null;
+    /**
+     * The header the trace id came from.
+     *
+     * @var string
+     */
+    private static $_traceSource = '';
+    /**
      * The texts already in the log, so build() does not write one twice. Keyed
      * on the text, so a different failure later in the same process still logs.
      *
@@ -90,6 +102,97 @@ class Problem
         }
 
         return self::$_requestId;
+    }
+    /**
+     * The caller's own trace id, or '' when it sent none that is valid.
+     *
+     * #3216. A W3C `traceparent` (its trace-id), else an `X-Request-Id` of 1
+     * to 128 characters from [A-Za-z0-9._:-]. Anything else is ignored: the
+     * request runs as usual and is never refused for it.
+     *
+     * It never replaces requestId(). The caller chooses this value, so it
+     * can copy another request's id; the server id next to it in every log
+     * line and in FOG-Request-Id still names the real request (ADR 0049
+     * rule 6, amended 2026-12-21). It is a correlation key for the caller's
+     * own tracing, not proof of which request wrote a line.
+     *
+     * @return string
+     */
+    public static function traceId()
+    {
+        if (null !== self::$_traceId) {
+            return self::$_traceId;
+        }
+        self::$_traceId = '';
+        $parent = self::_server('HTTP_TRACEPARENT');
+        if ('' !== $parent) {
+            $traceId = self::traceparentTraceId($parent);
+            if (null !== $traceId) {
+                self::$_traceId = $traceId;
+                self::$_traceSource = 'traceparent';
+                return self::$_traceId;
+            }
+        }
+        $given = self::_server('HTTP_X_REQUEST_ID');
+        if (1 === preg_match('/^[A-Za-z0-9._:\-]{1,128}$/D', $given)) {
+            self::$_traceId = $given;
+            self::$_traceSource = 'x-request-id';
+        }
+
+        return self::$_traceId;
+    }
+    /**
+     * Which header traceId() came from: 'traceparent', 'x-request-id' or ''.
+     *
+     * @return string
+     */
+    public static function traceSource()
+    {
+        self::traceId();
+
+        return self::$_traceSource;
+    }
+    /**
+     * The trace-id of a W3C Trace Context `traceparent`, or null if invalid.
+     *
+     * version-traceid-parentid-flags, lowercase hex. Version ff is invalid.
+     * Version 00 has exactly these four fields. A later version may add
+     * fields after a dash, which are ignored. An all-zero trace-id or
+     * parent-id is invalid.
+     *
+     * @param string $value The header value.
+     *
+     * @return string|null
+     */
+    public static function traceparentTraceId($value)
+    {
+        $value = trim((string)$value);
+        if (1 !== preg_match('/^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(-.*)?$/sD', $value, $m)) {
+            return null;
+        }
+        if ('ff' === $m[1]
+            // PHP leaves out an unmatched last group, so isset() is the
+            // test for fields after the flags.
+            || ('00' === $m[1] && isset($m[5]))
+            || str_repeat('0', 32) === $m[2]
+            || str_repeat('0', 16) === $m[3]
+        ) {
+            return null;
+        }
+
+        return $m[2];
+    }
+    /**
+     * The id part of a FOG API log line: the server id, then the caller's
+     * trace id when it sent one, as `<id> trace=<trace>`.
+     *
+     * @return string
+     */
+    public static function logIds()
+    {
+        $trace = self::traceId();
+
+        return self::requestId() . ('' !== $trace ? ' trace=' . $trace : '');
     }
     /**
      * Sets or clears strict mode.
@@ -121,6 +224,8 @@ class Problem
     public static function reset()
     {
         self::$_requestId = null;
+        self::$_traceId = null;
+        self::$_traceSource = '';
         self::$_logged = [];
         self::$_scopeClass = '';
         self::$strict = false;
@@ -242,7 +347,7 @@ class Problem
     /**
      * Records the class of an object a scope refusal named.
      *
-     * Authorization::requireApiObjectScope() calls it just before it sends
+     * Authorization::assertApiObjectScope() calls it just before it throws
      * the 403, so the strict mapping can answer the not-found body of that
      * class, whether or not the route has a :class segment.
      *
@@ -276,7 +381,7 @@ class Problem
         $path = (string)strtok(self::_server('REQUEST_URI'), '?');
         $line = sprintf(
             'FOG API %s %s %s: %s',
-            self::requestId(),
+            self::logIds(),
             $method,
             $path,
             '' !== $context ? $context . ': ' : ''
@@ -400,7 +505,7 @@ class Problem
         }
         if ('' !== $code && !ProblemCode::isRegistered($code)) {
             error_log(
-                'FOG API ' . self::requestId() . ": unregistered problem code '$code'"
+                'FOG API ' . self::logIds() . ": unregistered problem code '$code'"
             );
             $code = '';
         }
@@ -477,6 +582,11 @@ class Problem
         ];
         if (null !== $errors) {
             $body['errors'] = $errors;
+        }
+        // #3216: the caller's own trace id, so a client can match an error
+        // to its trace. `instance` keeps the server's id.
+        if ('' !== self::traceId()) {
+            $body['traceId'] = self::traceId();
         }
         $body['error'] = $detail;
 

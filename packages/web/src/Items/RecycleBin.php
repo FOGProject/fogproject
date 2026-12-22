@@ -1,6 +1,6 @@
 <?php
 /**
- * Recently Deleted: a snapshot of a deleted iPXE menu item.
+ * Snapshot storage for Recently Deleted.
  *
  * PHP version 7.4+
  *
@@ -14,11 +14,14 @@
 namespace FOG\Items;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Webhook\EntityEvents;
 
 /**
- * The Recently Deleted bin (#2445), for iPXE menu items.
+ * The Recently Deleted bin for iPXE menu items and printers.
  *
  * A delete path calls captureMenus() BEFORE the rows go. It copies the
  * pxeMenu row, its network scopes and its password hash into one
@@ -52,6 +55,33 @@ class RecycleBin extends FOGBase
      * @var string
      */
     const TYPE_MENU = 'pxemenuoptions';
+
+    /** The deletedObjects.doType of a managed printer. */
+    const TYPE_PRINTER = 'printer';
+
+    const TYPE_HOST = 'host';
+
+    /**
+     * The permission node and display name for each supported type.
+     *
+     * @return array
+     */
+    public static function types()
+    {
+        $types = [];
+        foreach (RecyclePolicy::activeTypes() as $class => $entry) {
+            $types[$class] = ['class' => $class, 'node' => $entry['node'], 'label' => $entry['label']];
+        }
+        return $types;
+    }
+
+    /**
+     * The generic snapshots captured before DELETEMASS_API, waiting for the
+     * rows of the final cascade map: type => root id => pending snapshot.
+     *
+     * @var array
+     */
+    private static $_pending = [];
     /**
      * The MySQL error for a table that does not exist.
      *
@@ -155,16 +185,484 @@ class RecycleBin extends FOGBase
         if (!is_string($json)) {
             throw new \Exception($fail);
         }
-        $result = self::$DB->query(
+        $result = self::_store(self::TYPE_MENU, $id, (string)($row['pxeName'] ?? ''), $json);
+        if (false !== $result->error) {
+            throw new \Exception($fail);
+        }
+        return (int)self::$DB->insertId();
+    }
+
+    /**
+     * Captures a locked root and its dependencies on the delete connection.
+     */
+    public static function capture($type, array $row)
+    {
+        if (self::TYPE_PRINTER === $type) {
+            self::capturePrinter($row);
+            return;
+        }
+        if (RecyclePolicy::isGeneric($type)) {
+            $entry = RecyclePolicy::registry()[$type];
+            self::$_pending[$type][(int)$row[$entry['key']]] = RowSnapshot::captureRoot($type, $entry, $row);
+            return;
+        }
+        if (self::TYPE_HOST === $type) {
+            $id = (int)$row['hostID'];
+            $name = $row['hostName'];
+            $snapshot = HostSnapshot::capture($row);
+        } else {
+            $id = (int)$row['pxeID'];
+            $name = $row['pxeName'];
+            $tables = RowSnapshot::captureTables(
+                $id,
+                ['pxeMenuScopes' => 'pmsMenuID', 'pxeMenuPasswords' => 'pmpMenuID']
+            );
+            $snapshot = RowSnapshot::encode('pxeMenu', $row, $tables);
+        }
+        self::_store($type, $id, $name, RowSnapshot::captureExtensions($type, $id, $snapshot));
+    }
+
+    /**
+     * Completes the generic snapshots with the rows of the final cascade
+     * map, and stores them. The delete calls it after DELETEMASS_API and
+     * before the dependent rows go. A type with its own policy has nothing
+     * to add.
+     *
+     * @param string $type the type
+     * @param array  $ids  the ids the delete removes
+     * @param array  $map  the cascade map after DELETEMASS_API
+     *
+     * @throws \Exception when a copy cannot be made: nothing is deleted
+     *
+     * @return void
+     */
+    public static function captureDependents($type, array $ids, array $map)
+    {
+        if (!RecyclePolicy::isGeneric($type)) {
+            return;
+        }
+        // Only this delete's roots: a delete that a guard refused after
+        // its capture leaves its roots behind, and they must not ride along.
+        $pending = array_intersect_key(
+            self::$_pending[$type] ?? [],
+            array_flip(array_map('intval', $ids))
+        );
+        unset(self::$_pending[$type]);
+        $entry = RecyclePolicy::registry()[$type];
+        foreach (RowSnapshot::captureMap($entry, $pending, $ids, $map) as $id => $json) {
+            $name = (string)($pending[$id]['row'][$entry['name']] ?? '');
+            if (false !== self::_store($type, $id, $name, $json)->error) {
+                throw new \PDOException('Unable to store the Recently Deleted copy');
+            }
+        }
+    }
+
+    /** Records deletion only after the root and its dependencies are gone. */
+    public static function recordCapturedDelete($type, $id, $name)
+    {
+        if (RecyclePolicy::isGeneric($type)) {
+            self::_auditGeneric($type, 'deleted', $id, $name);
+            return;
+        }
+        if (self::TYPE_MENU === $type) {
+            self::_auditMenu(Audit::IPXEMENU_DELETED, $id, $name, 'delete', 'moved to Recently Deleted');
+            return;
+        }
+        if (self::TYPE_HOST === $type) {
+            self::_auditHost('deleted', $id, $name, 'delete');
+            self::logHistory(
+                sprintf('Host ID: %d Name: %s has been successfully destroyed.', $id, $name),
+                [
+                    'type' => History::TYPE_DELETE,
+                    'subjectType' => 'host',
+                    'subjectID' => $id,
+                    'subjectLabel' => $name
+                ]
+            );
+        }
+    }
+
+    /** Dispatches a shared-grid action without trusting a client-supplied type. */
+    public static function changeObject($id, $restore)
+    {
+        $row = RowSnapshot::rows(
+            'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
+            [':id' => (int)$id]
+        )[0] ?? [];
+        // Exact comparisons only: the column collation matches 'BUNDLE' to
+        // 'bundle', and the dispatch must not.
+        $type = (string)($row['doType'] ?? '');
+        switch ($type) {
+            case self::TYPE_PRINTER:
+                return self::changePrinter($id, $restore);
+            case self::TYPE_HOST:
+                return self::changeHost($id, $restore);
+        }
+        if (RecyclePolicy::isGeneric($type)) {
+            return self::changeGeneric($id, $restore, $type);
+        }
+        if ('' !== $type && !in_array($type, self::_knownTypes(), true)) {
+            return self::changeUnavailable($id, $restore, $type);
+        }
+        throw new \RuntimeException(_('That item is no longer in Recently Deleted.'), 404);
+    }
+
+    /**
+     * Restores or purges an entry of a generic type (#3158).
+     *
+     * The FOR UPDATE read of the entry is the first statement of the
+     * transaction, so a second restore, a purge or the retention sweep
+     * waits for it and then finds no entry.
+     *
+     * @param int    $id      the deletedObjects id
+     * @param bool   $restore whether to restore the object
+     * @param string $type    the type, already matched exactly
+     *
+     * @return array what the restore skipped, cleared or pointed back
+     */
+    public static function changeGeneric($id, $restore, $type)
+    {
+        $entry = RecyclePolicy::activeTypes()[$type];
+        $permission = $restore
+            ? RecyclePolicy::restorePermission($type, $entry['node'])
+            : $entry['node'] . '.delete';
+        if (Authorization::refuses($permission)) {
+            throw new \RuntimeException(_('Permission denied.'), 403);
+        }
+        return self::$DB->transaction(static function () use ($id, $restore, $type, $entry) {
+            $row = RowSnapshot::rows(
+                'SELECT `doType`,`doObjectID`,`doName`,`doSnapshot`'
+                . ' FROM `deletedObjects` WHERE `doID` = :id FOR UPDATE',
+                [':id' => (int)$id]
+            )[0] ?? null;
+            if (!$row || $type !== $row['doType']) {
+                throw new \RuntimeException(_('That item is no longer in Recently Deleted.'), 404);
+            }
+            try {
+                $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $e) {
+                $snapshot = null;
+            }
+            if (!is_array($snapshot)) {
+                if ($restore) {
+                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+                }
+                $snapshot = [];
+            }
+            $objectID = (int)$row['doObjectID'];
+            $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
+            if (!RecyclePolicy::archivedInScope($entry, $objectID, $sites)) {
+                throw new \RuntimeException(_('The saved item is outside your scope.'), 403);
+            }
+            $report = PrinterSnapshot::emptyReport();
+            if ($restore) {
+                $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                RowSnapshot::restoreExtra($type, $objectID, $snapshot);
+                EntityEvents::restored($type, $objectID);
+            }
+            self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
+            self::_auditGeneric($type, $restore ? 'restored' : 'purged', $objectID, (string)$row['doName']);
+            return $report;
+        });
+    }
+
+    /**
+     * Handles an entry whose type FOG no longer has: its plugin was
+     * removed. Only a holder of '*' sees or purges one. A restore is
+     * refused with the plugin's name.
+     *
+     * @param int    $id      the deletedObjects id
+     * @param bool   $restore whether to restore the object
+     * @param string $type    the stored type
+     *
+     * @return array an empty report
+     */
+    public static function changeUnavailable($id, $restore, $type)
+    {
+        if (Authorization::refuses('*')) {
+            throw new \RuntimeException(_('Permission denied.'), 403);
+        }
+        return self::$DB->transaction(static function () use ($id, $restore, $type) {
+            $row = RowSnapshot::rows(
+                'SELECT `doType`,`doObjectID`,`doName`,`doSnapshot`'
+                . ' FROM `deletedObjects` WHERE `doID` = :id FOR UPDATE',
+                [':id' => (int)$id]
+            )[0] ?? null;
+            if (!$row || $type !== $row['doType']) {
+                throw new \RuntimeException(_('That item is no longer in Recently Deleted.'), 404);
+            }
+            if ($restore) {
+                $plugin = (string)(json_decode((string)$row['doSnapshot'], true)['plugin'] ?? '');
+                throw new \RuntimeException(
+                    '' !== $plugin
+                        ? sprintf(_('Not restored: the %s plugin that owns this item is not installed.'), $plugin)
+                        : sprintf(_('Not restored: FOG has no %s type to restore it as.'), $type),
+                    409
+                );
+            }
+            self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
+            self::_auditGeneric($type, 'purged', (int)$row['doObjectID'], (string)$row['doName']);
+            return PrinterSnapshot::emptyReport();
+        });
+    }
+
+    /**
+     * Every type FOG can still name: the registry and the legacy types.
+     *
+     * @return string[]
+     */
+    private static function _knownTypes()
+    {
+        return array_merge(array_keys(RecyclePolicy::registry()), RecyclePolicy::LEGACY);
+    }
+
+    /**
+     * Records a generic deletion, restore or purge: the audit row on the
+     * transaction connection, and History.
+     *
+     * @param string $type  the type
+     * @param string $event deleted, restored or purged
+     * @param int    $id    the original id
+     * @param string $name  the original name
+     *
+     * @return void
+     */
+    private static function _auditGeneric($type, $event, $id, $name)
+    {
+        $entry = RecyclePolicy::registry()[$type] ?? null;
+        $permission = '*';
+        if (null !== $entry) {
+            $permission = 'restored' === $event
+                ? RecyclePolicy::restorePermission($type, $entry['node'])
+                : $entry['node'] . '.delete';
+        }
+        // A stored type of a removed plugin is data: keep the audit type plain.
+        $subject = strtolower((string)preg_replace('/[^A-Za-z0-9_]/', '', (string)$type));
+        if (!Audit::recordAside([
+            'type' => $subject . '.' . $event,
+            'subjectType' => $subject,
+            'subjectID' => $id,
+            'subjectLabel' => $name,
+            'permission' => $permission,
+            'affectedCount' => 1,
+            'renderable' => 1
+        ])) {
+            throw new \RuntimeException(_('Unable to record the recycle bin operation.'), 500);
+        }
+        $text = [
+            'deleted' => '%1$s ID: %2$d Name: %3$s was moved to Recently Deleted.',
+            'restored' => '%1$s ID: %2$d Name: %3$s was restored from Recently Deleted.',
+            'purged' => '%1$s ID: %2$d Name: %3$s was removed from Recently Deleted for good.'
+        ];
+        self::logHistory(
+            sprintf($text[$event], $subject, $id, $name),
+            [
+                'type' => 'deleted' === $event ? History::TYPE_DELETE : History::TYPE_LOG,
+                'subjectType' => $subject,
+                'subjectID' => $id,
+                'subjectLabel' => $name
+            ]
+        );
+    }
+
+    /** Stores a menu event on the same connection as the archive operation. */
+    private static function _auditMenu($event, $id, $name, $action, $text)
+    {
+        if (!Audit::recordAside([
+            'type' => $event,
+            'subjectType' => self::TYPE_MENU,
+            'subjectID' => $id,
+            'subjectLabel' => $name,
+            'permission' => 'ipxe.' . $action,
+            'text' => $text,
+            'affectedCount' => 1,
+            'renderable' => 1
+        ])) {
+            throw new \RuntimeException(_('Unable to record the menu recycle bin operation.'), 500);
+        }
+    }
+
+    /** Commits a host restore or purge with its audit event. */
+    public static function changeHost($id, $restore)
+    {
+        $action = $restore ? 'create' : 'delete';
+        if (Authorization::refuses('host.' . $action)) {
+            throw new \RuntimeException(_('Permission denied.'), 403);
+        }
+        return self::$DB->transaction(static function () use ($id, $restore, $action) {
+            $bind = [':id' => (int)$id, ':type' => self::TYPE_HOST];
+            $row = RowSnapshot::rows(
+                'SELECT `doObjectID`,`doName`,`doSnapshot`'
+                . ' FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type FOR UPDATE',
+                $bind
+            )[0] ?? null;
+            if (!$row) {
+                throw new \RuntimeException(_('That host is no longer in Recently Deleted.'), 404);
+            }
+            $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($snapshot) || !HostSnapshot::inScope($snapshot)) {
+                throw new \RuntimeException(_('The saved host is outside your sites.'), 403);
+            }
+            $hostID = (int)$row['doObjectID'];
+            $report = PrinterSnapshot::emptyReport();
+            if ($restore) {
+                $report = HostSnapshot::restore($hostID, (string)$row['doName'], $snapshot);
+                RowSnapshot::restoreExtensions(self::TYPE_HOST, $hostID, $snapshot, $report);
+                // D11: a restored host is created again for a webhook.
+                EntityEvents::restored(self::TYPE_HOST, $hostID);
+            }
+            self::$DB->query(
+                'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
+                [],
+                $bind
+            );
+            self::_auditHost($restore ? 'restored' : 'purged', $hostID, $row['doName'], $action);
+            return $report;
+        });
+    }
+
+    /** Records a host recycle-bin action without adding any snapshot values. */
+    private static function _auditHost($event, $id, $name, $action)
+    {
+        if (!Audit::recordAside([
+            'type' => 'host.' . $event,
+            'subjectType' => 'host',
+            'subjectID' => $id,
+            'subjectLabel' => $name,
+            'permission' => 'host.' . $action,
+            'affectedCount' => 1,
+            'renderable' => 1
+        ])) {
+            throw new \RuntimeException(_('Unable to record the host recycle bin operation.'), 500);
+        }
+    }
+
+    /** Translates the current menu format to the original policy inputs. */
+    private static function _menuSnapshot($json)
+    {
+        $snapshot = json_decode((string)$json, true);
+        if (!isset($snapshot['version'])) {
+            return $snapshot;
+        }
+        if (1 !== $snapshot['version'] || 'pxeMenu' !== ($snapshot['root']['table'] ?? null)) {
+            return null;
+        }
+        $table = $snapshot['tables'];
+        $pass = $table['pxeMenuPasswords'][0] ?? null;
+        return [
+            'row' => $snapshot['root']['row'],
+            'scopes' => array_column($table['pxeMenuScopes'], 'pmsScopeID'),
+            'password' => $pass ? [
+                'id' => $pass['pmpID'] ?? null,
+                'hash' => $pass['pmpHash'], 'setBy' => $pass['pmpSetBy'], 'setAt' => $pass['pmpSetAt']
+            ] : null
+        ];
+    }
+
+    /**
+     * Refuses a printer delete that capturePrinter() would refuse, before
+     * the route fires DELETEMASS_API. capturePrinter() checks again under
+     * its row locks, so a printer that changes in between is still refused.
+     *
+     * @param array $ids the printer IDs the delete will fire the hook for
+     *
+     * @throws \RuntimeException code 403 when a printer or a link is out of scope
+     *
+     * @return void
+     */
+    public static function assertPrintersDeletable(array $ids)
+    {
+        foreach ($ids as $id) {
+            self::_requirePrinterScope((int)$id);
+            PrinterSnapshot::assertDeleteInScope((int)$id);
+        }
+    }
+
+    /**
+     * Captures a locked printer before the route touches its dependencies.
+     *
+     * @param array $row the live printer, locked by the delete transaction
+     *
+     * @return void
+     */
+    public static function capturePrinter(array $row)
+    {
+        $id = (int)$row['pID'];
+        self::_requirePrinterScope($id);
+        $name = $row['pAlias'];
+        $snapshot = PrinterSnapshot::capture($row);
+        self::_store(
+            self::TYPE_PRINTER,
+            $id,
+            $name,
+            RowSnapshot::captureExtensions(self::TYPE_PRINTER, $id, $snapshot)
+        );
+        self::_auditPrinter('deleted', $id, $name, 'delete');
+        self::logHistory(
+            sprintf('Printer ID: %d Name: %s has been successfully destroyed.', $id, $name),
+            [
+                'type' => History::TYPE_DELETE,
+                'subjectType' => 'printer',
+                'subjectID' => $id,
+                'subjectLabel' => $name
+            ]
+        );
+    }
+
+    /**
+     * Writes the "has failed to destroy" History row for each printer a
+     * failed delete was about. It never throws: the caller is already
+     * reporting the real failure.
+     *
+     * @param array  $ids   the printer IDs
+     * @param string $error the failure message
+     *
+     * @return void
+     */
+    public static function logPrinterDeleteFailed(array $ids, $error)
+    {
+        foreach ($ids as $id) {
+            try {
+                // The sentence is FOGController's own, so it cannot drift
+                // from the one every other failed destroy writes.
+                $printer = new Printer((int)$id);
+                self::logHistory(
+                    $printer->failedDestroyText($error),
+                    [
+                        'type' => History::TYPE_DELETE_FAILED,
+                        'subjectType' => 'printer',
+                        'subjectID' => (int)$id,
+                        'subjectLabel' => (string)$printer->get('name')
+                    ]
+                );
+            } catch (\Throwable $e) {
+                // The delete's own error is the one worth reporting.
+            }
+        }
+    }
+
+    /**
+     * Writes an encoded snapshot with the common deletion metadata.
+     *
+     * @param string $type the object type
+     * @param int    $id   the original object ID
+     * @param string $name the object name
+     * @param string $json the encoded snapshot
+     *
+     * @return object
+     */
+    private static function _store($type, $id, $name, $json)
+    {
+        return self::$DB->query(
             'INSERT INTO `deletedObjects`'
             . ' (`doType`,`doObjectID`,`doName`,`doSnapshot`,'
             . '`doDeletedBy`,`doDeletedAt`)'
             . ' VALUES (:type, :oid, :name, :snap, :by, :at)',
             [],
             [
-                ':type' => self::TYPE_MENU,
+                ':type' => $type,
                 ':oid' => $id,
-                ':name' => (string)($row['pxeName'] ?? ''),
+                ':name' => $name,
                 ':snap' => $json,
                 ':by' => self::_actorID(),
                 // The storage zone, as every stored time is written, so the
@@ -172,10 +670,210 @@ class RecycleBin extends FOGBase
                 ':at' => self::storageNow()
             ]
         );
-        if (false !== $result->error) {
-            throw new \Exception($fail);
+    }
+
+    /**
+     * Lists only display metadata for the requested authorized type.
+     *
+     * @param string $type the object type
+     *
+     * @return array
+     */
+    public static function listObjects($type)
+    {
+        $entry = self::types()[$type] ?? null;
+        if (!$entry || !Authorization::can($entry['node'] . '.view')) {
+            return [];
         }
-        return (int)self::$DB->insertId();
+        // A site-scoped node is judged by the membership saved in the
+        // snapshot, and every node by the archived object, never by a live
+        // row that reuses its id (#3158).
+        $sited = null !== SiteScope::membership($entry['node']);
+        $rows = self::_rows(
+            'SELECT d.`doID`,d.`doType`,d.`doName`,d.`doObjectID`,d.`doDeletedAt`,u.`uName`'
+            . ($sited ? ',d.`doSnapshot`' : '')
+            . ' FROM `deletedObjects` d LEFT JOIN `users` u ON u.`uId` = d.`doDeletedBy`'
+            . ' WHERE d.`doType` = :type ORDER BY d.`doDeletedAt` DESC,d.`doID` DESC',
+            [':type' => $type]
+        );
+        if (null === $rows) {
+            throw new \RuntimeException(_('Unable to read Recently Deleted.'), 500);
+        }
+        $result = [];
+        foreach ($rows as $row) {
+            // The collation matches 'BUNDLE' to 'bundle'. Only the exact
+            // type is this type's entry.
+            if ($type !== $row['doType']) {
+                continue;
+            }
+            $sites = $sited
+                ? RecyclePolicy::membershipSites($entry['node'], (array)json_decode((string)$row['doSnapshot'], true))
+                : [];
+            if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
+                continue;
+            }
+            $result[] = self::_listRow($row, $entry['label']) + ['objectType' => $type];
+        }
+        return $result;
+    }
+
+    /**
+     * The entries whose type FOG no longer has, for a holder of '*' only.
+     * Their plugin was removed, or the stored type does not match exactly.
+     *
+     * @return array as listObjects()
+     */
+    public static function listUnavailable()
+    {
+        if (!Authorization::can('*')) {
+            return [];
+        }
+        $rows = self::_rows(
+            'SELECT d.`doID`,d.`doType`,d.`doName`,d.`doObjectID`,d.`doDeletedAt`,d.`doSnapshot`,u.`uName`'
+            . ' FROM `deletedObjects` d LEFT JOIN `users` u ON u.`uId` = d.`doDeletedBy`'
+            . ' ORDER BY d.`doDeletedAt` DESC,d.`doID` DESC'
+        );
+        if (null === $rows) {
+            throw new \RuntimeException(_('Unable to read Recently Deleted.'), 500);
+        }
+        $known = self::_knownTypes();
+        $result = [];
+        foreach ($rows as $row) {
+            if (in_array($row['doType'], $known, true)) {
+                continue;
+            }
+            $saved = (array)json_decode((string)$row['doSnapshot'], true);
+            $plugin = (string)($saved['plugin'] ?? '');
+            $label = '' !== $plugin
+                ? sprintf(_('%1$s (the %2$s plugin is not installed)'), $row['doType'], $plugin)
+                : sprintf(_('%s (unavailable type)'), $row['doType']);
+            $result[] = self::_listRow($row, $label) + ['objectType' => (string)$row['doType']];
+        }
+        return $result;
+    }
+
+    /**
+     * One grid row: display metadata only, never the snapshot.
+     *
+     * @param array  $row   the deletedObjects row
+     * @param string $label the type's display name
+     *
+     * @return array
+     */
+    private static function _listRow(array $row, $label)
+    {
+        $days = (int)self::getSetting('FOG_RECYCLEBIN_RETENTION_DAYS');
+        $now = self::niceDate();
+        $deleted = self::niceDate($row['doDeletedAt']);
+        $expires = $days > 0 ? (clone $deleted)->modify('+' . $days . ' days') : null;
+        $remaining = _('Until permanently deleted');
+        if ($expires) {
+            $daysLeft = max(0, (int)floor(($expires->getTimestamp() - $now->getTimestamp()) / 86400));
+            if ($expires < $now) {
+                $remaining = _('Awaiting retention cleanup');
+            } elseif ($daysLeft < 1) {
+                $remaining = _('Less than one day');
+            } else {
+                $remaining = sprintf(ngettext('%d day', '%d days', $daysLeft), $daysLeft);
+            }
+        }
+        return [
+            'id' => (int)$row['doID'],
+            'type' => $label,
+            'name' => (string)$row['doName'],
+            'deletedBy' => (string)($row['uName'] ?? ''),
+            'deletedAt' => self::toDisplay($row['doDeletedAt'])->format('Y-m-d H:i:s'),
+            'retention' => $remaining
+        ];
+    }
+
+    /**
+     * Restores a printer or removes its snapshot permanently.
+     *
+     * @param int  $id      the snapshot ID
+     * @param bool $restore whether to restore the object
+     *
+     * @return array what a restore skipped or restored with the default off
+     */
+    public static function changePrinter($id, $restore)
+    {
+        $action = $restore ? 'create' : 'delete';
+        if (Authorization::refuses('printer.' . $action)) {
+            throw new \RuntimeException(_('Permission denied.'), 403);
+        }
+        return self::$DB->transaction(static function () use ($id, $restore, $action) {
+            $bind = [':id' => (int)$id, ':type' => self::TYPE_PRINTER];
+            $row = self::_rows(
+                'SELECT `doObjectID`,`doName`' . ($restore ? ',`doSnapshot`' : '')
+                . ' FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type FOR UPDATE',
+                $bind
+            )[0] ?? null;
+            if (!$row) {
+                throw new \RuntimeException(_('That printer is no longer in Recently Deleted.'), 404);
+            }
+            $printerID = (int)$row['doObjectID'];
+            // The archived printer, not a live row that reuses its id.
+            if (!Authorization::archivedObjectInScope(self::TYPE_PRINTER, $printerID, [])) {
+                throw new \RuntimeException(_('The printer is outside your object scope.'), 403);
+            }
+            $report = PrinterSnapshot::emptyReport();
+            if ($restore) {
+                $report = PrinterSnapshot::restore($printerID, $row['doName'], $row['doSnapshot']);
+                $snapshot = (array)json_decode($row['doSnapshot'], true);
+                RowSnapshot::restoreExtensions(self::TYPE_PRINTER, $printerID, $snapshot, $report);
+            }
+            self::$DB->query(
+                'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
+                [],
+                $bind
+            );
+            self::_auditPrinter(
+                $restore ? 'restored' : 'purged',
+                $printerID,
+                $row['doName'],
+                $action
+            );
+            return $report;
+        });
+    }
+
+    /**
+     * Checks the printer's object boundary.
+     *
+     * @param int $id the printer ID
+     *
+     * @return void
+     */
+    private static function _requirePrinterScope($id)
+    {
+        if (!Authorization::objectInScope('printer', $id)) {
+            throw new \RuntimeException(_('The printer is outside your object scope.'), 403);
+        }
+    }
+
+    /**
+     * Records the operation in the same transaction as the change.
+     *
+     * @param string $event  the recycle-bin event
+     * @param int    $id     the printer ID
+     * @param string $name   the printer name
+     * @param string $action the permission action
+     *
+     * @return void
+     */
+    private static function _auditPrinter($event, $id, $name, $action)
+    {
+        if (!Audit::recordAside([
+            'type' => 'printer.' . $event,
+            'subjectType' => 'printer',
+            'subjectID' => $id,
+            'subjectLabel' => $name,
+            'permission' => 'printer.' . $action,
+            'affectedCount' => 1,
+            'renderable' => 1
+        ])) {
+            throw new \RuntimeException(_('Unable to record the printer recycle bin operation.'), 500);
+        }
     }
     /**
      * Writes the audit row for each item that was moved to the bin.
@@ -239,7 +937,7 @@ class RecycleBin extends FOGBase
             if (!is_array($rows) || !isset($rows[0])) {
                 continue;
             }
-            $snap = json_decode((string)$rows[0]['doSnapshot'], true);
+            $snap = self::_menuSnapshot($rows[0]['doSnapshot']);
             $oid[$doID] = (int)$rows[0]['doObjectID'];
             $parent[$doID] = is_array($snap) && isset($snap['row']['pxeParentID'])
                 ? (int)$snap['row']['pxeParentID']
@@ -286,14 +984,25 @@ class RecycleBin extends FOGBase
      */
     public static function restore($doID)
     {
-        $doID = (int)$doID;
+        try {
+            return self::$DB->transaction(static function () use ($doID) {
+                return self::_restoreMenu((int)$doID);
+            });
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => _('The database refused the write. Nothing was restored.'), 'id' => 0];
+        }
+    }
+
+    /** Restores one menu under the archive row lock. */
+    private static function _restoreMenu($doID)
+    {
         $refuse = function ($message) {
             return ['ok' => false, 'message' => $message, 'id' => 0];
         };
         $dbFault = _('The database refused a read. Nothing was restored.');
         $rows = self::_rows(
             'SELECT `doObjectID`,`doName`,`doSnapshot` FROM `deletedObjects`'
-            . ' WHERE `doID` = :id AND `doType` = :type',
+            . ' WHERE `doID` = :id AND `doType` = :type FOR UPDATE',
             [':id' => $doID, ':type' => self::TYPE_MENU]
         );
         if (null === $rows) {
@@ -303,11 +1012,13 @@ class RecycleBin extends FOGBase
             return $refuse(_('That item is not in Deleted Menu Items.'));
         }
         $name = (string)$rows[0]['doName'];
-        $snap = json_decode((string)$rows[0]['doSnapshot'], true);
+        $snap = self::_menuSnapshot($rows[0]['doSnapshot']);
         $row = is_array($snap) && isset($snap['row']) && is_array($snap['row'])
             ? $snap['row']
             : [];
-        if (!isset($row['pxeID'], $row['pxeName'])) {
+        if (!isset($row['pxeID'], $row['pxeName'])
+            || (int)$row['pxeID'] !== (int)$rows[0]['doObjectID'] || $row['pxeName'] !== $name
+        ) {
             return $refuse(
                 sprintf(_('The saved copy of %s cannot be read.'), $name)
             );
@@ -322,7 +1033,7 @@ class RecycleBin extends FOGBase
             : null;
 
         $clash = self::_rows(
-            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = :name LIMIT 1',
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = :name LIMIT 1 FOR UPDATE',
             [':name' => (string)$row['pxeName']]
         );
         if (null === $clash) {
@@ -338,7 +1049,7 @@ class RecycleBin extends FOGBase
             );
         }
         $taken = self::_rows(
-            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id',
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id FOR UPDATE',
             [':id' => $menuID]
         );
         if (null === $taken) {
@@ -355,7 +1066,7 @@ class RecycleBin extends FOGBase
         }
         if (null !== ($row['pxeParentID'] ?? null)) {
             $parent = self::_rows(
-                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id',
+                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id FOR UPDATE',
                 [':id' => (int)$row['pxeParentID']]
             );
             if (null === $parent) {
@@ -379,7 +1090,7 @@ class RecycleBin extends FOGBase
         // parent menu is.
         if (null !== ($row['pxeWinpeID'] ?? null)) {
             $media = self::_rows(
-                'SELECT `wpmID` FROM `winpeMedia` WHERE `wpmID` = :id',
+                'SELECT `wpmID` FROM `winpeMedia` WHERE `wpmID` = :id FOR UPDATE',
                 [':id' => (int)$row['pxeWinpeID']]
             );
             if (null === $media) {
@@ -403,7 +1114,7 @@ class RecycleBin extends FOGBase
             }
             $have = self::_rows(
                 'SELECT `nsID` FROM `networkScopes` WHERE `nsID` IN ('
-                . implode(',', $marks) . ')',
+                . implode(',', $marks) . ') FOR UPDATE',
                 $bind
             );
             if (null === $have) {
@@ -432,7 +1143,7 @@ class RecycleBin extends FOGBase
         $note = '';
         if (1 === (int)($row['pxeDefault'] ?? 0)) {
             $default = self::_rows(
-                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeDefault` = 1 LIMIT 1'
+                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeDefault` = 1 LIMIT 1 FOR UPDATE'
             );
             if (null === $default) {
                 return $refuse($dbFault);
@@ -447,7 +1158,7 @@ class RecycleBin extends FOGBase
         $setBy = null;
         if (null !== $password && null !== ($password['setBy'] ?? null)) {
             $user = self::_rows(
-                'SELECT `uId` FROM `users` WHERE `uId` = :id',
+                'SELECT `uId` FROM `users` WHERE `uId` = :id FOR UPDATE',
                 [':id' => (int)$password['setBy']]
             );
             if (null === $user) {
@@ -456,85 +1167,22 @@ class RecycleBin extends FOGBase
             $setBy = isset($user[0]) ? (int)$password['setBy'] : null;
         }
 
-        $cols = [];
-        $marks = [];
-        $bind = [];
-        $n = 0;
-        foreach ($row as $col => $value) {
-            // A column name comes from a stored snapshot, so it is checked
-            // before it reaches the statement.
-            if (!is_string($col) || 1 !== preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $col)) {
-                return $refuse(
-                    sprintf(_('The saved copy of %s cannot be read.'), $name)
-                );
-            }
-            $cols[] = '`' . $col . '`';
-            $marks[] = ':c' . $n;
-            $bind[':c' . $n] = $value;
-            $n++;
+        RowSnapshot::insert('pxeMenu', $row);
+        foreach ($scopes as $scope) {
+            RowSnapshot::insert('pxeMenuScopes', ['pmsMenuID' => $menuID, 'pmsScopeID' => $scope]);
         }
-        try {
-            self::$DB->transaction(
-                function () use (
-                    $cols,
-                    $marks,
-                    $bind,
-                    $menuID,
-                    $scopes,
-                    $password,
-                    $setBy,
-                    $doID
-                ) {
-                    self::$DB->query(
-                        'INSERT INTO `pxeMenu` (' . implode(',', $cols) . ')'
-                        . ' VALUES (' . implode(',', $marks) . ')',
-                        [],
-                        $bind
-                    );
-                    foreach ($scopes as $scope) {
-                        self::$DB->query(
-                            'INSERT INTO `pxeMenuScopes`'
-                            . ' (`pmsMenuID`,`pmsScopeID`)'
-                            . ' VALUES (:menu, :scope)',
-                            [],
-                            [':menu' => $menuID, ':scope' => $scope]
-                        );
-                    }
-                    if (null !== $password) {
-                        self::$DB->query(
-                            'INSERT INTO `pxeMenuPasswords`'
-                            . ' (`pmpMenuID`,`pmpHash`,`pmpSetBy`,`pmpSetAt`)'
-                            . ' VALUES (:menu, :hash, :by, :at)',
-                            [],
-                            [
-                                ':menu' => $menuID,
-                                ':hash' => (string)$password['hash'],
-                                ':by' => $setBy,
-                                ':at' => $password['setAt'] ?? null
-                            ]
-                        );
-                    }
-                    self::$DB->query(
-                        'DELETE FROM `deletedObjects` WHERE `doID` = :id',
-                        [],
-                        [':id' => $doID]
-                    );
-                }
-            );
-        } catch (\Throwable $e) {
-            return $refuse(
-                sprintf(
-                    _('Not restored: the database refused the write (%s).'),
-                    $name
-                )
-            );
+        if (null !== $password) {
+            RowSnapshot::insert('pxeMenuPasswords', [
+                'pmpMenuID' => $menuID,
+                'pmpHash' => (string)$password['hash'],
+                'pmpSetBy' => $setBy,
+                'pmpSetAt' => $password['setAt'] ?? null
+            ] + (isset($password['id']) ? ['pmpID' => $password['id']] : []));
         }
-        PxeMenuPassword::audit(
-            Audit::IPXEMENU_RESTORED,
-            $menuID,
-            'restored from Recently Deleted',
-            ['permission' => 'ipxe.create']
-        );
+        $report = ['skipped' => []];
+        RowSnapshot::restoreExtensions(self::TYPE_MENU, $menuID, (array)json_decode($rows[0]['doSnapshot'], true), $report);
+        self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => $doID]);
+        self::_auditMenu(Audit::IPXEMENU_RESTORED, $menuID, $name, 'create', 'restored from Recently Deleted');
         return [
             'ok' => true,
             'message' => sprintf(_('Restored %s.'), $name) . $note,
@@ -550,34 +1198,34 @@ class RecycleBin extends FOGBase
      */
     public static function purge($doID)
     {
-        $doID = (int)$doID;
-        $rows = self::_rows(
-            'SELECT `doObjectID`,`doName` FROM `deletedObjects`'
-            . ' WHERE `doID` = :id AND `doType` = :type',
-            [':id' => $doID, ':type' => self::TYPE_MENU]
-        );
-        if (!is_array($rows) || !isset($rows[0])) {
+        try {
+            return self::$DB->transaction(static function () use ($doID) {
+                $bind = [':id' => (int)$doID, ':type' => self::TYPE_MENU];
+                $row = RowSnapshot::rows(
+                    'SELECT `doObjectID`,`doName` FROM `deletedObjects`'
+                    . ' WHERE `doID` = :id AND `doType` = :type FOR UPDATE',
+                    $bind
+                )[0] ?? null;
+                if (!$row) {
+                    return false;
+                }
+                self::$DB->query(
+                    'DELETE FROM `deletedObjects` WHERE `doID` = :id AND `doType` = :type',
+                    [],
+                    $bind
+                );
+                self::_auditMenu(
+                    Audit::IPXEMENU_PURGED,
+                    (int)$row['doObjectID'],
+                    (string)$row['doName'],
+                    'delete',
+                    'removed from Recently Deleted for good'
+                );
+                return true;
+            });
+        } catch (\Throwable $e) {
             return false;
         }
-        $result = self::$DB->query(
-            'DELETE FROM `deletedObjects` WHERE `doID` = :id',
-            [],
-            [':id' => $doID]
-        );
-        if (false !== $result->error) {
-            return false;
-        }
-        PxeMenuPassword::audit(
-            Audit::IPXEMENU_PURGED,
-            (int)$rows[0]['doObjectID'],
-            'removed from Recently Deleted for good',
-            [
-                'permission' => 'ipxe.delete',
-                // The item is gone, so audit() cannot read its name.
-                'subjectLabel' => (string)$rows[0]['doName']
-            ]
-        );
-        return true;
     }
     /**
      * Removes snapshots without an audit row. A delete that failed after
@@ -620,7 +1268,7 @@ class RecycleBin extends FOGBase
         );
         $list = [];
         foreach ((array)$rows as $row) {
-            $snap = json_decode((string)$row['doSnapshot'], true);
+            $snap = self::_menuSnapshot($row['doSnapshot']);
             $list[] = [
                 'id' => (int)$row['doID'],
                 'name' => (string)$row['doName'],

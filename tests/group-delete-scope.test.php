@@ -57,6 +57,15 @@ function installResponder($db, array &$world, array &$calls)
     $db->responder = function ($sql, $params) use (&$calls, &$world) {
         $sql1 = preg_replace('/\s+/', ' ', trim($sql));
         $calls[] = [$sql1, $params];
+        if (0 === strpos($sql, 'SELECT * FROM `hosts`') && false !== strpos($sql, 'FOR UPDATE')) {
+            $rows = [];
+            foreach ($params as $key => $value) {
+                if (0 === strpos(ltrim((string)$key, ':'), 'where_0') && is_numeric($value)) {
+                    $rows[] = ['hostID' => (int)$value, 'hostName' => 'host-' . $value];
+                }
+            }
+            return $rows;
+        }
         // The membership read the delete check makes: one query, all ids.
         if (0 === strpos($sql1, 'SELECT `gmHostID` FROM `groupMembers`')) {
             preg_match('/IN \(([\d,]+)\)/', $sql1, $m);
@@ -316,7 +325,7 @@ $t->check(
     refusedDelete($line) && 0 === count($writes)
 );
 if (!refusedDelete($line)) {
-    fwrite(STDERR, "single mixed answered: $line | " . substr($raw, 0, 400) . "\n");
+    fwrite(STDERR, "single mixed answered: $line | " . $raw . "\n");
 }
 
 list($line, $writes, $raw) = restCall('delete', 'group', 10, 'DELETE', []);
@@ -325,7 +334,7 @@ $t->check(
     !refusedDelete($line) && 1 === deletesFrom($writes, 'groups')
 );
 if (1 !== deletesFrom($writes, 'groups')) {
-    fwrite(STDERR, "single clean answered: $line | " . substr($raw, 0, 400) . "\n");
+    fwrite(STDERR, "single clean answered: $line | " . $raw . "\n");
 }
 
 list($line, $writes) = restCall(
@@ -383,7 +392,7 @@ $t->check(
     refusedDelete($line) && 0 === count($writes)
 );
 if (!refusedDelete($line)) {
-    fwrite(STDERR, "mass mixed answered: $line | " . substr($raw, 0, 400) . "\n");
+    fwrite(STDERR, "mass mixed answered: $line | " . $raw . "\n");
 }
 
 list($line, $writes) = restCall(

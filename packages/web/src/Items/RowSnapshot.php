@@ -1,0 +1,1020 @@
+<?php
+/**
+ * Row capture and insertion for the recycle bin.
+ *
+ * PHP version 7.4+
+ *
+ * @category RowSnapshot
+ * @package FOGProject
+ * @license http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Db\SchemaReconciler;
+use FOG\Router\Route;
+use FOG\Router\RouteQuery;
+use FOG\Router\RouteRead;
+
+/**
+ * Stores a root and its dependent rows. Callers supply table policies and own
+ * the transaction. The database supplies the final uniqueness and FK checks.
+ */
+class RowSnapshot extends FOGBase
+{
+    /** Encodes the current format. */
+    public static function encode($table, array $row, array $tables, array $omitted = [])
+    {
+        return json_encode([
+            'version' => 1,
+            'root' => ['table' => $table, 'row' => $row],
+            'tables' => $tables,
+            'omitted' => $omitted
+        ], JSON_THROW_ON_ERROR);
+    }
+
+    /** Reads a locked set of rows using an equality predicate. */
+    public static function matching($table, array $where)
+    {
+        $parts = [];
+        $bind = [];
+        foreach ($where as $column => $value) {
+            $key = ':p' . count($bind);
+            $parts[] = self::_identifier($column) . ' = ' . $key;
+            $bind[$key] = $value;
+        }
+        if (!$parts) {
+            throw new \LogicException('Snapshot reads need a predicate');
+        }
+        return self::rows(
+            'SELECT * FROM ' . self::_identifier($table)
+            . ' WHERE ' . implode(' AND ', $parts) . ' FOR UPDATE',
+            $bind
+        );
+    }
+
+    /** Captures related rows by the root key, with all reads on the current transaction. */
+    public static function captureTables($rootID, array $relations)
+    {
+        $tables = [];
+        foreach ($relations as $table => $column) {
+            $tables[$table] = self::matching($table, [$column => $rootID]);
+        }
+        return $tables;
+    }
+
+    /**
+     * Restores qualified dependent rows in policy order. A policy can return
+     * null to skip an association, or normalize a row before it is inserted.
+     */
+    public static function restoreTables($rootID, array $tables, array $relations, callable $prepare)
+    {
+        foreach ($relations as $table => $column) {
+            $rows = $tables[$table] ?? null;
+            if (!is_array($rows)) {
+                throw new \RuntimeException(_('The snapshot is missing an association table.'), 409);
+            }
+            foreach ($rows as $row) {
+                if (!is_array($row) || (int)($row[$column] ?? 0) !== $rootID) {
+                    throw new \RuntimeException(_('The snapshot contains an invalid assignment.'), 409);
+                }
+                $row = $prepare($table, $row);
+                if (null !== $row) {
+                    self::insert($table, $row);
+                }
+            }
+        }
+    }
+
+    /**
+     * Extends an encoded snapshot before its root is deleted.
+     *
+     * Ordinary plugin rows use the installed foreign keys. A listener can
+     * save namespaced JSON for side effects that have no declared key.
+     */
+    public static function captureExtensions($type, $id, $encoded)
+    {
+        $snapshot = json_decode($encoded, true, 512, JSON_THROW_ON_ERROR);
+        $root = $snapshot['root'];
+        $map = self::_pluginConstraints();
+        $installed = null;
+        $seen = [];
+        $rows = self::_captureCascades($root['table'], $root['row'], $map, $installed, $seen, []);
+        if ($rows) {
+            $snapshot['pluginRows'] = $rows;
+        }
+        $extra = self::captureExtra($type, $id);
+        if (null !== $extra) {
+            $snapshot['extra'] = $extra;
+        }
+        return json_encode($snapshot, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Asks the RECYCLEBIN_CAPTURE listeners for their side-effect data.
+     *
+     * @param string $type the type
+     * @param int    $id   the original id
+     *
+     * @return array|null null when no plugin listens
+     */
+    public static function captureExtra($type, $id)
+    {
+        if (!self::$HookManager->hasListeners('RECYCLEBIN_CAPTURE')) {
+            return null;
+        }
+        $extra = [];
+        self::$HookManager->processEvent('RECYCLEBIN_CAPTURE', [
+            'type' => $type, 'id' => $id, 'extra' => &$extra
+        ]);
+        return $extra;
+    }
+
+    /** Restores declared children, then gives the plugin its side-effect data. */
+    public static function restoreExtensions($type, $id, array $snapshot, array &$report)
+    {
+        if (!empty($snapshot['pluginRows'])) {
+            $root = $snapshot['root'];
+            $map = self::_pluginConstraints();
+            $installed = SchemaReconciler::constraintSnapshot();
+            if (null === $installed) {
+                throw new \PDOException('Unable to read installed plugin constraints');
+            }
+            self::_restoreCascades($root['table'], $root['row'], $snapshot['pluginRows'], $map, $installed, $report);
+        }
+        self::restoreExtra($type, $id, $snapshot);
+    }
+
+    /**
+     * Hands the saved side-effect data to the RECYCLEBIN_RESTORE listeners.
+     * Refuses when an entry has no listener to take it.
+     *
+     * @param string $type     the type
+     * @param int    $id       the original id
+     * @param array  $snapshot the decoded snapshot
+     *
+     * @return void
+     */
+    public static function restoreExtra($type, $id, array $snapshot)
+    {
+        if (!empty($snapshot['extra'])) {
+            $handled = [];
+            self::$HookManager->processEvent('RECYCLEBIN_RESTORE', [
+                'type' => $type, 'id' => $id, 'extra' => $snapshot['extra'], 'handled' => &$handled
+            ]);
+            if (array_diff(array_keys($snapshot['extra']), $handled)) {
+                throw new \RuntimeException(_('A plugin is unavailable to restore saved data.'), 409);
+            }
+        }
+    }
+
+    /** Enabled relationships from the shared manifest, indexed by FK name. */
+    private static function _pluginConstraints(): array
+    {
+        $map = [];
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && is_string($relation['group'] ?? null)) {
+                $map[strtolower(SchemaReconciler::constraintName($relation))] = $relation;
+            }
+        }
+        return $map;
+    }
+
+    /** Whether the live foreign key matches its declared parent and action. */
+    private static function _installed(array $relation, array $installed): bool
+    {
+        $live = $installed[strtolower(SchemaReconciler::constraintName($relation))] ?? [];
+        return ($live['parent'] ?? '') === strtolower($relation['parent'])
+            && ($live['pcolumn'] ?? '') === strtolower($relation['pcolumn'])
+            && ($live['action'] ?? '') === $relation['action'];
+    }
+
+    /** Whether a relationship is an eligible incoming ownership edge. */
+    private static function _owns($table, array $relation): bool
+    {
+        return $relation['parent'] === $table && $relation['action'] === 'CASCADE'
+            && in_array($relation['class'], ['junction', 'satellite'], true);
+    }
+
+    /** Captures the plugin branch of the FK graph under its row locks. */
+    private static function _captureCascades($table, array $row, array $map, ?array &$installed, array &$seen, array $path)
+    {
+        $path[$table] = true;
+        $children = [];
+        foreach ($map as $name => $rel) {
+            if (!self::_owns($table, $rel) || !isset($row[$rel['pcolumn']])) {
+                continue;
+            }
+            if (null === $installed) {
+                $installed = SchemaReconciler::constraintSnapshot();
+                if (null === $installed) {
+                    throw new \PDOException('Unable to read installed plugin constraints');
+                }
+            }
+            if (!self::_installed($rel, $installed)) {
+                continue;
+            }
+            $child = $rel['child'];
+            if (isset($path[$child])) {
+                throw new \RuntimeException(_('A plugin has a circular recycle bin dependency.'), 409);
+            }
+            foreach (self::matching($child, [$rel['column'] => $row[$rel['pcolumn']]]) as $dependent) {
+                $identity = serialize($dependent);
+                if (isset($seen[$child][$identity])) {
+                    continue;
+                }
+                $seen[$child][$identity] = true;
+                $children[] = [
+                    'constraint' => $name, 'row' => $dependent,
+                    'children' => self::_captureCascades($child, $dependent, $map, $installed, $seen, $path)
+                ];
+            }
+        }
+        return $children;
+    }
+
+    /** Restores parent-first and validates each stored edge against the live declaration. */
+    private static function _restoreCascades($table, array $parent, array $children, array $map, array $installed, array &$report)
+    {
+        foreach ($children as $entry) {
+            $name = $entry['constraint'];
+            $rel = $map[$name] ?? [];
+            if (!$rel || !self::_owns($table, $rel) || !self::_installed($rel, $installed)) {
+                throw new \RuntimeException(_('A saved plugin relationship is unavailable.'), 409);
+            }
+            $row = $entry['row'];
+            $value = $row[$rel['column']] ?? null;
+            if (null === $value || (string)$value !== (string)($parent[$rel['pcolumn']] ?? '')) {
+                throw new \RuntimeException(_('The snapshot contains an invalid plugin relationship.'), 409);
+            }
+            if (!self::_pluginParentsAvailable($name, $rel, $row, $map, $installed, $report)) {
+                continue;
+            }
+            self::insert($rel['child'], $row);
+            self::_restoreCascades($rel['child'], $row, $entry['children'], $map, $installed, $report);
+        }
+    }
+
+    /** Locks the other FK parents and skips a junction with a missing owner. */
+    private static function _pluginParentsAvailable($owner, array $relation, array $row, array $map, array $installed, array &$report): bool
+    {
+        foreach ($map as $name => $other) {
+            if ($name === $owner || $other['child'] !== $relation['child'] || !isset($row[$other['column']])) {
+                continue;
+            }
+            $value = $row[$other['column']];
+            if (!self::_installed($other, $installed)) {
+                throw new \RuntimeException(_('A saved plugin relationship is unavailable.'), 409);
+            }
+            if (!self::matching($other['parent'], [$other['pcolumn'] => $value])) {
+                $report['skipped'][] = ['type' => $other['parent'], 'id' => (int)$value, 'reason' => 'missing'];
+                return false;
+            }
+            // The declaration names a table, which does not establish a
+            // permission node or site membership for an independent owner.
+            if (!Authorization::can('*')) {
+                $report['skipped'][] = ['type' => $other['parent'], 'id' => (int)$value, 'reason' => 'scope'];
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Starts the generic snapshot of a locked root (#3158).
+     *
+     * Before DELETEMASS_API runs: it copies the installed CASCADE junction
+     * and satellite children, core and plugin, recursively; counts the work
+     * and runtime rows the delete removes; records the surviving rows a SET
+     * NULL key will clear (D10); and asks RECYCLEBIN_CAPTURE for its data.
+     * captureMap() adds the rows of the final cascade map. Every read locks.
+     * A failed read throws, so the caller deletes nothing.
+     *
+     * @param string $type  the type
+     * @param array  $entry its RecyclePolicy::registry() entry
+     * @param array  $row   the locked root row
+     *
+     * @throws \PDOException when the keys or a table cannot be read
+     *
+     * @return array the pending snapshot
+     */
+    public static function captureRoot($type, array $entry, array $row)
+    {
+        $installed = SchemaReconciler::constraintSnapshot();
+        if (null === $installed) {
+            throw new \PDOException('Unable to read the installed foreign keys');
+        }
+        $table = $entry['table'];
+        $state = [
+            'installed' => $installed,
+            'tables' => [],
+            'edges' => [],
+            'omitted' => [],
+            'unrestorable' => [],
+            'seen' => [$table => [self::_identity($table, $row) => true]]
+        ];
+        self::_captureChildren($table, $row, $state, [$table => true]);
+        return [
+            'row' => self::_strip($table, $row),
+            'affected' => self::_captureAffected($table, $row, $installed),
+            'extra' => self::captureExtra($type, (int)$row[$entry['key']]),
+            'state' => $state
+        ];
+    }
+
+    /**
+     * Adds the rows of the final cascade map and encodes each snapshot.
+     *
+     * A map row belongs to the root its owner column names: the filter term
+     * whose values are the deleted ids. A runtime or credential row is
+     * counted in `omitted`. A plugin row with no declared key to the root,
+     * or a row with no owner term, cannot be checked on restore (D9): it is
+     * counted in `unrestorable`, and a plugin keeps it through
+     * RECYCLEBIN_CAPTURE.
+     *
+     * @param array $entry   the registry entry of the type
+     * @param array $pending captureRoot() results by root id
+     * @param array $ids     the ids the delete removes
+     * @param array $map     the cascade map after DELETEMASS_API
+     *
+     * @throws \RuntimeException 409 when a snapshot is too large to keep
+     *
+     * @return array root id => encoded snapshot
+     */
+    public static function captureMap(array $entry, array $pending, array $ids, array $map)
+    {
+        $root = $entry['table'];
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        $runtime = RecyclePolicy::runtimeTables();
+        foreach ($map as $class => $where) {
+            $class = strtolower((string)$class);
+            $where = (array)$where;
+            $vars = RouteRead::_classVars($class);
+            $table = (string)$vars['databaseTable'];
+            $field = self::_ownerField($where, $ids);
+            $column = null === $field ? null : ($vars['databaseFields'][$field] ?? null);
+            $selection = RouteQuery::_buildSql(
+                'SELECT * FROM ' . self::_identifier($table),
+                $vars,
+                $where,
+                false,
+                'AND',
+                'id'
+            );
+            $kind = null;
+            if (in_array($class, RecyclePolicy::RUNTIME, true) || in_array($table, $runtime, true)
+                || in_array($table, RecyclePolicy::CREDENTIAL_TABLES, true)
+            ) {
+                $kind = 'omitted';
+            } elseif (null === $column
+                || (!RecyclePolicy::isCoreTable($table) && !self::_declares($table, $column, $root))
+            ) {
+                $kind = 'unrestorable';
+            }
+            foreach (self::rows($selection['sql'] . ' FOR UPDATE', $selection['params']) as $dependent) {
+                $owner = null === $column
+                    ? (1 === count($pending) ? (int)key($pending) : 0)
+                    : (int)($dependent[$column] ?? 0);
+                if (!isset($pending[$owner])) {
+                    // The delete removes the row, but no one root owns it.
+                    // Count it on every root, so no report hides it.
+                    foreach (array_keys($pending) as $id) {
+                        $pending[$id]['state']['unrestorable'][$table]
+                            = ($pending[$id]['state']['unrestorable'][$table] ?? 0) + 1;
+                    }
+                    continue;
+                }
+                if (null !== $kind) {
+                    $pending[$owner]['state'][$kind][$table]
+                        = ($pending[$owner]['state'][$kind][$table] ?? 0) + 1;
+                    continue;
+                }
+                $edge = [$column => [$root, $entry['key']]];
+                if (self::_keep($table, $dependent, $edge, $pending[$owner]['state'])) {
+                    self::_captureChildren(
+                        $table,
+                        $dependent,
+                        $pending[$owner]['state'],
+                        [$root => true, $table => true]
+                    );
+                }
+            }
+        }
+        $encoded = [];
+        foreach ($pending as $id => $snap) {
+            $state = $snap['state'];
+            $snapshot = [
+                'version' => 1,
+                'root' => ['table' => $root, 'row' => $snap['row']],
+                'tables' => $state['tables'],
+                'edges' => $state['edges'],
+                'omitted' => $state['omitted'],
+                'unrestorable' => $state['unrestorable'],
+                'affected' => $snap['affected']
+            ];
+            if ('' !== $entry['plugin']) {
+                $snapshot['plugin'] = $entry['plugin'];
+            }
+            if (null !== $snap['extra']) {
+                $snapshot['extra'] = $snap['extra'];
+            }
+            $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+            // PDODB clears sql_mode, so an oversized value would be cut
+            // short in silence and the object deleted with a broken copy.
+            if (strlen($json) > RecyclePolicy::MAX_SNAPSHOT_BYTES) {
+                throw new \RuntimeException(
+                    sprintf(
+                        _('%s is too large to keep in Recently Deleted, so nothing was deleted.'),
+                        (string)($snap['row'][$entry['name']] ?? $id)
+                    ),
+                    409
+                );
+            }
+            $encoded[$id] = $json;
+        }
+        return $encoded;
+    }
+
+    /**
+     * Puts a generic snapshot back with its original ids (#3158).
+     *
+     * Every lock comes first, on rows that are read again only under it:
+     * the unique keys of the root, each live parent and each row to point
+     * back. The scope checks, which read without a lock, come after. A
+     * MariaDB 11.6 server refuses a locking read of a row that changed
+     * after a plain read in the same transaction (error 1020).
+     *
+     * The root needs every unique key free; a live holder is named when the
+     * caller can see it. A missing SET NULL parent is cleared and reported;
+     * a missing RESTRICT parent refuses. A dependent row needs a restored
+     * owner and live parents the caller can see, or it is skipped and
+     * reported. Surviving rows the delete cleared point back to the root
+     * when they are still clear and visible (D10).
+     *
+     * @param array  $entry    the registry entry of the type
+     * @param int    $id       the original id (deletedObjects.doObjectID)
+     * @param string $name     the original name (deletedObjects.doName)
+     * @param array  $snapshot the decoded snapshot
+     *
+     * @throws \RuntimeException 409 on a conflict or an unreadable snapshot
+     *
+     * @return array the report
+     */
+    public static function restoreGeneric(array $entry, $id, $name, array $snapshot)
+    {
+        $table = $entry['table'];
+        $row = $snapshot['root']['row'] ?? null;
+        if (is_int($snapshot['version'] ?? null) && $snapshot['version'] > 1) {
+            throw new \RuntimeException(
+                _('A newer version of FOG saved this item. This version cannot restore it.'),
+                409
+            );
+        }
+        if (1 !== ($snapshot['version'] ?? null) || $table !== ($snapshot['root']['table'] ?? null)
+            || !is_array($row) || (int)($row[$entry['key']] ?? 0) !== (int)$id
+            || (string)($row[$entry['name']] ?? '') !== (string)$name
+            || !is_array($snapshot['tables'] ?? null) || !is_array($snapshot['edges'] ?? null)
+            || !is_array($snapshot['affected'] ?? [])
+        ) {
+            throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+        }
+        $tables = $snapshot['tables'];
+        $edges = $snapshot['edges'];
+        $relations = self::_relations();
+        self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
+        $live = [];
+        // 1. Locks. The unique keys of the root first.
+        $keys = RecyclePolicy::uniqueKeys($table) ?: [[$entry['key']]];
+        $holders = [];
+        foreach ($keys as $columns) {
+            $where = [];
+            foreach ($columns as $column) {
+                if (!isset($row[$column])) {
+                    continue 2;
+                }
+                $where[$column] = $row[$column];
+            }
+            $found = self::matching($table, $where);
+            if ($found) {
+                $holders[] = [$columns, $found[0]];
+            }
+        }
+        foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
+            self::_probe($parent, $live);
+        }
+        foreach ($tables as $child => $rows) {
+            if (!is_array($rows) || !is_array($edges[$child] ?? null)) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+            }
+            foreach ($rows as $dependent) {
+                if (!is_array($dependent)) {
+                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+                }
+                foreach (self::_parentsOf($child, $dependent, array_keys($edges[$child]), $relations) as $parent) {
+                    self::_probe($parent, $live);
+                }
+            }
+        }
+        $pointBack = [];
+        foreach ((array)($snapshot['affected'] ?? []) as $n => $affected) {
+            $key = RecyclePolicy::primaryKey((string)($affected['table'] ?? ''));
+            if (1 !== count($key) || !isset($affected['column'], $affected['pcolumn'])) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+            }
+            foreach ((array)($affected['rows'] ?? []) as $item) {
+                $pointBack[$n][] = [$item, self::matching($affected['table'], [$key[0] => $item['id']])[0] ?? null];
+            }
+        }
+        // 2. Decisions, now that every row they depend on is locked.
+        foreach ($holders as list($columns, $holder)) {
+            $holderID = (int)($holder[$entry['key']] ?? 0);
+            throw new \RuntimeException(
+                RecyclePolicy::inScope($entry, $holderID)
+                    ? sprintf(
+                        _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
+                        self::_label($table),
+                        $holderID,
+                        (string)($holder[$entry['name']] ?? ''),
+                        implode(', ', $columns)
+                    )
+                    : _('Not restored: the saved id or a saved unique value is already in use.'),
+                409
+            );
+        }
+        $report = [
+            'skipped' => [],
+            'defaultOff' => [],
+            'omitted' => (array)($snapshot['omitted'] ?? []),
+            'unrestorable' => (array)($snapshot['unrestorable'] ?? []),
+            'nulled' => [],
+            'repointed' => 0,
+            'notRepointed' => 0
+        ];
+        foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
+            list($ptable, , $value, $relation) = $parent;
+            if (self::_probe($parent, $live) && self::_visible($ptable, $value)) {
+                continue;
+            }
+            if ('SET NULL' !== $relation['action']) {
+                throw new \RuntimeException(
+                    sprintf(
+                        _('Not restored: it needs %1$s #%2$d, which no longer exists or is outside your scope.'),
+                        self::_label($ptable),
+                        (int)$value
+                    ),
+                    409
+                );
+            }
+            $row[$relation['column']] = null;
+            $report['nulled'][] = ['type' => self::_label($ptable), 'id' => (int)$value];
+        }
+        self::insert($table, $row);
+        $restored = [$table => [$row]];
+        foreach (self::_order(array_keys($tables), $table, $relations) as $child) {
+            foreach ($tables[$child] as $dependent) {
+                $reason = self::_dependentReason($child, $dependent, $edges[$child], $tables, $restored, $relations, $live);
+                if (null !== $reason) {
+                    $report['skipped'][] = $reason;
+                    continue;
+                }
+                self::insert($child, $dependent);
+                $restored[$child][] = $dependent;
+            }
+        }
+        // 3. Surviving rows the delete cleared (D10).
+        foreach ($pointBack as $n => $items) {
+            $affected = $snapshot['affected'][$n];
+            $key = RecyclePolicy::primaryKey($affected['table'])[0];
+            $column = (string)$affected['column'];
+            $companions = RecyclePolicy::COMPANIONS[$affected['table']][$column] ?? [];
+            foreach ($items as list($item, $current)) {
+                if (!is_array($current) || null !== $current[$column]
+                    || !self::_visible($affected['table'], $item['id'])
+                ) {
+                    $report['notRepointed']++;
+                    continue;
+                }
+                $set = [$column => $row[$affected['pcolumn']]];
+                foreach ($companions as $companion) {
+                    if (array_key_exists($companion, (array)($item['companions'] ?? []))) {
+                        $set[$companion] = $item['companions'][$companion];
+                    }
+                }
+                self::_update($affected['table'], $set, $key, $item['id'], $column);
+                $report['repointed']++;
+            }
+        }
+        return $report;
+    }
+
+    /** The enabled declarations, by constraint name, core and plugin. */
+    /**
+     * Refuses a snapshot whose tables, columns or links the engine would
+     * not have written. The names in a stored copy are data: a forged or
+     * stale entry must not choose which table a restore writes to.
+     *
+     * A dependent table links to a declared parent by a declared key, or
+     * to the root by the root's key (a cascade map row). A cleared row
+     * names a declared SET NULL key on the root.
+     */
+    private static function _assertShape(array $entry, array $tables, array $edges, array $affected, array $relations)
+    {
+        $declared = [];
+        foreach ($relations as $rel) {
+            $declared[$rel['child']][$rel['column']][] = [$rel['parent'], $rel['pcolumn'], $rel['action']];
+        }
+        $bad = static function () {
+            throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+        };
+        foreach ($tables as $child => $rows) {
+            foreach ((array)($edges[$child] ?? []) as $column => $parent) {
+                if (!is_array($parent) || 2 !== count($parent)) {
+                    $bad();
+                }
+                $parent = array_values($parent);
+                $ok = false;
+                foreach ($declared[$child][$column] ?? [] as $rel) {
+                    $ok = $ok || ($rel[0] === $parent[0] && $rel[1] === $parent[1]);
+                }
+                $ok = $ok || ($parent[0] === $entry['table'] && $parent[1] === $entry['key']
+                    && (RecyclePolicy::isCoreTable((string)$child) || isset($declared[$child])));
+                if (!$ok) {
+                    $bad();
+                }
+            }
+        }
+        foreach ($affected as $item) {
+            $ok = false;
+            foreach ($declared[(string)($item['table'] ?? '')][(string)($item['column'] ?? '')] ?? [] as $rel) {
+                $ok = $ok || ($rel[0] === $entry['table'] && $rel[1] === ($item['pcolumn'] ?? null)
+                    && 'SET NULL' === $rel[2]);
+            }
+            if (!$ok) {
+                $bad();
+            }
+        }
+    }
+
+    private static function _relations(): array
+    {
+        $map = [];
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && in_array($relation['action'] ?? '', ['CASCADE', 'SET NULL', 'RESTRICT'], true)) {
+                $map[strtolower(SchemaReconciler::constraintName($relation))] = $relation;
+            }
+        }
+        return $map;
+    }
+
+    /** Copies the installed CASCADE children of one row, recursively. */
+    private static function _captureChildren($table, array $row, array &$state, array $path)
+    {
+        $runtime = RecyclePolicy::runtimeTables();
+        foreach (self::_relations() as $rel) {
+            if ($rel['parent'] !== $table || 'CASCADE' !== $rel['action'] || !isset($row[$rel['pcolumn']])
+                || !self::_installed($rel, $state['installed'])
+            ) {
+                continue;
+            }
+            $child = $rel['child'];
+            $rows = self::matching($child, [$rel['column'] => $row[$rel['pcolumn']]]);
+            $kind = null;
+            if ('work' === $rel['class'] || in_array($child, $runtime, true)
+                || in_array($child, RecyclePolicy::CREDENTIAL_TABLES, true)
+            ) {
+                $kind = 'omitted';
+            } elseif (!in_array($rel['class'], ['junction', 'satellite'], true)) {
+                $kind = 'unrestorable';
+            }
+            if (null !== $kind) {
+                if ($rows) {
+                    $state[$kind][$child] = ($state[$kind][$child] ?? 0) + count($rows);
+                }
+                continue;
+            }
+            if (isset($path[$child])) {
+                throw new \RuntimeException(_('A recycle bin dependency is circular.'), 409);
+            }
+            foreach ($rows as $dependent) {
+                if (self::_keep($child, $dependent, [$rel['column'] => [$table, $rel['pcolumn']]], $state)) {
+                    self::_captureChildren($child, $dependent, $state, $path + [$child => true]);
+                }
+            }
+        }
+    }
+
+    /** The surviving rows an installed SET NULL key will clear (D10). */
+    private static function _captureAffected($table, array $row, array $installed)
+    {
+        $affected = [];
+        foreach (self::_relations() as $rel) {
+            if ($rel['parent'] !== $table || 'SET NULL' !== $rel['action'] || !isset($row[$rel['pcolumn']])
+                || !self::_installed($rel, $installed)
+            ) {
+                continue;
+            }
+            $key = RecyclePolicy::primaryKey($rel['child']);
+            if (1 !== count($key)) {
+                continue;
+            }
+            $companions = RecyclePolicy::COMPANIONS[$rel['child']][$rel['column']] ?? [];
+            $items = [];
+            foreach (self::matching($rel['child'], [$rel['column'] => $row[$rel['pcolumn']]]) as $survivor) {
+                $items[] = [
+                    'id' => (int)$survivor[$key[0]],
+                    'companions' => array_intersect_key($survivor, array_flip($companions))
+                ];
+            }
+            if ($items) {
+                $affected[] = [
+                    'table' => $rel['child'],
+                    'column' => $rel['column'],
+                    'pcolumn' => $rel['pcolumn'],
+                    'rows' => $items
+                ];
+            }
+        }
+        return $affected;
+    }
+
+    /** Adds a row once, by table and primary key. False when already kept. */
+    private static function _keep($table, array $row, array $edge, array &$state)
+    {
+        $identity = self::_identity($table, $row);
+        if (isset($state['seen'][$table][$identity])) {
+            return false;
+        }
+        $state['seen'][$table][$identity] = true;
+        $state['tables'][$table][] = self::_strip($table, $row);
+        foreach ($edge as $column => $parent) {
+            $state['edges'][$table][$column] = $parent;
+        }
+        return true;
+    }
+
+    /** The primary key of a row, or the whole row for a table with none known. */
+    private static function _identity($table, array $row)
+    {
+        $key = RecyclePolicy::primaryKey($table);
+        if (!$key) {
+            return serialize($row);
+        }
+        return serialize(array_intersect_key($row, array_flip($key)));
+    }
+
+    /** Removes the credential columns of a row. */
+    private static function _strip($table, array $row)
+    {
+        return array_diff_key($row, array_flip(RecyclePolicy::CREDENTIAL_COLUMNS[$table] ?? []));
+    }
+
+    /** The filter term whose values are the deleted ids, or null. */
+    private static function _ownerField(array $where, array $ids)
+    {
+        sort($ids);
+        foreach ($where as $field => $value) {
+            $values = array_values(array_unique(array_map('intval', (array)$value)));
+            sort($values);
+            if ($values && $values === $ids) {
+                return (string)$field;
+            }
+        }
+        return null;
+    }
+
+    /** Whether a declaration links this child column to the table. */
+    private static function _declares($child, $column, $parent)
+    {
+        foreach (self::_relations() as $rel) {
+            if ($rel['child'] === $child && $rel['column'] === $column && $rel['parent'] === $parent) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The other parents a row names: each declared key and the core owner
+     * resolver, less the owner edges.
+     *
+     * @return array list of [table, column, value, relation]
+     */
+    private static function _parentsOf($table, array $row, array $edgeColumns, array $relations)
+    {
+        $parents = [];
+        foreach ($relations as $rel) {
+            if ($rel['child'] !== $table || in_array($rel['column'], $edgeColumns, true)
+                || !isset($row[$rel['column']])
+            ) {
+                continue;
+            }
+            $parents[] = [$rel['parent'], $rel['pcolumn'], $row[$rel['column']], $rel];
+        }
+        if (isset(RecyclePolicy::OWNERS[$table])) {
+            list($column, $selector, $classes) = RecyclePolicy::OWNERS[$table];
+            if (!in_array($column, $edgeColumns, true) && isset($row[$column])) {
+                $class = $classes[(string)($row[$selector] ?? '')] ?? null;
+                $vars = null === $class ? null : RouteRead::_classVars($class);
+                if (null === $vars) {
+                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+                }
+                $parents[] = [
+                    $vars['databaseTable'],
+                    $vars['databaseFields']['id'],
+                    $row[$column],
+                    ['action' => 'RESTRICT', 'column' => $column]
+                ];
+            }
+        }
+        return $parents;
+    }
+
+    /** Locks a live parent once and says whether it exists. */
+    private static function _probe(array $parent, array &$live)
+    {
+        list($table, $column, $value) = $parent;
+        $key = $table . '|' . $column . '|' . $value;
+        if (!isset($live[$key])) {
+            $live[$key] = (bool)self::matching($table, [$column => $value]);
+        }
+        return $live[$key];
+    }
+
+    /** Whether the caller can see a live row of this table. */
+    private static function _visible($table, $id)
+    {
+        $entry = RecyclePolicy::tableEntry($table);
+        if (null === $entry) {
+            // A table no class reads has no node to judge it by.
+            return Authorization::can('*');
+        }
+        return RecyclePolicy::inScope($entry, (int)$id);
+    }
+
+    /**
+     * Why a dependent row cannot be restored, or null when it can.
+     *
+     * @return array|null a report line
+     */
+    private static function _dependentReason($table, array $row, array $edges, array $tables, array $restored, array $relations, array &$live)
+    {
+        $owned = false;
+        foreach ($edges as $column => $parent) {
+            if (!is_array($parent) || 2 !== count($parent) || !isset($row[$column])) {
+                continue;
+            }
+            list($ptable, $pcolumn) = $parent;
+            if (self::_holds($restored[$ptable] ?? [], $pcolumn, $row[$column])) {
+                $owned = true;
+                break;
+            }
+            if (!self::_holds($tables[$ptable] ?? [], $pcolumn, $row[$column])) {
+                throw new \RuntimeException(_('The saved copy contains an invalid assignment.'), 409);
+            }
+        }
+        $self = RecyclePolicy::primaryKey($table);
+        $selfID = 1 === count($self) ? (int)($row[$self[0]] ?? 0) : 0;
+        if (!$owned) {
+            return ['type' => self::_label($table), 'id' => $selfID, 'reason' => 'parent'];
+        }
+        foreach (self::_parentsOf($table, $row, array_keys($edges), $relations) as $parent) {
+            list($ptable, $pcolumn, $value) = $parent;
+            if (self::_holds($restored[$ptable] ?? [], $pcolumn, $value)) {
+                continue;
+            }
+            if (self::_holds($tables[$ptable] ?? [], $pcolumn, $value)) {
+                return ['type' => self::_label($table), 'id' => $selfID, 'reason' => 'parent'];
+            }
+            if (!self::_probe($parent, $live)) {
+                return ['type' => self::_label($ptable), 'id' => (int)$value, 'reason' => 'missing'];
+            }
+            if (!self::_visible($ptable, $value)) {
+                return ['type' => self::_label($ptable), 'id' => (int)$value, 'reason' => 'scope'];
+            }
+        }
+        return null;
+    }
+
+    /** Whether a list of rows holds this value in this column. */
+    private static function _holds(array $rows, $column, $value)
+    {
+        foreach ($rows as $candidate) {
+            if (is_array($candidate) && isset($candidate[$column])
+                && (string)$candidate[$column] === (string)$value
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Orders the dependent tables so a parent comes before its child. */
+    private static function _order(array $tables, $root, array $relations)
+    {
+        sort($tables);
+        $ordered = [];
+        $done = [$root => true];
+        while ($tables) {
+            $progress = false;
+            foreach ($tables as $n => $table) {
+                foreach ($relations as $rel) {
+                    if ($rel['child'] === $table && $rel['parent'] !== $table
+                        && in_array($rel['parent'], $tables, true) && !isset($done[$rel['parent']])
+                    ) {
+                        continue 2;
+                    }
+                }
+                $ordered[] = $table;
+                $done[$table] = true;
+                unset($tables[$n]);
+                $progress = true;
+            }
+            if (!$progress) {
+                throw new \RuntimeException(_('A recycle bin dependency is circular.'), 409);
+            }
+        }
+        return $ordered;
+    }
+
+    /** The class name of a table for a report line, or the table name. */
+    private static function _label($table)
+    {
+        return RecyclePolicy::tableEntry($table)['class'] ?? (string)$table;
+    }
+
+    /** Points one surviving row back while it is still clear. */
+    private static function _update($table, array $set, $key, $id, $column)
+    {
+        $parts = [];
+        $bind = [':id' => (int)$id];
+        foreach ($set as $name => $value) {
+            $placeholder = ':p' . count($bind);
+            $parts[] = self::_identifier($name) . ' = ' . $placeholder;
+            $bind[$placeholder] = $value;
+        }
+        $query = self::$DB->query(
+            'UPDATE ' . self::_identifier($table) . ' SET ' . implode(',', $parts)
+            . ' WHERE ' . self::_identifier($key) . ' = :id AND ' . self::_identifier($column) . ' IS NULL',
+            [],
+            $bind
+        );
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to point a row back');
+        }
+    }
+
+    /** Reads rows on the transaction connection. */
+    public static function rows($sql, array $bind = [])
+    {
+        $query = self::$DB->query($sql, [], $bind);
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to read snapshot rows');
+        }
+        return (array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+    }
+
+    /** Inserts a row without updating any existing record. */
+    public static function insert($table, array $row)
+    {
+        $columns = [];
+        $placeholders = [];
+        $bind = [];
+        foreach ($row as $column => $value) {
+            $columns[] = self::_identifier($column);
+            $placeholder = ':p' . count($bind);
+            $placeholders[] = $placeholder;
+            $bind[$placeholder] = $value;
+        }
+        if (!$columns) {
+            throw new \RuntimeException(_('The snapshot contains an empty row.'), 409);
+        }
+        try {
+            $query = self::$DB->query(
+                'INSERT INTO ' . self::_identifier($table)
+                . ' (' . implode(',', $columns) . ') VALUES (' . implode(',', $placeholders) . ')',
+                [],
+                $bind
+            );
+            if (false !== $query->error) {
+                throw new \PDOException('Unable to insert snapshot row');
+            }
+        } catch (\PDOException $e) {
+            if (1062 === (int)($e->errorInfo[1] ?? 0)) {
+                throw new \RuntimeException(_('A live record conflicts with this snapshot.'), 409);
+            }
+            throw $e;
+        }
+    }
+
+    /** Quotes a table or column identifier, never a row value. */
+    private static function _identifier($name)
+    {
+        if (!is_string($name) || !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D', $name)) {
+            throw new \RuntimeException(_('The snapshot contains an invalid identifier.'), 409);
+        }
+        return chr(96) . $name . chr(96);
+    }
+}

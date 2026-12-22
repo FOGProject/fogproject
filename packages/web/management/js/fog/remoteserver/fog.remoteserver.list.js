@@ -16,6 +16,8 @@
     base = '../management/index.php?node=' + Common.node + '&sub=',
     pulling = null,
     editing = null,
+    // The Fix buttons of Test: action of a check => sub that makes the write.
+    fixSubs = {replication: 'fixreplication', servehttps: 'fixservehttps', chunkindex: 'fixchunkindex'},
     states = {};
 
   if (!root.length) {
@@ -138,7 +140,8 @@
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
-        + '" data-enabled="' + e(s.enabled) + '">'
+        + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
+        + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
         + stateSection(s) + '</div>'
@@ -286,6 +289,12 @@
         $.each(items, function(j, c) {
           var link = String(c.link || ''), remote = 0 === link.indexOf('https://');
           html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message);
+          // Fix: the server sends an action only when this user may make
+          // that write. The sub is looked up here, never taken from the answer.
+          if (fixSubs.hasOwnProperty(c.action)) {
+            html += '<button class="btn btn-sm btn-primary ms-2 remoteserver-fix" data-action="'
+              + e(c.action) + '">' + e(t('fix')) + '</button>';
+          }
           if (c.fix) {
             html += '<div class="ms-4 text-muted">' + e(c.fix);
             if (remote || 0 === link.indexOf('?node=')) {
@@ -298,6 +307,21 @@
         });
       });
       box.html(html);
+    });
+  });
+
+  // A Fix button of Test: one write, then Test runs again to show the result.
+  root.on('click', '.remoteserver-fix', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), sub = fixSubs[btn.attr('data-action')];
+    if (!sub) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post(sub, {id: card.data('id')}, function(err) {
+      btn.prop('disabled', false);
+      if (!err) {
+        card.find('.remoteserver-test-run').trigger('click');
+      }
     });
   });
 
@@ -371,6 +395,8 @@
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
+    $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
+    $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
     editModal.modal('show');
   });
 
@@ -380,13 +406,19 @@
       return;
     }
     btn.prop('disabled', true);
-    post('editserver', {
+    var data = {
       id: editing,
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
-    }, function(err) {
+    };
+    var peerPull = $('#remoteserver-edit-peer-pull');
+    if (peerPull.length) {
+      data.peerapprovalpull = peerPull.is(':checked') ? 1 : 0;
+      data.peerapprovaltoken = $('#remoteserver-edit-peer-token').val();
+    }
+    post('editserver', data, function(err) {
       btn.prop('disabled', false);
       if (!err) {
         editModal.modal('hide');
@@ -457,6 +489,67 @@
       $(this).attr('data-state') === states.linkMoving ? t('confirm-unlink-moving') : t('confirm-unlink')
     );
   });
+
+  // The Create replication token card (#3043). The token is in the answer
+  // once. It is shown in a read-only box with a Copy button, never put in
+  // storage or a URL, and the box is emptied before the next request and
+  // when the page goes away.
+  var tokenCard = $('#remoteserver-token-card'),
+    tokenBody = tokenCard.find('.card-body'),
+    tokenValue = $('#remoteserver-token-value'),
+    tokenResult = $('#remoteserver-token-result');
+
+  function tokenText(key) {
+    return tokenBody.attr('data-' + key) || '';
+  }
+
+  function clearToken() {
+    tokenValue.val('');
+    tokenResult.addClass('d-none');
+    $('#remoteserver-token-note').empty();
+  }
+
+  $('#remoteserver-token-create').on('click', function() {
+    var btn = $(this);
+    clearToken();
+    btn.prop('disabled', true);
+    post('replicationtoken', {
+      name: $('#remoteserver-token-name').val(),
+      expires: $('#remoteserver-token-expires').val(),
+      sites: $('#remoteserver-token-sites').val() || []
+    }, function(err, res) {
+      btn.prop('disabled', false);
+      if (err || !res || !res.token) {
+        return;
+      }
+      tokenValue.val(res.token);
+      $('#remoteserver-token-note').html(
+        e(tokenText('shown-once')) + ' ' + e(tokenText('revoke')) + ' <a href="../management/index.php?node=user&sub=edit&id='
+        + encodeURIComponent(res.userID) + '">' + e(res.user) + '</a>'
+      );
+      tokenResult.removeClass('d-none');
+      $('#remoteserver-token-name').val('');
+    });
+  });
+
+  $('#remoteserver-token-copy').on('click', function() {
+    var btn = $(this), text = tokenValue.val();
+    function done() {
+      btn.text(tokenText('copied'));
+      setTimeout(function() {
+        btn.text(tokenText('copy'));
+      }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done);
+      return;
+    }
+    // No clipboard API (a page that is not secure): select the box for Ctrl+C.
+    tokenValue.trigger('focus').trigger('select');
+    done();
+  });
+
+  $(window).on('pagehide', clearToken);
 
   reloadCards();
 })(jQuery);

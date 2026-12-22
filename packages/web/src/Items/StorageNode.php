@@ -14,11 +14,13 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\StoragePaths;
 
 /**
  * Storage node handler class.
@@ -127,7 +129,9 @@ class StorageNode extends FOGController
         'pullHttps' => 'ngmPullHttps',
         // 1 accepts an image capture over HTTPS (#3028). It takes effect
         // only with serveHttps = 1 and a pin.
-        'acceptUpload' => 'ngmAcceptUpload'
+        'acceptUpload' => 'ngmAcceptUpload',
+        // 1 marks a NAS or other storage that runs no FOG software (#3257).
+        'isExternal' => 'ngmIsExternal'
     ];
     /**
      * The required fields.
@@ -140,6 +144,15 @@ class StorageNode extends FOGController
         'ftppath',
         'user',
         'pass'
+    ];
+    /**
+     * The fields stored sealed (#3156).
+     *
+     * @var array
+     */
+    protected $sealedFields = [
+        'pass',
+        'key'
     ];
     /**
      * Additional fields.
@@ -215,6 +228,60 @@ class StorageNode extends FOGController
             $this->databaseFieldsRequired = $required;
         }
     }
+    /**
+     * Keep an existing legacy-backed default in sync with the stored node
+     * paths. Lock the node before reading either path, as a default switch does.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $nodeID = (int)$this->get('id');
+        if ($nodeID < 1 || (!$this->isDirty('path') && !$this->isDirty('ftppath'))
+            || !DatabaseManager::tableColumns('storageNodePaths')
+        ) {
+            return parent::save();
+        }
+
+        // A pool update can fail after the controller marks the object clean.
+        // Preserve the pending edit so the caller can retry after rollback.
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        $saved = null;
+        try {
+            return self::$DB->transaction(function () use ($nodeID, &$saved) {
+                $paths = self::$DB->link()->prepare(
+                    'SELECT ngmRootPath, ngmFTPPath FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
+                );
+                $paths->execute([$nodeID]);
+                $before = $paths->fetch(\PDO::FETCH_ASSOC);
+                $paths->closeCursor();
+                $saved = parent::save();
+                if (!$saved) {
+                    throw new \RuntimeException(_('The storage node could not be saved'));
+                }
+                if ($before) {
+                    $paths->execute([$nodeID]);
+                    $after = $paths->fetch(\PDO::FETCH_ASSOC);
+                    $paths->closeCursor();
+                    if ($after) {
+                        StoragePaths::syncLegacyDefault($nodeID, $before, $after);
+                    }
+                }
+                return $saved;
+            });
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            if ($e instanceof \PDOException) {
+                self::logFault($e->getMessage());
+                return false;
+            }
+            if (false === $saved) {
+                return false;
+            }
+            throw $e;
+        }
+    }
+
     /**
      * Gets an item from the key sent, if no key all object data is returned.
      *
@@ -546,12 +613,12 @@ class StorageNode extends FOGController
      *
      * @param string $item The item to get.
      *
-     * @return void
+     * @return array the full paths, [] when the node is offline
      */
     private function _getData($item)
     {
         if (!$this->get('online')) {
-            return;
+            return [];
         }
         // Owned by FOGLogPaths, which getfiles.php reads too -- the two used
         // to be separate copies that had to agree, with nothing checking.
@@ -562,7 +629,30 @@ class StorageNode extends FOGController
             'logfiles' => urlencode(implode(':', $logPaths))
         ];
         if (!array_key_exists($item, $items)) {
-            return;
+            return [];
+        }
+        // An external node (a NAS) runs no FOG software, so it has no
+        // /fog/status/getfiles.php. List its directories over SFTP instead.
+        if ($this->get('isExternal')) {
+            if ('logfiles' === $item) {
+                // A NAS keeps no FOG logs.
+                return [];
+            }
+            $dir = ('images' === $item)
+                ? (string)$this->get('ftppath')
+                : (string)$this->get('snapinpath');
+            if (!$this->sftpConnect(self::$FOGSSH)) {
+                // Same answer as an unreachable node.
+                return [];
+            }
+            try {
+                return self::sftpFileList(self::$FOGSSH, $dir);
+            } catch (\Exception $e) {
+                // Same answer as an unreachable node.
+                return [];
+            } finally {
+                self::$FOGSSH->disconnect();
+            }
         }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
@@ -597,19 +687,106 @@ class StorageNode extends FOGController
             false,
             false
         );
-        // array_values, because preg_grep PRESERVES KEYS. Every entry it
-        // filters out leaves a gap, and json_encode renders an array with
-        // gaps as an OBJECT -- so `snapinfiles` reached API clients as
-        // {"0":"a","2":"b"} whenever the node held anything matching the
-        // filter, while `images` looked fine only because it is mapped
-        // through Route::getIds() and rebuilt on the way out.
+        return self::filterListing(json_decode($response[0], true) ?? []);
+    }
+    /**
+     * Drops the entries of a node listing FOG never offers, for the HTTP
+     * listing and the SFTP one alike.
+     *
+     * array_values, because preg_grep PRESERVES KEYS. Every entry it
+     * filters out leaves a gap, and json_encode renders an array with
+     * gaps as an OBJECT -- so `snapinfiles` reached API clients as
+     * {"0":"a","2":"b"} whenever the node held anything matching the
+     * filter, while `images` looked fine only because it is mapped
+     * through Route::getIds() and rebuilt on the way out.
+     *
+     * @param array $paths The full paths of a listing.
+     *
+     * @return array a list
+     */
+    public static function filterListing(array $paths): array
+    {
         return array_values(
             preg_grep(
                 '#dev|postdownloadscripts|ssl#',
-                json_decode($response[0], true) ?? [],
+                $paths,
                 PREG_GREP_INVERT
             )
         );
+    }
+    /**
+     * Lists a directory of an external node over SFTP, in the shape
+     * getfiles.php answers: full paths, filtered the same way.
+     *
+     * @param object $ssh A connected FOGSSH (anything with listDir()).
+     * @param string $dir The directory to list.
+     *
+     * @return array the full paths, [] when the directory cannot be read
+     */
+    public static function sftpFileList($ssh, string $dir): array
+    {
+        $names = $ssh->listDir($dir);
+        if (null === $names) {
+            return [];
+        }
+        $base = rtrim($dir, '/');
+        $paths = [];
+        foreach ($names as $name) {
+            $paths[] = $base . '/' . $name;
+        }
+        return self::filterListing($paths);
+    }
+    /**
+     * Connects to this node over SSH and opens its SFTP subsystem.
+     *
+     * @param object $ssh A FOGSSH (or a stand-in).
+     *
+     * @return bool true when both the connection and SFTP opened
+     */
+    public function sftpConnect($ssh): bool
+    {
+        return self::openSftp(
+            $ssh,
+            (string)$this->get('user'),
+            (string)$this->get('pass'),
+            (string)$this->get('ip'),
+            (int)$this->sshPort()
+        );
+    }
+    /**
+     * Connects and opens SFTP on a FOGSSH, closing it again on any failure.
+     *
+     * FOGSSH::sftp() throws through ssherror() when the subsystem does not
+     * open, so a node that accepts SSH but refuses SFTP lands here as false.
+     *
+     * @param object $ssh  A FOGSSH (or a stand-in).
+     * @param string $user The SSH user.
+     * @param string $pass The SSH password.
+     * @param string $host The node's address.
+     * @param int    $port The SSH port.
+     *
+     * @return bool true when both the connection and SFTP opened
+     */
+    public static function openSftp($ssh, string $user, string $pass, string $host, int $port): bool
+    {
+        $ssh->username = $user;
+        $ssh->password = $pass;
+        $ssh->host = $host;
+        try {
+            if ($ssh->connect('', $port)) {
+                $ssh->sftp();
+                return true;
+            }
+        } catch (\Exception $e) {
+            // FOGSSH::sftp() throws through ssherror() when the subsystem is
+            // refused. An \Error is a code defect and stays loud.
+        }
+        try {
+            $ssh->disconnect();
+        } catch (\Exception $e) {
+            // Nothing to close.
+        }
+        return false;
     }
     /**
      * Loads the snapins available on this node.

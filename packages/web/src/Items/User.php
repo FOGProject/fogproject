@@ -197,7 +197,7 @@ class User extends FOGController
     private static function _auditLoginFailure($username, $tmpUser = null)
     {
         // No name presented is not a failed attempt, it is no attempt.
-        // Route::_testAuth() calls passwordValidate() with whatever basic
+        // RouteAuth::_testAuth() calls passwordValidate() with whatever basic
         // auth produced, which is a pair of empty strings on every API
         // request that carries no Authorization header at all -- and those
         // are ordinary traffic, not credential guesses. Recording them would
@@ -901,6 +901,15 @@ class User extends FOGController
         ) {
             $value = self::generateHash($value);
         }
+        // The API token is stored as its hash (#3169). Loading a row writes
+        // $this->data directly, not through set(), so a stored hash is never
+        // hashed twice. The token lookup sets the presented token here too,
+        // so it finds the row by the same hash.
+        if ($this->key($key) == 'token'
+            && !$override
+        ) {
+            $value = self::apiTokenHash($value);
+        }
         return parent::set($key, $value);
     }
     /**
@@ -1450,22 +1459,5 @@ class User extends FOGController
                 'usergroupID'
             )
         );
-    }
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel through the cascade authority so user-keyed associations
-        // (native roleUserAssoc, site plugin siteUserAssoc)
-        // are cleared via DELETEMASS_API on every delete path. deletemass also
-        // deletes the user row; the trailing parent::destroy() is a harmless
-        // no-op that preserves the audit-log/history entry.
-        Route::deletemass('user', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

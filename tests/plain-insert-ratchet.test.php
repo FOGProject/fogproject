@@ -27,6 +27,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $t = new FogChecks();
 $src = dirname(__DIR__) . '/packages/web/src';
@@ -61,7 +62,12 @@ $routeExempt = [
     'pluginInstall' => 'saves the plugin row it loaded, to set state and installed',
     '_joiningUpdate' => 'adds hosts to groups it loaded: an UPDATE',
 ];
-$route = ratchetFunctions($src . '/Router/Route.php');
+// Every router file (ADR 0066). Api classes come first, so the real body
+// wins over the Route forwarder of the same name.
+$route = [];
+foreach (fogRouteFiles() as $routerFile) {
+    $route += ratchetFunctions($routerFile);
+}
 $saving = [];
 foreach ($route as $name => $body) {
     if (false !== strpos($body, '->save()')) {
@@ -103,11 +109,20 @@ foreach (glob($src . '/Pages/*.php') as $file) {
     $body = $fns['addPost'];
     $ok = false !== strpos($body, 'savePlainInsert(')
         || false !== strpos($body, 'Snapin::uploadAndCreate(');
+    // The Manufacturers page sets plainInsert() on the new row itself and
+    // answers the DuplicateKey as a 409 through HardwareCatalogJson::failure()
+    // (savePlainInsert() would turn that into a 400). A plainInsert() before
+    // the save() and the failure() mapper is the same guarantee.
+    $ownMapper = 1 === preg_match('/->plainInsert\(\)\s*->set\(/', $body)
+        && false !== strpos($body, 'HardwareCatalogJson::failure(');
+    if (($ownMapper && !$ok)) {
+        continue;
+    }
     if (!$ok || 1 === preg_match('/->save\(\)/', $body)) {
         $bad[] = basename($file, '.php');
     }
 }
-$t->check("all $seen addPost() methods are plain INSERT creates: " . implode(',', $bad), 19 === $seen && [] === $bad);
+$t->check("all $seen addPost() methods are plain INSERT creates: " . implode(',', $bad), 20 === $seen && [] === $bad);
 $items = ratchetFunctions($src . '/Items/Snapin.php');
 $t->check('Snapin::uploadAndCreate() sets plainInsert() before save()', 1 === preg_match('/plainInsert\(\);\s*try \{\s*\$saved = \$Snapin->save\(\)/', $items['uploadAndCreate']));
 $base = ratchetFunctions($src . '/Base/FOGPage.php');

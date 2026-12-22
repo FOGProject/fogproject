@@ -68,8 +68,8 @@ const EFI_OPTOUT = [
     'andFile' => [],
 ];
 // The sibling tables an image edit may write, apart from the images row: the
-// audit row of a write. Nothing else.
-const EFI_SIBLINGS = ['history'];
+// audit row of a write, and its image.updated webhook event (#3216). Nothing else.
+const EFI_SIBLINGS = ['history', 'webhookEvents'];
 
 /**
  * The fixtures: one image, with two of every row a select can switch to.

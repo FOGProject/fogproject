@@ -19,13 +19,16 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
-use FOG\Items\HardwareManufacturerAlias;
 use FOG\Items\HardwareModel;
+use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareCatalogJson;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 
@@ -55,12 +58,6 @@ class HardwareModelManagement extends FOGPage
      * @var string
      */
     public $node = 'hardwaremodel';
-    /**
-     * The grids are client side and have no row selection.
-     *
-     * @var bool
-     */
-    public $selectable = false;
     /**
      * Initializes the hardware model page
      *
@@ -158,100 +155,6 @@ class HardwareModelManagement extends FOGPage
         return '';
     }
     /**
-     * Reads rows with one query.
-     *
-     * @param string $sql    the statement
-     * @param array  $params the values to bind
-     *
-     * @return array
-     */
-    private static function _rows($sql, array $params = [])
-    {
-        $q = self::$DB->link()->prepare($sql);
-        $q->execute($params);
-        $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
-        $q->closeCursor();
-        return is_array($rows) ? $rows : [];
-    }
-    /**
-     * Sends a list as {"data": [...]}.
-     *
-     * @param array $data the rows
-     *
-     * @return void
-     */
-    private function _sendList(array $data)
-    {
-        header('Content-type: application/json');
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            (string)json_encode(['data' => $data], JSON_INVALID_UTF8_SUBSTITUTE)
-        );
-    }
-    /**
-     * Sends the answer of a write that worked.
-     *
-     * @param string $msg   the message
-     * @param string $title the toast title
-     * @param array  $extra more keys for the page script
-     * @param int    $code  the status
-     *
-     * @return never
-     */
-    private function _sendDone(
-        $msg,
-        $title,
-        array $extra = [],
-        $code = HTTPResponseCodes::HTTP_SUCCESS
-    ) {
-        header('Content-type: application/json');
-        $this->jsonSend(
-            $code,
-            (string)json_encode(
-                ['msg' => $msg, 'title' => $title] + $extra,
-                JSON_INVALID_UTF8_SUBSTITUTE
-            )
-        );
-    }
-    /**
-     * Sends the answer of a write that failed. Never a blank 500.
-     *
-     * A refusal the model threw (a 400 for a bad rule, a 409 for a
-     * manufacturer that rules still name) keeps its status and its words. A
-     * taken unique value is a 409. Anything else is logged and answered with
-     * one sentence, so a database message never reaches the page.
-     *
-     * @param \Throwable $e     what stopped the write
-     * @param string     $title the toast title
-     *
-     * @return never
-     */
-    private function _sendFail(\Throwable $e, $title)
-    {
-        header('Content-type: application/json');
-        if ($e instanceof DuplicateKey) {
-            $code = HTTPResponseCodes::HTTP_CONFLICT;
-            $text = $e->sentence();
-        } elseif ($e instanceof \InvalidArgumentException) {
-            $code = (int)$e->getCode();
-            if ($code < 400 || $code > 599) {
-                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            }
-            $text = $e->getMessage();
-        } else {
-            self::error('Hardware model page: ' . $e->getMessage());
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $text = _('The change failed. See the server log.');
-        }
-        $this->jsonSend(
-            $code,
-            (string)json_encode(
-                ['error' => $text, 'title' => $title],
-                JSON_INVALID_UTF8_SUBSTITUTE
-            )
-        );
-    }
-    /**
      * A select element from a value => label map.
      *
      * @param string $id       the id and the name
@@ -281,7 +184,7 @@ class HardwareModelManagement extends FOGPage
     {
         $out = [];
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hwfID`, `hwfName` FROM `hardwareManufacturers` '
                 . 'ORDER BY `hwfName`'
             ) as $row
@@ -336,7 +239,7 @@ class HardwareModelManagement extends FOGPage
                 '' => '- ' . _('Please select an option') . ' -'
             ];
             foreach (
-                self::_rows(
+                HardwareCatalogJson::rows(
                     'SELECT `hwmID`, `hwmName` FROM `hardwareModels` '
                     . 'ORDER BY `hwmName`'
                 ) as $row
@@ -403,17 +306,11 @@ class HardwareModelManagement extends FOGPage
         $data = [
             'by-rule' => _('Rules'),
             'by-person' => _('A person'),
-            'remove' => _('Remove'),
-            'confirm-remove-rule' => _('Remove this rule? Hosts keep their model until the rules run again.'),
-            'confirm-remove-alias' => _('Remove this alias?'),
-            'confirm-remove-maker' => _('Delete this manufacturer and its aliases?'),
+            'any-os' => _('Any'),
+            // What the Delete selected confirm button names: "hardware
+            // models". The node name reads badly there.
+            'noun' => _('hardware model'),
             'confirm-apply' => _('Run the rules now over every host that is set to Automatic?'),
-            'create-rule' => _('Create rule'),
-            'rename' => _('Rename'),
-            'add-alias' => _('Add alias'),
-            'aliases-none' => _('No aliases'),
-            'modal-rename' => _('Rename the manufacturer'),
-            'modal-alias' => _('Add an alias'),
             'pick-model' => _('Choose a hardware model first.'),
             'pick-maker' => _('Choose a manufacturer first.')
         ];
@@ -439,6 +336,70 @@ class HardwareModelManagement extends FOGPage
             'hardwaremodel-apply',
             _('Apply rules now'),
             'btn btn-warning float-end'
+        );
+    }
+    /**
+     * The confirm modal of a Remove selected button on an edit tab.
+     *
+     * Its own modal: the shared #deleteModal of a list page is not on the
+     * edit page, and the General tab's Delete uses its own. $.deleteSelected
+     * is pointed at this one by the page script.
+     *
+     * @param string $prefix the id prefix, e.g. hardwaremodel-rule
+     * @param string $note   the sentence that says what the removal does
+     *
+     * @return string
+     */
+    private static function _removeModal($prefix, $note)
+    {
+        return self::makeModal(
+            $prefix . '-delete-modal',
+            _('Confirm delete'),
+            '<p>' . \Initiator::e($note) . '</p>',
+            self::makeButton(
+                $prefix . '-delete-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $prefix . '-delete-confirm',
+                _('Delete {0} selected'),
+                'btn btn-outline-secondary float-end'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * The modal that an Add button on an edit tab opens.
+     *
+     * @param string $prefix the id prefix, e.g. hardwaremodel-rule
+     * @param string $title  the modal title
+     * @param string $body   the form fields
+     * @param string $commit the label of the commit button
+     *
+     * @return string
+     */
+    private static function _addModal($prefix, $title, $body, $commit)
+    {
+        return self::makeModal(
+            $prefix . '-modal',
+            '<h4 class="modal-title">' . \Initiator::e($title) . '</h4>',
+            $body,
+            self::makeButton(
+                $prefix . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $prefix . '-commit',
+                $commit,
+                'btn btn-primary float-end'
+            ),
+            '',
+            'primary'
         );
     }
     /**
@@ -493,7 +454,7 @@ class HardwareModelManagement extends FOGPage
             '`hosts`.`hostID`'
         );
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hostHardwareModelID` AS `m`, COUNT(*) AS `n` '
                 . 'FROM `hosts` WHERE `hostHardwareModelID` IS NOT NULL'
                 . (null === $scope ? '' : ' AND (' . $scope . ')')
@@ -504,7 +465,7 @@ class HardwareModelManagement extends FOGPage
         }
         $rules = [];
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hwrModelID` AS `m`, COUNT(*) AS `n` '
                 . 'FROM `hardwareModelRules` GROUP BY `hwrModelID`'
             ) as $row
@@ -516,7 +477,7 @@ class HardwareModelManagement extends FOGPage
         // The global mode, read once for every row.
         $global = FirmwareApproval::mode();
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hwmID`, `hwmName`, `hwmDescription`, '
                 . '`hwmFirmwarePolicy` '
                 . 'FROM `hardwareModels` ORDER BY `hwmName`'
@@ -542,7 +503,7 @@ class HardwareModelManagement extends FOGPage
                     )
             ];
         }
-        $this->_sendList($data);
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
     }
     /**
      * Builds the create-form fields (shared by add()).
@@ -671,7 +632,7 @@ class HardwareModelManagement extends FOGPage
                     );
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
-                // Route::_assertFirmwarePolicyOf). A disabled select posts
+                // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
                 // nothing, which reads as ''.
                 $this->_applyFirmwarePolicy($Model);
                 if (!self::savePlainInsert($Model, _('Add hardware model failed!'))) {
@@ -733,7 +694,7 @@ class HardwareModelManagement extends FOGPage
      *
      * A policy decides which firmware a host flashes, so a CHANGED value
      * needs firmware.approve on top of hardwaremodel.edit. This mirrors
-     * Route::_assertFirmwarePolicyOf: a post of the stored value, and a
+     * RouteEntityWrite::_assertFirmwarePolicyOf: a post of the stored value, and a
      * create with '', need nothing extra. A post with no value (the select
      * is disabled without the permission) leaves the policy as it is.
      * assertPermission() writes the inline DENIED row (#2559). Its 403
@@ -788,36 +749,45 @@ class HardwareModelManagement extends FOGPage
                 )
             )
             . '</p>';
-        echo '<table id="hardwaremodel-rules-table" class="display table '
-            . 'table-bordered table-striped"><thead><tr>';
-        foreach (
-            [
-                _('Manufacturer'),
-                _('Source'),
-                _('Mode'),
-                _('Pattern'),
-                ''
-            ] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table>';
-        echo '</div>';
-        echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Add a rule') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremodel-rule-form">';
-        echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
+        $this->headerData = [
+            _('Manufacturer'),
+            _('Source'),
+            _('Mode'),
+            _('Pattern')
+        ];
+        $this->attributes = [[], [], [], []];
+        // Add is emitted first: of two bare float-end siblings the first
+        // lands rightmost, and the destructive button sits on the left.
+        $buttons = self::makeButton(
             'hardwaremodel-rule-add',
             _('Add rule'),
             'btn btn-primary float-end'
         );
+        $buttons .= self::makeButton(
+            'hardwaremodel-rule-remove',
+            _('Remove selected'),
+            'btn btn-danger float-start'
+        );
+        $this->render(
+            12,
+            'hardwaremodel-rules-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
         echo '</div>';
         echo '</div>';
+        // Outside any form: the modals post through the page script.
+        echo self::_addModal(
+            'hardwaremodel-rule',
+            _('Add a rule'),
+            self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
+            _('Add rule')
+        );
+        echo self::_removeModal(
+            'hardwaremodel-rule',
+            _('Remove the selected rules? Hosts keep their model until the rules run again.')
+        );
         echo '</div>';
     }
     /**
@@ -829,7 +799,7 @@ class HardwareModelManagement extends FOGPage
     {
         $data = [];
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrManufacturerID`, `hwfName`, '
                 . '`hwrSource`, `hwrMode`, `hwrPattern` '
                 . 'FROM `hardwareModelRules` INNER JOIN `hardwareManufacturers` '
@@ -847,7 +817,324 @@ class HardwareModelManagement extends FOGPage
                 'pattern' => (string)$row['hwrPattern']
             ];
         }
-        $this->_sendList($data);
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
+    }
+    /**
+     * Displays the Bundles tab: the bundles the model grants, and the form
+     * that grants one (#3178).
+     *
+     * Every host of the model gets a granted bundle. An Image OS narrows a
+     * grant to the hosts whose image has that OS. The form and the Remove
+     * buttons show only to a caller who may change a grant
+     * (HardwareModelBundleAssociation::canChange()).
+     *
+     * @return void
+     */
+    public function hardwaremodelBundles()
+    {
+        $canChange = HardwareModelBundleAssociation::canChange();
+        echo '<div id="hardwaremodel-bundles" data-model="'
+            . (int)$this->obj->get('id') . '" data-can-change="'
+            . ($canChange ? '1' : '0') . '"'
+            . self::_scriptTexts() . '>';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Bundles') . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'Every host of this model gets the bundles listed here. '
+                    . 'An Image OS limits a grant to the hosts whose image '
+                    . 'has that OS. A host with no image gets only the '
+                    . 'grants for any OS. A bundle that the host or its '
+                    . 'groups already grant keeps its place.'
+                )
+            )
+            . '</p>';
+        $this->headerData = [_('Bundle'), _('Image OS')];
+        $this->attributes = [[], []];
+        // Both buttons show only to a caller who may change a grant.
+        // Grant is emitted first: it lands rightmost, and the destructive
+        // button sits on the left.
+        $buttons = '';
+        if ($canChange) {
+            $buttons = self::makeButton(
+                'hardwaremodel-bundle-add',
+                _('Grant bundle'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'hardwaremodel-bundle-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
+        $this->render(
+            12,
+            'hardwaremodel-bundles-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div>';
+        echo '</div>';
+        if ($canChange) {
+            $bundles = [
+                '' => '- ' . _('Please select an option') . ' -'
+            ];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `bID`, `bName` FROM `bundles` ORDER BY `bName`'
+                ) as $row
+            ) {
+                $bundles[(int)$row['bID']] = (string)$row['bName'];
+            }
+            $systems = ['' => _('Any')];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `osID`, `osName` FROM `os` ORDER BY `osName`'
+                ) as $row
+            ) {
+                $systems[(int)$row['osID']] = (string)$row['osName'];
+            }
+            $labelClass = 'col-sm-3 col-form-label';
+            // Outside any form: the modals post through the page script.
+            echo self::_addModal(
+                'hardwaremodel-bundle',
+                _('Grant a bundle'),
+                self::formFields(
+                    [
+                        self::makeLabel(
+                            $labelClass,
+                            'hwm-bundle-bundle',
+                            _('Bundle')
+                        ) => self::_select('hwm-bundle-bundle', $bundles),
+                        self::makeLabel(
+                            $labelClass,
+                            'hwm-bundle-os',
+                            _('Image OS')
+                        ) => self::_select('hwm-bundle-os', $systems)
+                    ]
+                ),
+                _('Grant bundle')
+            );
+            echo self::_removeModal(
+                'hardwaremodel-bundle',
+                _('Remove the selected bundle grants? Hosts of this model lose the bundles.')
+            );
+        }
+        echo '</div>';
+    }
+    /**
+     * Serves the bundles the model grants as one JSON list.
+     *
+     * @return void
+     */
+    public function getBundleList()
+    {
+        $data = [];
+        foreach (
+            HardwareCatalogJson::rows(
+                'SELECT `hmbaID`, `hmbaBundleID`, `bName`, `hmbaOSID`, '
+                . '`osName` FROM `hardwareModelBundleAssoc` '
+                . 'INNER JOIN `bundles` ON `bID` = `hmbaBundleID` '
+                . 'LEFT JOIN `os` ON `osID` = `hmbaOSID` '
+                . 'WHERE `hmbaModelID` = ? ORDER BY `hmbaID`',
+                [(int)$this->obj->get('id')]
+            ) as $row
+        ) {
+            $data[] = [
+                'id' => (int)$row['hmbaID'],
+                'bundleID' => (int)$row['hmbaBundleID'],
+                'bundle' => (string)$row['bName'],
+                'osID' => null === $row['hmbaOSID']
+                    ? null
+                    : (int)$row['hmbaOSID'],
+                'os' => (string)($row['osName'] ?? '')
+            ];
+        }
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
+    }
+    /**
+     * Dispatch anchor for sub=addbundle. A GET never does the work.
+     *
+     * @return void
+     */
+    public function addbundle()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Grants a bundle to a model.
+     *
+     * The caller must be allowed to change a grant
+     * (HardwareModelBundleAssociation::assertChangeable()). The model, the
+     * bundle and a named OS must exist (404). An id that is not a whole
+     * number is a 400. An empty or zero OS is Any. A model and bundle that
+     * are already granted give a 409.
+     *
+     * @return void
+     */
+    public function addbundlePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelBundleAssociation::assertChangeable();
+            $raw = [
+                'modelID' => filter_input(INPUT_POST, 'modelID'),
+                'bundleID' => filter_input(INPUT_POST, 'bundleID'),
+                'osID' => filter_input(INPUT_POST, 'osID')
+            ];
+            HardwareModelBundleAssociation::assertWholeIds(array_values($raw));
+            $model = new HardwareModel((int)$raw['modelID']);
+            if (!$model->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The hardware model does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $bundle = new Bundle((int)$raw['bundleID']);
+            if (!$bundle->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The bundle does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $osID = (int)$raw['osID'];
+            if ($osID > 0
+                && count(
+                    HardwareCatalogJson::rows(
+                        'SELECT `osID` FROM `os` WHERE `osID` = ?',
+                        [$osID]
+                    )
+                ) < 1
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The image OS does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $grant = (new HardwareModelBundleAssociation())
+                ->plainInsert()
+                ->set('modelID', (int)$model->get('id'))
+                ->set('bundleID', (int)$bundle->get('id'))
+                ->set('osID', $osID > 0 ? $osID : null);
+            try {
+                $saved = $grant->save();
+            } catch (DuplicateKey $e) {
+                // The unique key is the model and bundle, whatever the OS.
+                // Say that in words: DuplicateKey::sentence() names columns.
+                throw new \InvalidArgumentException(
+                    _('This bundle is already granted to this model. To change its image OS, remove the grant and add it again.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
+                throw new \Exception(_('Grant bundle failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Bundle Grant Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Bundle granted!'),
+                _('Hardware Model Bundle Grant Success'),
+                [],
+                HTTPResponseCodes::HTTP_CREATED
+            )
+        );
+    }
+    /**
+     * Dispatch anchor for sub=deletebundle. A GET never does the work.
+     *
+     * @return void
+     */
+    public function deletebundle()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * The posted ids of rows of this model, as the filter to delete them.
+     *
+     * $.deleteSelected posts the selected row ids as remitems[]. The filter
+     * names the model as well as the ids, so the id of a row of another
+     * model removes nothing.
+     *
+     * @param string $class   the Route class of the rows
+     * @param string $missing the 404 sentence for ids that match no row
+     * @param bool   $whole   refuse an id that is not a whole number (400)
+     *
+     * @throws \InvalidArgumentException 404 when no id names a row here
+     *
+     * @return array the filter for Route::deletemass()
+     */
+    private function _ownedRows($class, $missing, $whole = false)
+    {
+        if (!$this->obj->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The hardware model does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $posted = filter_input_array(
+            INPUT_POST,
+            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $raw = (array)($posted['remitems'] ?? []);
+        if ($whole) {
+            HardwareModelBundleAssociation::assertWholeIds($raw);
+        }
+        $where = [
+            'id' => HardwareModelMatcher::positiveIDs($raw),
+            'modelID' => (int)$this->obj->get('id')
+        ];
+        if (!count($where['id']) || !count(Route::getIds($class, $where))) {
+            throw new \InvalidArgumentException(
+                $missing,
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $where;
+    }
+    /**
+     * Removes the selected bundle grants of this model. The caller must be
+     * allowed to change a grant.
+     *
+     * @return void
+     */
+    public function deletebundlePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelBundleAssociation::assertChangeable();
+            Route::deletemass(
+                'hardwaremodelbundleassociation',
+                $this->_ownedRows(
+                    'hardwaremodelbundleassociation',
+                    _('The bundle grant does not exist.'),
+                    true
+                )
+            );
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Bundle Grant Delete Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Selected bundle grants removed!'),
+                _('Hardware Model Bundle Grant Delete Success')
+            )
+        );
     }
     /**
      * Displays the Hosts tab: the hosts that hold the model.
@@ -887,7 +1174,7 @@ class HardwareModelManagement extends FOGPage
         );
         $data = [];
         foreach (
-            self::_rows(
+            HardwareCatalogJson::rows(
                 'SELECT `hostID`, `hostName`, `hostHardwareModelManual` '
                 . 'FROM `hosts` WHERE `hostHardwareModelID` = ?'
                 . (null === $scope ? '' : ' AND (' . $scope . ')')
@@ -901,7 +1188,7 @@ class HardwareModelManagement extends FOGPage
                 'manual' => (int)$row['hostHardwareModelManual']
             ];
         }
-        $this->_sendList($data);
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
     }
     /**
      * The profile edit display method
@@ -926,6 +1213,16 @@ class HardwareModelManagement extends FOGPage
                 }
             ]
         ];
+        // The Bundles tab (#3178) lists bundles, so it needs bundle.view.
+        if (Authorization::can('bundle.view')) {
+            $tabData[] = [
+                'name' => _('Bundles'),
+                'id' => 'hardwaremodel-bundles-tab',
+                'generator' => function () {
+                    $this->hardwaremodelBundles();
+                }
+            ];
+        }
         // The Hosts tab lists hosts, so it also needs host.view.
         if (self::canSeeHosts()) {
             $tabData[] = [
@@ -1019,13 +1316,20 @@ class HardwareModelManagement extends FOGPage
                 throw new \Exception(_('Add rule failed!'));
             }
         } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Hardware Model Rule Create Fail'));
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Rule Create Fail')
+                )
+            );
         }
-        $this->_sendDone(
-            _('Rule added!'),
-            _('Hardware Model Rule Create Success'),
-            [],
-            HTTPResponseCodes::HTTP_CREATED
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Rule added!'),
+                _('Hardware Model Rule Create Success'),
+                [],
+                HTTPResponseCodes::HTTP_CREATED
+            )
         );
     }
     /**
@@ -1038,7 +1342,8 @@ class HardwareModelManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Removes one rule. The hosts keep their model until the rules run again.
+     * Removes the selected rules of this model. The hosts keep their model
+     * until the rules run again.
      *
      * @return void
      */
@@ -1046,362 +1351,40 @@ class HardwareModelManagement extends FOGPage
     {
         self::checkAuthAndCSRF();
         try {
-            $rule = new HardwareModelRule(
-                (int)filter_input(INPUT_POST, 'ruleID', FILTER_VALIDATE_INT)
+            Route::deletemass(
+                'hardwaremodelrule',
+                $this->_ownedRows(
+                    'hardwaremodelrule',
+                    _('The rule does not exist.')
+                )
             );
-            if (!$rule->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The rule does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            if (false === $rule->destroy()) {
-                throw new \Exception(_('Remove rule failed!'));
-            }
         } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Hardware Model Rule Delete Fail'));
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Rule Delete Fail')
+                )
+            );
         }
-        $this->_sendDone(
-            _('Rule removed!'),
-            _('Hardware Model Rule Delete Success')
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Selected rules removed!'),
+                _('Hardware Model Rule Delete Success')
+            )
         );
     }
     /**
-     * Presents the manufacturers and their aliases.
+     * The old Manufacturers page, kept so a bookmark still lands.
+     *
+     * The page is the list of the hardwaremanufacturer node now. The sidebar
+     * links there directly (FOGPage::MENU_SUB_NODE).
      *
      * @return void
      */
     public function manufacturers()
     {
-        $this->title = _('Manufacturers and Aliases');
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Add a manufacturer') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremanufacturer-form">';
-        echo '<p>'
-            . \Initiator::e(
-                _(
-                    'The name is what the manufacturer string of the '
-                    . 'inventory reports, such as Dell Inc. An alias is '
-                    . 'another spelling of the same name.'
-                )
-            )
-            . '</p>';
-        echo self::formFields(
-            [
-                self::makeLabel(
-                    'col-sm-3 col-form-label',
-                    'hardwaremanufacturer-name',
-                    _('Name')
-                ) => self::makeInput(
-                    'form-control',
-                    'hardwaremanufacturer-name',
-                    _('Name'),
-                    'text',
-                    'hardwaremanufacturer-name',
-                    '',
-                    false,
-                    false,
-                    -1,
-                    HardwareModelMatcher::MAX_LENGTH,
-                    'spellcheck="false"'
-                )
-            ]
-        );
-        echo '</div>';
-        echo '<div class="card-footer">'
-            . self::makeButton(
-                'hardwaremanufacturer-add',
-                _('Add manufacturer'),
-                'btn btn-primary float-end'
-            )
-            . '</div>';
-        echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Manufacturers') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremanufacturer-list"'
-            . self::_scriptTexts() . '>';
-        echo '<table id="hardwaremanufacturer-table" class="display table '
-            . 'table-bordered table-striped"><thead><tr>';
-        foreach (
-            [_('Name'), _('Aliases'), _('Rules'), ''] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table>';
-        echo '</div>';
-        echo '</div>';
-        echo self::makeModal(
-            'hardwaremanufacturer-text-modal',
-            '<h4 class="modal-title" id="hardwaremanufacturer-text-title"></h4>',
-            self::makeInput(
-                'form-control',
-                'hardwaremanufacturer-text',
-                '',
-                'text',
-                'hardwaremanufacturer-text',
-                '',
-                false,
-                false,
-                -1,
-                HardwareModelMatcher::MAX_LENGTH,
-                'spellcheck="false"'
-            ),
-            self::makeButton(
-                'hardwaremanufacturer-text-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremanufacturer-text-commit',
-                _('Update'),
-                'btn btn-primary float-end'
-            ),
-            '',
-            'default'
-        );
-    }
-    /**
-     * Serves the manufacturers, with aliases and rule counts, as one list.
-     *
-     * @return void
-     */
-    public function getManufacturerList()
-    {
-        $aliases = [];
-        foreach (
-            self::_rows(
-                'SELECT `hwaID`, `hwaManufacturerID`, `hwaAlias` '
-                . 'FROM `hardwareManufacturerAliases` ORDER BY `hwaAlias`'
-            ) as $row
-        ) {
-            $aliases[(int)$row['hwaManufacturerID']][] = [
-                'id' => (int)$row['hwaID'],
-                'alias' => (string)$row['hwaAlias']
-            ];
-        }
-        $rules = [];
-        foreach (
-            self::_rows(
-                'SELECT `hwrManufacturerID` AS `m`, COUNT(*) AS `n` '
-                . 'FROM `hardwareModelRules` GROUP BY `hwrManufacturerID`'
-            ) as $row
-        ) {
-            $rules[(int)$row['m']] = (int)$row['n'];
-        }
-        $data = [];
-        foreach (
-            self::_rows(
-                'SELECT `hwfID`, `hwfName` FROM `hardwareManufacturers` '
-                . 'ORDER BY `hwfName`'
-            ) as $row
-        ) {
-            $id = (int)$row['hwfID'];
-            $data[] = [
-                'id' => $id,
-                'name' => (string)$row['hwfName'],
-                'aliases' => $aliases[$id] ?? [],
-                'rules' => $rules[$id] ?? 0
-            ];
-        }
-        $this->_sendList($data);
-    }
-    /**
-     * Dispatch anchor for sub=addmanufacturer. A GET never does the work.
-     *
-     * @return void
-     */
-    public function addmanufacturer()
-    {
-        self::methodNotAllowed();
-    }
-    /**
-     * Adds a manufacturer.
-     *
-     * @return void
-     */
-    public function addmanufacturerPost()
-    {
-        self::checkAuthAndCSRF();
-        try {
-            $maker = (new HardwareManufacturer())
-                ->plainInsert()
-                ->set('name', (string)filter_input(INPUT_POST, 'name'));
-            if (!$maker->save()) {
-                throw new \Exception(_('Add manufacturer failed!'));
-            }
-        } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Manufacturer Create Fail'));
-        }
-        $this->_sendDone(
-            _('Manufacturer added!'),
-            _('Manufacturer Create Success'),
-            [],
-            HTTPResponseCodes::HTTP_CREATED
-        );
-    }
-    /**
-     * Dispatch anchor for sub=editmanufacturer. A GET never does the work.
-     *
-     * @return void
-     */
-    public function editmanufacturer()
-    {
-        self::methodNotAllowed();
-    }
-    /**
-     * Renames a manufacturer.
-     *
-     * @return void
-     */
-    public function editmanufacturerPost()
-    {
-        self::checkAuthAndCSRF();
-        try {
-            $maker = new HardwareManufacturer(
-                (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-            );
-            if (!$maker->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The manufacturer does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            $maker->set('name', (string)filter_input(INPUT_POST, 'name'));
-            if (!$maker->save()) {
-                throw new \Exception(_('Update manufacturer failed!'));
-            }
-        } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Manufacturer Update Fail'));
-        }
-        $this->_sendDone(
-            _('Manufacturer updated!'),
-            _('Manufacturer Update Success')
-        );
-    }
-    /**
-     * Dispatch anchor for sub=deletemanufacturer. A GET never does the work.
-     *
-     * @return void
-     */
-    public function deletemanufacturer()
-    {
-        self::methodNotAllowed();
-    }
-    /**
-     * Deletes a manufacturer and its aliases.
-     *
-     * A manufacturer that a rule names is refused with a 409 and the count
-     * of rules (HardwareManufacturer::destroy()).
-     *
-     * @return void
-     */
-    public function deletemanufacturerPost()
-    {
-        self::checkAuthAndCSRF();
-        try {
-            $maker = new HardwareManufacturer(
-                (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-            );
-            if (!$maker->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The manufacturer does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            if (false === $maker->destroy()) {
-                throw new \Exception(_('Delete manufacturer failed!'));
-            }
-        } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Manufacturer Delete Fail'));
-        }
-        $this->_sendDone(
-            _('Manufacturer deleted!'),
-            _('Manufacturer Delete Success')
-        );
-    }
-    /**
-     * Dispatch anchor for sub=addalias. A GET never does the work.
-     *
-     * @return void
-     */
-    public function addalias()
-    {
-        self::methodNotAllowed();
-    }
-    /**
-     * Adds an alias to a manufacturer.
-     *
-     * @return void
-     */
-    public function addaliasPost()
-    {
-        self::checkAuthAndCSRF();
-        try {
-            $maker = new HardwareManufacturer(
-                (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-            );
-            if (!$maker->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The manufacturer does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            $alias = (new HardwareManufacturerAlias())
-                ->plainInsert()
-                ->set('manufacturerID', (int)$maker->get('id'))
-                ->set('alias', (string)filter_input(INPUT_POST, 'alias'));
-            if (!$alias->save()) {
-                throw new \Exception(_('Add alias failed!'));
-            }
-        } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Alias Create Fail'));
-        }
-        $this->_sendDone(
-            _('Alias added!'),
-            _('Alias Create Success'),
-            [],
-            HTTPResponseCodes::HTTP_CREATED
-        );
-    }
-    /**
-     * Dispatch anchor for sub=deletealias. A GET never does the work.
-     *
-     * @return void
-     */
-    public function deletealias()
-    {
-        self::methodNotAllowed();
-    }
-    /**
-     * Removes one alias.
-     *
-     * @return void
-     */
-    public function deletealiasPost()
-    {
-        self::checkAuthAndCSRF();
-        try {
-            $alias = new HardwareManufacturerAlias(
-                (int)filter_input(INPUT_POST, 'aliasID', FILTER_VALIDATE_INT)
-            );
-            if (!$alias->isValid()) {
-                throw new \InvalidArgumentException(
-                    _('The alias does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
-            if (false === $alias->destroy()) {
-                throw new \Exception(_('Remove alias failed!'));
-            }
-        } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Alias Delete Fail'));
-        }
-        $this->_sendDone(
-            _('Alias removed!'),
-            _('Alias Delete Success')
+        self::redirect(
+            '../management/index.php?node=hardwaremanufacturer&sub=list'
         );
     }
     /**
@@ -1424,30 +1407,72 @@ class HardwareModelManagement extends FOGPage
         echo '<p>'
             . \Initiator::e(
                 _(
-                    'These hosts have an inventory and no model. Create rule '
-                    . 'opens a rule with the strings of the host filled in.'
+                    'These hosts have an inventory and no model. Select a host '
+                    . 'and press Create rule from selected to open a rule '
+                    . 'with the strings of the host filled in. Select '
+                    . 'hosts and press Assign model to selected to give '
+                    . 'them a model by hand.'
                 )
             )
             . '</p>';
-        echo '<table id="hardwaremodel-unassigned-table" class="display '
-            . 'table table-bordered table-striped"><thead><tr>';
-        foreach (
-            [
-                _('Host'),
-                _('Manufacturer string'),
-                _('System product'),
-                _('System version'),
-                _('Board product name'),
-                _('Why no model'),
-                ''
-            ] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
+        $this->headerData = [
+            _('Host'),
+            _('Manufacturer string'),
+            _('System product'),
+            _('System version'),
+            _('Board product name'),
+            _('Why no model')
+        ];
+        $this->attributes = [[], [], [], [], [], []];
+        // Assign model to selected (#3205) acts on the ticked hosts and
+        // writes the host, so it needs host.edit. It is the second button:
+        // only the rightmost one is primary.
+        $canAssign = Authorization::can('host.edit');
+        // Create is emitted first: of two bare float-end siblings the first
+        // lands rightmost, and the primary button is the rightmost one.
+        $this->render(
+            12,
+            'hardwaremodel-unassigned-table',
+            self::makeButton(
+                'hardwaremodel-create-rule',
+                _('Create rule from selected'),
+                'btn btn-primary float-end'
+            )
+            . ($canAssign ? self::makeButton(
+                'hardwaremodel-assign',
+                _('Assign model to selected'),
+                'btn btn-secondary float-end me-2'
+            ) : '')
+            . self::_applyButton(),
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div>';
+        echo '</div>';
+        if ($canAssign) {
+            echo self::makeModal(
+                'hardwaremodel-assign-modal',
+                '<h4 class="modal-title">' . _('Assign model') . '</h4>',
+                '<p>' . _(
+                    'The model is set on every selected host as a manual '
+                    . 'choice, so the rules do not change it.'
+                ) . '</p>'
+                . HostManagement::bulkModelSelect('hwm-assign-choice', false),
+                self::makeButton(
+                    'hardwaremodel-assign-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremodel-assign-commit',
+                    _('Assign model'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'default'
+            );
         }
-        echo '</tr></thead><tbody></tbody></table>';
-        echo '</div>';
-        echo '<div class="card-footer">' . self::_applyButton() . '</div>';
-        echo '</div>';
         echo self::makeModal(
             'hardwaremodel-unassigned-modal',
             '<h4 class="modal-title">' . _('Create rule') . '</h4>',
@@ -1474,6 +1499,11 @@ class HardwareModelManagement extends FOGPage
      * resolves to, and the reason no rule gave the host a model, so Create
      * rule can pre-fill the form. The inventory endpoint stores the strings
      * HTML-escaped, so they are decoded here and the page escapes them once.
+     *
+     * The list pages on the server (#3203): the count, the search, the order
+     * and the page are SQL, and the matcher runs for the rows of the current
+     * page only. The host columns are orderable and searchable; Why no model
+     * is neither, because the matcher computes it after the page is cut.
      *
      * @return void
      */
@@ -1503,25 +1533,92 @@ class HardwareModelManagement extends FOGPage
                 'UTF-8'
             );
         };
+        // The paging, the order and the search of DataTables (server side).
+        $draw = (int)self::requestParam('draw', 0);
+        $start = max(0, (int)self::requestParam('start', 0));
+        $length = (int)self::requestParam('length', 10);
+        $search = self::requestParam('search', []);
+        $search = trim(
+            is_array($search) ? (string)($search['value'] ?? '') : ''
+        );
+        // The orderable columns, by the data name the grid sends for each
+        // column: a user can drag a column (ColReorder), which changes its
+        // index and not its name. The last column (Why no model) is computed
+        // by the matcher for the rows of one page, so it is neither
+        // orderable nor searchable.
+        $by = [
+            'name' => '`hostName`',
+            'sysman' => '`iSysman`',
+            'sysproduct' => '`iSysproduct`',
+            'sysversion' => '`iSysversion`',
+            'mbproductname' => '`iMbproductname`'
+        ];
+        $order = self::requestParam('order', []);
+        $columns = self::requestParam('columns', []);
+        $key = is_array($order) && isset($order[0]['column'])
+            && is_array($columns)
+            ? (string)($columns[(int)$order[0]['column']]['data'] ?? '')
+            : '';
+        $dir = is_array($order) && isset($order[0]['dir'])
+            && 'desc' === strtolower((string)$order[0]['dir'])
+            ? 'DESC'
+            : 'ASC';
+        // A host a person set to None is a choice, not a gap: only
+        // automatic hosts with no model are listed. The scope is the site
+        // scope of the caller: it bounds the total, the filtered count and
+        // the rows alike.
+        $base = 'FROM `hosts` INNER JOIN `inventory` '
+            . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
+            . 'WHERE `hostHardwareModelID` IS NULL '
+            . 'AND `hostHardwareModelManual` = 0'
+            . (null === $scope ? '' : ' AND (' . $scope . ')')
+            . ' GROUP BY `hostID`, `hostName`, `hostHardwareModelManual`';
+        // One row per host, with the inventory strings as stored.
+        $grouped = 'SELECT `hostID`, `hostName`, `hostHardwareModelManual`, '
+            . 'MIN(`iSysman`) AS `iSysman`, '
+            . 'MIN(`iSysproduct`) AS `iSysproduct`, '
+            . 'MIN(`iSysversion`) AS `iSysversion`, '
+            . 'MIN(`iMbproductname`) AS `iMbproductname` ' . $base;
+        $where = '';
+        $params = [];
+        if ('' !== $search) {
+            // The inventory endpoint stores the strings HTML-escaped. The
+            // search runs on the text as the page shows it, so the entities
+            // are undone in SQL (&amp; last). The old FILTER_SANITIZE_STRING
+            // rows hold &#39; and &#34;, which the grid also decodes. A
+            // search for A&B finds the stored A&amp;B, and a search for amp
+            // does not. A stored &amp;#39; stays the text &#39;.
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $parts = [];
+            foreach ($by as $name => $col) {
+                $parts[] = 'name' === $name
+                    ? $col . ' LIKE ?'
+                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE('
+                        . 'REPLACE(' . $col
+                        . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
+                        . "'&#039;', CHAR(39)), '&#39;', CHAR(39)), "
+                        . "'&#34;', '\"'), '&amp;', '&') LIKE ?";
+                $params[] = $like;
+            }
+            $where = ' WHERE (' . implode(' OR ', $parts) . ')';
+        }
+        $total = (int)(HardwareCatalogJson::rows(
+            'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`'
+        )[0]['n'] ?? 0);
+        $filtered = '' === $search ? $total : (int)(HardwareCatalogJson::rows(
+            'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`' . $where,
+            $params
+        )[0]['n'] ?? 0);
+        $sql = 'SELECT * FROM (' . $grouped . ') `g`' . $where
+            . ' ORDER BY ' . ($by[$key] ?? $by['name'])
+            . ' ' . $dir . ', `hostID` ASC';
+        // A length of -1 asks for every row.
+        if ($length > 0) {
+            $sql .= ' LIMIT ' . $length . ' OFFSET ' . $start;
+        }
         $data = [];
-        foreach (
-            self::_rows(
-                'SELECT `hostID`, `hostName`, `hostHardwareModelManual`, '
-                . 'MIN(`iSysman`) AS `iSysman`, '
-                . 'MIN(`iSysproduct`) AS `iSysproduct`, '
-                . 'MIN(`iSysversion`) AS `iSysversion`, '
-                . 'MIN(`iMbproductname`) AS `iMbproductname` '
-                . 'FROM `hosts` INNER JOIN `inventory` '
-                . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
-                // A host a person set to None is a choice, not a gap: only
-                // automatic hosts with no model are listed.
-                . 'WHERE `hostHardwareModelID` IS NULL '
-                . 'AND `hostHardwareModelManual` = 0'
-                . (null === $scope ? '' : ' AND (' . $scope . ')')
-                . ' GROUP BY `hostID`, `hostName`, `hostHardwareModelManual` '
-                . 'ORDER BY `hostName`'
-            ) as $row
-        ) {
+        // The matcher runs for the rows of this page only.
+        foreach (HardwareCatalogJson::rows($sql, $params) as $row) {
             $fields = [
                 'sysman' => $decode($row['iSysman']),
                 'sysproduct' => $decode($row['iSysproduct']),
@@ -1542,7 +1639,19 @@ class HardwareModelManagement extends FOGPage
                 'reason' => self::reasonLabel($found['reason'])
             ] + $fields;
         }
-        $this->_sendList($data);
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(
+                [
+                    'draw' => $draw,
+                    'recordsTotal' => $total,
+                    'recordsFiltered' => $filtered,
+                    'data' => $data
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
     }
     /**
      * Dispatch anchor for sub=applyrules. A GET never does the work.
@@ -1588,18 +1697,22 @@ class HardwareModelManagement extends FOGPage
                 (string)User::sessionAuthSource()
             );
         } catch (\Throwable $e) {
-            $this->_sendFail($e, _('Apply Rules Fail'));
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure($e, _('Apply Rules Fail'))
+            );
         }
-        $this->_sendDone(
-            sprintf(
-                _('%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous.'),
-                $counts[HardwareModelAssignment::CHANGED],
-                $counts[HardwareModelAssignment::UNCHANGED],
-                $counts[HardwareModelAssignment::NOMATCH],
-                $counts[HardwareModelAssignment::AMBIGUOUS]
-            ),
-            _('Apply Rules Success'),
-            ['counts' => $counts]
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                sprintf(
+                    _('%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous.'),
+                    $counts[HardwareModelAssignment::CHANGED],
+                    $counts[HardwareModelAssignment::UNCHANGED],
+                    $counts[HardwareModelAssignment::NOMATCH],
+                    $counts[HardwareModelAssignment::AMBIGUOUS]
+                ),
+                _('Apply Rules Success'),
+                ['counts' => $counts]
+            )
         );
     }
 }

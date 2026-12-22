@@ -368,6 +368,11 @@ $expected = [
     'groupSoftwareAssoc.gswaSoftwareID',
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
+    'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
@@ -466,6 +471,7 @@ $expected = [
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
     'remoteServers.rsStorageGroupID',
+    'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,
     // CASCADE: a row belongs to the image it came from and to the image it
     // made.
@@ -485,6 +491,12 @@ $expected = [
     'hardwareModelRules.hwrModelID',
     'hardwareModelRules.hwrManufacturerID',
     'hosts.hostHardwareModelID',
+    // A hardware model grants bundles (named step gh3178-model-bundle-grants,
+    // #3178). A grant goes with its model or its bundle (`junction`,
+    // CASCADE); the OS it names is `config` RESTRICT.
+    'hardwareModelBundleAssoc.hmbaModelID',
+    'hardwareModelBundleAssoc.hmbaBundleID',
+    'hardwareModelBundleAssoc.hmbaOSID',
     'hosts.hostSiteScopeID',
     // The storage group a site scope takes its nodes from (#2960). SET NULL.
     'networkScopes.nsStorageGroupID',

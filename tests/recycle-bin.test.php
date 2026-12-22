@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('recycle-bin');
 $db = FogTestHarness::fakeDb();
@@ -110,20 +111,24 @@ $db->responder = function ($sql, $p) use ($world, $db) {
     if (false !== strpos($flat, 'SELECT `pxeMenu`.* FROM')) {
         return $world->menu[(int)reset($p)] ?? [];
     }
-    if (0 === strpos($flat, 'SELECT `pmsScopeID` FROM `pxeMenuScopes`')) {
+    if (0 === strpos($flat, 'SELECT `pmsScopeID` FROM `pxeMenuScopes`')
+        || 0 === strpos($flat, 'SELECT * FROM `pxeMenuScopes`')
+    ) {
         $out = [];
         foreach ($world->limits as $pair) {
-            if ($pair[0] === (int)$p[':id']) {
-                $out[] = ['pmsScopeID' => $pair[1]];
+            if ($pair[0] === (int)reset($p)) {
+                $out[] = ['pmsMenuID' => $pair[0], 'pmsScopeID' => $pair[1]];
             }
         }
         return $out;
     }
-    if (0 === strpos($flat, 'SELECT `pmpHash`,`pmpSetBy`,`pmpSetAt` FROM')) {
-        $r = $world->passwords[(int)$p[':id']] ?? null;
+    if (0 === strpos($flat, 'SELECT `pmpHash`,`pmpSetBy`,`pmpSetAt` FROM')
+        || 0 === strpos($flat, 'SELECT * FROM `pxeMenuPasswords`')
+    ) {
+        $r = $world->passwords[(int)reset($p)] ?? null;
         return null === $r
             ? []
-            : [['pmpHash' => $r[0], 'pmpSetBy' => $r[1], 'pmpSetAt' => $r[2]]];
+            : [['pmpMenuID' => (int)reset($p), 'pmpHash' => $r[0], 'pmpSetBy' => $r[1], 'pmpSetAt' => $r[2]]];
     }
     if (0 === strpos($flat, 'INSERT INTO `deletedObjects`')) {
         $world->lastDoID++;
@@ -225,18 +230,18 @@ $db->responder = function ($sql, $p) use ($world, $db) {
         }, explode(',', $m[1]));
         $row = [];
         foreach ($cols as $n => $col) {
-            $row[$col] = $p[':c' . $n];
+            $row[$col] = $p[':p' . $n];
         }
         $world->menu[(int)$row['pxeID']] = $row;
         return [];
     }
     if (0 === strpos($flat, 'INSERT INTO `pxeMenuScopes`')) {
-        $world->limits[] = [(int)$p[':menu'], (int)$p[':scope']];
+        $world->limits[] = [(int)$p[':p0'], (int)$p[':p1']];
         return [];
     }
     if (0 === strpos($flat, 'INSERT INTO `pxeMenuPasswords`')) {
-        $world->passwords[(int)$p[':menu']] = [
-            $p[':hash'], $p[':by'], $p[':at']
+        $world->passwords[(int)$p[':p0']] = [
+            $p[':p1'], $p[':p2'], $p[':p3']
         ];
         return [];
     }
@@ -687,7 +692,7 @@ $t->check('discard: removes the copy with no audit row', [] === binGet('bin') &&
 
 // ---- E: the delete paths --------------------------------------------------
 $web = $root . '/packages/web';
-$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
 $blockAfter = function ($src, $needle) {
     $at = strpos($src, $needle);
@@ -714,6 +719,9 @@ $restDelete = function (array $ids, $failDelete = false) use ($world, $db, &$inn
                 $out[] = ['pxeID' => $id];
             }
             return $out;
+        }
+        if (0 === strpos($flat, 'SELECT * FROM `pxeMenu` WHERE `pxeID` IN (')) {
+            return array_values(array_intersect_key($world->menu, array_flip($world->matched)));
         }
         if (0 === stripos($flat, 'DELETE FROM `pxeMenu`')) {
             $world->sql[] = $flat;
@@ -764,24 +772,27 @@ $t->check(
     ['ipxemenu.deleted', 'ipxemenu.deleted'] === binAuditTypes()
 );
 
-$massBody = $blockAfter($routeSrc, 'public static function deletemass(');
-$outerBlock = $blockAfter($massBody, 'if (self::$_deleteDepth < 1)');
-$captureAt = strpos($outerBlock, 'RecycleBin::captureMenus(');
-$guardAt = strpos($outerBlock, 'PXEMenuOptions::assertNoItemsLeftBehind');
-$depthAt = strpos($massBody, 'self::$_deleteDepth++');
+$massMethod = new \ReflectionMethod(\FOG\Router\RouteEntityDelete::class, 'deletemass');
+$massBody = implode('', array_slice(
+    explode("\n", (string)file_get_contents($massMethod->getFileName())),
+    $massMethod->getStartLine() - 1,
+    $massMethod->getEndLine() - $massMethod->getStartLine() + 1
+));
+$captureAt = strpos($massBody, 'RecycleBin::capture(');
+$guardAt = strpos($massBody, 'PXEMenuOptions::assertNoItemsLeftBehind');
+$txAt = strpos($massBody, 'self::$DB->transaction(');
 $t->check(
-    'deletemass: the copy is made at depth 0 only, after the guard and before the depth rises',
-    false !== $captureAt && false !== $guardAt && $guardAt < $captureAt
-        && $captureAt < strpos($outerBlock, "if ('pxemenuoptions'") + 600
-        && false !== $depthAt && strpos($massBody, 'RecycleBin::captureMenus(') < $depthAt
-        && 1 === substr_count($massBody, 'RecycleBin::captureMenus(')
+    'deletemass: top-level capture runs inside the transaction and after the submenu guard',
+    false !== $captureAt && false !== $guardAt && false !== $txAt
+        && $txAt < $guardAt && $guardAt < $captureAt
+        && false !== strpos($massBody, 'self::$_deleteDepth === 0')
 );
 
 // A cascade level (depth > 0) makes no copy: run deletemass() inside another
 // deletemass() call, as the regprofile cascade does.
 binReset();
 binSet('matched', [11]);
-$depth = new \ReflectionProperty(Route::class, '_deleteDepth');
+$depth = new \ReflectionProperty('FOG\Router\RouteEntityDelete', '_deleteDepth');
 $depth->setAccessible(true);
 $depth->setValue(null, 1);
 $db->responder = function ($sql, $p) use ($inner) {
@@ -805,61 +816,27 @@ $db->responder = $inner;
 $db->error = false;
 $t->check('deletemass: a cascade level (depth > 0) makes no copy', [] === binGet('bin'));
 
-// IpxeManagement::delete(): the copy is made after the sign-in and CSRF
-// checks and before parent::delete(), and a failed delete discards it.
+// The page still enforces a managed-profile refusal and uses FOGPage's
+// authenticated model-delete path, which now archives under the same lock.
 $delBody = $blockAfter($ipxeSrc, 'public function delete()');
 $delBody = substr($delBody, 0, (int)strpos($delBody, 'public function deletemulti'));
-// The guard's own checkAuthAndCSRF() call sits in the refusal catch, ahead
-// of the submenu guard. The one that protects the copy comes after it.
-$guardAt = strpos($delBody, 'PXEMenuOptions::assertNoItemsLeftBehind(');
-$authAt = strpos($delBody, 'self::checkAuthAndCSRF();', (int)$guardAt);
-$capAt = strpos($delBody, 'RecycleBin::captureMenus(');
-// The last parent::delete() is the one that deletes; the guard's own
-// refusal branch hands off to an earlier one (checked below).
-$parentAt = strrpos($delBody, 'parent::delete();');
+$authAt = strpos($delBody, 'self::checkAuthAndCSRF();');
 $refuseAt = strpos($delBody, 'self::_refuseManagedDelete(');
+$parentAt = strpos($delBody, 'parent::delete();');
 $t->check(
-    'IpxeManagement::delete(): refuse check, then auth, then the copy, then parent::delete()',
-    false !== $refuseAt && false !== $authAt && false !== $capAt && false !== $parentAt
-        && false !== $guardAt && $guardAt < $authAt
-        && $refuseAt < $authAt && $authAt < $capAt && $capAt < $parentAt
+    'iPXE single delete authenticates, refuses a managed item and delegates to FOGPage',
+    false !== $authAt && false !== $refuseAt && false !== $parentAt
+        && $authAt < $refuseAt && $refuseAt < $parentAt
 );
-$bindAt = strpos($delBody, 'self::_bindRecycleBinHooks(');
+$restDelete([11]);
+binSet('limits', []);
+binSet('passwords', []);
+$restored = RecycleBin::restore(1);
 $t->check(
-    'IpxeManagement::delete(): the submenu guard comes before the copy, and the hooks are bound after it and before parent::delete()',
-    false !== $guardAt && false !== $bindAt && $guardAt < $capAt
-        && $capAt < $bindAt && $bindAt < $parentAt
+    'the new route snapshot restores the original menu, networks and password',
+    $restored['ok'] && isset(binGet('menu')[11], binGet('passwords')[11])
+        && 2 === count(binGet('limits')) && [] === binGet('bin')
 );
-// A submenu that still has items copies nothing and is answered by
-// parent::delete() itself, so IPXE_DELETE_FAIL still fires for other
-// listeners: the guard's catch calls parent::delete() and returns, before
-// the copy.
-$guardCatch = substr($delBody, (int)$guardAt, (int)$capAt - (int)$guardAt);
-$t->check(
-    'IpxeManagement::delete(): a submenu with items goes to parent::delete() uncopied, so IPXE_DELETE_FAIL still fires',
-    false !== strpos($guardCatch, 'parent::delete();')
-        && false !== strpos($guardCatch, 'return;')
-);
-// The real hooks: bind them with _bindRecycleBinHooks() and fire the real
-// events through the harness HookManager, as FOGPage::delete() does.
-$bindHooks = function ($doIDs) {
-    $hooks = new \FOG\Base\HookManager();
-    FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
-    $bind = new \ReflectionMethod(\FOG\Pages\IpxeManagement::class, '_bindRecycleBinHooks');
-    $bind->setAccessible(true);
-    $bind->invoke(null, $doIDs);
-    return $hooks;
-};
-binReset();
-$hooks = $bindHooks(RecycleBin::captureMenus([11]));
-$hooks->processEvent('IPXE_DELETE_FAIL', []);
-$t->check('IPXE_DELETE_FAIL: firing it removes the copy', [] === binGet('bin'));
-$t->check('IPXE_DELETE_FAIL: and writes no ipxemenu.deleted audit', [] === binAuditTypes());
-binReset();
-$hooks = $bindHooks(RecycleBin::captureMenus([11]));
-$hooks->processEvent('IPXE_DELETE_SUCCESS', []);
-$t->check('IPXE_DELETE_SUCCESS: the copy stays', isset(binGet('bin')[1]));
-$t->check('IPXE_DELETE_SUCCESS: writes exactly one ipxemenu.deleted audit', ['ipxemenu.deleted'] === binAuditTypes());
 $page = new \ReflectionClass(\FOG\Pages\IpxeManagement::class);
 $t->check(
     'IPXE_DELETE_FAIL is the event FOGPage::delete() fires for node ipxe',

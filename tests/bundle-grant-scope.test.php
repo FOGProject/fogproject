@@ -112,6 +112,16 @@ function worldWith(array $over = [])
                     'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
+            // Snapin 6, unprotected: Snapin::destroy() deletes through
+            // Route::deletemass(), which reads the row first (#3158).
+            'snapins' => [
+                ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
+            ],
+            // Software 5: its delete goes to Recently Deleted, which locks
+            // and copies the row first (#3158, unit 2).
+            'software' => [
+                ['swID' => 5, 'swName' => 'five', 'swPackage' => 'five']
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],
@@ -174,6 +184,11 @@ function installResponder($db, array &$world, array &$calls)
         $bare = [];
         foreach ($params as $name => $value) {
             $bare[ltrim((string)$name, ':')] = $value;
+        }
+        if (0 === strpos($sql, 'SELECT `pID` FROM `printers`')) {
+            return in_array((int)($bare['id'] ?? 0), [3, 5], true)
+                ? ['pID' => (int)$bare['id']]
+                : [];
         }
         // The scope: SiteScope's own queries.
         if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
@@ -1435,8 +1450,8 @@ $t->check(
     404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
 
-// Software::destroy() and Snapin::destroy() delete bundle items at depth 0,
-// after other rows. Bundle 4 is shared with a mixed group; the caller's own
+// A software or snapin destroy() deletes bundle items through the cascade
+// map of its deletemass(). Bundle 4 is shared with a mixed group; the caller's own
 // delete permission governs, so every row must still go (no partial delete).
 perms(['software.view', 'software.delete', 'snapin.view', 'snapin.delete']);
 $mark = count($calls);
@@ -1447,7 +1462,7 @@ list($msg) = modelCall(
     'bundleItems'
 );
 $t->check(
-    'Software::destroy of an item in a shared bundle deletes fully',
+    'Software::destroy of an item in a shared bundle deletes fully (' . $msg . ')',
     '' === $msg
     && 1 <= statementCount($mark, 'DELETE FROM `softwareAssoc`')
     && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
@@ -1824,7 +1839,7 @@ $ownWorld = [
 ];
 list($line, $writes) = restCall('delete', 'host', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant',
+    'DELETE host/{id} of an in-scope host linked to a bundle deletes the grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'bundleAssoc')
     && 1 <= deletesFrom($writes, 'hosts')

@@ -1,0 +1,389 @@
+<?php
+/**
+ * The HTTP response side of the API: the emitter, problem answers, link headers and the content type.
+ *
+ * Split out of Route (ADR 0066). Route keeps the public entry points
+ * and the per-request state; this class holds the code.
+ *
+ * PHP version 7.4+
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+
+/**
+ * The HTTP response side of the API: the emitter, problem answers, link headers and the content type.
+ *
+ * @category Route
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class RouteResponse extends FOGBase
+{
+    /**
+     * Sends a problem a service threw, and ends the request.
+     *
+     * The one place a RouteProblem becomes a response on the unversioned and
+     * v1 prefixes. A problem with a payload goes through printer(), as every
+     * setErrorMessage() answer does.
+     *
+     * @param ReadScope    $scope   The scope of the request.
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    public static function sendProblem(ReadScope $scope, RouteProblem $problem)
+    {
+        self::sendEntityTag($scope);
+        if (null === $problem->payload()) {
+            self::_emit($problem);
+            return;
+        }
+        self::_problemHeaders($problem);
+        Route::$data = $problem->payload();
+        self::printer($scope, Route::$data, $problem->getCode());
+    }
+    /**
+     * Sends the ETag header the scope's read recorded, if any.
+     *
+     * @param ReadScope $scope The scope of the request.
+     *
+     * @return void
+     */
+    public static function sendEntityTag(ReadScope $scope)
+    {
+        if (null !== $scope->entityTag) {
+            ETag::send($scope->entityTag);
+        }
+    }
+    /**
+     * Sends a problem's extra header lines.
+     *
+     * Only while headers can still be sent, so a refusal that comes late
+     * never turns into a warning.
+     *
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    private static function _problemHeaders(RouteProblem $problem)
+    {
+        if (!headers_sent()) {
+            foreach ($problem->headers() as $line) {
+                header($line);
+            }
+        }
+    }
+    /**
+     * Sends a problem whose message is its encoded body.
+     *
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    private static function _emit(RouteProblem $problem)
+    {
+        self::_problemHeaders($problem);
+        if (HTTPResponseCodes::HTTP_NOT_MODIFIED === $problem->getCode()) {
+            // No body. The headers set so far (ETag, FOG-Request-Id, the
+            // rate limit headers) go out with the 304.
+            HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_NOT_MODIFIED, '');
+        }
+        // Not while re-entered (getList/getItem/asValue): sendResponse() then
+        // throws, and the outer caller may answer something else.
+        if (null !== $problem->missedScope() && 0 === Route::$_rethrowDepth) {
+            Authorization::sendScopeHeader($problem->missedScope());
+        }
+        self::sendResponse($problem->getCode(), $problem->body());
+    }
+    /**
+     * Refuses the request with an error body that names a code, and ends it.
+     *
+     * The one builder of a hand-made refusal in the write-safety classes
+     * that answer before a service runs (Idempotency, RateLimit, OAuthToken,
+     * RouteAuth). A service throws RouteProblem::coded() instead. Each extra
+     * header is sent only while headers can still be sent, so a refusal
+     * that comes late never turns into a warning.
+     *
+     * @param int      $status  The status.
+     * @param string   $code    The problem code.
+     * @param string   $text    The message.
+     * @param string[] $headers Extra header lines, e.g. 'Retry-After: 1'.
+     *
+     * @return void
+     */
+    public static function refuse($status, $code, $text, array $headers = [])
+    {
+        self::_emit(RouteProblem::coded($status, $code, $text, $headers));
+    }
+    /**
+     * Sends the response code through break head as needed.
+     *
+     * @param int          $code The code to break head on.
+     * @param string|false $msg  The response body, already encoded. Callers
+     *                           that have a message to send build a JSON
+     *                           object for it -- `{"error": "..."}` is the
+     *                           shape the UI reads -- because breakHead()
+     *                           echoes this verbatim under a Content-Type of
+     *                           application/json, so a bare sentence arrives
+     *                           as a body no client can parse. false sends
+     *                           no body at all.
+     *
+     * @return void
+     */
+    public static function sendResponse($code, $msg = false)
+    {
+        // The router is the HTTP boundary and is entitled to end the response:
+        // breakHead() sets the status and exits. That is still exactly what
+        // happens for every caller that reaches here normally.
+        //
+        // It is the wrong answer below that boundary, and this is called from
+        // well below it -- eleven classes under lib/service back the CLI
+        // daemons, where the exit ends the daemon process after writing an
+        // HTTP status line to stdout, and the client endpoints, where a
+        // non-2xx is invisible to the client and reads as a transport failure
+        // rather than an answer. multicasttask.class.php already carries a
+        // hand-rolled guard against exactly this (see #907); it had to
+        // duplicate indiv()'s own validity test to avoid calling it.
+        //
+        // So when a getX() result wrapper is on the stack, report the failure
+        // as an exception and let the caller decide. Those callers can catch
+        // and log; they cannot un-exit. See ADR 0011.
+        //
+        // The guard lives here rather than in the individual catch blocks
+        // because this is the single choke point -- 44 call sites in this
+        // class funnel through it, and paths like getsearchbody() end the
+        // response without ever reaching listem()'s own catch.
+        if (Route::$_rethrowDepth > 0) {
+            throw new \RuntimeException(
+                is_string($msg) && $msg !== '' ? $msg : (string)$code,
+                (int)$code
+            );
+        }
+        // The gate could only say the action was ALLOWED. Whether it then
+        // worked is known here, and "allowed, and it failed" is a different
+        // fact from "allowed" -- particularly to somebody reading the trail
+        // to find out why a change did not stick (ADR 0021 merge 4).
+        //
+        // 401 and 403 are excluded because they are already recorded, as
+        // denials, by the gate and by the token tests. Re-marking them would
+        // overwrite the row that says somebody was turned away with one that
+        // says something went wrong. markOutcome() refuses that anyway; this
+        // is the same rule stated where a reader will look for it.
+        //
+        // A refusal inside PDODB::transaction() ends the request with exit
+        // and leaves it open. Roll it back for every error, 401 and 403
+        // included, or a write after this point (the audit outcome, the
+        // idempotency record) is discarded with it.
+        // self::$DB is null on a path with no database connection.
+        if ((int)$code >= 400 && self::$DB instanceof PDODB) {
+            self::$DB->rollBackOpen();
+        }
+        if ((int)$code >= 400
+            && !in_array(
+                (int)$code,
+                [
+                    HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                ],
+                true
+            )
+        ) {
+            // The code and the message are both in hand here and both used
+            // to be dropped, so every `failed` row in the trail read
+            // "something went wrong" with no way to find out what. A delete
+            // of an id that is already gone and a delete that hit a
+            // constraint are the same row without this.
+            $why = 'HTTP ' . (int)$code;
+            if (is_string($msg) && '' !== $msg) {
+                $why .= ': ' . $msg;
+            }
+            Audit::markOutcome(Audit::FAILED, $why);
+        }
+        // ADR 0049: every REST error body is a problem document that keeps
+        // the legacy keys. Built here, after the re-raise above and after the
+        // audit row, so both still see the body the call site built. The
+        // fog-agent channel keeps its own shape (ADR 0049 section 3).
+        $contentType = 'application/json';
+        if ((int)$code >= 400 && !Problem::isAgentRoute()) {
+            $problem = Problem::build((int)$code, $msg);
+            // Strict mode can change the status (406 to 422, 403 to 404).
+            $code = $problem['status'];
+            $msg = json_encode(
+                $problem,
+                JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES
+            );
+            $contentType = Problem::contentType();
+        }
+        // A request that owns an Idempotency-Key stores the answer now: the
+        // problem body is built, and nothing changes it after this line.
+        // No-op for every other request.
+        Idempotency::finish((int)$code, (string)$msg, $contentType);
+        HTTPResponseCodes::breakHead(
+            $code,
+            $msg,
+            $contentType
+        );
+    }
+    /**
+     * The body of the 404 for a class that has no Import/Export page.
+     *
+     * @return array
+     */
+    public static function _noSuchRoute()
+    {
+        return json_decode(Problem::notFound(''), true);
+    }
+    /**
+     * Sets an error message.
+     *
+     * @param ReadScope $scope The scope of the read.
+     * @param string   $message The error message to pass.
+     * @param bool|int $code    Send custom error code.
+     * @param array    $extra   More body members, such as the problem `code`
+     *                          and `errors` (ADR 0049). Merged after `error`.
+     *
+     * @return void
+     */
+    public static function setErrorMessage(ReadScope $scope, $message, $code = false, $extra = [])
+    {
+        Route::$data = ['error' => $message] + (array)$extra;
+        self::printer($scope, Route::$data, $code);
+        exit;
+    }
+    /**
+     * Emits an RFC 5988 Link header from a paginated list envelope so clients
+     * that prefer headers over the body can walk pages. No-op unless the
+     * payload carries the pagination *Url fields paginate() adds.
+     *
+     * @param mixed $data The response payload.
+     *
+     * @return void
+     */
+    public static function emitLinkHeader($data)
+    {
+        if (!is_array($data) || headers_sent()) {
+            return;
+        }
+        $rels = [
+            'first' => $data['firstUrl'] ?? null,
+            'prev' => $data['prevUrl'] ?? null,
+            'next' => $data['nextUrl'] ?? null,
+            'last' => $data['lastUrl'] ?? null,
+        ];
+        $parts = [];
+        foreach ($rels as $rel => $url) {
+            if ($url) {
+                $parts[] = sprintf('<%s>; rel="%s"', $url, $rel);
+            }
+        }
+        if (count($parts) > 0) {
+            // Appended, not replaced: Deprecation::signal() may already have
+            // sent a Link of its own (rel="deprecation"), and it appends too,
+            // so the two coexist whichever runs first.
+            header('Link: ' . implode(', ', $parts), false);
+        }
+    }
+    /**
+     * Gets json data
+     *
+     * @return string
+     */
+    public static function getData()
+    {
+        $message = json_encode(
+            Route::$data,
+            JSON_UNESCAPED_UNICODE
+        );
+        Route::$data = '';
+        return $message;
+    }
+    /**
+     * Generates a default means to print data to screen.
+     *
+     * @param ReadScope $scope The scope of the read.
+     * @param mixed       $data      The data to print.
+     * @param bool|int    $code      Send custom error code.
+     * @param string|null $emitClass The class of a payload that names none and
+     *                               that no read of this scope built. Null: the
+     *                               class the scope's own read recorded.
+     *
+     * @return void
+     */
+    public static function printer(ReadScope $scope, $data, $code = false, $emitClass = null)
+    {
+        // Masking happens HERE and must not move into indiv()/getData(). The
+        // web tier reads through getData() and depends on it staying unmasked:
+        // FOGConfigurationPage::settingsPost() compares $Setting->value against
+        // the posted value to decide whether to write, so an absent 'value'
+        // would leave $val empty, defeat the short-circuit and fall through to
+        // writing. See fogconfigurationpage.page.php.
+        $data = RouteFieldPolicy::stripSensitivePayload($scope, $data, $emitClass);
+        // ?fields=, after the strip so it can only remove, never add back.
+        $data = RoutePrefixShim::_trimFields($scope, $data, $code);
+        self::emitLinkHeader($data);
+        // /api/v1 only: the data-layer shapes of ADR 0050 section 9. After
+        // the Link header, which is built from the unversioned list keys.
+        $data = RoutePrefixShim::_v1Shape($scope, $data, $code);
+        $message = json_encode(
+            $data,
+            JSON_UNESCAPED_UNICODE
+        );
+        if (false !== $code) {
+            self::sendResponse(
+                $code,
+                $message
+            );
+        }
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            $message
+        );
+    }
+    /**
+     * The Content-Type header this request will send, or null if none is set.
+     *
+     * @return string|null the whole header line
+     */
+    public static function _contentType()
+    {
+        // Initiator::sanitizeOutput() reads the header the same way; a fix
+        // to one belongs in both.
+        $type = null;
+        foreach (headers_list() as $line) {
+            if (0 === stripos($line, 'content-type:')) {
+                $type = $line;
+            }
+        }
+
+        return $type;
+    }
+    /**
+     * The Content-Type header PHP sends when the code sets none.
+     *
+     * Not header_remove(): after it, PHP sends no type at all, and with
+     * nosniff the browser shows the page as text.
+     *
+     * @return string the whole header line
+     */
+    public static function _defaultContentType()
+    {
+        $charset = (string)ini_get('default_charset');
+
+        return 'Content-Type: '
+            . (ini_get('default_mimetype') ?: 'text/html')
+            . ('' === $charset ? '' : '; charset=' . $charset);
+    }
+}

@@ -81,3 +81,5 @@ Status is summarized here and stated in full in each file.
 | 0062 | [A storage node writes nothing to the database](0062-a-storage-node-writes-nothing-to-the-database.md) | accepted |
 | 0063 | [A storage node reads the database through views without secrets](0063-a-storage-node-reads-the-database-through-views-without-secrets.md) | accepted |
 | 0064 | [A schema step after 570 is named, and the database records each ID](0064-a-schema-step-after-570-is-named-and-the-database-records-each-id.md) | accepted |
+| 0065 | [Stored credentials are sealed under a key file that the database does not hold](0065-stored-credentials-are-sealed-under-a-key-file-that-the-database-does-not-hold.md) | accepted |
+| 0066 | [The API router is split into classes by concern](0066-the-api-router-is-split-into-classes-by-concern.md) | accepted |
