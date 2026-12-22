@@ -264,6 +264,8 @@ const TABLE = [
     // argument. A plain object, so no ancestry rule places it. Router.
     'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
+    // ADR 0067: the metric list and its text format, for one REST route.
+    'Metrics' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
     'HTTPResponseCodes' => 'Router',

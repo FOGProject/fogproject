@@ -512,6 +512,7 @@ return array(
     'FOG\\Router\\HttpsOnly' => $baseDir . '/src/Router/HttpsOnly.php',
     'FOG\\Router\\Idempotency' => $baseDir . '/src/Router/Idempotency.php',
     'FOG\\Router\\LongestFirstRouteParser' => $baseDir . '/src/Router/LongestFirstRouteParser.php',
+    'FOG\\Router\\Metrics' => $baseDir . '/src/Router/Metrics.php',
     'FOG\\Router\\OAuthToken' => $baseDir . '/src/Router/OAuthToken.php',
     'FOG\\Router\\OpenAPI' => $baseDir . '/src/Router/OpenAPI.php',
     'FOG\\Router\\Problem' => $baseDir . '/src/Router/Problem.php',

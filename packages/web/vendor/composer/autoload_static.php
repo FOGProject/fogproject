@@ -549,6 +549,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\HttpsOnly' => __DIR__ . '/../..' . '/src/Router/HttpsOnly.php',
         'FOG\\Router\\Idempotency' => __DIR__ . '/../..' . '/src/Router/Idempotency.php',
         'FOG\\Router\\LongestFirstRouteParser' => __DIR__ . '/../..' . '/src/Router/LongestFirstRouteParser.php',
+        'FOG\\Router\\Metrics' => __DIR__ . '/../..' . '/src/Router/Metrics.php',
         'FOG\\Router\\OAuthToken' => __DIR__ . '/../..' . '/src/Router/OAuthToken.php',
         'FOG\\Router\\OpenAPI' => __DIR__ . '/../..' . '/src/Router/OpenAPI.php',
         'FOG\\Router\\Problem' => __DIR__ . '/../..' . '/src/Router/Problem.php',

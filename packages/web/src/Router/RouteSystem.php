@@ -16,6 +16,8 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Plugin;
@@ -86,6 +88,36 @@ final class RouteSystem extends FOGBase
     public static function openapiForUi()
     {
         return OpenAPI::document(true, true);
+    }
+    /**
+     * The Prometheus metrics, for a token made for them (ADR 0067 D2).
+     *
+     * The dispatcher has checked that the owner holds the permission. Here
+     * the request must be signed in by a Bearer token on /api/v1, and the
+     * token's own scope list must name the permission: '*', 'system.*' and a
+     * token with no scope list do not name it. So no token that was made for
+     * something else can read the metrics.
+     *
+     * @throws RouteProblem 404, 401 or 403.
+     *
+     * @return array [string $contentType, string $body]
+     */
+    public static function metrics()
+    {
+        RouteImages::_requireImageTransfer('metrics');
+        if (!in_array(Metrics::SCOPE, TokenScope::boundScopes() ?? [], true)) {
+            Authorization::recordInlineDenied(Metrics::SCOPE, 'metrics');
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                'auth.forbidden',
+                _('You do not have permission to perform this action.')
+            )->withMissedScope(Metrics::SCOPE);
+        }
+        $open = Metrics::wantsOpenMetrics(RouteRequest::requestHeader('HTTP_ACCEPT'));
+        return [
+            $open ? Metrics::TYPE_OPENMETRICS : Metrics::TYPE_TEXT,
+            Metrics::render(Metrics::collect(), $open)
+        ];
     }
     /**
      * Flushes the per-process settings cache and raises the cross-process

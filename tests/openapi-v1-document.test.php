@@ -213,8 +213,9 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// The image transfer and paired version paths are v1-only, as is peer approval.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/agent-peer-approval'];
+// The image transfer and paired version paths are v1-only, as are peer
+// approval and the metrics (ADR 0067 D1).
+$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/agent-peer-approval', '/system/metrics'];
 $t->check(
     'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
@@ -230,6 +231,19 @@ $t->check(
     array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
+);
+$metricsOp = $v1['paths']['/system/metrics']['get'] ?? [];
+$t->check(
+    'the metrics are documented only in v1, for a Bearer or OAuth token that holds system.metrics.view',
+    !isset($old['paths']['/system/metrics'])
+    && 'system.metrics.view' === ($metricsOp['x-fog-permission'] ?? null)
+    && [['bearerAuth' => []], ['oauth2' => ['system.metrics.view']]] === ($metricsOp['security'] ?? null)
+    && isset($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']['system.metrics.view'])
+);
+$t->check(
+    'the metrics operation describes both text formats and the 401, 403 and 429 answers',
+    ['text/plain', 'application/openmetrics-text'] === array_keys($metricsOp['responses']['200']['content'] ?? [])
+    && isset($metricsOp['responses']['401'], $metricsOp['responses']['403'], $metricsOp['responses']['429'])
 );
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',

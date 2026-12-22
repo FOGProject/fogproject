@@ -794,6 +794,9 @@ class Authorization extends FOGBase
         'webhookredeliver' => 'webhook.edit',
         'webhookdelete' => 'webhook.delete',
         'export' => 'system.export',
+        // The Prometheus metrics (ADR 0067). The handler also needs a Bearer
+        // token whose own scope list names this permission.
+        'metrics' => 'system.metrics.view',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',
         'logfiles' => 'settings.view',
@@ -1163,6 +1166,8 @@ class Authorization extends FOGBase
             'manage' => _('Manage'),
             'install' => _('Install'),
             'pki' => _('PKI'),
+            // ADR 0067 D4: the counts are not narrowed to a site.
+            'metrics.view' => _('View metrics (reads the totals of all sites)'),
             'start' => _('Start')
         ];
     }
@@ -1503,7 +1508,11 @@ class Authorization extends FOGBase
             // grants it only a holder of '*' has it, and a role holding
             // settings.edit and nothing else LOSES nothing it ever had,
             // because the page could not do any of this before.
-            'system' => ['export', 'pki'],
+            // `metrics.view` (ADR 0067) reads the Prometheus metrics, which
+            // count the whole server and not one site. The action holds a
+            // dot, so a permission is split at the FIRST one. Deny by default
+            // as well: no schema step seeds it.
+            'system' => ['export', 'pki', 'metrics.view'],
             // Making and removing a VLAN interface on this server (#2313).
             // It changes the server's own network, so it is not a settings
             // grant: "may edit a setting" is not "may add an interface that

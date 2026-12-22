@@ -542,10 +542,9 @@ class Role extends FOGController
         $out = [];
         foreach ($list as $perm) {
             $perm = (string)$perm;
-            $pos = strrpos($perm, '.');
-            $node = false === $pos ? '' : substr($perm, 0, $pos);
-            if (false !== $pos
-                && '*' === substr($perm, $pos + 1)
+            // At the first dot: an action may hold one ('system.metrics.view').
+            list($node, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+            if ('*' === $action
                 && isset($registry[$node])
                 && count((array)$registry[$node])
             ) {
@@ -623,9 +622,7 @@ class Role extends FOGController
         array $changed
     ) {
         $nodeOf = function ($perm) {
-            $pos = strrpos((string)$perm, '.');
-
-            return false === $pos ? (string)$perm : substr((string)$perm, 0, $pos);
+            return (Authorization::splitPermission($perm) ?? [(string)$perm])[0];
         };
         $touched = array_unique(array_map($nodeOf, $changed));
         $out = [];
