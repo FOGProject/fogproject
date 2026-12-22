@@ -201,8 +201,8 @@ foreach (['requestParam', '$_GET', '$_POST', '$_REQUEST', 'filter_input', 'php:/
 }
 $t->check('it sends no-store', false !== strpos($classSrc, 'Cache-Control: no-store'));
 $t->check(
-    'serve() gives ip= only through address(), from SERVER_ADDR',
-    1 === preg_match("/self::address\\(\\\$_SERVER\\['SERVER_ADDR'\\] \\?\\? ''\\)/", $classSrc)
+    'serve() passes SERVER_ADDR to body(), which writes ip= only through address()',
+    1 === preg_match("/\\(string\\)\\(\\\$_SERVER\\['SERVER_ADDR'\\] \\?\\? ''\\)/", $classSrc)
 );
 
 // ----- the static winpeshl.ini beside it (T2)

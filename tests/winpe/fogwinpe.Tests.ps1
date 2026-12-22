@@ -346,12 +346,18 @@ $b = [Text.Encoding]::UTF8.GetBytes('{"generation":1}')
 Check 'integrity: a manifest with no files stops' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
 $b = [Text.Encoding]::UTF8.GetBytes('not json')
 Check 'integrity: a body that is not JSON stops' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
+$w = @{ Size = 3; Sha256 = $hexA }
+Check 'integrity: a file of the manifest size and hash is used' ('' -eq (Get-FogFileRefusal 'image.wim' $w 3 $hexA))
+Check 'integrity (fails open): a file whose hash differs stops before dism' ((Get-FogFileRefusal 'image.wim' $w 3 ('b' * 64)) -like '*does not match the manifest hash*')
+Check 'integrity (edge): an uppercase copy of the right hash stops' ('' -ne (Get-FogFileRefusal 'image.wim' $w 3 $hexA.ToUpperInvariant()))
+Check 'integrity (fails open): a short file stops' ((Get-FogFileRefusal 'image.wim' $w 2 $hexA) -like '*2 bytes*')
+Check 'integrity (fails open): a file the manifest does not list stops' ('' -ne (Get-FogFileRefusal 'image.wim' $null 3 $hexA))
 Check 'sha256: the empty string' ('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' -eq (Get-FogSha256Hex ([byte[]]@())))
 
 # ----- a commit that timed out
 
 Check 'commit: a whole, unlocked .part means commit again' ('recommit' -eq (Get-FogCommitVerdict 200 0))
-Check 'commit: .part gone means it finished' ('committed' -eq (Get-FogCommitVerdict 409 200))
+Check 'commit: .part gone means upload again (a rename and a mismatch look alike)' ('gone' -eq (Get-FogCommitVerdict 409 200))
 Check 'commit: .part present and locked means wait' ('wait' -eq (Get-FogCommitVerdict 409 409))
 Check 'commit (fails open): a 500 is unknown' ('unknown' -eq (Get-FogCommitVerdict 500 0))
 Check 'commit (fails open): a probe that did not answer is unknown' ('unknown' -eq (Get-FogCommitVerdict 409 0))

@@ -729,13 +729,22 @@ function New-FogDismExclusion {
 
 <#
 .SYNOPSIS
+Bytes as lowercase hex.
+#>
+function ConvertTo-FogHex {
+    param([byte[]]$Bytes)
+    return (($Bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+<#
+.SYNOPSIS
 The SHA-256 of bytes, as lowercase hex.
 #>
 function Get-FogSha256Hex {
     param([byte[]]$Bytes)
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        return (($sha.ComputeHash($Bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+        return ConvertTo-FogHex $sha.ComputeHash($Bytes)
     } finally {
         $sha.Dispose()
     }
@@ -795,6 +804,22 @@ function Test-FogManifest {
 
 <#
 .SYNOPSIS
+Why a downloaded file may not be used, or ''. Its size and SHA-256 must
+be the manifest's; the deploy checks this before dism touches the file.
+#>
+function Get-FogFileRefusal {
+    param([string]$Name, [hashtable]$Want, [long]$Bytes, [string]$Sha256)
+    if ($null -eq $Want -or $Bytes -ne [long]$Want.Size) {
+        return "$Name has $Bytes bytes, not the manifest's size; the image is not used."
+    }
+    if ($Sha256 -cne [string]$Want.Sha256) {
+        return "$Name does not match the manifest hash; the image is not used."
+    }
+    return ''
+}
+
+<#
+.SYNOPSIS
 What a commit that timed out did, from two zero-length puts (probes).
 .DESCRIPTION
 A commit hashes the whole file; a large WIM can pass the web server's
@@ -803,17 +828,18 @@ answers 409 whether the commit is still hashing or is done, so the script
 asks the upload endpoint with two zero-length puts:
   - at the full size: 200 means the .part is there, whole and unlocked,
     so no commit ran: commit again ('recommit');
-  - at 0, only after a 409 at the full size: 200 means the .part is gone,
-    so the commit renamed it ('committed'); the empty .part this creates
-    is removed at checkout. 409 means the .part is still there and locked,
-    so the commit is still hashing ('wait').
+  - at 0, only after a 409 at the full size: 200 means the .part is gone
+    ('gone'). The commit either renamed it or found a size or SHA-256
+    mismatch and deleted it; the endpoint answers both the same way, so
+    the caller uploads the file again. 409 means the .part is still there
+    and locked, so the commit is still hashing ('wait').
 Anything else is 'unknown', and the task fails.
 #>
 function Get-FogCommitVerdict {
     param([int]$AtSize, [int]$AtZero)
     if (200 -eq $AtSize) { return 'recommit' }
     if (409 -ne $AtSize) { return 'unknown' }
-    if (200 -eq $AtZero) { return 'committed' }
+    if (200 -eq $AtZero) { return 'gone' }
     if (409 -eq $AtZero) { return 'wait' }
     return 'unknown'
 }
@@ -902,7 +928,6 @@ $script:FogMacs = ''
 $script:FogDiskChanged = $false
 $script:FogStarted = [DateTime]::UtcNow
 $script:FogLastProgress = [DateTime]::MinValue
-$script:FogReport = $null
 
 function Write-FogLog {
     param([string]$Text)
@@ -915,7 +940,7 @@ function Write-FogLog {
 # at a time, and KeepAlive is off, so $script:FogExpectedPin is the pin of
 # the request being made, and every connection is checked.
 $script:FogPinCallback = [Net.Security.RemoteCertificateValidationCallback] {
-    param($sender, $certificate, $chain, $errors)
+    param($source, $certificate, $chain, $errors)
     if ($null -eq $certificate) {
         return $false
     }
@@ -1012,23 +1037,35 @@ function Get-FogAnswer {
 
 <#
 .SYNOPSIS
+Runs a request up to $Tries times (three by default), with a backoff, while it throws (a
+transport failure). An HTTP answer is returned as it is.
+#>
+function Invoke-FogRetry {
+    param([scriptblock]$Do, [string]$What, [int]$Tries = 3)
+    for ($try = 1; ; $try++) {
+        try {
+            return (& $Do)
+        } catch {
+            if ($try -ge $Tries) { throw }
+            Write-FogLog "  $What failed ($($_.Exception.Message)); retrying"
+            Start-Sleep -Seconds (5 * [math]::Pow(2, $try - 1))
+        }
+    }
+}
+
+<#
+.SYNOPSIS
 POSTs a form to the master and returns the answer. Retries a transport
 failure up to three times with a backoff; an HTTP answer is returned.
 #>
 function Invoke-FogForm {
     param([string]$Path, [System.Collections.IDictionary]$Fields, [int]$TimeoutSec = 60, [int]$Tries = 3)
     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-FogForm $Fields))
-    for ($try = 1; ; $try++) {
-        try {
-            $req = New-FogRequest ($script:FogWeb + $Path) 'POST' $script:FogPin $TimeoutSec
-            $req.ContentType = 'application/x-www-form-urlencoded'
-            return (Get-FogAnswer $req $body)
-        } catch {
-            if ($try -ge $Tries) { throw }
-            Write-FogLog "  $Path failed ($($_.Exception.Message)); retrying"
-            Start-Sleep -Seconds (5 * [math]::Pow(2, $try - 1))
-        }
-    }
+    return Invoke-FogRetry {
+        $req = New-FogRequest ($script:FogWeb + $Path) 'POST' $script:FogPin $TimeoutSec
+        $req.ContentType = 'application/x-www-form-urlencoded'
+        Get-FogAnswer $req $body
+    } $Path $Tries
 }
 
 <#
@@ -1153,15 +1190,20 @@ function Invoke-FogCheckIn {
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
     $last = ''
     while ($true) {
-        $a = Invoke-FogForm 'service/Pre_Stage1.php' $f 60 3
-        $body = ([string]$a.Body).Trim()
-        if ('##@GO' -eq $body) {
-            Write-FogLog 'Checked in.'
-            return
-        }
-        if ($body -ne $last) {
-            Write-FogLog "Check-in: $body"
-            $last = $body
+        # It waits through a transport failure, as the checkout does.
+        try {
+            $a = Invoke-FogForm 'service/Pre_Stage1.php' $f 60 3
+            $body = ([string]$a.Body).Trim()
+            if ('##@GO' -eq $body) {
+                Write-FogLog 'Checked in.'
+                return
+            }
+            if ($body -ne $last) {
+                Write-FogLog "Check-in: $body"
+                $last = $body
+            }
+        } catch {
+            Write-FogLog "Check-in: $($_.Exception.Message)"
         }
         Start-Sleep -Seconds 10
     }
@@ -1256,13 +1298,28 @@ function Read-FogFileHead {
 
 <#
 .SYNOPSIS
+Runs a native program and returns its output lines, stderr included.
+PowerShell 5.1 turns a native stderr line into a terminating error under
+Stop, so the call runs under Continue; the caller reads $LASTEXITCODE.
+#>
+function Invoke-FogNative {
+    param([string]$Exe, [string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    return @(& $Exe @Arguments 2>&1 | ForEach-Object { [string]$_ })
+}
+
+<#
+.SYNOPSIS
 Runs diskpart with a script; stops the task on a non-zero exit.
 #>
 function Invoke-FogDiskpart {
     param([string]$Script, [string]$What)
+    # PowerShell 5.1 turns a native stderr line into a terminating error
+    # under Stop; Continue keeps it a line, and the exit code decides.
+    $ErrorActionPreference = 'Continue'
     $file = 'X:\fog-diskpart.txt'
     [IO.File]::WriteAllText($file, $Script, [Text.Encoding]::ASCII)
-    $out = & diskpart.exe /s $file 2>&1
+    $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ })
     $rc = $LASTEXITCODE
     $out | ForEach-Object { Add-Content -LiteralPath $script:FogLog -Value "  diskpart: $_" }
     if (0 -ne $rc) {
@@ -1278,6 +1335,8 @@ a non-zero exit with the last lines of dism.log.
 #>
 function Invoke-FogDism {
     param([string[]]$Arguments, [long]$Total, [long]$PartitionBytes = 0, [string]$What)
+    # As in Invoke-FogDiskpart: a stderr line must not end the task.
+    $ErrorActionPreference = 'Continue'
     Write-FogLog "  dism $($Arguments -join ' ')"
     & dism.exe @Arguments 2>&1 | ForEach-Object {
         $line = [string]$_
@@ -1377,10 +1436,8 @@ function Save-FogContentFile {
             }
         }
         [void]$sha.TransformFinalBlock($buf, 0, 0)
-        $hex = (($sha.Hash | ForEach-Object { $_.ToString('x2') }) -join '')
-        if ($hex -ne $Want.Sha256) {
-            Stop-FogTask "$Name does not match the manifest hash; the image is not used."
-        }
+        $why = Get-FogFileRefusal $Name $Want $done (ConvertTo-FogHex $sha.Hash)
+        if ('' -ne $why) { Stop-FogTask $why }
     } finally {
         $out.Dispose()
         $sha.Dispose()
@@ -1389,19 +1446,27 @@ function Save-FogContentFile {
 
 function Get-FogManifestFiles {
     $url = $script:FogInfo['fogcontenturl'] + '?op=manifest&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid'])
-    $req = New-FogRequest $url 'GET' $script:FogInfo['fogcontentpin'] 60
-    $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
-    try {
-        $resp = $req.GetResponse()
-    } catch [Net.WebException] {
-        $r = $_.Exception.Response
-        if ($null -ne $r) {
-            $code = [int]$r.StatusCode
-            $r.Close()
-            Stop-FogTask "The storage node refused the image manifest (HTTP $code); the disk was not changed."
+    # The raw bytes, not Get-FogAnswer's text: their SHA-256 is checked.
+    for ($try = 1; ; $try++) {
+        $req = New-FogRequest $url 'GET' $script:FogInfo['fogcontentpin'] 60
+        $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
+        try {
+            $resp = $req.GetResponse()
+            break
+        } catch [Net.WebException] {
+            $r = $_.Exception.Response
+            if ($null -ne $r) {
+                $code = [int]$r.StatusCode
+                $r.Close()
+                Stop-FogTask "The storage node refused the image manifest (HTTP $code); the disk was not changed."
+            }
+            try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
+            if ($try -ge 3) {
+                Stop-FogTask "Could not read the image manifest: $($_.Exception.Message) The disk was not changed."
+            }
+            Write-FogLog "  manifest failed ($($_.Exception.Message)); retrying"
+            Start-Sleep -Seconds (5 * [math]::Pow(2, $try - 1))
         }
-        try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
-        Stop-FogTask "Could not read the image manifest: $($_.Exception.Message)"
     }
     try {
         $ms = New-Object IO.MemoryStream
@@ -1461,9 +1526,9 @@ function Invoke-FogDeploy {
     Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', '/Index:1', '/ApplyDir:W:\') $parsed.Image.AppliedBytes 0 'apply the image'
     Send-FogProgress $parsed.Image.AppliedBytes $parsed.Image.AppliedBytes -Force
     Write-FogLog 'Writing the boot files.'
-    $out = & bcdboot.exe W:\Windows /s S: /f $firmware 2>&1
+    $out = Invoke-FogNative bcdboot.exe @('W:\Windows', '/s', 'S:', '/f', $firmware)
     if (0 -ne $LASTEXITCODE) {
-        Stop-FogTask "bcdboot failed (exit $LASTEXITCODE): $(@($out) -join ' ')"
+        Stop-FogTask "bcdboot failed (exit $LASTEXITCODE): $($out -join ' ')"
     }
     Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
 }
@@ -1488,11 +1553,11 @@ function Send-FogUploadOp {
 
 <#
 .SYNOPSIS
-Uploads one file: puts of 32 MiB at their offsets, then a commit with the
-size and the SHA-256. A put that fails is retried; a zero-length put at
-the next offset tells whether the failed one landed.
+Puts one file in pieces of 32 MiB at their offsets, and returns its size
+and SHA-256. A put that fails is retried; a zero-length put at the next
+offset tells whether the failed one landed.
 #>
-function Send-FogUploadFile {
+function Send-FogUploadParts {
     param([string]$Path, [string]$Name, [long]$PartitionBytes)
     $size = (Get-Item -LiteralPath $Path).Length
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -1524,17 +1589,49 @@ function Send-FogUploadFile {
             Send-FogProgress $offset $size $PartitionBytes
         }
         [void]$sha.TransformFinalBlock($buf, 0, 0)
-        $hex = (($sha.Hash | ForEach-Object { $_.ToString('x2') }) -join '')
+        return @{ Size = $size; Hex = (ConvertTo-FogHex $sha.Hash) }
     } finally {
         $in.Dispose()
         $sha.Dispose()
     }
-    $commit = 'op=commit&path=' + [Uri]::EscapeDataString($Name) + "&size=$size&sha256=$hex"
+}
+
+<#
+.SYNOPSIS
+Uploads one file and commits it with its size and SHA-256. A commit that
+times out is verified, not failed (Get-FogCommitVerdict). When the .part
+is gone and the node cannot say whether the commit renamed it, the file is
+uploaded and committed again: a second rename of the same bytes is
+harmless, and a capture never checks out without its file.
+#>
+function Send-FogUploadFile {
+    param([string]$Path, [string]$Name, [long]$PartitionBytes)
+    for ($pass = 1; $pass -le 2; $pass++) {
+        if ('gone' -eq (Send-FogUploadPass $Path $Name $PartitionBytes)) {
+            Write-FogLog "  the node cannot say whether the commit of $Name finished; uploading it again"
+            continue
+        }
+        return
+    }
+    Stop-FogTask "Could not confirm the commit of $Name."
+}
+
+<#
+.SYNOPSIS
+One upload of a file and its commit. Returns 'done' or 'gone'; any other
+outcome stops the task.
+#>
+function Send-FogUploadPass {
+    param([string]$Path, [string]$Name, [long]$PartitionBytes)
+    $sent = Send-FogUploadParts $Path $Name $PartitionBytes
+    $size = $sent.Size
+    $buf = New-Object byte[] 1
+    $commit = 'op=commit&path=' + [Uri]::EscapeDataString($Name) + "&size=$size&sha256=$($sent.Hex)"
     for ($round = 1; $round -le 3; $round++) {
         $a = $null
         try { $a = Send-FogUploadOp $commit 900 } catch { Write-FogLog "  commit of ${Name}: $($_.Exception.Message)" }
         if ($null -ne $a -and 200 -eq $a.Status) {
-            return
+            return 'done'
         }
         if ($null -ne $a -and 409 -eq $a.Status -and $a.Body -like '*mismatch*') {
             Stop-FogTask "The storage node found $Name damaged after the upload (size or SHA-256 mismatch)."
@@ -1555,9 +1652,8 @@ function Send-FogUploadFile {
             }
             $verdict = Get-FogCommitVerdict $atSize $atZero
         }
-        if ('committed' -eq $verdict) {
-            Write-FogLog "  commit of $Name finished on the node."
-            return
+        if ('gone' -eq $verdict) {
+            return 'gone'
         }
         if ('recommit' -ne $verdict) {
             Stop-FogTask "Could not tell whether the commit of $Name finished ($verdict)."
@@ -1617,7 +1713,7 @@ function Invoke-FogCapture {
         Send-FogProgress 0 $used $used -Force
         Write-FogLog "Capturing ${letter}: ($used bytes used)."
         Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", '/Compress:max', '/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
-        $info = ConvertFrom-FogWimInfo @(& dism.exe /Get-WimInfo "/WimFile:$cap\image.wim" /Index:1 2>&1 | ForEach-Object { [string]$_ })
+        $info = ConvertFrom-FogWimInfo (Invoke-FogNative dism.exe @('/Get-WimInfo', "/WimFile:$cap\image.wim", '/Index:1'))
         if ($info.Bytes -lt 1) {
             Stop-FogTask 'dism /Get-WimInfo gave no size for the captured image.'
         }
@@ -1625,7 +1721,7 @@ function Invoke-FogCapture {
         $json = New-FogImageJson $wimBytes $info.Bytes $used $firmware $info.Edition $info.Version
         [IO.File]::WriteAllText("$cap\image.json", $json, (New-Object Text.UTF8Encoding($false)))
         $script:FogStarted = [DateTime]::UtcNow
-        $a = Send-FogUploadOp 'op=reset' 120
+        $a = Invoke-FogRetry { Send-FogUploadOp 'op=reset' 120 } 'op=reset'
         if (200 -ne $a.Status) {
             Stop-FogTask "The storage node refused to empty the capture folder (HTTP $($a.Status))."
         }
@@ -1647,7 +1743,7 @@ function Test-FogFastStartup {
     param([string]$Letter)
     $hive = "${Letter}:\Windows\System32\config\SYSTEM"
     try {
-        & reg.exe load HKLM\FOGSRC $hive 2>&1 | Out-Null
+        $null = Invoke-FogNative reg.exe @('load', 'HKLM\FOGSRC', $hive)
         if (0 -ne $LASTEXITCODE) { return }
         try {
             $set = (Get-ItemProperty HKLM:\FOGSRC\Select -Name Current).Current
@@ -1658,7 +1754,7 @@ function Test-FogFastStartup {
             }
         } finally {
             [GC]::Collect()
-            & reg.exe unload HKLM\FOGSRC 2>&1 | Out-Null
+            $null = Invoke-FogNative reg.exe @('unload', 'HKLM\FOGSRC')
         }
     } catch {
         Write-FogLog "  Could not read the Fast Startup setting: $($_.Exception.Message)"
@@ -1671,7 +1767,6 @@ function Invoke-FogMain {
     $null = New-Item -ItemType File -Force -Path $script:FogLog
     Write-FogLog "FOG WinPE script, protocol $script:FogProtocol, PowerShell $($PSVersionTable.PSVersion)"
     if ($null -eq (Get-Command Get-Disk -ErrorAction SilentlyContinue)) {
-        $script:FogWeb = $null
         Stop-FogTask 'This WinPE media has no PowerShell storage cmdlets; add WinPE-StorageWMI.'
     }
     $iniPath = "$env:SystemRoot\System32\fog.ini"
@@ -1681,7 +1776,6 @@ function Invoke-FogMain {
     }
     $why = Get-FogConfigRefusal $ini
     if ('' -ne $why) {
-        $script:FogWeb = $null
         Stop-FogTask $why
     }
     $script:FogPin = [string]$ini['pin']
@@ -1694,7 +1788,6 @@ function Invoke-FogMain {
     }
     $target = Get-FogWebTarget ([string]$ini['web']) ([string]$ini['ip']) $resolve
     if ('' -ne $target.Error) {
-        $script:FogWeb = $null
         Stop-FogTask $target.Error
     }
     $script:FogWeb = [string]$ini['web']
@@ -1704,7 +1797,7 @@ function Invoke-FogMain {
     }
     Write-FogLog "Server: $script:FogWeb  MACs: $script:FogMacs"
     try {
-        $v = Get-FogAnswer (New-FogRequest ($script:FogWeb + 'service/getversion.php') 'GET' $script:FogPin 30)
+        $v = Invoke-FogRetry { Get-FogAnswer (New-FogRequest ($script:FogWeb + 'service/getversion.php') 'GET' $script:FogPin 30) } 'getversion.php'
         Write-FogLog "FOG version: $(([string]$v.Body).Trim())"
     } catch {
         Stop-FogTask "Could not reach the FOG server: $($_.Exception.Message)"

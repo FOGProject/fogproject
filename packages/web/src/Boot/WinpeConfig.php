@@ -139,13 +139,14 @@ final class WinpeConfig
         ) {
             return $refused;
         }
+        $ip = self::address($addr);
         return [
             200,
             "[fog]\n"
             . "web=$url\n"
             . "pin=$pin\n"
             . 'protocol=' . ImagingEngine::WINPE_PROTOCOLS[0] . "\n"
-            . ('' === self::address($addr) ? '' : 'ip=' . self::address($addr) . "\n"),
+            . ('' === $ip ? '' : "ip=$ip\n"),
         ];
     }
 
@@ -164,7 +165,7 @@ final class WinpeConfig
         list($code, $body) = self::body(
             self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot),
             [],
-            self::address($_SERVER['SERVER_ADDR'] ?? '')
+            (string)($_SERVER['SERVER_ADDR'] ?? '')
         );
         http_response_code($code);
         header('Content-Type: text/plain; charset=utf-8');

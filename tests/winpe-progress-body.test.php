@@ -71,16 +71,18 @@ foreach ($cases as $args) {
 }
 $ps = '. ' . "'" . str_replace("'", "''", $script) . "'" . '; '
     . implode('; ', $calls);
+// stderr goes to a file, so a full stderr pipe cannot stall pwsh.
+$errFile = (string)tempnam(sys_get_temp_dir(), 'winpe-progress-');
 $proc = proc_open(
     [$pwsh, '-NoProfile', '-NonInteractive', '-Command', $ps],
-    [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
     $pipes
 );
 $out = stream_get_contents($pipes[1]);
-$err = stream_get_contents($pipes[2]);
 fclose($pipes[1]);
-fclose($pipes[2]);
 $rc = proc_close($proc);
+$err = (string)file_get_contents($errFile);
+unlink($errFile);
 $lines = array_values(array_filter(array_map('trim', explode("\n", (string)$out)), 'strlen'));
 if (!$t->check(
     "pwsh printed one body per case (exit $rc, " . count($lines) . ' lines)' . ('' === trim((string)$err) ? '' : ': ' . trim((string)$err)),
