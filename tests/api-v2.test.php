@@ -234,6 +234,23 @@ foreach ([['theirs', $tasker, 404, 0], ['ours', $tasker, 201, 921], ['theirs', [
     $got = [$r['status'], (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911')];
     $t->check("a join of '{$case[0]}': " . json_encode($got) . ' ' . $r['body'], [$case[2], $case[3]] === $got);
 }
+// With no session named: it joins the one of its own sites, else makes one.
+foreach (['its site waits' => [1, 921], 'only another site waits' => [5, 0]] as $what => list($state, $joins)) {
+    foreach (['a site user' => $tasker, 'an administrator' => []] as $who => $env) {
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $pdo->exec("UPDATE `multicastSessions` SET `msState` = $state WHERE `msID` = 921");
+        $last = (int)$one('SELECT MAX(`msID`) FROM `multicastSessions`');
+        $r = $call('POST', '/hosts/911/tasks', ['taskTypeId' => 8, 'taskName' => 'auto'], $env);
+        $got = (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911');
+        $t->check(
+            "$who, no session named, $what: $got " . $r['body'],
+            201 === $r['status'] && ($joins ? $joins === $got : $got > $last)
+        );
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $pdo->exec("DELETE FROM `multicastSessions` WHERE `msID` > $last");
+    }
+}
+$pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` = 921');
 
 // ---- the classes that name no host in a column.
 $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
