@@ -1061,10 +1061,14 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     $target = $new ?: end($ids);
     $edit = $body;
     if (array_key_exists('name', $edit)) {
-        $edit['name'] = $names[1];
+        // A setting keeps its name.
+        $edit['name'] = 'setting' === $class ? $names[0] : $names[1];
     }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];
+    if ('setting' === $class) {
+        $patch = ['description' => $names[2]];
+    }
     yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", $patch ?: new \stdClass());
     // PUT /{class}/join: the same fields for every id named. The row this job
     // made, and no ids at all (matches nothing, still 202).
