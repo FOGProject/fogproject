@@ -1029,7 +1029,13 @@ final class RouteEntityDelete extends FOGBase
             $operator,
             'id'
         );
-        $db = self::$DB->query($selection['sql'], [], $selection['params']);
+        // Inside an outer transaction a plain read sees its snapshot, and
+        // would miss a row another request committed meanwhile (#3351).
+        $db = self::$DB->query(
+            Authorization::guardSql($selection['sql']),
+            [],
+            $selection['params']
+        );
         // A refused statement sets ->error, and fetch_all on it can still
         // hand back an empty array: check the query, not only the rows.
         if ($db->error) {

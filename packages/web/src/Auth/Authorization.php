@@ -3904,7 +3904,7 @@ class Authorization extends FOGBase
     {
         $rows = self::$DB
             ->query(
-                self::_guardSql(
+                self::guardSql(
                     'SELECT DISTINCT `rpRoleID` FROM `rolePermissions` '
                     . 'WHERE `rpName` = :perm'
                 ),
@@ -4085,7 +4085,7 @@ class Authorization extends FOGBase
         // Direct membership as roleID => [userIDs].
         $membership = [];
         $rows = self::$DB
-            ->query(self::_guardSql('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`'))
+            ->query(self::guardSql('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -4095,7 +4095,7 @@ class Authorization extends FOGBase
         // Group membership as groupID => [userIDs].
         $groupMembers = [];
         $rows = self::$DB
-            ->query(self::_guardSql('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`'))
+            ->query(self::guardSql('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -4105,7 +4105,7 @@ class Authorization extends FOGBase
         // Group role assignments as groupID => [roleIDs].
         $groupRoles = [];
         $rows = self::$DB
-            ->query(self::_guardSql('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`'))
+            ->query(self::guardSql('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -4216,7 +4216,7 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $db = self::$DB->query(self::_guardSql($sql), [], $params);
+        $db = self::$DB->query(self::guardSql($sql), [], $params);
         // A failed read of the special user types counted them as
         // administrators: refuse (#3351).
         if ($db->error) {
@@ -4247,7 +4247,7 @@ class Authorization extends FOGBase
     private static function _externalUsers($changes = [])
     {
         $db = self::$DB->query(
-            self::_guardSql('SELECT `uID`, `uAuthSource` FROM `users`')
+            self::guardSql('SELECT `uID`, `uAuthSource` FROM `users`')
         );
         // fetch_all on a refused statement can still answer [] (#3351).
         if ($db->error) {
@@ -4311,7 +4311,7 @@ class Authorization extends FOGBase
     private static function _apiOnlyUsers($changes = [])
     {
         $db = self::$DB->query(
-            self::_guardSql('SELECT `uID`, `uAPIOnly` FROM `users`')
+            self::guardSql('SELECT `uID`, `uAPIOnly` FROM `users`')
         );
         // fetch_all on a refused statement can still answer [] (#3351).
         if ($db->error) {
@@ -4376,7 +4376,7 @@ class Authorization extends FOGBase
     private static function _disabledUsers($changes = [])
     {
         $rows = self::$DB
-            ->query(self::_guardSql('SELECT `uID`, `uDisabled` FROM `users`'))
+            ->query(self::guardSql('SELECT `uID`, `uDisabled` FROM `users`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         if (false === $rows) {
@@ -4963,7 +4963,7 @@ class Authorization extends FOGBase
             $params[':v' . $i] = (int)$value;
         }
         $db = self::$DB->query(
-            self::_guardSql(
+            self::guardSql(
                 sprintf(
                     '%s WHERE `%s` IN (%s)',
                     $select,
@@ -4994,13 +4994,14 @@ class Authorization extends FOGBase
      * request committed while this one waited on ADMIN_GUARD_LOCK is not in
      * that snapshot, so the guard could count an administrator who is gone.
      * LOCK IN SHARE MODE reads the latest committed rows. Outside a
-     * transaction a plain read already does, so it stays plain.
+     * transaction a plain read already does, so it stays plain. Public so the
+     * delete's own guard read (RouteEntityDelete::_adminRowIds) locks too.
      *
      * @param string $sql the SELECT
      *
      * @return string
      */
-    private static function _guardSql($sql)
+    public static function guardSql($sql)
     {
         if (self::$DB instanceof PDODB && self::$DB->hasActiveTransaction()) {
             return $sql . ' LOCK IN SHARE MODE';
