@@ -856,4 +856,16 @@ list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-gene
 $stored = (string)efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmKey'];
 $t->check("regenerate: with no baseline posted it succeeds by design [$status $error]", 202 === $status && 1 === preg_match('/^[0-9a-f]{64}$/', $stored));
 
+// (n) A user without full access saves the form as shown with a new name, and
+// is refused a new path (StorageNode::assertAssignable()).
+efnSeed($pdo, false, $seedPort);
+efnEnsureClosed($seedPort, $otherPort);
+$form = efdDefaults(efdElements(efnForms()['storagenode-general']));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['storagenode.view', 'storagenode.edit']]);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['storagenode' => 'limited'] + $form));
+$t->check("limited user: a new name is saved [$status $error]", 202 === $status && 'limited' === efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmMemberName']);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['path' => '/images9'] + $form));
+$t->check("limited user: a new path is a 403 [$status $error]", 403 === $status && '/images' === efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmRootPath']);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+
 $t->finish();

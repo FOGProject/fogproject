@@ -1856,6 +1856,26 @@ class Authorization extends FOGBase
         }
     }
     /**
+     * assertPermission() for a rule that a model's save() enforces.
+     *
+     * A daemon, the installer or a machine request saves the same models with
+     * no signed-in user, so there is nobody to refuse. The same exception as
+     * assertCanAssignRoles().
+     *
+     * @param string $perm    the permission ('host.delete')
+     * @param string $message the refusal the user reads
+     *
+     * @throws \Exception code 403 when a signed-in user lacks the permission
+     *
+     * @return void
+     */
+    public static function assertActorPermission($perm, $message)
+    {
+        if (self::_hasActor()) {
+            self::assertPermission($perm, $message);
+        }
+    }
+    /**
      * Throws the 403 for a refused permission (scorecard row 75).
      *
      * The scope rides on the exception when a token's scope list is the

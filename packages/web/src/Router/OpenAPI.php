@@ -5290,6 +5290,8 @@ class OpenAPI extends FOGBase
     /**
      * The grant rule of the classes that give a user a role or a role a
      * permission, and of a setting that names a role (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * Also the rule of a class whose write needs more than its own
+     * permission (assertAssignable()).
      * It starts with a space, to follow the text before it.
      *
      * @param string $class The class the operation writes.
@@ -5308,6 +5310,12 @@ class OpenAPI extends FOGBase
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
                 . 'The caller must hold every permission of that role. '
                 . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('storagenode' === $class) {
+            return ' ' . _('Only a caller with full access can create a storage node, or change its '
+                . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'A snapinpath inside the FOG web folder or a FOG program folder is refused for every caller.');
         }
         if (!in_array(
             $class,

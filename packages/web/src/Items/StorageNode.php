@@ -13,9 +13,11 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
@@ -57,6 +59,23 @@ class StorageNode extends FOGController
      * @var int
      */
     const BUDGET_FETCH_TIMEOUT = 5;
+    /**
+     * The fields only a user with full access may set: where the root services
+     * read and write files, and the address and account they sign in with.
+     *
+     * @var string[]
+     */
+    const FULL_ACCESS_FIELDS = [
+        'path',
+        'ftppath',
+        'snapinpath',
+        'sslpath',
+        'ip',
+        'webroot',
+        'user',
+        'pass',
+        'key'
+    ];
     /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
@@ -214,6 +233,137 @@ class StorageNode extends FOGController
         } finally {
             $this->databaseFieldsRequired = $required;
         }
+    }
+    /**
+     * Stores the node. The check is here, so the page, the REST routes, the
+     * bulk edit and the import all pass it.
+     *
+     * @throws \Exception as assertAssignable()
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $this->assertAssignable();
+        return parent::save();
+    }
+    /**
+     * Refuses a node the caller may not store.
+     *
+     * The bulk edit asks this before its transaction, so the audit row of a
+     * refusal is kept (Route::_joiningUpdate()).
+     *
+     * @throws \Exception code 403 when a new node, or a change of one of
+     *                    FULL_ACCESS_FIELDS, comes from a user without full
+     *                    access; code 400 for a snapin path in FOG's own
+     *                    folders
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $changed = $this->_changedFullAccessFields();
+        if (count($changed) < 1) {
+            return;
+        }
+        Authorization::assertActorPermission(
+            '*',
+            _('Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields.')
+        );
+        if (in_array('snapinpath', $changed, true)
+            && self::_isProgramPath($this->get('snapinpath'))
+        ) {
+            throw new \Exception(
+                _('The snapin path cannot be inside the FOG web folder or a FOG program folder.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Which of FULL_ACCESS_FIELDS this save changes; all of them for a new
+     * node.
+     *
+     * '', '0' and NULL are one value here. A field the edit page sent back as
+     * it showed it is not a change: the parent's save() skips it too.
+     *
+     * @return string[]
+     */
+    private function _changedFullAccessFields()
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? new self($id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return self::FULL_ACCESS_FIELDS;
+        }
+        $text = static function ($value) {
+            $value = trim((string)$value);
+            return '0' === $value ? '' : $value;
+        };
+        $changed = [];
+        foreach (self::FULL_ACCESS_FIELDS as $field) {
+            $value = $this->get($field);
+            if ($text($value) === $text($stored->get($field))
+                || (isset($this->editBaseline[$field])
+                && self::editHashMatches($value, $this->editBaseline[$field]))
+            ) {
+                continue;
+            }
+            $changed[] = $field;
+        }
+        return $changed;
+    }
+    /**
+     * Is this path inside the web root or a folder of FOG programs?
+     *
+     * A snapin upload writes files to the snapin path, and those folders hold
+     * code that the web server or root runs.
+     *
+     * @param string $path the path
+     *
+     * @return bool
+     */
+    private static function _isProgramPath($path)
+    {
+        if ('' === trim((string)$path)) {
+            return false;
+        }
+        $path = self::_resolvePath($path) . '/';
+        $roots = [BASEPATH, FOG_PLUGIN_DIR];
+        // What the installer copies under its program folder (lib/common/
+        // functions.sh). The snapins and ssl folders are beside these.
+        foreach (['service', 'utils', 'lib', 'bin'] as $dir) {
+            $roots[] = FOG_BASE_DIR . '/' . $dir;
+        }
+        foreach ($roots as $root) {
+            if (0 === strpos($path, self::_resolvePath($root) . '/')) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * An absolute path with '.', '..' and links resolved. realpath() alone
+     * answers false for a folder that does not exist yet.
+     *
+     * @param string $path the path
+     *
+     * @return string with no trailing slash; '' for the file system root
+     */
+    private static function _resolvePath($path)
+    {
+        $real = '';
+        foreach (explode('/', trim((string)$path)) as $part) {
+            if ('' === $part || '.' === $part) {
+                continue;
+            }
+            if ('..' === $part) {
+                $real = rtrim(dirname($real), '/');
+                continue;
+            }
+            $real .= '/' . $part;
+            $real = rtrim(realpath($real) ?: $real, '/');
+        }
+        return $real;
     }
     /**
      * Gets an item from the key sent, if no key all object data is returned.

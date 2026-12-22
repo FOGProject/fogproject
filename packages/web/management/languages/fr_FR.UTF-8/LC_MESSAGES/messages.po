@@ -11838,6 +11838,9 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath inside the FOG web folder or a FOG program folder is refused for every caller."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11849,6 +11852,12 @@ msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Seule une tâche en attente ou en cours d'exécution peut être annulée. Si vous spécifiez une ressource dont la tâche est terminée (Terminée, Annulée ou Échec), le code d'erreur 409 s'affiche au lieu de signaler une réussite infructueuse. En cas de réussite, le code 200 s'affiche sans objet ni message."
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
+msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr "Seuls les administrateurs peuvent l'utiliser jusqu'à ce que le plugin déclare une autorisation pour cette route."
@@ -18722,6 +18731,9 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be inside the FOG web folder or a FOG program folder."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."

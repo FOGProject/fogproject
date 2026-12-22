@@ -807,11 +807,7 @@ class StorageNodeManagement extends FOGPage
                 );
             }
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'STORAGENODE_ADD_FAIL';
             $msg = json_encode(
                 [
