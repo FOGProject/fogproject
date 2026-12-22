@@ -151,6 +151,13 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_web;
     /**
+     * The kernel line's web= address and bare pin, from FosTlsPin::kernelWeb()
+     * (#2906). A WIM task's transport guard reads them (#3029).
+     *
+     * @var array [string web, string pin]
+     */
+    private $_kernelWeb = ['', ''];
+    /**
      * The default choice
      *
      * @var string
@@ -1191,6 +1198,8 @@ class IpxeBootMenu extends BootMenuBase
         // renders this menu over http gives FOS https and the main server's
         // stored pin for the web host. _web, boot-url and fog-ip stay as is.
         list($kernelWeb, $kernelPin) = FosTlsPin::kernelWeb($this->_web);
+        // A WIM task's transport guard reads the same pair (#3029).
+        $this->_kernelWeb = [$kernelWeb, WinpeConfig::barePin((string)$kernelPin)];
         // On a site node, the kernel is fetched under the name fogkern, from
         // the node first and then, if the node does not answer, from this
         // server. `kernel fogkern` then selects the image just fetched. The
@@ -1804,7 +1813,16 @@ class IpxeBootMenu extends BootMenuBase
         }
         $mediaID = (int)$media->get('id');
         return function () use ($mediaID): void {
-            $lines = $this->_winpeLines($mediaID, true);
+            // The files the FOG WinPE script needs (#3029 U2): the script
+            // (U4), the winpeshl.ini that starts it, and fog.ini
+            // (service/winpe/config.php). From the pinned https origin, as
+            // `initrd -n`: on UEFI the trailing name of `initrd <url> <name>`
+            // does not rename a file, and WinPE then stops with 0xc000000f.
+            $lines = $this->_winpeLines($mediaID, true, [
+                'fogwinpe.ps1' => "$this->_booturl/winpe/fogwinpe.ps1",
+                'winpeshl.ini' => "$this->_booturl/winpe/winpeshl.ini",
+                'fog.ini' => "$this->_booturl/winpe/config.php",
+            ]);
             $lines[] = 'boot';
             $lines = array_map(static function (string $line): string {
                 return $line . ' || goto winpetaskfailed';
@@ -4067,8 +4085,10 @@ class IpxeBootMenu extends BootMenuBase
         // A WinPE entry (#2914) boots wimboot with the media's three files;
         // its Parameters are not used. _filterMenus() has already dropped an
         // entry whose media is missing or incomplete, and every ARM entry.
-        // The initrd names are wimboot's: `initrd <url> <name>` puts the
-        // file in the WIM's virtual disk under that name.
+        // The initrd names are wimboot's. On UEFI the trailing `<name>` does
+        // not rename a file (#3029 U0): the media lines work because each
+        // URL already ends in that name, and wimboot matches names without
+        // case. An injected file with another URL name needs `initrd -n`.
         $winpeID = (int)($option->winpeID ?? 0);
         if ($winpeID > 0) {
             $lines = $this->_winpeLines($winpeID);
@@ -4560,6 +4580,42 @@ class IpxeBootMenu extends BootMenuBase
         );
     }
 
+    /**
+     * Why this client cannot boot WinPE for a WIM task, '' when it can.
+     *
+     * wimboot runs on x86_64 BIOS and 64-bit UEFI only, the same test that
+     * hides a WinPE menu entry. The boot origin must be https with a pin,
+     * because the injected files carry the pin and the script (T2).
+     *
+     * @return string
+     */
+    protected function _winpeClientRefusal(): string
+    {
+        if (self::_arch()['isArm'] || self::_isEfi32()) {
+            return parent::_winpeClientRefusal();
+        }
+        if (!$this->_isPinnedWinpeBoot()) {
+            return _('WIM imaging needs an https boot address with a TLS pin for the FOG server.');
+        }
+        return '';
+    }
+
+    /**
+     * The web address and bare pin this boot gives WinPE: the kernel line's
+     * web= and fogpin=, which service/winpe/config.php also serves.
+     *
+     * @return array [string web, string pin]
+     */
+    protected function _winpeWeb(): array
+    {
+        return $this->_kernelWeb;
+    }
+
+    /**
+     * Whether this client is 32-bit UEFI, which wimboot does not run on.
+     *
+     * @return bool
+     */
     private static function _isEfi32(): bool
     {
         return 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
@@ -4586,12 +4642,14 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * The native wimboot payload, shared by a menu item and a host task.
      *
-     * @param int  $mediaID     The selected media
-     * @param bool $forWimTask  Keep task assets on the admitted HTTPS origin
+     * @param int   $mediaID    The selected media
+     * @param bool  $forWimTask Keep task assets on the admitted HTTPS origin
+     * @param array $inject     name => URL of the files to inject, each
+     *                          fetched as `initrd -n <name> <url>`
      *
      * @return array
      */
-    private function _winpeLines(int $mediaID, bool $forWimTask = false): array
+    private function _winpeLines(int $mediaID, bool $forWimTask = false, array $inject = []): array
     {
         $base = "$this->_booturl/ipxe/winpe/$mediaID";
         $site = $forWimTask ? null : $this->_winpeSite($mediaID);
@@ -4611,6 +4669,9 @@ class IpxeBootMenu extends BootMenuBase
                 $master,
                 $name
             );
+        }
+        foreach ($inject as $name => $url) {
+            $lines[] = "initrd -n $name $url";
         }
         return $lines;
     }

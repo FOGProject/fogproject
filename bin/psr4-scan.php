@@ -489,6 +489,10 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it reads the
     // form body iPXE posts, and only the boot menu and advanced.php call it.
     'IpxeForm' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it is the
+    // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
+    // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
+    'WinpeConfig' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.

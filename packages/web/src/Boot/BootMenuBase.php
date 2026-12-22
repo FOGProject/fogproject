@@ -152,6 +152,85 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * Why this client cannot boot WinPE for a WIM task, '' when it can.
+     *
+     * wimboot is x86 only. The base answer is a refusal: the U-Boot menu
+     * serves ARM boards. IpxeBootMenu answers for an iPXE client.
+     *
+     * @return string
+     */
+    protected function _winpeClientRefusal(): string
+    {
+        return _('WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI.');
+    }
+
+    /**
+     * The web address and bare pin this boot gives WinPE, ['', ''] when it
+     * has none. The transport guard refuses ['', ''].
+     *
+     * @return array [string web, string pin]
+     */
+    protected function _winpeWeb(): array
+    {
+        return ['', ''];
+    }
+
+    /**
+     * Why a WIM task cannot boot WinPE, before any node is chosen; '' when
+     * it can (#3029 U2). Only a unicast deploy or capture of a registered
+     * host boots WinPE. The checks that need the node are
+     * ImagingEngine::wimTransportRefusal(), later.
+     *
+     * @param object $Task     the task
+     * @param object $TaskType its type
+     * @param object $Image    its image
+     *
+     * @return string
+     */
+    private function _winpeTaskRefusal($Task, $TaskType, $Image): string
+    {
+        $reason = ImagingEngine::refusal(
+            $Image,
+            false,
+            ImagingEngine::RUNNER_WINPE
+        );
+        if ('' !== $reason) {
+            return $reason;
+        }
+        // The client first: an ARM board can never boot it, whatever the
+        // task holds.
+        $reason = $this->_winpeClientRefusal();
+        if ('' !== $reason) {
+            return $reason;
+        }
+        if (!in_array(
+            (int)$TaskType->get('id'),
+            [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE],
+            true
+        )) {
+            return _('WIM images support only deploy and capture tasks.');
+        }
+        // A hostless or boot PIN task, a pending host, or another host's
+        // task: the WinPE script finds its task by the MAC of a registered
+        // host, as FOS does.
+        $hostID = (int)self::$Host->get('id');
+        if ($hostID < 1
+            || self::$Host->get('pending')
+            || $hostID !== (int)$Task->get('hostID')
+            || '' !== trim((string)$Task->get('tokenHash'))
+        ) {
+            return _('A WIM task needs a registered host.');
+        }
+        if ($Task->get('firmwareFirst')) {
+            return _('WIM tasks do not support firmware-first deploys.');
+        }
+        if (!$Image->isValid() || !$Image->get('isEnabled')) {
+            return _('Image is not enabled');
+        }
+        return '';
+    }
+
+    /**
      * Get's a current tasking if any
      *
      * @return void
@@ -202,20 +281,18 @@ abstract class BootMenuBase extends FOGBase
                     if (!$TaskType->isMulticast()
                         && ImagingEngine::WIM === $Image->get('engine')
                     ) {
-                        $hostID = (int)self::$Host->get('id');
-                        $winpe = !self::$renderOnly && $hostID > 0
-                            && !self::$Host->get('pending')
-                            && $hostID === (int)$Task->get('hostID')
-                            && !$Task->get('tokenHash')
-                            && !$Task->get('firmwareFirst')
-                            && $Image->isValid() && $Image->get('isEnabled')
-                            && in_array((int)$TaskType->get('id'), [
-                                TaskType::CAPTURE, TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS,
-                            ], true)
+                        // Each refusal names its reason (#3029 U2), so an
+                        // admin can fix the one thing that is missing.
+                        $reason = $this->_winpeTaskRefusal($Task, $TaskType, $Image);
+                        $winpe = '' === $reason && !self::$renderOnly
                             ? $this->_winpeTaskRenderer()
                             : null;
                         if (null === $winpe) {
-                            $this->_printDeployRefused(ImagingEngine::refusal($Image));
+                            $this->_printDeployRefused(
+                                '' !== $reason
+                                    ? $reason
+                                    : _('No complete WinPE media is set to "Use for WIM imaging".')
+                            );
                             return;
                         }
                     } else {
@@ -446,16 +523,40 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused(_('No eligible storage node for the WinPE task.'));
                         return;
                     }
-                    if ((int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
-                        || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id')
-                    ) {
-                        $Task->set('storagenodeID', $StorageNode->get('id'))
-                            ->set('storagegroupID', $StorageGroup->get('id'));
-                        if (!self::_saveTaskNode($Task)) {
-                            $this->_printDeployRefused(_('Could not bind the WinPE task to its storage node.'));
-                            return;
-                        }
+                    $moved = (int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
+                        || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id');
+                    // Set before the transport guard: it checks that the
+                    // node is the task's, as hostinfo.php does later.
+                    $Task->set('storagenodeID', $StorageNode->get('id'))
+                        ->set('storagegroupID', $StorageGroup->get('id'));
+                    // The transport guard (#3029 U2), before anything is
+                    // written: the node serves HTTPS with a pin; a capture
+                    // node accepts HTTPS captures into its root path; a
+                    // deploy node holds a verified copy of this generation.
+                    list($winpeWeb, $winpePin) = $this->_winpeWeb();
+                    $reason = ImagingEngine::wimTransportRefusal(
+                        $Task,
+                        $TaskType,
+                        $Image,
+                        $StorageNode,
+                        $winpeWeb,
+                        $winpePin
+                    );
+                    if ('' !== $reason) {
+                        $this->_printDeployRefused($reason);
+                        return;
                     }
+                    if ($moved && !self::_saveTaskNode($Task)) {
+                        $this->_printDeployRefused(_('Could not bind the WinPE task to its storage node.'));
+                        return;
+                    }
+                    // Armed as a FOS boot is (#2607), below.
+                    TaskBootArm::arm(
+                        (int)$Task->get('id'),
+                        (string)self::$remoteaddr,
+                        true,
+                        (string)self::$Host->get('name')
+                    );
                     $winpe();
                     return;
                 }

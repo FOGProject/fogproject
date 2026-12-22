@@ -362,6 +362,16 @@ if (isset($scenario['storageNodeGroup']) && !empty(Route::$rows['storagenode']))
 }
 
 /*
+ * More fields of the default storage node, for a WIM task's transport guard
+ * (#3029 U2): serveHttps, acceptUpload, ftppath, tlsPin, webroot.
+ */
+if (isset($scenario['storageNodeFields']) && !empty(Route::$rows['storagenode'])) {
+    foreach ((array)$scenario['storageNodeFields'] as $field => $value) {
+        Route::$rows['storagenode'][0]->{$field} = $value;
+    }
+}
+
+/*
  * An install with no enabled storage node at all. Rare but reachable -- a
  * half-finished install, or every node disabled -- and it used to decide
  * whether the constructor emitted its header, '#!ipxe' included.
@@ -387,6 +397,9 @@ if (PHP_VERSION_ID < 80100) {
 }
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+// 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
+// fail (#3029 U2).
+\FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
@@ -603,6 +616,11 @@ if (is_file($baseFile)) {
 $pinFile = dirname($classFile) . '/FosTlsPin.php';
 if (is_file($pinFile)) {
     require_once $pinFile;
+}
+// The WIM task boot strips the pin with WinpeConfig::barePin() (#3029).
+$winpeConfigFile = dirname($classFile) . '/WinpeConfig.php';
+if (is_file($winpeConfigFile)) {
+    require_once $winpeConfigFile;
 }
 /*
  * IpxeBootMenu writes each item label through IpxeScriptCheck::menuLabel(),

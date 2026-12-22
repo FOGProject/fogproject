@@ -61,6 +61,8 @@ $declares = function ($src) {
 $machine = array_merge(
     (array)glob($web . '/service/*.php'),
     (array)glob($web . '/service/ipxe/*.php'),
+    // The fog.ini a WIM task's WinPE reads (#3029).
+    (array)glob($web . '/service/winpe/*.php'),
     [$root . '/packages/service/lib/service_lib.php'],
     // FOS calls it for its host key; it is under status/, not service/.
     [$web . '/status/hostgetkey.php']

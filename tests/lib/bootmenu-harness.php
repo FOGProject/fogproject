@@ -196,6 +196,11 @@ class StubTask extends StubModel
      * @var int
      */
     public static $saves = 0;
+    /**
+     * What save() returns: a scenario sets false to make a save fail.
+     *
+     * @var bool
+     */
     public static $saveResult = true;
     /**
      * Counts the save; there is still no database.
@@ -698,6 +703,12 @@ class VerifyDb extends \VerifiedSetDb
      */
     public static $firmwareManual = 0;
     /**
+     * Whether ContentToken::nodeOffer()'s verified-copy read throws.
+     *
+     * @var bool
+     */
+    public static $offerThrows = false;
+    /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
      *
@@ -722,6 +733,20 @@ class VerifyDb extends \VerifiedSetDb
         }
         if (false !== strpos((string)$sql, '`firmwareDecision`')) {
             $this->_firmware = self::$firmwareRows;
+            return $this;
+        }
+        // ContentToken::nodeOffer()'s verified-copy read for one node
+        // (#3029 U2): a row when the node is in `$verified`. `$offerThrows`
+        // makes the read fail.
+        if (array_key_exists(':node', (array)$binds)
+            && false !== strpos((string)$sql, '`imageVerifications`')
+        ) {
+            if (self::$offerThrows) {
+                throw new \PDOException('verification read failed');
+            }
+            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', self::$verified), true)
+                ? [['ivID' => 1]]
+                : [];
             return $this;
         }
         $this->_firmware = null;
