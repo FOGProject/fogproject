@@ -18547,6 +18547,11 @@ class Route extends FOGBase
                         )
                     );
                 }
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
+                }
                 if ('hardwaremanufacturer' === $classname) {
                     // A rule that still names the manufacturer refuses the
                     // delete with a 409 that counts them (#2651). The
