@@ -78,6 +78,13 @@ final class V2Routes
             'os' => 'operating-systems',
             'architecture' => 'architectures',
         ],
+        'snapins' => [
+            'snapin' => 'snapins',
+            'snapinassociation' => 'snapin-associations',
+            'snapingroupassociation' => 'snapin-group-associations',
+            'snapinjob' => 'snapin-jobs',
+            'snapintask' => 'snapin-tasks',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
@@ -105,6 +112,14 @@ final class V2Routes
         '/multicast-sessions/{id}/actions/cancel' => [
             'class' => 'multicastsession', 'route' => 'cancel',
             'why' => 'It cancels the tasks of every host in the session.',
+        ],
+        '/snapin-jobs/{id}/actions/cancel' => [
+            'class' => 'snapinjob', 'route' => 'cancel',
+            'why' => 'It cancels every snapin task of the job.',
+        ],
+        '/snapin-tasks/{id}/actions/cancel' => [
+            'class' => 'snapintask', 'route' => 'cancel',
+            'why' => 'It can also finish the job the task belongs to.',
         ],
         '/file-deletions/{id}/actions/cancel' => [
             'class' => 'filedeletequeue', 'route' => 'cancel',
