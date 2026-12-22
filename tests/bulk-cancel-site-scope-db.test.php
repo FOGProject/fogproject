@@ -656,4 +656,43 @@ $t->check(
 );
 $t->check('sessionCancel: a POST with no CSRF token cancels nothing', $before === bcsProbe($pdo, 'session', 1));
 
+// The actions on one multicast session. Session 1 also gets the task of host 3
+// here, so it is mixed; session 2 is of host 3 only; session 3 has no host.
+$actions = [
+    'requestpinPost' => [], 'startnowPost' => [],
+    'sessionshutdownPost' => ['shutdown' => 1], 'retryhostsPost' => ['hostids' => [1]],
+];
+foreach ($actions as $method => $post) {
+    foreach (
+        [
+            'a mixed session' => [2, 1, true, true], 'a session of another site' => [2, 2, false, true],
+            'a session of the site' => [2, 1, false, false], 'a session with no host' => [2, 3, false, false],
+            'a mixed session, unbound caller' => [1, 1, true, false],
+        ] as $what => list($user, $id, $mixed, $refused)
+    ) {
+        bcsSeed($pdo);
+        if ($mixed) {
+            $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 4)');
+        }
+        $run = bcsRun($database, bcsPage($user, 'task', $method, ['sessionid' => $id] + $post, []));
+        $status = $run['result']['status'] ?? null;
+        // An allowed one can still meet a later rule, such as a session that
+        // is not open. That is not a 404.
+        $t->check(
+            "$method: $what " . ($refused ? 'is not found' : 'passes the site check') . " ($status) ["
+                . trim(substr($run['out'], 0, 200)) . ']',
+            null !== $status && $refused === (404 === $status)
+        );
+        if ($refused) {
+            $t->check(
+                "$method: $what is unchanged",
+                ['1', '1', '0'] === [
+                    bcsProbe($pdo, 'task', 3), bcsProbe($pdo, 'task', 4),
+                    (string)$pdo->query('SELECT COUNT(*) FROM `bootPins`')->fetchColumn(),
+                ]
+            );
+        }
+    }
+}
+
 $t->finish();

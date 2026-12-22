@@ -1633,12 +1633,7 @@ class MulticastSession extends FOGController
      */
     public static function changeShutdown(int $sessionID, bool $shutdown): int
     {
-        if (!BootPin::sessionInScope($sessionID)) {
-            throw new \Exception(
-                _('No such multicast session.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
+        BootPin::requireSession($sessionID);
         Authorization::assertTaskType(
             TaskType::MULTICAST,
             'multicastsession',
