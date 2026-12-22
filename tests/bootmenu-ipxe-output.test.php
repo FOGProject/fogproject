@@ -646,12 +646,96 @@ if ($broken) {
  */
 $wimDeploy = $scenarios['task-deploy'];
 $wimDeploy['host']['task']['image']['engine'] = 'wim';
+$wimDeploy['host']['task']['image']['isEnabled'] = 1;
+$wimDeploy['host']['task']['hostID'] = 1;
+$winpe = $wimDeploy + [
+    'httpproto' => 'https',
+    'storageNodePin' => base64_encode(str_repeat('p', 32)),
+    // The transport guard (#3029 U2): the node serves HTTPS, accepts HTTPS
+    // captures into its root path, and holds a verified copy.
+    'storageNodeFields' => ['serveHttps' => 1, 'acceptUpload' => 1, 'ftppath' => '/images/', 'webroot' => 'fog'],
+    'verifiedNodes' => [1],
+    'winpeMedia' => [7 => ['Task WinPE', true, true]],
+    'printTaskNode' => true,
+    'printTaskWrites' => true,
+];
+$winpe['request']['platform'] = 'efi';
+$capture = $winpe;
+$capture['host']['task']['typeID'] = 2;
+$capture['host']['task']['tasktype']['id'] = 2;
+$capture['host']['task']['tasktype']['capture'] = true;
+$multicast = $winpe;
+$multicast['host']['task']['typeID'] = 8;
+$multicast['host']['task']['tasktype']['id'] = 8;
+$multicast['host']['task']['tasktype']['multicast'] = true;
+$noImaging = ['img=testimage', 'type=down', 'type=up', 'contenttoken=', 'uploadtoken='];
+$winpeBoot = [
+    'kernel https://10.0.0.1/fog/service/ipxe/wimboot || goto winpetaskfailed',
+    'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/bcd BCD || goto winpetaskfailed',
+    'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/boot.sdi boot.sdi || goto winpetaskfailed',
+    'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/boot.wim boot.wim || goto winpetaskfailed',
+    // #3029 U2: the three files the WinPE script needs, as `initrd -n`.
+    'initrd -n fogwinpe.ps1 https://10.0.0.1/fog/service/winpe/fogwinpe.ps1 || goto winpetaskfailed',
+    'initrd -n winpeshl.ini https://10.0.0.1/fog/service/winpe/winpeshl.ini || goto winpetaskfailed',
+    'initrd -n fog.ini https://10.0.0.1/fog/service/winpe/config.php || goto winpetaskfailed',
+    'boot || goto winpetaskfailed',
+    '#harness-task-node 1',
+    '#harness-task-group 1',
+    '#harness-task-saves 1',
+    // Armed as a FOS boot is (#2607).
+    '#harness-arms 1',
+];
+// Each refusal names its reason (#3029 U2).
+$httpsBoot = 'WIM imaging needs an https boot address with a TLS pin for the FOG server.';
+$winpeRefusals = [];
+foreach ([
+    'HTTP even with a known pin' => [['httpproto' => 'http'], $httpsBoot],
+    'HTTPS without a pin' => [['storageNodePin' => ''], $httpsBoot],
+    'HTTPS with an invalid pin' => [['storageNodePin' => 'invalid'], $httpsBoot],
+    'no complete eligible media' => [
+        ['winpeMedia' => [7 => ['Task WinPE', false, true]]],
+        'No complete WinPE media is set to "Use for WIM imaging".',
+    ],
+    '32-bit UEFI' => [
+        ['request' => ['platform' => 'efi', 'buildarch' => 'i386']],
+        'WIM imaging needs an x86_64 client',
+    ],
+    'wrong host' => [['host' => ['task' => ['hostID' => 2]]], 'A WIM task needs a registered host.'],
+    'pending host' => [['host' => ['pending' => true]], 'A WIM task needs a registered host.'],
+] as $label => [$override, $reason]) {
+    $winpeRefusals["WIM boot refuses $label"] = [
+        'scenario' => array_replace_recursive($winpe, $override),
+        'expectLine' => [$reason, '#harness-task-saves 0', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ];
+}
 $checks = [
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,
-        'expectLine' => ['WIM imaging through WinPE is not available yet.'],
+        'expectLine' => [$httpsBoot],
         'refuteLine' => ['type=down', 'img=testimage'],
     ],
+    'WIM deploy boots the native media and records the storage assignment' => [
+        'scenario' => $winpe,
+        'expectLine' => $winpeBoot,
+        'refuteLine' => array_merge($noImaging, ['kernel bzImage']),
+    ],
+    'WIM capture boots the native media and records the storage master' => [
+        'scenario' => $capture,
+        'expectLine' => $winpeBoot,
+        'refuteLine' => array_merge($noImaging, ['kernel bzImage']),
+    ],
+    'WIM multicast stays refused' => [
+        'scenario' => $multicast,
+        'expectLine' => ['WIM images do not support multicast.', '#harness-task-saves 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+    'a failed storage binding prevents WIM boot' => [
+        'scenario' => $winpe + ['taskSaveFails' => true],
+        'expectLine' => ['Could not bind the WinPE task to its storage node.', '#harness-task-saves 1', '#harness-arms 0'],
+        'refuteLine' => array_merge($noImaging, ['/ipxe/wimboot']),
+    ],
+] + $winpeRefusals + [
     'webroot reaches plugins as the bare form' => [
         'scenario' => [
             'hooks' => true,

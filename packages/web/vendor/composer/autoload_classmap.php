@@ -89,6 +89,7 @@ return array(
     'FOG\\Boot\\UbootRenderHalted' => $baseDir . '/src/Boot/UbootRenderHalted.php',
     'FOG\\Boot\\UbootTftpSync' => $baseDir . '/src/Boot/UbootTftpSync.php',
     'FOG\\Boot\\WakeOnLan' => $baseDir . '/src/Boot/WakeOnLan.php',
+    'FOG\\Boot\\WinpeConfig' => $baseDir . '/src/Boot/WinpeConfig.php',
     'FOG\\Client\\Autologout' => $baseDir . '/src/Client/Autologout.php',
     'FOG\\Client\\FOGClient' => $baseDir . '/src/Client/FOGClient.php',
     'FOG\\Client\\HostnameChanger' => $baseDir . '/src/Client/HostnameChanger.php',

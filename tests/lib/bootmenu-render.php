@@ -47,6 +47,7 @@ use FOG\Base\FOGBase;
 use FOG\Router\Route;
 use FOG\StubHookManager;
 use FOG\StubHost;
+use FOG\StubTask;
 
 $scenario = json_decode($argv[1] ?? '{}', true);
 $classFile = $argv[2] ?? '';
@@ -59,6 +60,7 @@ if (!is_file($classFile)) {
     fwrite(STDERR, "render: no such class file: $classFile\n");
     exit(2);
 }
+StubTask::$saveResult = empty($scenario['taskSaveFails']);
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -268,6 +270,7 @@ Route::$rows = [
             'path' => '/images/',
             'isEnabled' => 1,
             'isMaster' => 1,
+            'tlsPin' => $scenario['storageNodePin'] ?? '',
             // The group of the node: the kernel line gives it to FOS as
             // fosscripts=, for the scripts it fetches from the FOG server.
             'storagegroupID' => 1,
@@ -359,6 +362,16 @@ if (isset($scenario['storageNodeGroup']) && !empty(Route::$rows['storagenode']))
 }
 
 /*
+ * More fields of the default storage node, for a WIM task's transport guard
+ * (#3029 U2): serveHttps, acceptUpload, ftppath, tlsPin, webroot.
+ */
+if (isset($scenario['storageNodeFields']) && !empty(Route::$rows['storagenode'])) {
+    foreach ((array)$scenario['storageNodeFields'] as $field => $value) {
+        Route::$rows['storagenode'][0]->{$field} = $value;
+    }
+}
+
+/*
  * An install with no enabled storage node at all. Rare but reachable -- a
  * half-finished install, or every node disabled -- and it used to decide
  * whether the constructor emitted its header, '#!ipxe' included.
@@ -384,6 +397,9 @@ if (PHP_VERSION_ID < 80100) {
 }
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+// 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
+// fail (#3029 U2).
+\FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
@@ -516,12 +532,13 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
         ]
     );
 }
-// 'winpeMedia' adds WinPE media rows (#2914): [id => [name, complete]]. A
+// 'winpeMedia' adds rows: [id => [name, complete, wimImaging]]. A
 // menu row names one with `winpeID`.
 Route::$rows['winpemedia'] = [];
 foreach ((array)($scenario['winpeMedia'] ?? []) as $mediaID => $media) {
     Route::$rows['winpemedia'][] = (object)[
         'id' => (int)$mediaID, 'name' => $media[0], 'complete' => (bool)$media[1],
+        'wimImaging' => (bool)($media[2] ?? false),
     ];
 }
 // Menu passwords (#2254). 'menuPasswords' is [item id => the password that
@@ -599,6 +616,11 @@ if (is_file($baseFile)) {
 $pinFile = dirname($classFile) . '/FosTlsPin.php';
 if (is_file($pinFile)) {
     require_once $pinFile;
+}
+// The WIM task boot strips the pin with WinpeConfig::barePin() (#3029).
+$winpeConfigFile = dirname($classFile) . '/WinpeConfig.php';
+if (is_file($winpeConfigFile)) {
+    require_once $winpeConfigFile;
 }
 /*
  * IpxeBootMenu writes each item label through IpxeScriptCheck::menuLabel(),
