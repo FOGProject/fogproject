@@ -153,7 +153,7 @@ foreach (['Event', 'WebhookEventType', 'WebhookSubscription'] as $name) {
     $names[] = $name;
     $t->check("no class may take $name", V2Routes::isSchemaName($name));
 }
-foreach (V2Routes::FILTER_KINDS as $kind) {
+foreach (array_keys(V2Routes::FILTER_KINDS) as $kind) {
     $names[] = $kind . 'Filter';
     $names[] = $kind . 'FilterOperators';
     $t->check("no class may take {$kind}Filter", V2Routes::isSchemaName($kind . 'Filter'));
@@ -313,12 +313,112 @@ $t->check(
 
 // ---- the problem codes.
 $codes = $schemas['ProblemCode']['enum'] ?? [];
-$t->check('ProblemCode is the registry', ProblemCode::all() === $codes);
+$t->check('ProblemCode is the registry', ProblemCode::all(true) === $codes);
 $t->check('it holds every core code', [] === array_diff(array_keys(ProblemCode::core()), $codes));
-$t->check('and the not-found codes', in_array('host.not_found', $codes, true) && in_array('webhook.not_found', $codes, true));
-$t->check('every code in it is registered', [] === array_filter($codes, static function ($code) {
+// A not-found code is the noun of its class in snake_case. v1 keeps its own.
+$wanted = array_map(static function ($path) {
+    $noun = V2Name::noun(str_replace('ext/', '', trim($path, '/')));
+
+    return (0 === strpos($path, V2Routes::PLUGIN_PREFIX) ? 'ext_' : '')
+        . strtolower((string)preg_replace('/(?<!^)[A-Z]/', '_$0', $noun)) . '.not_found';
+}, array_diff(array_keys(array_filter($doc['paths'], static function ($path) {
+    return false === strpos($path, '{');
+}, ARRAY_FILTER_USE_KEY)), ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists']));
+$wanted = array_merge($wanted, [
+    'ext_gadget2.not_found', 'ext_widget_list2.not_found', 'route.not_found', 'group_association.not_found', 'user_group_member.not_found',
+    'role_user_group_association.not_found', 'role_user_association.not_found', 'multicast_session_association.not_found',
+]);
+$found = array_filter($codes, static function ($code) {
+    return '.not_found' === substr($code, -10);
+});
+$t->check(
+    'the not-found codes have the v2 nouns: ' . implode(', ', array_merge(array_diff($found, $wanted), array_diff($wanted, $found))),
+    [] === array_diff($found, $wanted) && [] === array_diff($wanted, $found) && in_array('image_generation.not_found', $found, true)
+);
+\FOG\Router\ApiVersion::setV2(true);
+$t->check('every code in it is registered on v2', [] === array_filter($codes, static function ($code) {
     return !ProblemCode::isRegistered($code);
 }));
+$t->check('and the v1 name of a class is not', !ProblemCode::isRegistered('imagearchive.not_found'));
+$t->check(
+    'the answer has the code of the document',
+    'image_generation.not_found' === json_decode(\FOG\Router\Problem::notFound('imagearchive'), true)['code']
+);
+\FOG\Router\ApiVersion::setV2(false);
+$t->check(
+    'v1 keeps its codes',
+    in_array('imagearchive.not_found', ProblemCode::all(), true) && !in_array('image_generation.not_found', ProblemCode::all(), true)
+    && ProblemCode::isRegistered('imagearchive.not_found') && !ProblemCode::isRegistered('image_generation.not_found')
+    && 'imagearchive.not_found' === json_decode(\FOG\Router\Problem::notFound('imagearchive'), true)['code']
+);
+
+// ---- the flags, the named values and the columns nothing reads.
+$bad = [];
+foreach (['Host.useAd', 'Plugin.state', 'Plugin.installed', 'Snapin.reboot', 'StorageNode.isMaster', 'StorageNode.isEnabled', 'Task.isForced', 'Task.shutdown', 'ScheduledTask.isGroupTask', 'ScheduledTask.isActive', 'ScheduledTask.shutdown'] as $where) {
+    list($noun, $field) = explode('.', $where);
+    foreach (['', 'Create', 'Replace', 'Patch'] as $body) {
+        $property = $schemas[$noun . $body]['properties'][$field] ?? null;
+        if (null !== $property && ('boolean' !== $property['type'] || isset($property['maxLength']) || !is_bool($property['default'] ?? true))) {
+            $bad[] = "$noun$body.$field";
+        }
+    }
+    $list = array_column($doc['paths'][V2Routes::pathOf(strtolower($noun))]['get']['parameters'], null, 'name');
+    if ('#/components/schemas/BooleanFilter' !== ($list['filter']['schema']['properties'][$field]['$ref'] ?? '')) {
+        $bad[] = "$noun filter $field";
+    }
+}
+$t->check('a flag is a boolean: ' . implode(', ', $bad), [] === $bad);
+$t->check('a new schedule is on by default', true === ($schemas['ScheduledTaskCreate']['properties']['isActive']['default'] ?? null));
+$t->check(
+    'an image format is one of its names, and never null',
+    ['partclone-gzip', 'partimage', 'partclone-gzip-split', 'partclone-uncompressed', 'partclone-uncompressed-split', 'partclone-zstd', 'partclone-zstd-split'] === ($schemas['ImageFormat']['enum'] ?? null)
+    && '#/components/schemas/ImageFormat' === ($schemas['Image']['properties']['format']['$ref'] ?? '')
+    && !isset($schemas['ImagePatch']['properties']['format']['maxLength'])
+);
+$text = (string)($schemas['HardwareModelPatch']['properties']['firmwarePolicy']['description'] ?? '');
+$t->check(
+    'a firmware policy has a name for the setting: ' . $text,
+    ['inherit', 'off', 'required', 'none'] === ($schemas['HardwareModelFirmwarePolicy']['enum'] ?? null)
+    && false !== strpos($text, 'inherit') && false === strpos($text, '400') && false === strpos($text, 'empty')
+);
+$t->check('no field that nothing reads', !isset($schemas['Plugin']['properties']['pAnon5']) && !isset($schemas['Task']['properties']['nfsFailures']));
+// ---- the operators each kind of filter takes.
+$takes = [];
+foreach (['Boolean', 'Name', 'Day', 'Date', 'Integer', 'Text'] as $kind) {
+    $takes[$kind] = implode(' ', array_keys($schemas[$kind . 'FilterOperators']['properties'] ?? []));
+}
+$t->check(
+    'each filter names its operators: ' . json_encode($takes),
+    ['Boolean' => 'ne', 'Name' => 'ne', 'Day' => 'gt gte lt lte ne', 'Date' => 'gt gte lt lte ne', 'Integer' => 'gt gte lt lte ne', 'Text' => 'gt gte lt lte ne like'] === $takes
+);
+$days = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item['get']['parameters'] ?? [] as $parameter) {
+        foreach ('filter' === ($parameter['name'] ?? '') ? $parameter['schema']['properties'] : [] as $field => $property) {
+            $answer = $schemas[V2Name::noun(substr($path, 1))]['properties'][$field] ?? [];
+            if ('#/components/schemas/DayFilter' === $property['$ref'] || 'date' === ($answer['format'] ?? '')) {
+                $days["$path $field"] = [substr($property['$ref'], 21), $answer['format'] ?? ''];
+            }
+        }
+    }
+}
+$t->check(
+    'a day has its own filter: ' . json_encode($days),
+    isset($days['/host-software installDate'], $days['/user-tracking-entries date']) && [['DayFilter', 'date']] === array_values(array_unique($days, SORT_REGULAR))
+    && 'date' === ($schemas['DayFilter']['oneOf'][0]['format'] ?? '')
+);
+// ---- the upload: a list, or one file.
+$upload = $schemas['SnapinFilesUpload'];
+$t->check(
+    'an upload takes snapinFiles[] or one snapinFiles',
+    'array' === ($upload['properties']['snapinFiles[]']['type'] ?? '')
+    && ['string', 'binary'] === [$upload['properties']['snapinFiles']['type'] ?? '', $upload['properties']['snapinFiles']['format'] ?? '']
+    && 1 === ($upload['minProperties'] ?? 0) && 1 === ($upload['maxProperties'] ?? 0)
+);
+$t->check(
+    'and says that a repeated snapinFiles loses files',
+    false !== strpos((string)($doc['paths']['/storage-groups/{id}/snapin-files']['post']['description'] ?? ''), 'only the last')
+);
 $t->check(
     'Problem.code is a ProblemCode',
     '#/components/schemas/ProblemCode' === ($schemas['Problem']['properties']['code']['$ref'] ?? '')
@@ -546,7 +646,7 @@ $t->check(
     'a date filter is a date-time, with an example the server takes',
     'date-time' === ($date['format'] ?? '')
     && null !== \FOG\Router\V2Entity::instant($date['example'] ?? null, 'datetime')
-    && false !== strpos((string)($schemas['DateFilter']['description'] ?? ''), 'YYYY-MM-DD')
+    && false === strpos((string)($schemas['DateFilter']['description'] ?? ''), 'YYYY-MM-DD')
     && $date === ($schemas['DateFilterOperators']['properties']['gt'] ?? null)
 );
 

@@ -285,10 +285,19 @@ final class V2Routes extends FOGBase
      */
     const NOUN_SUFFIXES = ['', 'List', 'Create', 'Replace', 'Patch', 'TaskStart', 'Field', 'SortField'];
     /**
-     * The kinds of value a filter takes. The document has a <Kind>Filter and
-     * a <Kind>FilterOperators for each, and no class may take those names.
+     * The kinds of value a filter takes, and the operators of each besides the
+     * equal test. The document has a <Kind>Filter and a <Kind>FilterOperators
+     * for each, and no class may take those names. A Name is a value of
+     * V2Entity::NAMED, and a Day is a date with no time.
      */
-    const FILTER_KINDS = ['Text', 'Integer', 'Boolean', 'Date'];
+    const FILTER_KINDS = [
+        'Text' => ['gt', 'gte', 'lt', 'lte', 'ne', 'like'],
+        'Integer' => ['gt', 'gte', 'lt', 'lte', 'ne'],
+        'Boolean' => ['ne'],
+        'Name' => ['ne'],
+        'Date' => ['gt', 'gte', 'lt', 'lte', 'ne'],
+        'Day' => ['gt', 'gte', 'lt', 'lte', 'ne'],
+    ];
     /**
      * The names of the webhook events in the document, besides the two of
      * each event (eventName()). No class may take them.
@@ -605,6 +614,24 @@ final class V2Routes extends FOGBase
         return self::$_nouns[$class] ?? '';
     }
     /**
+     * The noun of a class in snake_case, which names it in a not-found code:
+     * image_generation. A join table with no path has no noun, so its class
+     * name gives the words.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string
+     */
+    public static function codeName($class)
+    {
+        $noun = self::noun($class);
+        if ('' === $noun) {
+            $noun = self::_declaredName($class);
+        }
+
+        return strtolower((string)preg_replace('/(?<!^)[A-Z]/', '_$0', $noun));
+    }
+    /**
      * Whether a name is a schema of a class, so nothing else may take it.
      *
      * @param string $name The name.
@@ -652,7 +679,7 @@ final class V2Routes extends FOGBase
         $plugins = self::groups()[self::PLUGIN_GROUP] ?? [];
         ksort($plugins);
         self::$_nouns = self::$_schemaNames = [];
-        foreach (self::FILTER_KINDS as $kind) {
+        foreach (array_keys(self::FILTER_KINDS) as $kind) {
             self::$_schemaNames[$kind . 'Filter'] = self::$_schemaNames[$kind . 'FilterOperators'] = true;
         }
         foreach (self::EVENT_SCHEMAS as $name) {

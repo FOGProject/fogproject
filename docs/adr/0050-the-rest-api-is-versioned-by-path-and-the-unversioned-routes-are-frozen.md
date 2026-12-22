@@ -197,6 +197,46 @@ data. The create of a host, an image or a snapin then stays one request.
   with the breaks. A declaration that changes a letter is logged and not used,
   because the name is not a translation.
 
+### The values of a field
+
+The column of some fields holds a text that a client cannot read without the
+source. v2 answers a value that says what it is. The stored values do not
+change, and v1 answers them as before.
+
+- **A flag is a boolean.** `V2Entity::FLAGS` lists the text columns that hold
+  on or off. The empty text, `0` and `NULL` are `false`, and any other text is
+  `true`. A write stores `1` or `0`, as the web form does. A filter finds every
+  stored spelling of a value.
+- **A code has a name.** `V2Entity::NAMED` lists the fields.
+
+  | Field | Stored | v2 |
+  |---|---|---|
+  | `format` of an image | `NULL`, empty or `0` | `partclone-gzip` |
+  | | `1` | `partimage` |
+  | | `2` | `partclone-gzip-split` |
+  | | `3` | `partclone-uncompressed` |
+  | | `4` | `partclone-uncompressed-split` |
+  | | `5` | `partclone-zstd` |
+  | | `6` | `partclone-zstd-split` |
+  | `firmwarePolicy` of a hardware model | empty | `inherit` |
+
+- **A column that no code reads is not in v2** (`V2Entity::HIDDEN`): `pAnon5` of
+  a plugin and the `NFSFailures` column of a task.
+- **A value set is closed for a write and open for a read.** A value that is not
+  in the set of the document is a 422 `validation.invalid` that names the field.
+  A stored value outside the set is answered as it is, and a `PUT` can send it
+  back.
+- **A filter takes the operators that have a meaning for its type.** A boolean
+  and a named value take the equal test and `ne`. A field that holds a day takes
+  `YYYY-MM-DD` and has a `DayFilter`.
+- **A not-found code has the noun of the path**, in snake_case:
+  `/image-generations` answers `image_generation.not_found`. A plugin class
+  starts with `ext_`. A `plugin.<name>.` code that a plugin declares does not
+  change.
+- **An upload takes `snapinFiles[]` for several files, or `snapinFiles` for
+  one.** PHP keeps only the last part of a repeated name with no brackets, and
+  the server cannot see that there were more. The document says so.
+
 ### Route matching
 
 The table is built once for each request and is compiled with FastRoute, as on
@@ -290,14 +330,15 @@ field, a password or a list included, `null` is a 422 before any other check.
 ### Names
 
 - A JSON field is camelCase. An acronym is a word: `imageId`, `adDomain`,
-  `nfsFailures`, `computerDn`.
+  `nfsLastMemberId`, `computerDn`.
 - A run-together v1 name is split at its words: `storagegroupID` is
   `storageGroupId`, `lastcheckin` is `lastCheckin`.
 - The name changes in case and word breaks only. It is not a translation of
   the v1 name, so a reader can map one to the other.
 - A list of ids of a related resource ends in `Ids`: `snapinIds`.
 - A path segment is the plural noun in kebab-case.
-- An enum value keeps its spelling.
+- An enum value keeps its spelling, except in the two fields that "The values of
+  a field" names.
 - `FOG\Router\V2Name` holds the rule and the exceptions. A test pins every name
   and fails on a new model field until its v2 name is added to the pinned list.
 

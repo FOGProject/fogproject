@@ -532,7 +532,7 @@ foreach (
 }
 $mac = $call('GET', '/mac-address-associations?filter[primary]=true&limit=1')['json']['data'][0];
 $refused('the list of the host says which MAC is the primary', $call('PATCH', '/mac-address-associations/' . $mac['id'], ['primary' => false]), 422, 'validation.invalid');
-$refused('a missing object is a 404 for any tag', $call('GET', '/webhooks/999999', null, ['HTTP_IF_NONE_MATCH' => '*']), 404, 'webhookendpoint.not_found');
+$refused('a missing object is a 404 for any tag', $call('GET', '/webhooks/999999', null, ['HTTP_IF_NONE_MATCH' => '*']), 404, 'webhook.not_found');
 
 // ---- the classes v1 serves by fixed routes.
 v2fSeed($pdo);
@@ -558,10 +558,10 @@ foreach (['/webhooks' => [1, 2], '/webhook-deliveries' => [1, 2], '/webhook-atte
     $refused("$path without webhook.view", $call('GET', $path, null, $perms('host.view')), 403, 'auth.forbidden');
 }
 $t->check('a test event names no task', null === $call('GET', '/webhook-events/' . $event)['json']['taskId']);
-$refused('no change of another owner\'s webhook', $call('PATCH', '/webhooks/2', ['name' => 'x'], $mayEdit), 404, 'webhookendpoint.not_found');
-$refused('no delete of it', $call('DELETE', '/webhooks/2', null, $mayEdit), 404, 'webhookendpoint.not_found');
-$refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEdit), 404, 'webhookendpoint.not_found');
-$refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhookdelivery.not_found');
+$refused('no change of another owner\'s webhook', $call('PATCH', '/webhooks/2', ['name' => 'x'], $mayEdit), 404, 'webhook.not_found');
+$refused('no delete of it', $call('DELETE', '/webhooks/2', null, $mayEdit), 404, 'webhook.not_found');
+$refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEdit), 404, 'webhook.not_found');
+$refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhook_delivery.not_found');
 $refused('webhook.view changes nothing', $call('PATCH', '/webhooks/1', ['name' => 'x'], $own), 403, 'auth.forbidden');
 $refused('and tests nothing', $call('POST', '/webhooks/1/actions/test', null, $own), 403, 'auth.forbidden');
 // A webhook is made on v1, where the secret is answered.
@@ -636,8 +636,8 @@ foreach (['/image-generations', '/image-restores', '/image-verifications'] as $p
     $r = $call('GET', "$path/2", null, $blind);
     $t->check("$path/2 reads as a missing one", 404 === $r['status'] && $r['json']['code'] === $call('GET', "$path/999999", null, $blind)['json']['code']);
 }
-$refused('no change of a hidden generation', $call('PATCH', '/image-generations/2', ['label' => 'x'], $blind), 404, 'imagearchive.not_found');
-$refused('no delete of it', $call('DELETE', '/image-generations/2', null, $blind), 404, 'imagearchive.not_found');
+$refused('no change of a hidden generation', $call('PATCH', '/image-generations/2', ['label' => 'x'], $blind), 404, 'image_generation.not_found');
+$refused('no delete of it', $call('DELETE', '/image-generations/2', null, $blind), 404, 'image_generation.not_found');
 $refused('no verify of the image', $call('POST', '/images/1/actions/verify', null, $blind), 404, 'image.not_found');
 $r = $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $blind);
 $absent = $call('POST', '/image-restores', ['sourceImageId' => 99999, 'generation' => 2], $blind);
@@ -692,4 +692,201 @@ $refused('a group with one', $call('POST', '/groups/1/tasks', ['taskTypeId' => 1
 $refused('a task with no type', $call('POST', '/hosts/1/tasks', new \stdClass()), 422, 'validation.required');
 $refused('a group field on a host', $call('POST', '/hosts/1/tasks', ['taskTypeId' => 1, 'imageId' => 1]), 422, 'validation.unknown_field');
 $refused('a text where a boolean goes', $call('POST', '/hosts/1/tasks', ['taskTypeId' => 1, 'wol' => '0']), 422, 'validation.invalid');
+
+// ---- the values v2 names for itself (ADR 0050). One row for each stored
+// spelling: '' is what a default leaves, '0' and '1' what the web form stores.
+$vars = static function ($class) {
+    return \FOG\Base\FOGCore::getClass($class, '', true);
+};
+/** The ids a filter finds, of the ones in $of, or the status of a refusal. */
+$ids = static function ($path, $query, array $of) use ($call) {
+    $r = $call('GET', $path . '?limit=1000&fields=id&' . $query);
+
+    return 200 === $r['status']
+        ? array_values(array_intersect(array_column((array)$r['json']['data'], 'id'), $of))
+        : $r['status'];
+};
+foreach (
+    [
+        'host' => ['/hosts', ['useAD' => 'useAd']],
+        'plugin' => ['/plugins', ['state' => 'state', 'installed' => 'installed']],
+        'snapin' => ['/snapins', ['reboot' => 'reboot']],
+        'storagenode' => ['/storage-nodes', ['isMaster' => 'isMaster', 'isEnabled' => 'isEnabled']],
+        'task' => ['/tasks', ['isForced' => 'isForced', 'shutdown' => 'shutdown']],
+        'scheduledtask' => ['/scheduled-tasks', ['isGroupTask' => 'isGroupTask', 'isActive' => 'isActive', 'shutdown' => 'shutdown']],
+    ] as $class => list($path, $flags)
+) {
+    $table = $vars($class)['databaseTable'];
+    $columns = $vars($class)['databaseFields'];
+    foreach ($flags as $key => $flag) {
+        $rows = $members("SELECT `$columns[id]` FROM `$table` ORDER BY `$columns[id]` LIMIT 3");
+        list($empty, $zero, $set) = $rows;
+        foreach (['', '0', '1'] as $i => $value) {
+            $pdo->exec("UPDATE `$table` SET `$columns[$key]` = '$value' WHERE `$columns[id]` = $rows[$i]");
+        }
+        $got = [];
+        foreach ($rows as $id) {
+            $got[] = $call('GET', "$path/$id")['json'][$flag] ?? null;
+        }
+        $t->check("$class.$flag answers a boolean: " . json_encode($got), [false, false, true] === $got);
+        $got = [];
+        foreach (['=false', '=true', '[ne]=false', '[ne]=true'] as $test) {
+            $got[] = $ids($path, "filter[$flag]$test", $rows);
+        }
+        $t->check("$class.$flag filters every spelling: " . json_encode($got), [[$empty, $zero], [$set], [$set], [$empty, $zero]] === $got);
+        $got = [];
+        foreach (['=1', '[gt]=false', '[gte]=false', '[lt]=true', '[lte]=true', '[like]=1', '[in]=1', '[notIn]=1'] as $test) {
+            $got[] = $call('GET', "$path?filter[$flag]$test")['status'];
+        }
+        $t->check("$class.$flag takes equal and ne only: " . json_encode($got), array_fill(0, 8, 422) === $got);
+        if ('installed' === $key) {
+            continue;
+        }
+        $stored = static function ($id) use ($one, $columns, $key, $table) {
+            return $one("SELECT `$columns[$key]` FROM `$table` WHERE `$columns[id]` = $id");
+        };
+        $t->check("$class.$flag refuses a text", 422 === $call('PATCH', "$path/$empty", [$flag => '1'])['status'] && '' === $stored($empty));
+        $r = $call('PATCH', "$path/$empty", [$flag => false]);
+        $t->check("$class.$flag: off on a row that is off writes nothing: " . $r['status'], 200 === $r['status'] && '' === $stored($empty));
+        // The code of a plugin has to be on disk before it can be turned on.
+        $id = 'plugin' === $class ? $set : $empty;
+        if ('plugin' !== $class) {
+            $r = $call('PATCH', "$path/$id", [$flag => true]);
+            $t->check("$class.$flag: on is stored as 1: " . $r['body'], 200 === $r['status'] && true === $r['json'][$flag] && '1' === $stored($id));
+        }
+        $r = $call('PATCH', "$path/$id", [$flag => false]);
+        $t->check("$class.$flag: off is stored as 0: " . $r['body'], 200 === $r['status'] && false === $r['json'][$flag] && '0' === $stored($id));
+    }
+}
+$v1 = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v1/host/2', '', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+$t->check('v1 still answers the stored text', '0' === (json_decode($v1['body'], true)['useAD'] ?? null));
+// The flag says which table hostId names.
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (9700, 'v2 only a group')");
+$r = $call('PATCH', '/scheduled-tasks/2', ['hostId' => 9700, 'isGroupTask' => false]);
+$t->check('hostId of a host task is a host: ' . $r['status'], 422 === $r['status'] && ['hostId'] === array_column((array)($r['json']['errors'] ?? []), 'field'));
+$r = $call('PATCH', '/scheduled-tasks/2', ['hostId' => 9700, 'isGroupTask' => true]);
+$t->check('hostId of a group task is a group: ' . $r['body'], 200 === $r['status'] && 9700 === $r['json']['hostId']);
+
+// Image.format: a name for each number. NULL and '' are format 0.
+$formats = [
+    9710 => ['NULL', 'partclone-gzip'], 9711 => ["''", 'partclone-gzip'], 9712 => ["'0'", 'partclone-gzip'],
+    9713 => ["'1'", 'partimage'], 9714 => ["'2'", 'partclone-gzip-split'], 9715 => ["'3'", 'partclone-uncompressed'],
+    9716 => ["'4'", 'partclone-uncompressed-split'], 9717 => ["'5'", 'partclone-zstd'], 9718 => ["'6'", 'partclone-zstd-split'],
+];
+foreach ($formats as $id => list($value)) {
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageFormat`) VALUES ($id, 'f$id', 'f$id', 1, 1, 1, $value)");
+}
+$got = array_column((array)$call('GET', '/images?filter[id][gte]=9710&filter[id][lte]=9718&fields=format')['json']['data'], 'format', 'id');
+$t->check('an image format is a name: ' . json_encode($got), array_map(static function ($format) {
+    return $format[1];
+}, $formats) === $got);
+$got = [
+    $ids('/images', 'filter[format]=partclone-gzip', array_keys($formats)),
+    $ids('/images', 'filter[format][ne]=partimage', array_keys($formats)),
+    $ids('/images', 'filter[format]=partclone-zstd', array_keys($formats)),
+    $ids('/images', 'filter[format]=5', array_keys($formats)),
+    $ids('/images', 'filter[format][like]=part*', array_keys($formats)),
+];
+$t->check(
+    'and its filter takes the names: ' . json_encode($got),
+    [[9710, 9711, 9712], [9710, 9711, 9712, 9714, 9715, 9716, 9717, 9718], [9717], 422, 422] === $got
+);
+$format = static function ($id) use ($one) {
+    return $one("SELECT `imageFormat` FROM `images` WHERE `imageID` = $id");
+};
+$r = $call('PATCH', '/images/9713', ['format' => 'partclone-zstd']);
+$t->check('a write stores the number: ' . $r['body'], 200 === $r['status'] && 'partclone-zstd' === $r['json']['format'] && '5' === $format(9713));
+$r = $call('PATCH', '/images/9713', ['format' => 'partclone-gzip']);
+$t->check('0 too', 200 === $r['status'] && '0' === $format(9713));
+foreach (['5', '', 'zstd', null, 5] as $value) {
+    $r = $call('PATCH', '/images/9713', ['format' => $value]);
+    $refused('the format ' . json_encode($value), $r, 422, 'validation.invalid');
+    $t->check('names format', 'format' === ($r['json']['errors'][0]['field'] ?? ''));
+}
+$r = $call('PUT', '/images/9710', $call('GET', '/images/9710')['json']);
+$t->check('a PUT of what was read leaves the empty column: ' . $r['status'], 200 === $r['status'] && null === $format(9710));
+
+// HardwareModel.firmwarePolicy: '' is inherit.
+$policy = static function () use ($one) {
+    return $one('SELECT `hwmFirmwarePolicy` FROM `hardwareModels` WHERE `hwmID` = 1');
+};
+$pdo->exec("UPDATE `hardwareModels` SET `hwmFirmwarePolicy` = '' WHERE `hwmID` = 1");
+$pdo->exec("UPDATE `hardwareModels` SET `hwmFirmwarePolicy` = 'none' WHERE `hwmID` = 2");
+$t->check('an empty policy answers inherit', 'inherit' === ($call('GET', '/hardware-models/1')['json']['firmwarePolicy'] ?? null));
+$got = [$ids('/hardware-models', 'filter[firmwarePolicy]=inherit', [1, 2]), $ids('/hardware-models', 'filter[firmwarePolicy][ne]=inherit', [1, 2])];
+$t->check('and the filter takes it: ' . json_encode($got), [[1], [2]] === $got);
+$r = $call('PATCH', '/hardware-models/1', ['firmwarePolicy' => 'required']);
+$t->check('a policy is stored as its word: ' . $r['body'], 200 === $r['status'] && 'required' === $policy());
+$refused('inherit needs firmware.approve too', $call('PATCH', '/hardware-models/1', ['firmwarePolicy' => 'inherit'], $perms('hardwaremodel.view,hardwaremodel.edit')), 403, 'auth.forbidden');
+$r = $call('PATCH', '/hardware-models/1', ['firmwarePolicy' => 'inherit']);
+$t->check('inherit is stored as the empty text: ' . $r['body'], 200 === $r['status'] && 'inherit' === $r['json']['firmwarePolicy'] && '' === $policy());
+foreach (['', 'loud'] as $value) {
+    $refused('the policy ' . json_encode($value), $call('PATCH', '/hardware-models/2', ['firmwarePolicy' => $value]), 422, 'validation.invalid');
+}
+
+// Two columns that nothing reads.
+foreach (['/plugins' => 'pAnon5', '/tasks' => 'nfsFailures'] as $path => $name) {
+    $t->check("$path has no $name", !array_key_exists($name, $call('GET', $path . '/1')['json']));
+    $refused("a write of $name", $call('PATCH', $path . '/1', [$name => 'x']), 422, 'validation.unknown_field');
+    $refused("a filter on $name", $call('GET', "$path?filter[$name]=x"), 422, 'validation.unknown_field');
+}
+
+// Every boolean, not the flags only.
+foreach (['gt', 'gte', 'lt', 'lte', 'like', 'in'] as $operator) {
+    $refused("a boolean with $operator", $call('GET', "/hosts?filter[pending][$operator]=true"), 422, 'validation.invalid');
+}
+$t->check('ne on a boolean', 200 === $call('GET', '/hosts?filter[pending][ne]=true')['status']);
+
+// A value set refuses what is not in it, on each write.
+$doc = $call('GET', '/openapi')['json'];
+$schemas = $doc['components']['schemas'];
+$component = static function (array $holder) {
+    return (string)substr((string)($holder['$ref'] ?? $holder['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
+};
+$tried = 0;
+$taken = [];
+foreach ($doc['paths'] as $path => $item) {
+    $base = '/{id}' === substr($path, -5) ? substr($path, 0, -5) : $path;
+    if (false !== strpos($base, '{')) {
+        continue;
+    }
+    $row = null;
+    foreach (array_intersect_key($item, ['post' => 1, 'patch' => 1, 'put' => 1]) as $verb => $operation) {
+        $properties = $schemas[$component($operation['requestBody']['content']['application/json']['schema'] ?? [])]['properties'] ?? [];
+        foreach ($properties as $field => $property) {
+            if (!empty($property['readOnly']) || !isset($schemas[$component($property)]['enum'])) {
+                continue;
+            }
+            $row = $row ?? $call('GET', $base . '?limit=1')['json']['data'][0];
+            $body = [$field => 'no-such-value'] + ('patch' === $verb ? [] : array_intersect_key($row, $properties));
+            $r = $call(strtoupper($verb), str_replace('{id}', (string)$row['id'], $path), $body);
+            $tried++;
+            $errors = array_map(static function ($error) {
+                return [$error['field'], $error['code']];
+            }, (array)($r['json']['errors'] ?? []));
+            if (422 !== $r['status'] || [[$field, 'validation.invalid']] !== $errors) {
+                $taken[] = "$verb $path $field: $r[status] " . substr($r['body'], 0, 200);
+            }
+        }
+    }
+}
+$t->check("$tried writes of a value outside its set, taken: " . count($taken) . ' ' . implode('; ', $taken), 60 < $tried && [] === $taken);
+$pdo->exec("UPDATE `hosts` SET `hostSoftwareLevel` = 'an-old-word' WHERE `hostID` = 3");
+$row = $call('GET', '/hosts/3')['json'];
+$r = $call('PUT', '/hosts/3', ['description' => 'v2 kept'] + $row);
+$t->check('a stored value outside the set can be sent back: ' . $r['body'], 'an-old-word' === $row['softwareLevel'] && 200 === $r['status']
+    && 'an-old-word' === $r['json']['softwareLevel'] && 'v2 kept' === $r['json']['description']);
+$t->check('and one inside it replaces it', 200 === $call('PATCH', '/hosts/3', ['softwareLevel' => 'exclusive'])['status']);
+
+// A day.
+$pdo->exec("UPDATE `hostSoftware` SET `hsInstallDate` = IF(`hsID` = 1, '2026-12-11', '2026-12-13')");
+$pdo->exec("UPDATE `userTracking` SET `utDate` = IF(`utID` = 1, '2026-12-11', '2026-12-13')");
+foreach (['/host-software' => 'installDate', '/user-tracking-entries' => 'date'] as $path => $day) {
+    $t->check("$path answers a day", '2026-12-11' === ($call('GET', "$path/1")['json'][$day] ?? null));
+    $t->check("$path filters by a day", [1] === $ids($path, "filter[$day]=2026-12-11", [1, 2, 3]) && [1] === $ids($path, "filter[$day][lt]=2026-12-12", [1, 2, 3]));
+    foreach (['=2026-12-11T00:00:00Z', '[gte]=2026-12-11T00:00:00Z', '=2026-02-30', '=11.12.2026', '[like]=2026*'] as $test) {
+        $refused("$path $day$test", $call('GET', "$path?filter[$day]$test"), 422, 'validation.invalid');
+    }
+    $t->check("$path says what it takes", false !== strpos((string)($call('GET', "$path?filter[$day]=x")['json']['detail'] ?? ''), 'YYYY-MM-DD'));
+}
 $t->finish();

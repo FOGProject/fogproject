@@ -13,8 +13,35 @@
 
 namespace FOG\Router;
 
+use FOG\Agent\DirectoryFacts;
+use FOG\Agent\PrinterFacts;
+use FOG\Agent\Snapins;
+use FOG\Agent\SoftwareSet;
+use FOG\Agent\Update;
+use FOG\Agent\UserSessions;
+use FOG\Agent\WakeRelay;
+use FOG\Assign\Resolver;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Boot\SecureBootState;
+use FOG\Items\BundleItem;
+use FOG\Items\FileDeleteQueue;
+use FOG\Items\History;
+use FOG\Items\Host;
+use FOG\Items\ImageArchive;
+use FOG\Items\ImageRestore;
+use FOG\Items\Printer;
+use FOG\Items\ScheduledTask;
+use FOG\Items\Setting;
+use FOG\Items\Snapin;
+use FOG\Items\Software;
+use FOG\Items\TaskLog;
+use FOG\Items\UserTracking;
+use FOG\Items\WebhookDelivery;
+use FOG\Net\Ping;
+use FOG\Pages\HostManagement;
+use FOG\Util\FirmwareApproval;
+use FOG\Webhook\Endpoints;
 
 /**
  * Maps a model to its v2 object (ADR 0050).
@@ -66,6 +93,54 @@ final class V2Entity extends FOGBase
         'imageassociation' => ['imageID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
         'snapingroupassociation' => ['snapinID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
     ];
+    /**
+     * Text columns of one or two characters that hold on or off: class =>
+     * keys. v2 answers, takes and filters them as a boolean. A write stores 1
+     * or 0, as the web form does; '' is what a default leaves, and is off.
+     */
+    const FLAGS = [
+        'host' => ['useAD'],
+        'plugin' => ['state', 'installed'],
+        'snapin' => ['reboot'],
+        'storagenode' => ['isMaster', 'isEnabled'],
+        'task' => ['isForced', 'shutdown'],
+        'scheduledtask' => ['isGroupTask', 'isActive', 'shutdown'],
+    ];
+    /**
+     * The stored texts that are off in a FLAGS column. NULL is off too, and
+     * any other text is on.
+     */
+    const FLAG_OFF = ['', '0'];
+    /**
+     * Columns whose stored text says nothing to a client: class => key =>
+     * the name v2 uses => the stored texts it stands for. A write stores the
+     * first one. NULL reads as ''.
+     */
+    const NAMED = [
+        'image' => [
+            'format' => [
+                'partclone-gzip' => ['0', ''],
+                'partimage' => ['1'],
+                'partclone-gzip-split' => ['2'],
+                'partclone-uncompressed' => ['3'],
+                'partclone-uncompressed-split' => ['4'],
+                'partclone-zstd' => ['5'],
+                'partclone-zstd-split' => ['6'],
+            ],
+        ],
+        'hardwaremodel' => [
+            'firmwarePolicy' => [
+                'inherit' => [''],
+                FirmwareApproval::OFF => [FirmwareApproval::OFF],
+                FirmwareApproval::REQUIRED => [FirmwareApproval::REQUIRED],
+                FirmwareApproval::NONE => [FirmwareApproval::NONE],
+            ],
+        ],
+    ];
+    /**
+     * Columns that no code reads or writes, so v2 does not have them.
+     */
+    const HIDDEN = ['plugin' => ['pAnon5'], 'task' => ['NFSFailures']];
     /**
      * The lists of related values an object carries: v2 name => where they
      * are. `class` is the association class, `owner` its field for this
@@ -177,7 +252,8 @@ final class V2Entity extends FOGBase
      * The fields of a class: v2 name => key, definition, mode, nullable,
      * parent (the table and column a declared foreign key points at),
      * required (a create must send it), computed (the answer is not the stored
-     * value) and schema (its JSON schema, when the column does not say it).
+     * value), schema (its JSON schema, when the column does not say it), flag
+     * (whether FLAGS has it) and names (its entry of NAMED, or null).
      *
      * A service class shows only the fields V2Service::SHOWN lists.
      *
@@ -210,9 +286,11 @@ final class V2Entity extends FOGBase
         );
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
-            if (null !== $shown && !isset($shown[$key])) {
+            if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
                 continue;
             }
+            $flag = in_array($key, self::FLAGS[$class] ?? [], true);
+            $names = self::NAMED[$class][$key] ?? null;
             $mode = $shown[$key] ?? self::MODES[$class][$key] ?? self::WRITABLE;
             $serverOwned = in_array($key, $server, true);
             if (in_array($key, $secret, true)) {
@@ -236,11 +314,14 @@ final class V2Entity extends FOGBase
                 'mode' => $mode,
                 'schema' => $computed[$key] ?? null,
                 'computed' => array_key_exists($key, $computed),
+                'flag' => $flag,
+                'names' => $names,
                 // A computed value with the type of its column is null when
-                // it is not shown.
+                // it is not shown. NULL is off in a flag, and has a name in a
+                // named column.
                 'nullable' => array_key_exists($key, $computed)
                     ? null === $computed[$key]
-                    : self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
+                    : !$flag && null === $names && self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
                 'parent' => $parents[$column] ?? null,
                 // A NOT NULL reference has no default that exists.
                 'required' => self::READ_ONLY !== $mode
@@ -507,11 +588,12 @@ final class V2Entity extends FOGBase
                 ) {
                     continue;
                 }
-                $value = V1Shape::value(
-                    $row[$field['key']] ?? null,
-                    $field['definition'],
-                    $ctx
-                );
+                $stored = $row[$field['key']] ?? null;
+                if ($field['flag'] || null !== $field['names']) {
+                    $object[$name] = self::shown($field, $stored);
+                    continue;
+                }
+                $value = V1Shape::value($stored, $field['definition'], $ctx);
                 $object[$name] = is_numeric($value) && 1 === preg_match(self::DECIMAL_PATTERN, $field['definition'])
                     ? (float)$value
                     : $value;
@@ -523,6 +605,191 @@ final class V2Entity extends FOGBase
         }
 
         return $out;
+    }
+    /**
+     * What a FLAGS or NAMED field answers for a stored value. A stored text
+     * with no name answers itself.
+     *
+     * @param array $field  One entry of fields().
+     * @param mixed $stored The stored value.
+     *
+     * @return bool|string
+     */
+    public static function shown(array $field, $stored)
+    {
+        $stored = (string)$stored;
+        if ($field['flag']) {
+            return !in_array($stored, self::FLAG_OFF, true);
+        }
+        foreach ($field['names'] as $name => $texts) {
+            if (in_array($stored, $texts, true)) {
+                return $name;
+            }
+        }
+
+        return $stored;
+    }
+    /**
+     * The kind of value a filter on a field takes: a key of
+     * V2Routes::FILTER_KINDS.
+     *
+     * @param array $field One entry of fields().
+     *
+     * @return string
+     */
+    public static function filterKind(array $field)
+    {
+        if (null !== $field['names']) {
+            return 'Name';
+        }
+        $kinds = [
+            V1Shape::BOOL => 'Boolean',
+            V1Shape::INT => 'Integer',
+            V1Shape::DATE => 'Day',
+            V1Shape::OTHER => 'Text',
+            V1Shape::UNKNOWN => 'Text',
+        ];
+
+        return $field['flag'] ? 'Boolean' : $kinds[V1Shape::kind($field['definition'])] ?? 'Date';
+    }
+    /**
+     * The values a text field can have, or null when any text goes.
+     *
+     * The document names them, and body() refuses another one. A write may
+     * use every value the server writes, so each list is the whole one, from
+     * the constants of the code that writes it. An enum column and a rule of
+     * the v1 services are not here: the v1 schema has them.
+     *
+     * @param string $class The lowercased class.
+     * @param string $name  The v2 name.
+     *
+     * @return array|null
+     */
+    public static function values($class, $name)
+    {
+        $field = self::fields($class)[$name];
+        if (null !== $field['names']) {
+            return array_keys($field['names']);
+        }
+        $values = self::_sets($class)[$name] ?? null;
+        // A column that can be empty, as well as one of the values. A
+        // read-only column that can be null is null, not empty.
+        if (null !== $values
+            && !in_array('', $values, true)
+            && (false !== strpos($field['definition'], "DEFAULT ''")
+            || ($field['nullable'] && self::READ_ONLY !== $field['mode']))
+        ) {
+            array_unshift($values, '');
+        }
+
+        return $values;
+    }
+    /**
+     * The value sets of one class: v2 field => the values.
+     *
+     * By class, so a request loads the constants of its own class only.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    private static function _sets($class)
+    {
+        switch ($class) {
+            case 'agentwake':
+                return [
+                    'status' => array_merge(
+                        [WakeRelay::STATUS_PENDING],
+                        WakeRelay::STATUSES,
+                        [WakeRelay::STATUS_EXPIRED]
+                    ),
+                ];
+            case 'bundleitem':
+                return ['type' => BundleItem::TYPES, 'state' => Software::STATES];
+            case 'filedeletequeue':
+                // save() stores the type with a capital.
+                return ['pathType' => array_map('ucfirst', FileDeleteQueue::PATH_TYPES)];
+            case 'groupsoftwareassociation':
+            case 'softwareassociation':
+                return ['state' => Software::STATES];
+            case 'history':
+                return [
+                    'type' => [
+                        History::TYPE_UPDATE,
+                        History::TYPE_UPDATE_FAILED,
+                        History::TYPE_DELETE,
+                        History::TYPE_DELETE_FAILED,
+                        History::TYPE_LOG,
+                    ],
+                ];
+            case 'host':
+                return [
+                    'printerLevel' => Resolver::PRINTER_LEVELS,
+                    'pingMethod' => [Ping::METHOD_ICMP, Ping::METHOD_TCP],
+                    'sbState' => SecureBootState::all(),
+                    'sbEnrollVia' => HostManagement::SB_ENROLL_VIA,
+                    'agentUpdateState' => [
+                        Update::STATE_NONE,
+                        Update::STATE_OK,
+                        Update::STATE_PENDING,
+                        Update::STATE_REFUSED,
+                        Update::STATE_CANNOT,
+                    ],
+                    'authFailCode' => Host::AUTH_FAIL_CODES,
+                    'softwareLevel' => SoftwareSet::LEVELS,
+                    'biosExit' => Setting::EXIT_TYPES,
+                    'efiExit' => Setting::EXIT_TYPES,
+                ];
+            case 'hostdirectory':
+                return ['kind' => DirectoryFacts::KINDS];
+            case 'hostspooler':
+                return ['subsystem' => PrinterFacts::SUBSYSTEMS];
+            case 'hostusersession':
+                return ['endReason' => array_merge(UserSessions::AGENT_END_REASONS, [UserSessions::END_INFERRED])];
+            case 'imagearchive':
+                return ['state' => ImageArchive::STATES];
+            case 'imagerestore':
+                return ['state' => ImageRestore::STATES, 'checked' => ImageRestore::CHECKED];
+            case 'printer':
+                return ['config' => Printer::TYPES];
+            case 'scheduledtask':
+                return ['type' => ScheduledTask::TYPES];
+            case 'snapin':
+                return ['os' => Snapin::OSES];
+            case 'snapintask':
+                return [
+                    'status' => array_merge(
+                        Snapins::SNAPIN_OUTCOMES,
+                        array_diff(Snapins::STATUSES, [Snapins::STATUS_RAN])
+                    ),
+                ];
+            case 'software':
+                return [
+                    'state' => Software::STATES,
+                    'backend' => array_keys(Software::BACKENDS),
+                    'detectType' => Software::DETECT_TYPES,
+                ];
+            case 'softwarestatus':
+                return ['status' => array_merge(SoftwareSet::STATUSES, Snapins::OUTCOMES)];
+            case 'tasklog':
+                return ['type' => [TaskLog::TYPE_STATE, TaskLog::TYPE_ERROR, TaskLog::TYPE_WARNING]];
+            case 'usertracking':
+                return [
+                    'action' => array_map(
+                        'strval',
+                        [UserTracking::ACTION_LOGOUT, UserTracking::ACTION_LOGIN, UserTracking::ACTION_SERVICE_START]
+                    ),
+                ];
+            case 'webhookdelivery':
+                return ['state' => WebhookDelivery::STATES];
+            case 'webhookendpoint':
+                // What an endpoint may ask for. An event may be any wire name.
+                return ['events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX])];
+            case 'webhookevent':
+                return ['wireName' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE])];
+        }
+
+        return [];
     }
     /**
      * Shapes one loaded object.
@@ -702,7 +969,7 @@ final class V2Entity extends FOGBase
                 $errors[] = self::fieldError($name, 'validation.required', _('This field cannot be empty.'));
                 continue;
             }
-            list($problem, $converted) = self::_valueIn($field, $value);
+            list($problem, $converted) = self::_valueIn($class, $name, $value);
             if ('' !== $problem) {
                 $errors[] = self::fieldError($name, 'validation.invalid', $problem);
                 continue;
@@ -827,19 +1094,29 @@ final class V2Entity extends FOGBase
     /**
      * Checks and converts one value.
      *
-     * The type only. The write services check the length, the range and the
-     * enum, as for v1.
+     * The type, and the value set the document names. The write services
+     * check the length and the range, as for v1.
      *
-     * @param array $field One entry of fields().
-     * @param mixed $value The value the client sent.
+     * @param string $class The lowercased class.
+     * @param string $name  The v2 name of the field.
+     * @param mixed  $value The value the client sent.
      *
      * @return array [problem text or '', the value to store]
      */
-    private static function _valueIn(array $field, $value)
+    private static function _valueIn($class, $name, $value)
     {
+        $field = self::fields($class)[$name];
         $definition = $field['definition'];
         if (null === $value) {
             return [$field['nullable'] ? '' : _('This field cannot be null.'), null];
+        }
+        if ($field['flag']) {
+            return is_bool($value) ? ['', $value ? 1 : 0] : [_('This field takes true or false.'), null];
+        }
+        if (null !== $field['names']) {
+            return is_string($value) && isset($field['names'][$value])
+                ? ['', $field['names'][$value][0]]
+                : [self::_oneOf(array_keys($field['names'])), null];
         }
         // The service checks what is in the list.
         if (null !== $field['schema']) {
@@ -866,7 +1143,25 @@ final class V2Entity extends FOGBase
             return is_int($value) || is_float($value) ? ['', $value] : [_('This field takes a number.'), null];
         }
 
-        return is_string($value) ? ['', $value] : [_('This field takes a string.'), null];
+        if (!is_string($value)) {
+            return [_('This field takes a string.'), null];
+        }
+        $values = self::values($class, $name)
+            ?? OpenAPI::versionedFieldSchema($class, $field['key'], $definition)['enum']
+            ?? null;
+
+        return null === $values || in_array($value, $values, true) ? ['', $value] : [self::_oneOf($values), null];
+    }
+    /**
+     * The text that names the values a field takes.
+     *
+     * @param array $values The values.
+     *
+     * @return string
+     */
+    private static function _oneOf(array $values)
+    {
+        return sprintf(_('This field takes one of these values: %s.'), implode(', ', array_diff($values, [''])));
     }
     /**
      * An instant as its column stores it, or null when it is not one.

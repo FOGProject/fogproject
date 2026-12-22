@@ -115,8 +115,11 @@ $t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['ratio']);
 $t->check('and keeps the secret it left out', 'TOPSECRET' === $pdo->query('SELECT `wSecret` FROM `widget` WHERE `wID` = 1')->fetchColumn());
 $r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
+$r = $call('GET', '/ext/widgets/99');
+$t->check('a missing one is named as the document names it: ' . $r['body'], 404 === $r['status'] && 'ext_widget.not_found' === ($r['json']['code'] ?? ''));
 $doc = $call('GET', '/openapi')['json'];
-$schema = $doc['components']['schemas']['ExtWidget']['properties'] ?? [];
+$t->check('and the document has the code', in_array('ext_widget.not_found', $doc['components']['schemas']['ProblemCode']['enum'], true));
+$schema =$doc['components']['schemas']['ExtWidget']['properties'] ?? [];
 foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a taken path is refused', '/ext/widget-keys' => 'a path that is not kebab-case is refused', '/ext/widget-addresses' => 'the default has word breaks'] as $path => $what) {
     $t->check("$what: $path", isset($doc['paths'][$path]));
 }
