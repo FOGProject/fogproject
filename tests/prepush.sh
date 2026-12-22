@@ -33,7 +33,7 @@ fi
 tests="global-class-prefix us-spelling getclass-literals no-raw-request-superglobal
 no-foglang-reads-in-core db-tests-use-a-per-run-database no-bare-core-references
 psr4-layout psr4-bridge optional-columns-carry-defaults php-version-docblocks
-composer-classmap-current"
+composer-classmap-current storage-node-image-path-reads"
 # Also every DB-free test the branch adds or changes: its own new tests are
 # the likeliest to be red, and CI is the slow place to learn it.
 for f in $(git diff --name-only --diff-filter=AM "$base"...HEAD -- 'tests/*.test.php'); do

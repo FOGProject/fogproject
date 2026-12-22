@@ -3378,9 +3378,12 @@ class OpenAPI extends FOGBase
                         . 'created and cannot change later: a PUT that '
                         . 'names a different engine is refused with a 400. '
                         . 'Any other value is refused with a 400. An image '
-                        . 'created without it uses partclone. The server '
-                        . 'refuses every task for a wim image until WIM '
-                        . 'imaging is available.'
+                        . 'created without it uses partclone. A wim image '
+                        . 'is captured and deployed through WinPE: only a '
+                        . 'unicast deploy or capture of a registered host, '
+                        . 'with no target-disk menu and no firmware-first '
+                        . 'step; any other task for it is refused with a '
+                        . '400. A wim image cannot allow remote pull.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -5646,8 +5649,10 @@ class OpenAPI extends FOGBase
     {
         return _('The request body is not a JSON object, a required field '
             . 'is missing or empty, or a string is longer than its column '
-            . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . '(see maxLength). One answer names every missing or refused '
+            . 'field, each in `errors`.')
+            . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class);
     }
 
     /**
@@ -5661,7 +5666,29 @@ class OpenAPI extends FOGBase
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The extra 400 cause of a registration profile write (#3294).
+     *
+     * RouteEntityWrite::create() and RouteEntityWrite::edit() refuse a bad
+     * slug or mask with validation.invalid, before RegProfile::save() would
+     * refuse it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _regProfileFormatNote($class)
+    {
+        if ('regprofile' !== $class) {
+            return '';
+        }
+        return ' ' . _('A slug that is not lower case letters, digits and '
+            . 'hyphens starting with a letter or a digit, or a mask with '
+            . 'no *, is refused with `validation.invalid`.');
     }
 
     /**
@@ -7274,7 +7301,9 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '400' => ['description' => self::_pinBadMinutes()],
-                        '404' => ['description' => _('No such multicast session.')]
+                        '404' => [
+                            'description' => _('No such multicast session, or it has hosts outside your sites.')
+                        ]
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')

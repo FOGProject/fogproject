@@ -72,12 +72,28 @@ class StoragePaths extends FOGBase
         // Callers on the owning node can verify an additional pool before
         // reading from it. The original root keeps its legacy read behavior.
         if ($checkLocalMount && rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/')) {
+            $root = rtrim($path, '/');
+            if (realpath($root) !== $root) {
+                throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));
+            }
             if (null === $uuid) {
                 throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
             }
             self::assertFilesystem($path, $uuid);
         }
         return ['path' => $path, 'ftppath' => $ftpPath];
+    }
+
+    /** A Phase 4 consumer may read the legacy root only while it is authoritative. */
+    public static function usesLegacyImageRoot(int $imageID, int $nodeID): bool
+    {
+        $row = self::selection($imageID, $nodeID);
+        if (!$row || null !== $row['imageID']) {
+            return false;
+        }
+        return (int)$row['isExternal'] || null === $row['defaultPath']
+            || ((int)$row['defaultEnabled']
+                && rtrim((string)$row['defaultPath'], '/') === rtrim((string)$row['legacyPath'], '/'));
     }
 
     /**

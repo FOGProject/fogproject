@@ -91,6 +91,9 @@ $tables = [
 $asked = [];
 $allowed = [77 => true, 88 => false];
 $io = [
+    'usesLegacyRoot' => static function (): bool {
+        return true;
+    },
     'readPool' => static function () use ($store): string {
         return $store;
     },
@@ -193,6 +196,15 @@ $t->check(
 );
 $r = $ask($tokens['task'], ['op' => 'index', 'imageid' => '10', 'path' => 'd1.img']);
 $t->check('404: a task token still cannot read op=index', 404 === $r['status'] && [] === $lines);
+foreach (['manifest', 'file', 'index'] as $op) {
+    $r = $ask($tokens['live'], ['op' => $op, 'imageid' => '10', 'path' => 'old.img'], [
+        'usesLegacyRoot' => static function (int $imageID, int $nodeID) use ($t): bool {
+            $t->check('transfer checks the granted image and serving node', 10 === $imageID && 5 === $nodeID);
+            return false;
+        },
+    ]);
+    $t->check("503: explicit assignment forbids transfer $op from the default root", 503 === $r['status'] && [] === $lines);
+}
 $r = $ask($tokens['task'], ['op' => 'manifest', 'imageid' => '10']);
 $t->check(
     'a task token still reads the current generation, with no transfer check',

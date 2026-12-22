@@ -19,7 +19,8 @@
  *    forms, another case, a prefix), no manifest for the image, a file the
  *    manifest names that is missing from the store (one fault line);
  *  - 500: a file the manifest names that exists, but that the send refuses
- *    (a directory; one fault line);
+ *    (a directory; one fault line), or a symlink in the image's folder that
+ *    leaves that folder, into another image's folder or the store (#3336);
  *  - the endpoint logs to the fault log, never error_log(), and its header
  *    says a 503 fails the task (fos#252), not "use NFS";
  *  - 200: the manifest JSON of the current generation only, and a file send
@@ -48,8 +49,15 @@ mkdir($store . '/imgB', 0777, true);
 file_put_contents($store . '/imgA/d1.img', 'AAAA');
 file_put_contents($store . '/imgA/sub/p.img', 'BB');
 file_put_contents($store . '/secret.txt', 'outside the image');
+// #3336: symlinks in image A's folder. One reaches image B's folder, one the
+// store root outside A, and one stays inside A.
+file_put_contents($store . '/imgB/b.img', 'image B');
+symlink('../imgB/b.img', $store . '/imgA/tob.img');
+symlink('../secret.txt', $store . '/imgA/toroot.img');
+symlink('d1.img', $store . '/imgA/alias.img');
 register_shutdown_function(function () use ($store) {
-    foreach (['/imgA/sub/p.img', '/imgA/d1.img', '/imgB/x', '/secret.txt', '/extra/imgA/d1.img'] as $f) {
+    foreach (['/imgA/sub/p.img', '/imgA/d1.img', '/imgA/tob.img', '/imgA/toroot.img', '/imgA/alias.img',
+        '/imgB/b.img', '/imgB/x', '/secret.txt', '/extra/imgA/d1.img'] as $f) {
         @unlink($store . $f);
     }
     foreach (['/imgA/sub', '/imgA', '/imgB', '/extra/imgA', '/extra'] as $d) {
@@ -330,6 +338,43 @@ $t->check(
 );
 $r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => '../secret.txt']);
 $t->check('404: a manifest row that leaves the image is still refused', 404 === $r['status'] && [] === $lines);
+
+// #3336: a file is confined to the task's own image folder, not only to the
+// store. The rows are added here so the manifest check above stays as it is.
+foreach (['tob.img', 'toroot.img', 'alias.img'] as $i => $name) {
+    $tables['manifest'][] = ['imfImageID' => 10, 'imfGeneration' => 4, 'imfPath' => $name, 'imfSize' => 1, 'imfSha256' => str_repeat((string)$i, 64)];
+}
+foreach ([
+    "a symlink in image A's folder into image B's folder" => 'tob.img',
+    "a symlink in image A's folder to the store outside A" => 'toroot.img',
+] as $label => $path) {
+    $before = $faultLines();
+    $r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => $path]);
+    $after = $faultLines();
+    $t->check(
+        "500: $label is refused, with one fault line",
+        500 === $r['status'] && 'server error' === $r['body'] && [] === $lines
+        && count($after) === count($before) + 1
+        && false !== strpos((string)end($after), 'could not send a file of task 1')
+    );
+}
+$r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'd1.img']);
+$t->check(
+    '200: a file in the image folder still serves',
+    200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images/imgA/d1.img', $lines, true)
+);
+$r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'sub/p.img']);
+$t->check(
+    '200: a file in a subfolder of the image folder still serves',
+    200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images/imgA/sub/p.img', $lines, true)
+);
+$r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'alias.img']);
+$t->check(
+    '200: a symlink that stays in the image folder still serves',
+    200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images/imgA/d1.img', $lines, true)
+);
+$r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'sub/../tob.img']);
+$t->check("404: '..' in the requested name is refused", 404 === $r['status'] && [] === $lines);
 
 // An error body names nothing.
 $bodies = [];

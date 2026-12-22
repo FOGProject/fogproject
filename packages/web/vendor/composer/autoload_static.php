@@ -589,6 +589,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\V2OpenAPI' => __DIR__ . '/../..' . '/src/Router/V2OpenAPI.php',
         'FOG\\Router\\V2Router' => __DIR__ . '/../..' . '/src/Router/V2Router.php',
         'FOG\\Router\\V2Routes' => __DIR__ . '/../..' . '/src/Router/V2Routes.php',
+        'FOG\\Router\\V2Scope' => __DIR__ . '/../..' . '/src/Router/V2Scope.php',
         'FOG\\Service\\AgentReleaseSync' => __DIR__ . '/../..' . '/src/Service/AgentReleaseSync.php',
         'FOG\\Service\\ApiArchiveWrites' => __DIR__ . '/../..' . '/src/Service/ApiArchiveWrites.php',
         'FOG\\Service\\ArchiveWrites' => __DIR__ . '/../..' . '/src/Service/ArchiveWrites.php',

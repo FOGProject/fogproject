@@ -155,6 +155,8 @@ try {
 }
 $t->check('the image still resolves to its assigned pool and alias',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
+$t->check('legacy pulls permit a legacy unassigned image and refuse assigned images',
+    StoragePaths::usesLegacyImageRoot(1, 1) && !StoragePaths::usesLegacyImageRoot(2, 1));
 try {
     StoragePaths::resolve($explicit, $node, true);
     $t->check('a local read refuses a pool without its recorded filesystem', false);

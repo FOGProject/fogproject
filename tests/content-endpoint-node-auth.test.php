@@ -108,6 +108,9 @@ $tasks = [
 ];
 
 $io = [
+    'usesLegacyRoot' => static function (): bool {
+        return true;
+    },
     'readPool' => static function () use ($store): string {
         return $store;
     },
@@ -406,6 +409,15 @@ $t->check(
 );
 $r = $ask($qi, [], [], $token);
 $t->check('404: a Bearer request for op=index is an unknown operation', 404 === $r['status'] && [] === $lines);
+foreach (['manifest', 'file', 'index'] as $op) {
+    $r = $ask(['op' => $op, 'path' => 'manifest' === $op ? '' : 'sub/p.img'] + $qi, [], [
+        'usesLegacyRoot' => static function (int $imageID, int $nodeID) use ($t): bool {
+            $t->check('node pull checks the image on its serving master', 10 === $imageID && 5 === $nodeID);
+            return false;
+        },
+    ]);
+    $t->check("503: explicit assignment forbids node $op from the default root", 503 === $r['status'] && [] === $lines);
+}
 $r = $ask($qi, ['signKey' => 'another-secret']);
 $t->check('401: op=index with a bad MAC', 401 === $r['status'] && [] === $lines);
 $peer = [

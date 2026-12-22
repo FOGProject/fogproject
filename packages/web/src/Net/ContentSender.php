@@ -68,13 +68,16 @@ class ContentSender
      *
      * @return bool
      */
-    public static function available(): bool
+    public static function available(?string $poolRoot = null): bool
     {
+        $root = rtrim(self::root(), '/');
         return in_array(
             self::_serverVar('FOG_SEND_HEADER'),
             [self::NGINX_HEADER, self::APACHE_HEADER],
             true
-        ) && self::root() !== '';
+        ) && '' !== $root && (null === $poolRoot
+            || rtrim($poolRoot, '/') === $root
+            || '' !== self::_poolLocation(rtrim($poolRoot, '/')));
     }
     /**
      * The image store the web server may send from, or ''.
@@ -86,13 +89,6 @@ class ContentSender
         return self::_serverVar('FOG_SEND_ROOT');
     }
 
-    /** Whether the vhost can serve this selected image root. */
-    public static function availableForRoot(string $root): bool
-    {
-        $root = rtrim($root, '/');
-        return '' !== $root && self::available()
-            && ($root === rtrim(self::root(), '/') || '' !== self::_poolLocation($root));
-    }
     /**
      * Replace header() for a test. Null restores header().
      *
@@ -119,7 +115,7 @@ class ContentSender
      */
     public static function send(string $absPath, ?string $poolRoot = null): bool
     {
-        if (!self::available()) {
+        if (!self::available($poolRoot)) {
             return false;
         }
         $configured = self::root();
@@ -128,9 +124,6 @@ class ContentSender
         if ($extra) {
             $configured = rtrim($poolRoot, '/');
             $location = self::_poolLocation($configured);
-            if ('' === $location) {
-                return false;
-            }
         }
         $root = realpath($configured);
         $real = realpath($absPath);

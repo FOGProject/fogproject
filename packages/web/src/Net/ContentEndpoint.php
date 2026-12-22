@@ -383,7 +383,7 @@ class ContentEndpoint extends FOGBase
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
             || !ContentSender::available()
-            || rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root()
+            || (!$taskPlacement && rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root())
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -413,9 +413,11 @@ class ContentEndpoint extends FOGBase
                 self::logFault(sprintf('FOG content: %s: %s', $who, $e->getMessage()));
                 return self::_text(503, 'unavailable');
             }
-            if (!ContentSender::availableForRoot($poolRoot)) {
+            if (!ContentSender::available($poolRoot)) {
                 return self::_text(503, 'unavailable');
             }
+        } elseif (!$io['usesLegacyRoot']((int)$imageID, $nodeID)) {
+            return self::_text(503, 'unavailable');
         }
         if (null === $generation) {
             $generation = (int)$image['imageGeneration'];
@@ -671,6 +673,9 @@ class ContentEndpoint extends FOGBase
         if (!$io['pulls']((int)$id, (int)$imageID)) {
             return self::_text(403, 'forbidden');
         }
+        if (!$io['usesLegacyRoot']((int)$imageID, (int)$nodeID)) {
+            return self::_text(503, 'unavailable');
+        }
         $generation = (int)$image['imageGeneration'];
         if ('manifest' === $op) {
             return self::_manifest((int)$imageID, $generation, $io);
@@ -761,6 +766,7 @@ class ContentEndpoint extends FOGBase
             'readPool' => static function (int $imageID, int $nodeID): string {
                 return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
             },
+            'usesLegacyRoot' => [StoragePaths::class, 'usesLegacyImageRoot'],
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
@@ -1143,7 +1149,8 @@ class ContentEndpoint extends FOGBase
             return $target['response'];
         }
         $folder = $target['folder'];
-        $abs = rtrim($poolRoot ?? ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        $base = rtrim($poolRoot ?? ContentSender::root(), '/') . '/' . $folder;
+        $abs = $base . '/' . $path;
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
         if (!file_exists($abs)) {
@@ -1156,9 +1163,21 @@ class ContentEndpoint extends FOGBase
             );
             return self::_text(404, 'not found');
         }
-        // The file is there, so a refusal is the web server's (a directory,
-        // an unreadable file, a symlink that leaves the store).
-        if (!ContentSender::send($abs, $poolRoot)) {
+        // ContentSender confines the file to the store only. A symlink in
+        // this image's folder must not reach another image's folder in the
+        // same store (#3336), so the real path must sit inside the real path
+        // of the image's own folder.
+        $dir = realpath($base);
+        $real = realpath($abs);
+        if (false === $dir || false === $real || 0 !== strpos($real, $dir . '/')) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
+        // The file is there and inside the image's folder, so a refusal is
+        // the web server's (a directory, an unreadable file, an image folder
+        // that resolves outside the store). The resolved path is sent, so
+        // send() resolves a path that has no links in it.
+        if (!ContentSender::send($real, $poolRoot)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }
