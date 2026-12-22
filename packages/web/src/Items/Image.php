@@ -467,6 +467,30 @@ class Image extends FOGController
         return true;
     }
     /**
+     * The lowest image that names a folder (#3158). FOGFileDeleter asks it
+     * before it deletes an image folder: a live image with the same path
+     * keeps the folder. Every image row counts, in any group or site. A
+     * failed read throws, so the caller refuses (fails closed).
+     *
+     * @param string $path the folder the delete would remove, relative
+     *
+     * @return array|null ['id' => int, 'name' => string], or null
+     */
+    public static function pathNamedBy(string $path): ?array
+    {
+        $statement = self::$DB->link()->prepare(
+            "SELECT `imageID`, `imageName` FROM `images` WHERE TRIM(BOTH '/' FROM `imagePath`) = :path"
+            . ' ORDER BY `imageID` LIMIT 1'
+        );
+        $statement->execute([':path' => trim($path, '/')]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
+        }
+        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
+    }
+    /**
      * Loads hosts
      *
      * @return void

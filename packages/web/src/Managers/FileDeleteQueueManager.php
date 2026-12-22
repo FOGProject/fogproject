@@ -60,6 +60,58 @@ class FileDeleteQueueManager extends FOGManagerController
         );
     }
     /**
+     * The rows of these ids that Recently Deleted holds (#3158): a hold that
+     * names an entry that still exists. A hold that names a gone entry is
+     * released, for a server without the foreign key that clears it.
+     *
+     * @param int[] $ids the queue row ids
+     *
+     * @throws \PDOException when the hold cannot be read: the caller deletes
+     *                       nothing (fails closed)
+     *
+     * @return array id => true
+     */
+    public function heldIDs(array $ids)
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT `f`.`fdqID` FROM `fileDeleteQueue` `f`'
+            . ' WHERE `f`.`fdqID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            . ' AND `f`.`fdqHoldDoID` IS NOT NULL AND EXISTS (SELECT 1 FROM `deletedObjects` `d`'
+            . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`)'
+        );
+        $st->execute($ids);
+        return array_fill_keys(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)), true);
+    }
+    /**
+     * Marks a row in progress, only while it is still queued and not held
+     * (#3158). One statement, so a restore that cancels the row and this
+     * claim cannot both win.
+     *
+     * @param int $id the queue row id
+     *
+     * @throws \PDOException when the row cannot be read: the caller deletes
+     *                       nothing (fails closed)
+     *
+     * @return bool whether this caller now holds the row
+     */
+    public function claim($id)
+    {
+        $queued = array_values(array_map('intval', (array)self::getQueuedStates()));
+        $st = self::$DB->link()->prepare(
+            'UPDATE `fileDeleteQueue` `f` SET `f`.`fdqState` = ?'
+            . ' WHERE `f`.`fdqID` = ? AND `f`.`fdqState` IN ('
+            . implode(',', array_fill(0, count($queued), '?')) . ')'
+            . ' AND (`f`.`fdqHoldDoID` IS NULL OR NOT EXISTS (SELECT 1 FROM `deletedObjects` `d`'
+            . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`))'
+        );
+        $st->execute(array_merge([(int)self::getProgressState(), (int)$id], $queued));
+        return 1 === $st->rowCount();
+    }
+    /**
      * Completes the passed tasks
      *
      * @param mixed $filedeletequeueids the ids to complete
