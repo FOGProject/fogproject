@@ -572,6 +572,65 @@ class Image extends FOGController
         }
     }
     /**
+     * Finds an image that uses a folder at a node's location, or a folder
+     * in it.
+     *
+     * FOGFileDeleter asks this before it deletes an image folder on a node,
+     * with the location rule of Snapin::fileNamedByOtherAt(): the image
+     * counts when it is on the node's group, or on a group with a node at
+     * the same address and image path. An image with no group row is on the
+     * lowest group id. Every image row counts: disabled, any site. A failed
+     * read throws, so the caller refuses (fails closed).
+     *
+     * @param string $folder  the folder the delete would remove
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's image path (ftppath)
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest match,
+     *                    or null
+     */
+    public static function folderUsedAt(
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $path
+    ): ?array {
+        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
+        $used = "TRIM(BOTH '/' FROM `i`.`imagePath`)";
+        $folder = trim($folder, '/');
+        $statement = self::$DB->link()->prepare(
+            'SELECT `i`.`imageID`, `i`.`imageName` FROM `images` `i` '
+            . 'LEFT JOIN `imageGroupAssoc` `iga` '
+            . 'ON `iga`.`igaImageID` = `i`.`imageID` '
+            . 'WHERE (' . $used . ' = :folder '
+            . 'OR LEFT(' . $used . ', CHAR_LENGTH(:inside1)) = :inside2) '
+            . 'AND (COALESCE(`iga`.`igaStorageGroupID`, ' . $lowest . ') = :group '
+            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
+            . 'WHERE `n`.`ngmGroupID` = COALESCE(`iga`.`igaStorageGroupID`, '
+            . $lowest . ') '
+            . 'AND `n`.`ngmHostname` = :ip '
+            . "AND TRIM(BOTH '/' FROM `n`.`ngmFTPPath`) = :path)) "
+            . 'ORDER BY `i`.`imageID` LIMIT 1'
+        );
+        $statement->execute(
+            [
+                ':folder' => $folder,
+                ':inside1' => $folder . '/',
+                ':inside2' => $folder . '/',
+                ':group' => $groupId,
+                ':ip' => $ip,
+                ':path' => trim($path, '/')
+            ]
+        );
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
+        }
+        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
+    }
+    /**
      * Loads hosts
      *
      * @return void
