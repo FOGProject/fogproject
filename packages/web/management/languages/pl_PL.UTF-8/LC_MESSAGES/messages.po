@@ -11805,6 +11805,12 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Anulować można tylko zadanie oczekujące lub w toku. Próba anulowania zadania zakończonego, anulowanego albo nieudanego zwraca 409, zamiast fałszywie zgłaszać sukces. Powodzenie zwraca 200 bez obiektu ani komunikatu."
 
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
