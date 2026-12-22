@@ -46,7 +46,7 @@ ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 
 # --- the code under test ----------------------------------------------------
-for fn in validip _certDnsNames _certServesAddress _certServesName \
+for fn in validip _isIp4 _certDnsNames _certServesAddress _certServesName \
           _servedCertServes _currentWebHostRow _resolveNetbootHost; do
     body=$(awk "/^${fn}\(\) \{/,/^\}/" "$FUNCS")
     [[ -n $body ]] || { echo "ERROR: could not extract $fn from $FUNCS" >&2; exit 1; }
