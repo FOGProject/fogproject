@@ -323,11 +323,7 @@ class Snapin extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups ?: []) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object.
@@ -338,11 +334,7 @@ class Snapin extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object.
@@ -411,15 +403,19 @@ class Snapin extends FOGController
             $find
         );
         if ($primaryCount < 1) {
+            // No primary group: the lowest associated group, else the lowest
+            // group, as Image::getPrimaryGroup() does. A snapin in groups
+            // with no primary was copied from none of them.
             unset($find['primary']);
-            $primaryCount = Route::getCount(
+            $groupids = Route::getIds(
                 'snapingroupassociation',
-                $find
+                $find,
+                'storagegroupID'
             );
-        }
-        if ($primaryCount < 1) {
-            $groupid = Route::getIds('storagegroup', false);
-            $groupid = self::minId($groupid);
+            if (count($groupids) < 1) {
+                $groupids = Route::getIds('storagegroup', false);
+            }
+            $groupid = self::minId($groupids);
             if ($groupid > 0) {
                 self::setPrimaryGroup($groupid, $snapinID);
             }

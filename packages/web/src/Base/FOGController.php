@@ -2522,6 +2522,64 @@ abstract class FOGController extends FOGBase
         );
     }
     /**
+     * The storage groups this image or snapin is really in.
+     *
+     * The 'storagegroups' list of an item with no association row holds the
+     * lowest group, so that a reader always has a group to use. That group
+     * is no membership. A caller that works out which groups to add needs
+     * this list: compared with the other, the lowest group looks present
+     * and is never written.
+     *
+     * @return array
+     */
+    public function ownStorageGroups()
+    {
+        $groups = (array)$this->get('storagegroups');
+        if ($this->isDirty('storagegroups')) {
+            return $groups;
+        }
+        return $this->assocBaseline['storagegroups'] ?? $groups;
+    }
+    /**
+     * Holds the storage groups read for an image or a snapin.
+     *
+     * With no association row the list is the lowest group, for the readers,
+     * and the baseline is empty, for assocSetter(). A second read replaces
+     * the list, so it replaces the baseline too.
+     *
+     * @param array $groups the associated group ids
+     *
+     * @return void
+     */
+    protected function _holdStorageGroups(array $groups)
+    {
+        unset($this->assocBaseline['storagegroups']);
+        if (count($groups) < 1) {
+            $groups = [self::minId(Route::getIds('storagegroup', false))];
+            $this->assocBaseline['storagegroups'] = [];
+        }
+        $this->set('storagegroups', $groups);
+    }
+    /**
+     * Adds storage groups to an image or a snapin.
+     *
+     * The first groups of an item start an empty list, so the group that
+     * _holdStorageGroups() filled in is not saved with them.
+     *
+     * @param array $addArray the group ids to add
+     *
+     * @return object
+     */
+    protected function _addStorageGroups(array $addArray)
+    {
+        if (count(array_filter($addArray)) > 0
+            && [] === $this->ownStorageGroups()
+        ) {
+            $this->set('storagegroups', []);
+        }
+        return $this->addRemItem('storagegroups', $addArray, 'merge');
+    }
+    /**
      * Adds or removes items from key field.
      *
      * Example:
