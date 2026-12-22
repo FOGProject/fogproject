@@ -148,11 +148,15 @@ msgid "%1$s (connected)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (the %2$s plugin is not installed)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
 #, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
+msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
@@ -345,6 +349,18 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "图像已经存在具有此名称！"
+msgstr[1] "图像已经存在具有此名称！"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "图像已经存在具有此名称！"
+msgstr[1] "图像已经存在具有此名称！"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -373,6 +389,12 @@ msgid "%d image of this server pulls each new generation, and Chunk index is off
 msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
 msgstr[0] ""
 msgstr[1] ""
+
+#, fuzzy, php-format
+msgid "%d item waits while its image or snapin is in Recently Deleted."
+msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
+msgstr[0] "有此服务器上没有图像。"
+msgstr[1] "有此服务器上没有图像。"
 
 #, php-format
 msgid "%d item(s) deleted permanently."
@@ -439,8 +461,26 @@ msgstr[0] "发现没有图标"
 msgstr[1] "发现没有图标"
 
 #, php-format
+msgid "%d related row was not kept, because no declared key ties it to the item."
+msgid_plural "%d related rows were not kept, because no declared key ties them to the item."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d row of agent-reported data was left out. The agent sends it again."
 msgid_plural "%d rows of agent-reported data were left out. The agent sends them again."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d row that named the item now names it again."
+msgid_plural "%d rows that named the item now name it again."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d row that named the item was left as it is: it changed since, or it is outside your scope."
+msgid_plural "%d rows that named the item were left as they are: they changed since, or they are outside your scope."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -460,6 +500,12 @@ msgid "%d selected host"
 msgid_plural "%d selected hosts"
 msgstr[0] "批准选定主机"
 msgstr[1] "批准选定主机"
+
+#, php-format
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgstr[0] ""
+msgstr[1] ""
 
 #, fuzzy, php-format
 msgid "%d snapin"
@@ -496,6 +542,12 @@ msgstr[0] "已删除"
 msgstr[1] "已删除"
 
 #, php-format
+msgid "%d webhook endpoint of the user was not kept. Create it again."
+msgid_plural "%d webhook endpoints of the user were not kept. Create them again."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d week"
 msgid_plural "%d weeks"
 msgstr[0] ""
@@ -528,6 +580,10 @@ msgstr "主节点"
 #, fuzzy, php-format
 msgid "%s (master node, disabled)"
 msgstr "没有可用的散列"
+
+#, fuzzy, php-format
+msgid "%s (unavailable type)"
+msgstr "不可用"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -570,6 +626,10 @@ msgstr ""
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -648,6 +708,14 @@ msgstr ""
 msgid "%s is not inside a plugin directory."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s is not one of: %s"
+msgstr "打印机已经存在"
+
+#, php-format
+msgid "%s is not text, so like does not apply."
+msgstr ""
+
 #, php-format
 msgid "%s is not writable by the web server. Run \"bin/fog-plugin-uploads.sh enable\" as root."
 msgstr ""
@@ -659,6 +727,14 @@ msgstr ""
 #, php-format
 msgid "%s is set by the server; the imported value was ignored"
 msgstr ""
+
+#, php-format
+msgid "%s is there twice, or with and without an operator."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s is too large to keep in Recently Deleted, so nothing was deleted."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "%s line %d is not an OpenSSH public key"
@@ -701,6 +777,18 @@ msgid "%s still has items in it. Move them or delete them first."
 msgstr ""
 
 #, php-format
+msgid "%s takes a date, or a date and time with a zone, as the answer shows it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s takes a whole number."
+msgstr "事件必须是字符串"
+
+#, fuzzy, php-format
+msgid "%s takes true or false."
+msgstr "未能保存"
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr ""
 
@@ -732,6 +820,30 @@ msgstr ""
 
 #, php-format
 msgid "%s: a deploy is running; replication waits"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s: cleanup failed"
+msgstr "添加管理单元失败！"
+
+#, fuzzy, php-format
+msgid "%s: cleanup finished"
+msgstr "任务开始"
+
+#, fuzzy, php-format
+msgid "%s: cleanup started"
+msgstr "任务开始"
+
+#, fuzzy, php-format
+msgid "%s: preparation failed"
+msgstr "添加管理单元失败！"
+
+#, php-format
+msgid "%s: preparation started"
+msgstr ""
+
+#, php-format
+msgid "%s: preparation verified"
 msgstr ""
 
 #, php-format
@@ -930,6 +1042,12 @@ msgstr ""
 msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
 msgstr ""
 
+msgid "A WIM deploy or capture task boots this media. The media must hold the WinPE PowerShell components. When more than one media is flagged, the oldest one that shows Ready is used."
+msgstr ""
+
+msgid "A WIM task needs a registered host."
+msgstr ""
+
 #, fuzzy
 msgid "A Windows Key already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -1001,6 +1119,14 @@ msgstr ""
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr ""
 
+#, fuzzy
+msgid "A deployment outside your sites uses this image."
+msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "A deployment outside your sites uses this storage node."
+msgstr "图像已经存在具有此名称！"
+
 msgid "A different domain needs a new Web CA, which only the installer can create."
 msgstr ""
 
@@ -1011,6 +1137,9 @@ msgid "A directory rejoin result the server refuses. The reason codes include th
 msgstr ""
 
 msgid "A disabled entry stops being managed; it does not remove the package."
+msgstr ""
+
+msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
@@ -1129,6 +1258,9 @@ msgstr ""
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
 
+msgid "A host needs at least one MAC address."
+msgstr ""
+
 #, fuzzy
 msgid "A host outside your sites"
 msgstr "没有找到主机定义图片"
@@ -1145,8 +1277,8 @@ msgid "A host was created"
 msgstr "加载失败： %s"
 
 #, fuzzy
-msgid "A host was created."
-msgstr "加载失败： %s"
+msgid "A host was created, or restored from Recently Deleted."
+msgstr "有此服务器上没有图像。"
 
 #, fuzzy
 msgid "A host was deleted"
@@ -1271,6 +1403,9 @@ msgstr ""
 msgid "A new secret is made and shown once. The old secret keeps working for 24 hours, so the receiver can switch over."
 msgstr ""
 
+msgid "A newer version of FOG saved this item. This version cannot restore it."
+msgstr ""
+
 msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
@@ -1323,6 +1458,12 @@ msgstr ""
 msgid "A plugin is unavailable to restore saved data."
 msgstr ""
 
+msgid "A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. The caller must hold every permission of that role. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "A plugin table required by the saved copy is missing."
+msgstr ""
+
 #, fuzzy
 msgid "A port must be specified"
 msgstr "没有指定的图像"
@@ -1355,6 +1496,9 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A record of this type has this name already."
 msgstr "使用此名称的主机名已经存在。"
+
+msgid "A recycle bin dependency is circular."
+msgstr ""
 
 #, fuzzy
 msgid "A referenced id must be a whole number."
@@ -1420,6 +1564,10 @@ msgstr ""
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr ""
 
+#, php-format
+msgid "A saved %1$s row (#%2$d) was not restored: the row it belongs to was not restored."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "A saved MAC address already belongs to live host #%d."
 msgstr "MAC地址已被其他主机使用"
@@ -1427,6 +1575,10 @@ msgstr "MAC地址已被其他主机使用"
 #, fuzzy
 msgid "A saved MAC address is already in use."
 msgstr "MAC地址已被其他主机使用"
+
+#, fuzzy
+msgid "A saved image in Recently Deleted cannot be read"
+msgstr "|文件或无法达成通道"
 
 #, fuzzy
 msgid "A saved plugin relationship is unavailable."
@@ -1502,6 +1654,9 @@ msgstr ""
 msgid "A site already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
+
 #, fuzzy
 msgid "A snapin already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -1529,8 +1684,8 @@ msgid "A snapin was created"
 msgstr "更新管理单元"
 
 #, fuzzy
-msgid "A snapin was created."
-msgstr "更新管理单元"
+msgid "A snapin was created, or restored from Recently Deleted."
+msgstr "删除所选"
 
 #, fuzzy
 msgid "A snapin was deleted"
@@ -1574,6 +1729,9 @@ msgid "A storage node is required"
 msgstr "添加管理单元失败！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
+msgstr ""
+
+msgid "A storage pool needs an absolute path, filesystem UUID and valid minimum free space"
 msgstr ""
 
 msgid "A submenu cannot be a WinPE entry."
@@ -2690,8 +2848,8 @@ msgid "An image was created"
 msgstr "未选择或项目被保护"
 
 #, fuzzy
-msgid "An image was created."
-msgstr "未选择或项目被保护"
+msgid "An image was created, or restored from Recently Deleted."
+msgstr "删除所选"
 
 #, fuzzy
 msgid "An image was deleted"
@@ -2768,6 +2926,10 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgstr "无法读取临时文件"
+
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
 msgstr ""
 
@@ -2782,6 +2944,10 @@ msgstr "不复存在"
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "图像被保护，不能被删除"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
 
@@ -2794,6 +2960,9 @@ msgstr ""
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
 msgstr "图像已经存在具有此名称！"
+
+msgid "Another software assignment takes precedence for this package. Edit the host Software assignments first."
+msgstr ""
 
 #, fuzzy
 msgid "Another storage node already uses this address."
@@ -2850,6 +3019,10 @@ msgstr ""
 msgid "Applied"
 msgstr ""
 
+#, php-format
+msgid "Applied %d of %d settings."
+msgstr ""
+
 msgid "Applied. No body is returned."
 msgstr ""
 
@@ -2878,6 +3051,10 @@ msgid "Apply Rules Success"
 msgstr "访问"
 
 #, fuzzy
+msgid "Apply Settings"
+msgstr "设置"
+
+#, fuzzy
 msgid "Apply pending updates"
 msgstr "待主机"
 
@@ -2886,6 +3063,10 @@ msgstr ""
 
 msgid "Apply rules now needs the permission to edit hardware models and the permission to edit hosts."
 msgstr ""
+
+#, fuzzy
+msgid "Apply selected"
+msgstr "批准选定主机"
 
 #, fuzzy
 msgid "Applying"
@@ -2996,6 +3177,10 @@ msgid "Archive cannot move the folder"
 msgstr "无法创建管理单元工作"
 
 #, fuzzy
+msgid "Archive cannot publish the folder"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
 msgid "Archive cannot read the file"
 msgstr "无法读取tmp文件。"
 
@@ -3009,6 +3194,9 @@ msgstr "无法读取tmp文件。"
 
 #, php-format
 msgid "Archive child done for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Archive deployment preparation canceled"
 msgstr ""
 
 #, php-format
@@ -3121,6 +3309,9 @@ msgstr "图片更新"
 msgid "Archive sweep freed %d bytes"
 msgstr ""
 
+msgid "Archive sweep skipped: the archives of images in Recently Deleted cannot be read"
+msgstr ""
+
 #, php-format
 msgid "Archive sweep started for %s"
 msgstr ""
@@ -3140,6 +3331,10 @@ msgstr ""
 #, fuzzy
 msgid "Archived Generations"
 msgstr "没有文件被上传"
+
+#, fuzzy, php-format
+msgid "Archived deployment source %d"
+msgstr "图片更新"
 
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
@@ -3196,6 +3391,10 @@ msgstr "图片未启用"
 #, fuzzy
 msgid "Assigned image is protected"
 msgstr "未选择或项目被保护"
+
+#, fuzzy, php-format
+msgid "Assigned storage path %s is unavailable on this node"
+msgstr "有此服务器上没有组。"
 
 msgid "Assigned: install and remove only what this host gets"
 msgstr ""
@@ -3849,6 +4048,10 @@ msgstr ""
 msgid "Cannot connect to %s"
 msgstr "无法连接到节点。"
 
+#, php-format
+msgid "Cannot connect to %s over SFTP, skipping its group"
+msgstr ""
+
 msgid "Cannot connect to database"
 msgstr "无法连接到数据库"
 
@@ -3902,6 +4105,10 @@ msgstr ""
 
 #, php-format
 msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
+
+#, php-format
+msgid "Cannot read %s over SFTP, keeping its last known value"
 msgstr ""
 
 #, fuzzy
@@ -4115,6 +4322,9 @@ msgstr "成像在过去30天"
 msgid "Changed on"
 msgstr "保存更改"
 
+msgid "Changed while hashing, keeping the last known hash"
+msgstr ""
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -4219,6 +4429,9 @@ msgid "Chocolatey Install Script"
 msgstr ""
 
 msgid "Chocolatey Package Source"
+msgstr ""
+
+msgid "Chocolatey removal requires an agent that skips bootstrap for Absent packages."
 msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
@@ -4499,6 +4712,10 @@ msgid "Client Management"
 msgstr "客户管理"
 
 #, fuzzy
+msgid "Client Module"
+msgstr "设置"
+
+#, fuzzy
 msgid "Client Secret"
 msgstr "设置"
 
@@ -4594,11 +4811,18 @@ msgstr "域用户名"
 msgid "Common name (CN)"
 msgstr ""
 
+msgid "Compare settings again before applying."
+msgstr ""
+
 msgid "Compare the pin with the node, then confirm it."
 msgstr ""
 
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
+
+#, fuzzy
+msgid "Compare with this server"
+msgstr "有此服务器上没有组。"
 
 msgid "Complete"
 msgstr "完成"
@@ -4820,6 +5044,14 @@ msgid "Could not apply %s: %s"
 msgstr "无法更新"
 
 #, fuzzy
+msgid "Could not bind the WinPE task to its storage node."
+msgstr "找不到临时文件名"
+
+#, fuzzy
+msgid "Could not boot the WinPE task media."
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
 msgid "Could not check for the catch-all site, so the change is refused"
 msgstr "无法创建管理单元工作"
 
@@ -4860,6 +5092,10 @@ msgstr "无法创建管理单元工作"
 
 #, fuzzy
 msgid "Could not encode the organization logo."
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Could not export the shared settings."
 msgstr "无法读取tmp文件。"
 
 #, fuzzy
@@ -4908,6 +5144,10 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "Could not open local file"
 msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "Could not open the settings audit record."
+msgstr "无法创建管理单元工作"
 
 #, fuzzy
 msgid "Could not query the paired server"
@@ -5000,6 +5240,10 @@ msgid "Could not rotate the secret!"
 msgstr "无法读取tmp文件。"
 
 #, fuzzy
+msgid "Could not save and audit the setting."
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
 msgid "Could not save that preference"
 msgstr "无法读取tmp文件。"
 
@@ -5071,6 +5315,9 @@ msgid "Counted from: %s."
 msgstr "CPU计数"
 
 msgid "Country code (C), two letters"
+msgstr ""
+
+msgid "Counts for the whole server, in the Prometheus text format 0.0.4. The answer is OpenMetrics 1.0 when the Accept header gives application/openmetrics-text a higher q than text/plain. The counts are the totals of all sites. Send a Bearer token whose own scope list names system.metrics.view: `*`, `system.*` and a full-access token do not name it and are refused. No label holds a host name, an address, a user name or a path. The request metrics are absent when APCu is off, and fog_http_metrics_available is then 0. On /api/v1 only."
 msgstr ""
 
 msgid "Create"
@@ -5275,7 +5522,7 @@ msgstr "新建管理单元"
 msgid "Create an OAuth client"
 msgstr "无关联的节点"
 
-msgid "Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. Paste it on the Remote FOG Servers page of the other server."
+msgid "Create an account and an API token for another FOG server. The token can pull images and read groups, hosts, and shareable display settings. Paste it on the Remote FOG Servers page of the other server."
 msgstr ""
 
 #, fuzzy
@@ -5677,6 +5924,10 @@ msgid "Default nested group depth"
 msgstr "无法打开文件进行读取"
 
 #, fuzzy, php-format
+msgid "Default storage path %s is unavailable"
+msgstr "没有可用的散列"
+
+#, fuzzy, php-format
 msgid "Default: %s"
 msgstr "默认"
 
@@ -5953,6 +6204,9 @@ msgid "Diagnostics"
 msgstr ""
 
 msgid "Diff parameter must be numeric"
+msgstr ""
+
+msgid "Differs"
 msgstr ""
 
 #, fuzzy
@@ -6276,11 +6530,18 @@ msgstr "为期"
 msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
 
+msgid "Each MAC address has the form 00:11:22:aa:bb:cc."
+msgstr ""
+
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
 
 msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
 msgstr ""
+
+#, fuzzy
+msgid "Each id is a whole number above 0."
+msgstr "事件必须是字符串"
 
 #, fuzzy
 msgid "Each id must be a whole number."
@@ -6377,6 +6638,9 @@ msgstr ""
 msgid "Email"
 msgstr "电子邮件"
 
+msgid "Empty"
+msgstr ""
+
 msgid "Empty filename in upload"
 msgstr ""
 
@@ -6404,6 +6668,9 @@ msgstr "启用"
 msgid "Enable selected"
 msgstr "删除所选"
 
+msgid "Enable the source, confirm its pin, and save a token first."
+msgstr ""
+
 msgid "Enabled"
 msgstr "启用"
 
@@ -6413,6 +6680,10 @@ msgstr "更新打印机"
 
 #, fuzzy, php-format
 msgid "Enabled: %d."
+msgstr "启用"
+
+#, fuzzy
+msgid "Enabled?"
 msgstr "启用"
 
 msgid "Encryption Data Reset"
@@ -6832,6 +7103,10 @@ msgid "External root CA"
 msgstr ""
 
 #, fuzzy
+msgid "External storage"
+msgstr "错误"
+
+#, fuzzy
 msgid "Extra arguments"
 msgstr "管理单元运行带有参数"
 
@@ -6977,6 +7252,9 @@ msgid "FOG issues its own web server certificate. If you would rather it served 
 msgstr ""
 
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
+msgstr ""
+
+msgid "FOG kept its files and canceled the file delete queued with it."
 msgstr ""
 
 msgid "FOG makes a VLAN interface with its own address. FOG never changes the parent interface."
@@ -7288,6 +7566,10 @@ msgid "Failed to remove hosts"
 msgstr "无法创建主机"
 
 #, fuzzy
+msgid "Failed to save and audit the setting."
+msgstr "无法创建任务"
+
+#, fuzzy
 msgid "Failed to save the task"
 msgstr "无法创建任务"
 
@@ -7486,6 +7768,10 @@ msgstr "文件大小"
 #, fuzzy
 msgid "Filesize"
 msgstr "文件大小"
+
+#, fuzzy, php-format
+msgid "Filesystem UUID does not match storage path %s"
+msgstr "方法不存在"
 
 #, fuzzy
 msgid "Filter"
@@ -7691,6 +7977,10 @@ msgstr "使用的磁盘空间"
 
 msgid "Free Memory"
 msgstr "可用内存"
+
+#, fuzzy
+msgid "Free space is not available for external storage"
+msgstr "有此服务器上没有组。"
 
 msgid "FreeIPA"
 msgstr ""
@@ -8121,6 +8411,10 @@ msgid "HTTPS"
 msgstr ""
 
 #, fuzzy
+msgid "HTTPS and the pairing permission are required."
+msgstr "图像名是必需的！"
+
+#, fuzzy
 msgid "HTTPS certificate"
 msgstr "新建%s"
 
@@ -8162,8 +8456,16 @@ msgid "Hardware Information"
 msgstr "硬件信息"
 
 #, fuzzy
+msgid "Hardware Manufacturer"
+msgstr "打印机型号"
+
+#, fuzzy
 msgid "Hardware Manufacturer Management"
 msgstr "存储管理"
+
+#, fuzzy
+msgid "Hardware Model"
+msgstr "打印机型号"
 
 #, fuzzy
 msgid "Hardware Model Bundle Grant Delete Fail"
@@ -8263,6 +8565,9 @@ msgid "Hash"
 msgstr ""
 
 msgid "Hash Mismatch"
+msgstr ""
+
+msgid "Hash not read, keeping the last known hash"
 msgstr ""
 
 msgid "Have not locked the host for access"
@@ -9105,6 +9410,10 @@ msgstr "操作系统"
 msgid "Image Partition"
 msgstr "划分"
 
+#, fuzzy
+msgid "Image Partition Type"
+msgstr "划分"
+
 msgid "Image Path"
 msgstr "图像路径"
 
@@ -9222,9 +9531,6 @@ msgstr "图片无效"
 #, fuzzy
 msgid "Image is protected"
 msgstr "受保护"
-
-msgid "Image is protected and cannot be deleted"
-msgstr "图像被保护，不能被删除"
 
 #, fuzzy
 msgid "Image name"
@@ -10070,6 +10376,12 @@ msgstr ""
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
+msgid "It is restored as a normal node, because its storage group has another master node now."
+msgstr ""
+
+msgid "It is restored without the catch-all flag, because another site is the catch-all now."
+msgstr ""
+
 msgid "It is restricted to root, which protects it from a compromise of this web application but not from a compromise of the machine. Moving it to a vault is a separate step:"
 msgstr ""
 
@@ -10197,6 +10509,9 @@ msgstr "DMI关键"
 #, fuzzy
 msgid "Key Association"
 msgstr "图像协会"
+
+msgid "Key Sequence"
+msgstr ""
 
 #, fuzzy
 msgid "Key field must be a string"
@@ -10913,6 +11228,13 @@ msgstr "位置"
 #, fuzzy
 msgid "Local image path"
 msgstr "主机位置"
+
+#, fuzzy
+msgid "Local value"
+msgstr "位置"
+
+msgid "Local value changed since comparison."
+msgstr ""
 
 msgid "Location"
 msgstr "位置"
@@ -11649,6 +11971,10 @@ msgstr "|这不是主节点"
 msgid "Multicast session"
 msgstr "开始多播会话"
 
+#, fuzzy, php-format
+msgid "Multicast session %d is using an archived generation."
+msgstr "主机注册"
+
 #, php-format
 msgid "Multicast session %d: no site child for node %d (%s); the host stays in the session"
 msgstr ""
@@ -12045,6 +12371,9 @@ msgstr "发送无类值"
 msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
 msgstr ""
 
+msgid "No complete WinPE media is set to \"Use for WIM imaging\"."
+msgstr ""
+
 msgid "No connection to the database"
 msgstr "没有连接到数据库"
 
@@ -12071,6 +12400,13 @@ msgstr "是开放的，但最近没有这个主机"
 
 msgid "No downloads are available for this selection."
 msgstr ""
+
+msgid "No eligible software package is available."
+msgstr ""
+
+#, fuzzy
+msgid "No eligible storage node for the WinPE task."
+msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
 msgid "No enabled storage node record is on this machine"
@@ -12471,6 +12807,9 @@ msgstr "更新管理单元"
 msgid "No snapins associated with this group as master"
 msgstr "没有与此主机关联snapins"
 
+msgid "No software backend removes dpkg or RPM packages yet."
+msgstr ""
+
 #, fuzzy
 msgid "No software entry matches."
 msgstr "主机位置"
@@ -12602,6 +12941,10 @@ msgid "No such linked image."
 msgstr "图片"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "不复存在"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "开始多播会话"
 
@@ -12664,6 +13007,9 @@ msgstr "发送无有效类"
 #, fuzzy
 msgid "No user in session"
 msgstr "版"
+
+msgid "No valid credential, or not a Bearer token: a session, basic auth or the legacy token pair answers `auth.bearer_required` with a `WWW-Authenticate: Bearer` header."
+msgstr ""
 
 #, fuzzy
 msgid "No valid storage nodes found"
@@ -12836,11 +13182,22 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: could not check whether an image names it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still names it."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
 #, php-format
 msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it."
+msgstr ""
+
+msgid "Not deleting, cannot read whether Recently Deleted holds it"
 msgstr ""
 
 #, fuzzy
@@ -12853,6 +13210,10 @@ msgstr ""
 #, php-format
 msgid "Not enough free space on %1$s for the pull: it needs %2$s and %3$s is free"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Not enough free space on the storage node: the deployment needs %1$s, %2$s is free"
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "Not enough free space on the storage node: the restore needs %1$s, %2$s is free"
@@ -12898,6 +13259,10 @@ msgid "Not offered here, on purpose"
 msgstr ""
 
 #, fuzzy
+msgid "Not on source"
+msgstr "库存"
+
+#, fuzzy
 msgid "Not pinged"
 msgstr "已安装的插件"
 
@@ -12936,7 +13301,19 @@ msgid "Not reported yet: %s."
 msgstr "库存"
 
 #, php-format
+msgid "Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s."
+msgstr ""
+
+#, php-format
+msgid "Not restored: FOG has no %s type to restore it as."
+msgstr ""
+
+#, php-format
 msgid "Not restored: another item now has the id %1$d (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: it needs %1$s #%2$d, which no longer exists or is outside your scope."
 msgstr ""
 
 #, php-format
@@ -12952,7 +13329,17 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: the %s plugin that owns this item is not installed."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the WinPE media of %s no longer exists."
+msgstr ""
+
+msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the saved id or a saved unique value is already in use."
 msgstr ""
 
 #, fuzzy
@@ -13052,6 +13439,9 @@ msgstr ""
 msgid "Nothing came back from"
 msgstr "存储节点名称"
 
+msgid "Nothing deleted: cannot read which items Recently Deleted holds"
+msgstr ""
+
 msgid "Nothing is in that directory yet."
 msgstr ""
 
@@ -13103,6 +13493,9 @@ msgid "Nothing was saved. Fix the rows marked."
 msgstr ""
 
 msgid "Nothing was saved. Fix the values marked below."
+msgstr ""
+
+msgid "Nothing you can delete matches the request."
 msgstr ""
 
 msgid "Null for a task that has no host."
@@ -13418,6 +13811,9 @@ msgstr ""
 msgid "Only leases with no FOG host"
 msgstr ""
 
+msgid "Only native storage nodes can have multiple storage pools"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
 
@@ -13479,6 +13875,10 @@ msgstr ""
 
 msgid "OpenLDAP"
 msgstr ""
+
+#, fuzzy
+msgid "Operating System"
+msgstr "操作系统"
 
 #, fuzzy
 msgid "Operation"
@@ -13650,6 +14050,9 @@ msgstr ""
 #, fuzzy
 msgid "POST only"
 msgstr "主机列表"
+
+msgid "PUT replaces the object, so it needs every writable field. Use PATCH to change some."
+msgstr ""
 
 msgid "PXE Health"
 msgstr ""
@@ -14414,6 +14817,9 @@ msgstr ""
 msgid "Previous rate"
 msgstr "回顾。"
 
+msgid "Previously selected for this inventory name."
+msgstr ""
+
 #, fuzzy
 msgid "Primary"
 msgstr "主MAC"
@@ -14556,6 +14962,9 @@ msgstr ""
 #, fuzzy
 msgid "Project"
 msgstr "目的"
+
+msgid "Prometheus metrics"
+msgstr ""
 
 #, fuzzy
 msgid "Propose scopes from locations"
@@ -14831,6 +15240,9 @@ msgstr ""
 msgid "Read one saved filter"
 msgstr "删除所选"
 
+msgid "Read shareable settings for a paired server"
+msgstr ""
+
 msgid "Read the current pin"
 msgstr ""
 
@@ -15036,6 +15448,10 @@ msgid "Registered Hosts"
 msgstr "注册主机"
 
 #, fuzzy
+msgid "Registration Profile"
+msgstr "主机注册"
+
+#, fuzzy
 msgid "Registration Profile Create Fail"
 msgstr "打印机更新失败！"
 
@@ -15165,6 +15581,10 @@ msgid "Remove Hosts from Groups Success"
 msgstr "安装/升级成功！"
 
 #, fuzzy
+msgid "Remove Installed Software"
+msgstr "已安装的插件"
+
+#, fuzzy
 msgid "Remove LDAP Group Associations"
 msgstr "图像协会"
 
@@ -15183,17 +15603,16 @@ msgstr "去除"
 msgid "Remove an agent seat of a host"
 msgstr ""
 
-#, fuzzy
-msgid "Remove associated files"
-msgstr "删除所选"
+msgid "Remove associated files when they leave Recently Deleted"
+msgstr ""
 
 #, fuzzy
 msgid "Remove failed"
 msgstr "去除"
 
 #, fuzzy
-msgid "Remove file data"
-msgstr "去除"
+msgid "Remove file data when it leaves Recently Deleted"
+msgstr "删除所选"
 
 #, fuzzy
 msgid "Remove imported root"
@@ -15310,6 +15729,9 @@ msgstr ""
 
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
+msgstr ""
+
+msgid "Replace a storage pool UUID as root on the main server"
 msgstr ""
 
 #, fuzzy
@@ -15692,6 +16114,9 @@ msgstr ""
 
 msgid "Returning value of key"
 msgstr "返回键的值"
+
+msgid "Returns installed, allowlisted display settings over HTTPS. Missing settings are omitted. An empty string is a stored value. Each key occurs at most once."
+msgstr ""
 
 #, php-format
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
@@ -16110,6 +16535,9 @@ msgstr ""
 msgid "Saving the order failed!"
 msgstr "打印机更新失败！"
 
+msgid "Scanning remote master"
+msgstr ""
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "调度"
@@ -16477,6 +16905,10 @@ msgid "See all results"
 msgstr "列表中的所有%s"
 
 #, fuzzy
+msgid "Select"
+msgstr "选择一个cron类型"
+
+#, fuzzy
 msgid "Select Snapin to run"
 msgstr "历史管理单元"
 
@@ -16495,6 +16927,10 @@ msgstr "选择一个有效的图像"
 
 #, fuzzy
 msgid "Select a software entry to see its summary."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Select a software package"
 msgstr "选择一个有效的图像"
 
 #, fuzzy
@@ -16523,6 +16959,9 @@ msgstr "选择一个有效的图像"
 msgid "Select an image to see its summary."
 msgstr "选择一个有效的图像"
 
+msgid "Select an installed software record and a software package."
+msgstr ""
+
 msgid "Select at least one item to restore."
 msgstr ""
 
@@ -16533,6 +16972,9 @@ msgstr "历史管理单元"
 #, fuzzy
 msgid "Select one deleted item."
 msgstr "历史管理单元"
+
+msgid "Select one or more compared settings."
+msgstr ""
 
 msgid "Select the secret and copy it by hand."
 msgstr ""
@@ -16570,6 +17012,12 @@ msgid "Send a test event to a webhook endpoint"
 msgstr ""
 
 msgid "Send a webhook delivery again"
+msgstr ""
+
+msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
+msgstr ""
+
+msgid "Send one or more files in this multipart field."
 msgstr ""
 
 msgid "Send test email"
@@ -16705,6 +17153,10 @@ msgid "Server key does not match the confirmed pin"
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "Server key does not match the confirmed pin."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "Server name"
 msgstr "LDAP服务器名称"
 
@@ -16714,9 +17166,19 @@ msgstr ""
 msgid "Server rejected the pairing token or its permission"
 msgstr ""
 
+msgid "Server rejected the pairing token or its permission."
+msgstr ""
+
 #, fuzzy
 msgid "Server request timed out"
 msgstr "打印机更新！"
+
+#, fuzzy
+msgid "Server request timed out."
+msgstr "打印机更新！"
+
+msgid "Server returned an unsuccessful or oversized settings response."
+msgstr ""
 
 msgid "Server returned an unsuccessful version response"
 msgstr ""
@@ -16730,6 +17192,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Server unreachable"
+msgstr "没有可用的散列"
+
+#, fuzzy
+msgid "Server unreachable."
 msgstr "没有可用的散列"
 
 #, fuzzy
@@ -16912,6 +17378,9 @@ msgstr ""
 msgid "Set the upstream DNS servers in the Network Settings."
 msgstr ""
 
+msgid "Set this package to Absent for the host. The agent reports the result in Software Status."
+msgstr ""
+
 msgid "Set up ProxyDHCP with dnsmasq."
 msgstr ""
 
@@ -16925,12 +17394,19 @@ msgstr "设置"
 msgid "Setting Key"
 msgstr "设置键"
 
+msgid "Setting disappeared from the source since comparison."
+msgstr ""
+
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "打印机更新失败！"
 
 msgid "Settings"
 msgstr "设置"
+
+#, fuzzy
+msgid "Settings Comparison"
+msgstr "设置更新"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -16952,6 +17428,9 @@ msgstr "设置更新"
 msgid "Settings successfully stored!"
 msgstr "已成功更新"
 
+msgid "Settings synchronization requires HTTPS."
+msgstr ""
+
 #, fuzzy
 msgid "Settings update failed!"
 msgstr "设置更新"
@@ -16961,6 +17440,10 @@ msgstr ""
 
 msgid "Setup Mode -- shown as \"Custom\" or \"Custom mode\" in most firmware menus -- is the state a machine is in when its platform key has been cleared, and it is the only state in which these databases can be written. Turning Secure Boot OFF is not the same thing and does not help: a machine with Secure Boot disabled still has a platform key, and still refuses the write. Look for \"Custom mode\", \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" in the firmware."
 msgstr ""
+
+#, fuzzy
+msgid "Shareable settings."
+msgstr "服务状态"
 
 #, fuzzy
 msgid "Short Name"
@@ -17240,6 +17723,9 @@ msgstr "最大尺寸"
 msgid "Size differs"
 msgstr ""
 
+msgid "Size not read, keeping the last known size"
+msgstr ""
+
 #, fuzzy
 msgid "Size on Server"
 msgstr "网络服务器"
@@ -17266,6 +17752,12 @@ msgstr "有此服务器上没有组。"
 msgid "Skipped, checked in since the last cycle"
 msgstr ""
 
+msgid "Skipped: compare settings again before applying."
+msgstr ""
+
+msgid "Skipped: source value is incompatible."
+msgstr ""
+
 #, fuzzy
 msgid "Skipping as there is nothing to do"
 msgstr "没有什么可以复制"
@@ -17284,6 +17776,10 @@ msgstr "计划任务"
 
 msgid "Skipping unsafe queued delete path"
 msgstr ""
+
+#, fuzzy
+msgid "Skipping, no storage path"
+msgstr "管理单元存储组"
 
 #, fuzzy
 msgid "Skipping, no such storage group"
@@ -17483,9 +17979,6 @@ msgstr "更新管理单元"
 msgid "Snapin files with a hash"
 msgstr "文件管理单元（存在）"
 
-msgid "Snapin is protected and cannot be deleted"
-msgstr "管理单元被保护，不能被删除"
-
 #, fuzzy
 msgid "Snapin jobs"
 msgstr "Snapins"
@@ -17501,6 +17994,9 @@ msgstr "管理单元参数"
 #, fuzzy
 msgid "Snapin tasks"
 msgstr "管理单元路径"
+
+msgid "Snapin tasks and jobs that the delete canceled stay canceled."
+msgstr ""
 
 #, fuzzy
 msgid "Snapin update failed!"
@@ -17612,6 +18108,14 @@ msgid "Software in this bundle applies to every host that gets the bundle, from 
 msgstr ""
 
 #, fuzzy
+msgid "Software package"
+msgstr "打印机名称"
+
+#, fuzzy
+msgid "Software removal scheduled."
+msgstr "打印机更新失败！"
+
+#, fuzzy
 msgid "Software to link"
 msgstr "打印机更新失败！"
 
@@ -17622,6 +18126,9 @@ msgstr "打印机更新失败！"
 #, fuzzy
 msgid "Software updated!"
 msgstr "打印机更新！"
+
+msgid "Some fields are not valid. The errors list names each one."
+msgstr ""
 
 #, fuzzy
 msgid "Some hosts already have a task"
@@ -17643,6 +18150,13 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Source Images Fail"
 msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "Source value"
+msgstr "网络服务器"
+
+msgid "Source value changed since comparison."
+msgstr ""
 
 msgid "Space variable must be boolean"
 msgstr ""
@@ -18072,6 +18586,10 @@ msgid "Storage node %s already uses this address."
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
+msgid "Storage node does not exist"
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "Storage node views"
 msgstr "存储节点"
 
@@ -18081,6 +18599,18 @@ msgstr ""
 #, fuzzy
 msgid "Storage nodes"
 msgstr "存储节点"
+
+#, php-format
+msgid "Storage path %s is missing or uses a symbolic link"
+msgstr ""
+
+#, php-format
+msgid "Storage path %s overlaps an existing pool"
+msgstr ""
+
+#, php-format
+msgid "Storage pool %s is not ready to provision"
+msgstr ""
 
 msgid "Store one of your preferences"
 msgstr ""
@@ -18228,6 +18758,10 @@ msgid "Sync Items and Snapins"
 msgstr ""
 
 #, fuzzy
+msgid "Sync Path"
+msgstr "SSL通道"
+
+#, fuzzy
 msgid "Sync Path Replicator"
 msgstr "管理单元复制"
 
@@ -18366,6 +18900,10 @@ msgstr "没有可用的散列"
 
 msgid "Task"
 msgstr "任务"
+
+#, fuzzy, php-format
+msgid "Task %d is using an archived generation."
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Task Cancel Fail"
@@ -18596,6 +19134,9 @@ msgstr[1] "任务开始"
 msgid "Tasks"
 msgstr "任务"
 
+msgid "Tasks and boot PINs that the delete canceled stay canceled."
+msgstr ""
+
 msgid "Team"
 msgstr "球队"
 
@@ -18705,6 +19246,10 @@ msgstr "图片未启用"
 msgid "That image is not enabled."
 msgstr "图片未启用"
 
+#, fuzzy
+msgid "That installed software record is no longer available for this host."
+msgstr "有此服务器上没有图像。"
+
 #, php-format
 msgid "That is longer than the maximum of %s."
 msgstr ""
@@ -18775,6 +19320,10 @@ msgstr ""
 msgid "The \"type\" field of this file is not valid."
 msgstr "任务类型无效"
 
+#, php-format
+msgid "The %1$s #%2$d it named no longer exists or is outside your scope, so that field is now empty."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The %1$s dependency #%2$d was unavailable."
 msgstr "有此服务器上没有组。"
@@ -18818,6 +19367,10 @@ msgstr ""
 #, fuzzy
 msgid "The API is disabled"
 msgstr "捐款将被禁用"
+
+#, fuzzy
+msgid "The API is turned off on this server."
+msgstr "有此服务器上没有组。"
 
 #, fuzzy
 msgid "The API token is not valid."
@@ -19078,6 +19631,10 @@ msgstr ""
 msgid "The access token."
 msgstr "访问令牌"
 
+#, fuzzy
+msgid "The account disabled flags could not be read, so this change is refused."
+msgstr "无法读取临时文件"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
@@ -19097,6 +19654,10 @@ msgstr ""
 #, fuzzy
 msgid "The address of this server is not allowed."
 msgstr "有此服务器上没有snapins。"
+
+#, fuzzy, php-format
+msgid "The administrator check could not read %s, so this change is refused."
+msgstr "无法读取临时文件"
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
@@ -19174,6 +19735,14 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
+
+#, fuzzy
+msgid "The archived deployment manifest is too large"
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The archived deployment storage is unavailable"
+msgstr "有此服务器上没有组。"
 
 #, fuzzy
 msgid "The archived generation is gone"
@@ -19261,6 +19830,9 @@ msgstr "无法读取临时文件"
 msgid "The boot file probe runs on the main server only"
 msgstr "无法读取临时文件"
 
+msgid "The boot menu entry was made again, after Quick Registration. Changes made by hand to the old entry, and its password and networks, are not kept."
+msgstr ""
+
 msgid "The branch copy is the newest copy. It hands back after the primary group has it."
 msgstr ""
 
@@ -19285,6 +19857,12 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "有此服务器上没有snapins。"
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
+msgstr ""
+
 msgid "The caller's own trace id, when the request sent a valid W3C traceparent (its trace-id) or an X-Request-Id of 1 to 128 characters from A-Z a-z 0-9 . _ : -. The server log writes it as trace=<id> beside the server's own id. An invalid value is ignored and the request runs as usual."
 msgstr ""
 
@@ -19301,6 +19879,22 @@ msgstr ""
 
 #, fuzzy
 msgid "The capture storage node is not an enabled master node"
+msgstr "存储组更新"
+
+#, fuzzy
+msgid "The capture storage node is unavailable"
+msgstr "存储组更新"
+
+#, fuzzy
+msgid "The capture storage pool is not configured on this node"
+msgstr "存储组更新"
+
+#, fuzzy
+msgid "The capture storage pool is unavailable"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The capture storage pool needs its NFS export pair"
 msgstr "存储组更新"
 
 #, php-format
@@ -19616,6 +20210,10 @@ msgstr ""
 msgid "The files are stored, but the database was not updated. The media is incomplete."
 msgstr ""
 
+#, fuzzy
+msgid "The files could not be kept in Recently Deleted, so nothing was deleted."
+msgstr "无法读取临时文件"
+
 msgid "The files of the local copy changed since the last pull. Accept the source copy to replace it."
 msgstr ""
 
@@ -19625,6 +20223,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "The filter on %s needs a date as Y-m-d."
+msgstr "没有文件被上传"
+
+#, fuzzy, php-format
+msgid "The filter operators are: %s."
 msgstr "没有文件被上传"
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -19776,6 +20378,10 @@ msgid "The id of the host and the changed property names. Nothing else is sent."
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The id of the host, and `restored` when the host came back from Recently Deleted. Nothing else is sent."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "The id of the host."
 msgstr "无法读取临时文件"
 
@@ -19787,6 +20393,10 @@ msgid "The id of the image and the changed property names. Nothing else is sent.
 msgstr ""
 
 #, fuzzy
+msgid "The id of the image, and `restored` when the image came back from Recently Deleted. Nothing else is sent."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "The id of the image."
 msgstr "图片"
 
@@ -19796,6 +20406,10 @@ msgstr "有此服务器上没有组。"
 
 #, fuzzy
 msgid "The id of the snapin and the changed property names. Nothing else is sent."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The id of the snapin, and `restored` when the snapin came back from Recently Deleted. Nothing else is sent."
 msgstr "无法读取临时文件"
 
 #, fuzzy
@@ -19888,6 +20502,10 @@ msgstr ""
 
 msgid "The image id as a string, an empty string when the session has none."
 msgstr ""
+
+#, fuzzy
+msgid "The image is being moved on this storage node"
+msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #, fuzzy
 msgid "The image is not enabled."
@@ -20019,6 +20637,9 @@ msgid "The installers for the legacy FOG Client"
 msgstr "此设置定义使用SSH客户端的用户名。"
 
 msgid "The interface name, or \"Unknown\" in the server's language."
+msgstr ""
+
+msgid "The inventory source and operating system do not identify a supported agent seat."
 msgstr ""
 
 msgid "The issuer URL is too long"
@@ -20226,6 +20847,10 @@ msgstr "重启"
 msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
 
+#, fuzzy
+msgid "The metrics."
+msgstr "图片"
+
 msgid "The mode must be exact, prefix, suffix or contains."
 msgstr ""
 
@@ -20298,6 +20923,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The name of a built-in sync item cannot be changed."
+msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "The name of a setting cannot be changed"
 msgstr "|文件或无法达成通道"
 
 #, php-format
@@ -20482,6 +21111,9 @@ msgstr ""
 msgid "The other spellings in x-fog-deprecated-aliases still answer, with a Deprecation header and a Link rel=\"successor-version\" to this path. A {filter} segment is the same field=value string as ?filter=, sent in the path."
 msgstr ""
 
+msgid "The pairing changed. Compare settings again."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The parent %s is not a submenu in the file or on this server."
 msgstr "有此服务器上没有snapins。"
@@ -20584,6 +21216,10 @@ msgid "The payload bytes."
 msgstr ""
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "方法不存在"
 
@@ -20622,6 +21258,10 @@ msgstr "方法不存在"
 
 msgid "The plugin is installed and its schema is up to date."
 msgstr ""
+
+#, fuzzy
+msgid "The plugin relationship in the saved copy has changed."
+msgstr "没有可用的散列"
 
 #, fuzzy
 msgid "The plugin system is disabled"
@@ -20685,6 +21325,10 @@ msgstr "任务类型无效"
 msgid "The printer snapshot is missing assignment data."
 msgstr ""
 
+#, fuzzy
+msgid "The profile was not restored."
+msgstr "没有文件被上传"
+
 msgid "The profile was saved. Its menu entry was not."
 msgstr ""
 
@@ -20745,6 +21389,9 @@ msgstr ""
 msgid "The reported software list is larger than the server accepts."
 msgstr ""
 
+msgid "The reporting agent seat does not have a supported release for this backend."
+msgstr ""
+
 #, fuzzy
 msgid "The request body is empty."
 msgstr "任务类型无效"
@@ -20756,7 +21403,7 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "任务类型无效"
 
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr ""
 
 msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."
@@ -20794,6 +21441,10 @@ msgstr "任务类型无效"
 #, fuzzy
 msgid "The request was refused"
 msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "The requested default storage pool is unavailable on this node"
+msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #, fuzzy
 msgid "The reservation was deleted."
@@ -20874,6 +21525,13 @@ msgstr ""
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
+#, fuzzy
+msgid "The saved copy cannot be read."
+msgstr "|文件或无法达成通道"
+
+msgid "The saved copy contains an invalid assignment."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The saved copy of %s cannot be read."
 msgstr "|文件或无法达成通道"
@@ -20893,6 +21551,10 @@ msgstr "没有找到主机定义图片"
 #, fuzzy
 msgid "The saved host network scope is unavailable."
 msgstr "没有可用的散列"
+
+#, fuzzy
+msgid "The saved item is outside your scope."
+msgstr "没有找到主机定义图片"
 
 #, fuzzy
 msgid "The saved token cannot be read."
@@ -20990,9 +21652,27 @@ msgstr ""
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "无法读取临时文件"
 
+msgid "The selected items go to Recently Deleted. You can restore them from there."
+msgstr ""
+
+#, fuzzy
+msgid "The selected local storage pool is unavailable"
+msgstr "没有可用的散列"
+
 #, fuzzy
 msgid "The selected site no longer exists"
 msgstr "不复存在"
+
+#, fuzzy
+msgid "The selected storage pool could not be found"
+msgstr "无法读取临时文件"
+
+msgid "The selected storage pool or its recorded UUID changed"
+msgstr ""
+
+#, fuzzy
+msgid "The selection contains a setting that cannot be applied."
+msgstr "|文件或无法达成通道"
 
 msgid "The sender last ran at:"
 msgstr ""
@@ -21030,6 +21710,10 @@ msgstr ""
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr ""
 
+#, fuzzy
+msgid "The server sets this field. It cannot be changed."
+msgstr "图像被保护，不能被删除"
+
 #, php-format
 msgid "The service failed to apply this scope: %s"
 msgstr ""
@@ -21054,6 +21738,10 @@ msgstr ""
 
 msgid "The share targets the caller may see."
 msgstr ""
+
+#, fuzzy
+msgid "The shared settings could not be exported."
+msgstr "已成功更新"
 
 #, fuzzy
 msgid "The sign-in could not be verified"
@@ -21167,6 +21855,20 @@ msgstr ""
 msgid "The software cache pass could not read its entries"
 msgstr "无法读取临时文件"
 
+msgid "The software package has an invalid detection rule."
+msgstr ""
+
+msgid "The software package needs an enabled uninstall snapin."
+msgstr ""
+
+#, fuzzy
+msgid "The software package picker could not be loaded."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The software removal could not be scheduled."
+msgstr "无法读取临时文件"
+
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
@@ -21228,6 +21930,18 @@ msgid "The source sent a grant that cannot be used."
 msgstr "|文件或无法达成通道"
 
 #, fuzzy
+msgid "The source sent an invalid settings response."
+msgstr "方法不存在"
+
+#, fuzzy
+msgid "The source sent an invalid settings row."
+msgstr "请选择一个图像"
+
+#, fuzzy
+msgid "The source sent duplicate settings keys."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
 msgstr "无法读取临时文件"
 
@@ -21258,14 +21972,29 @@ msgstr "图像被保护，不能被删除"
 msgid "The source server sent an export that cannot be read."
 msgstr "图像被保护，不能被删除"
 
+#, fuzzy
+msgid "The source uses an unsupported settings format."
+msgstr "方法不存在"
+
 msgid "The stable machine key, such as host.not_found or validation.required."
 msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
+#, fuzzy
+msgid "The storage address is not local to this machine"
+msgstr "方法不存在"
+
+#, fuzzy
+msgid "The storage node could not be saved"
+msgstr "无法读取临时文件"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
+msgid "The storage node has no default pool to preserve"
 msgstr ""
 
 #, fuzzy, php-format
@@ -21378,6 +22107,9 @@ msgstr ""
 msgid "The token was revoked"
 msgstr "FTP连接失败"
 
+msgid "The token's scope list does not name system.metrics.view (`WWW-Authenticate` then names the scope), or its owner does not hold the permission."
+msgstr ""
+
 #, fuzzy
 msgid "The token."
 msgstr "CPU计数"
@@ -21390,6 +22122,12 @@ msgid "The transfer token. It is shown once. It reads this one generation of thi
 msgstr ""
 
 msgid "The trust anchor, published as ca.cert.der. Every fog-client pins this one."
+msgstr ""
+
+msgid "The uninstall snapin must be limited to the reported operating system."
+msgstr ""
+
+msgid "The uninstall snapin requires a detection rule that runs on Windows only."
 msgstr ""
 
 #, fuzzy
@@ -21417,6 +22155,12 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
+
+msgid "The user is restored and turned off, with no API token. Their directory still checks their password. Turn on Enabled on the General tab."
+msgstr ""
+
+msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."
+msgstr ""
 
 msgid "The user search did not match exactly one entry"
 msgstr ""
@@ -21571,12 +22315,24 @@ msgstr "未能保存"
 msgid "There is no manifest yet."
 msgstr "未能保存"
 
+#, fuzzy, php-format
+msgid "There is no object with the id %d."
+msgstr "|这不是主节点"
+
 #, fuzzy
 msgid "There is no pin to confirm."
 msgstr "不复存在"
 
 #, fuzzy
 msgid "There is no relay scope yet."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "There is no such field."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "There is no such query parameter."
 msgstr "未能保存"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -21695,6 +22451,9 @@ msgstr ""
 msgid "This console uses OpenAPI %1$s for faster browsing. For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s."
 msgstr ""
 
+msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
+msgstr ""
+
 #, php-format
 msgid "This database ran schema steps this version does not know: %s. Update FOG on this server."
 msgstr ""
@@ -21727,8 +22486,60 @@ msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
 #, fuzzy
+msgid "This field cannot be empty."
+msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "This field cannot be null."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "This field is required."
+msgstr "%s是必需的"
+
+msgid "This field takes a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+msgid "This field takes a date, for example 2026-12-12."
+msgstr ""
+
+msgid "This field takes a list of MAC addresses."
+msgstr ""
+
+#, fuzzy
+msgid "This field takes a list of ids."
+msgstr "一个月值无效"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "事件必须是字符串"
+
+msgid "This field takes a number."
+msgstr ""
+
+#, fuzzy
+msgid "This field takes a string."
+msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "This field takes a whole number."
+msgstr "事件必须是字符串"
+
+#, php-format
+msgid "This field takes one of these types: %s."
+msgstr ""
+
+#, php-format
+msgid "This field takes one of these values: %s."
+msgstr ""
+
+#, fuzzy
+msgid "This field takes true or false."
+msgstr "未能保存"
 
 msgid "This file changed in the script store after you opened it. Reload it, then make your change again."
 msgstr ""
@@ -22087,6 +22898,10 @@ msgstr ""
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
+#, fuzzy
+msgid "This parameter takes one value."
+msgstr "事件必须是字符串"
+
 #, php-format
 msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
@@ -22155,6 +22970,13 @@ msgstr ""
 #, fuzzy
 msgid "This server could not read this information."
 msgstr "|这不是主节点"
+
+#, fuzzy
+msgid "This server does not offer settings sync. Update it to use this."
+msgstr "|这不是主节点"
+
+msgid "This server does not support the WinPE script protocol version sent."
+msgstr ""
 
 #, fuzzy
 msgid "This server has no hostname"
@@ -22247,6 +23069,15 @@ msgstr "此设置仅允许FOG分配的打印机要添加到主机。没有分配
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This software backend cannot remove packages from the reported inventory source."
+msgstr ""
+
+msgid "This software package can block snapin tasks on another agent seat."
+msgstr ""
+
+msgid "This software package is unavailable or disabled."
+msgstr ""
+
 #, fuzzy
 msgid "This storage node already has that address"
 msgstr "图像已经存在具有此名称！"
@@ -22261,6 +23092,12 @@ msgstr "有此服务器上没有snapins。"
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "有此服务器上没有snapins。"
+
+msgid "This task is a Partclone image; it boots FOS, not WinPE."
+msgstr ""
+
+msgid "This task is a WIM image; it boots WinPE, not FOS."
+msgstr ""
 
 #, fuzzy
 msgid "This task is already forced to start."
@@ -22497,6 +23334,9 @@ msgstr ""
 msgid "True when a node holds a verified copy of the current generation and can serve it over HTTPS."
 msgstr ""
 
+msgid "True when the object was restored from Recently Deleted with its original id. Absent for a new object."
+msgstr ""
+
 msgid "Trust anchor bundle"
 msgstr ""
 
@@ -22600,10 +23440,6 @@ msgid "Unable to create association"
 msgstr "无法创建会话"
 
 #, fuzzy
-msgid "Unable to delete file data"
-msgstr "无法删除文件"
-
-#, fuzzy
 msgid "Unable to determine the suspected true host"
 msgstr "无法更新任务"
 
@@ -22703,6 +23539,10 @@ msgid "Unable to record the printer recycle bin operation."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
+msgid "Unable to record the recycle bin operation."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to remove protected items"
 msgstr "无法更新任务"
 
@@ -22792,6 +23632,10 @@ msgstr "不可用"
 msgid "Unavailable at source"
 msgstr "不可用"
 
+#, fuzzy
+msgid "Unavailable types"
+msgstr "不可用"
+
 msgid "Uncategorized"
 msgstr ""
 
@@ -22799,6 +23643,9 @@ msgid "Unchanged - type to replace"
 msgstr ""
 
 msgid "Unchanged - use Reset Token to replace"
+msgstr ""
+
+msgid "Unchanged, hash kept"
 msgstr ""
 
 #, fuzzy
@@ -22910,6 +23757,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Unknown imaging engine."
+msgstr "发生未知上传错误。返回代码："
+
+#, fuzzy
+msgid "Unknown imaging runner."
 msgstr "发生未知上传错误。返回代码："
 
 msgid "Unknown kind of item."
@@ -23045,6 +23896,18 @@ msgid "Unsupported"
 msgstr "报告"
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Unsupported: setting type differs."
+msgstr ""
+
+msgid "Unsupported: source value is invalid here."
+msgstr ""
+
+msgid "Unsupported: this setting is not installed here."
+msgstr ""
+
+msgid "Unsupported: this setting is not shareable here."
 msgstr ""
 
 #, fuzzy
@@ -23190,6 +24053,10 @@ msgstr ""
 
 msgid "Use a valid file name with a PNG, JPG, or JPEG extension."
 msgstr ""
+
+#, fuzzy
+msgid "Use for WIM imaging"
+msgstr "客户"
 
 #, fuzzy
 msgid "Use primary copy"
@@ -23550,9 +24417,23 @@ msgstr ""
 msgid "View deliveries"
 msgstr "注册"
 
-#, fuzzy
-msgid "WIM (WinPE imaging unavailable)"
-msgstr "没有可用的散列"
+msgid "View metrics (reads the totals of all sites)"
+msgstr ""
+
+msgid "WIM (WinPE)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
+msgstr "重启"
+
+#, php-format
+msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "WIM deploy needs a verified copy of the image on the storage node %s."
+msgstr "图像已经存在具有此名称！"
 
 msgid "WIM images cannot be offered for remote pull yet."
 msgstr ""
@@ -23560,7 +24441,41 @@ msgstr ""
 msgid "WIM images do not support multicast."
 msgstr ""
 
-msgid "WIM imaging through WinPE is not available yet."
+msgid "WIM images support only deploy and capture tasks."
+msgstr ""
+
+#, fuzzy
+msgid "WIM imaging could not read the storage node settings."
+msgstr "无法读取tmp文件。"
+
+msgid "WIM imaging found no usable storage node for this task."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "WIM imaging needs \"Serve images over HTTPS\" on the storage node %s."
+msgstr "重启"
+
+#, php-format
+msgid "WIM imaging needs a TLS pin for the storage node %s."
+msgstr ""
+
+#, php-format
+msgid "WIM imaging needs an IP address for the storage node %s."
+msgstr ""
+
+msgid "WIM imaging needs an https boot address with a TLS pin for the FOG server."
+msgstr ""
+
+msgid "WIM imaging needs an https web address with a TLS pin for the FOG server."
+msgstr ""
+
+msgid "WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI."
+msgstr ""
+
+msgid "WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN."
+msgstr ""
+
+msgid "WIM tasks do not support firmware-first deploys."
 msgstr ""
 
 #, fuzzy
@@ -24024,6 +24939,9 @@ msgstr ""
 msgid "Worst result"
 msgstr "主机创建"
 
+msgid "Write a filter as filter[field]=value or filter[field][operator]=value."
+msgstr ""
+
 msgid "Y-m-d H:i:s, server storage zone."
 msgstr ""
 
@@ -24070,6 +24988,16 @@ msgstr ""
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot disable your own account."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "You cannot grant a permission you do not hold: %s"
+msgstr "没有连接到数据库"
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
@@ -24151,6 +25079,10 @@ msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to edit an existing group"
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to edit hosts."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -24257,6 +25189,10 @@ msgid "You do not have permission to view deleted iPXE menu items."
 msgstr "没有连接到数据库"
 
 #, fuzzy
+msgid "You do not have permission to view software packages."
+msgstr "没有连接到数据库"
+
+#, fuzzy
 msgid "You do not have permission to view webhooks."
 msgstr "没有连接到数据库"
 
@@ -24352,6 +25288,9 @@ msgid "`true` when the answer is the stored answer of an earlier request with th
 msgstr ""
 
 msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
+msgstr ""
+
+msgid "a disabled account cannot sign in or use the API"
 msgstr ""
 
 #, fuzzy
@@ -25002,6 +25941,10 @@ msgstr ""
 msgid "lets this account use a FOG password again; sign-in through %s may stop working, so set a password straight afterward"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "limit is a whole number from 1 to %d."
+msgstr "事件必须是字符串"
+
 msgid "location url based on the host that checks in"
 msgstr ""
 
@@ -25404,6 +26347,9 @@ msgstr ""
 msgid "so if you are unable to boot a client you may wish to"
 msgstr ""
 
+msgid "sort names a field twice."
+msgstr ""
+
 #, php-format
 msgid "sort takes at most %d different fields"
 msgstr ""
@@ -25686,6 +26632,9 @@ msgstr "不在此"
 msgid "with this group"
 msgstr "不在此"
 
+msgid "you cannot disable your own account"
+msgstr ""
+
 msgid "{action} (bundle {bundle})"
 msgstr ""
 
@@ -25736,6 +26685,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "没有指定的图像"
 
 #, fuzzy
+#~ msgid "A host was created."
+#~ msgstr "加载失败： %s"
+
+#, fuzzy
 #~ msgid "A hostext already exists with this name!"
 #~ msgstr "图像已经存在具有此名称！"
 
@@ -25746,6 +26699,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "A rule already exists with that type-value pair!"
 #~ msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+#~ msgid "A snapin was created."
+#~ msgstr "更新管理单元"
 
 #~ msgid "A task already exists for this host at the scheduled tasking"
 #~ msgstr "任务已经存在这台主机在预定任务"
@@ -25885,6 +26842,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "使用此名称的主机名已经存在。"
 
 #, fuzzy
+#~ msgid "An image was created."
+#~ msgstr "未选择或项目被保护"
+
+#, fuzzy
 #~ msgid "Applications"
 #~ msgstr "操作"
 
@@ -25918,10 +26879,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Client"
 #~ msgstr "客户"
 
-#, fuzzy
-#~ msgid "Client Module Settings"
-#~ msgstr "设置"
-
 #~ msgid "Configuration"
 #~ msgstr "组态"
 
@@ -25939,10 +26896,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Could not create a temporary file."
 #~ msgstr "无法读取tmp文件。"
-
-#, fuzzy
-#~ msgid "Could not find a Storage Node is"
-#~ msgstr "找不到临时文件名"
 
 #, fuzzy
 #~ msgid "Could not read snapin file"
@@ -26308,6 +27261,9 @@ msgstr[1] "不是一个数字"
 #~ msgid "Image Replicator"
 #~ msgstr "图像复制"
 
+#~ msgid "Image is protected and cannot be deleted"
+#~ msgstr "图像被保护，不能被删除"
+
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "主持人成像历史"
@@ -26551,6 +27507,14 @@ msgstr[1] "不是一个数字"
 #~ msgstr "去除"
 
 #, fuzzy
+#~ msgid "Remove associated files"
+#~ msgstr "删除所选"
+
+#, fuzzy
+#~ msgid "Remove file data"
+#~ msgstr "去除"
+
+#, fuzzy
 #~ msgid "Remove rule failed!"
 #~ msgstr "去除"
 
@@ -26595,9 +27559,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Rule Type"
 #~ msgstr "模块类型"
 
-#~ msgid "SSL Path"
-#~ msgstr "SSL通道"
-
 #~ msgid "Save Changes"
 #~ msgstr "保存更改"
 
@@ -26633,16 +27594,15 @@ msgstr[1] "不是一个数字"
 #~ msgid "Snapin Replicator"
 #~ msgstr "管理单元复制"
 
+#~ msgid "Snapin is protected and cannot be deleted"
+#~ msgstr "管理单元被保护，不能被删除"
+
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "Snapins已经部署到该主机"
 
 #, fuzzy
 #~ msgid "Software Order and State"
 #~ msgstr "新建%s"
-
-#, fuzzy
-#~ msgid "Source Server"
-#~ msgstr "网络服务器"
 
 #~ msgid "Storage Group Already Exists"
 #~ msgstr "存储组已存在"
@@ -26774,6 +27734,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "共行"
 
 #, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "无法删除文件"
+
+#, fuzzy
 #~ msgid "Unable to find basic information!"
 #~ msgstr "无法找到基本信息"
 
@@ -26853,6 +27817,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "服务更新！"
+
+#, fuzzy
+#~ msgid "WIM (WinPE imaging unavailable)"
+#~ msgstr "没有可用的散列"
 
 #, fuzzy
 #~ msgid "You have version"

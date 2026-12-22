@@ -236,6 +236,15 @@ final class ReadScope
      * @var array
      */
     public $v1Page = ['start' => null, 'length' => null];
+    /**
+     * The list a v2 handler asks for, or null when the request's own query
+     * says it (ADR 0050). Keys: `filter` (model key => value, or a map of
+     * operators), `sort` (as RouteQuery::_requestSort() answers), `cursor`
+     * and `limit`. The rows then carry the model's own columns only.
+     *
+     * @var array|null
+     */
+    private $_v2List = null;
 
     /**
      * The entity tag of the object the request answers with, or null when
@@ -514,5 +523,28 @@ final class ReadScope
         $this->hostGroupCache = [];
         $this->groupGrantCache = [];
         $this->menuNetworkCache = [];
+    }
+    /**
+     * Makes this scope read a list for a v2 handler.
+     *
+     * The rows then hold the stored columns, secrets included. V2Entity::rows()
+     * is the only way they may leave: it strips and shapes them.
+     *
+     * @param array $list See $_v2List.
+     *
+     * @return void
+     */
+    public function useV2List(array $list)
+    {
+        $this->_v2List = $list;
+    }
+    /**
+     * The list a v2 handler asked for, or null.
+     *
+     * @return array|null
+     */
+    public function v2List()
+    {
+        return $this->_v2List;
     }
 }

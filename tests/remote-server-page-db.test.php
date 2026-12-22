@@ -246,6 +246,8 @@ $t->check(
 $expected = [
     '' => 'remoteserver.view', 'list' => 'remoteserver.view', 'getremoteserverlist' => 'remoteserver.view',
     'getversioninformation' => 'remoteserver.view',
+    'comparesharedsettings' => 'remoteserver.view',
+    'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
@@ -326,7 +328,7 @@ $t->check(
     // replicationtoken (#3043): the route needs the page's own permission
     // (remoteserver.view); its handler then also needs user.create and the
     // three permissions of the role, which this user does not hold.
-    ['', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'getversioninformation', 'list', 'replicationtoken', 'testserver'] === $reach
+    ['', 'comparesharedsettings', 'getremotegroups', 'getremoteimages', 'getremoteserverlist', 'getversioninformation', 'list', 'replicationtoken', 'testserver'] === $reach
 );
 $t->check('a holder of "*" reaches every sub', true === Authorization::can('remoteserver.delete', 1));
 
@@ -538,6 +540,187 @@ $t->check('versions: rejects an invalid identifier', $status === 400 && count($p
 $_SERVER['REQUEST_METHOD'] = 'POST';
 list($status) = $call('getVersionInformation', [], ['id' => 1]);
 $t->check('versions: rejects POST before contacting a source', $status === 405 && count($peerRequests) === $requestCount);
+
+$firstLabel = 'FOG_OTHER_TAG_1_LABEL';
+$secondLabel = 'FOG_OTHER_TAG_2_LABEL';
+$settingsWrite = $pdo->prepare(
+    'INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?)'
+    . ' ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+);
+$settingsWrite->execute([$firstLabel, 'Local asset']);
+$settingsWrite->execute([$secondLabel, 'Local inventory']);
+$settingsWrite->execute(['FOG_SERVER_LABEL', 'Destination identity']);
+$settingValue = static function (string $key) use ($pdo): string {
+    $select = $pdo->prepare('SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = ?');
+    $select->execute([$key]);
+    return (string)$select->fetchColumn();
+};
+$peerStatus = 200;
+$peerErrno = 0;
+$sourceSettings = static function (string $first, string $second) use ($firstLabel, $secondLabel): array {
+    return [
+        ['key' => $firstLabel, 'type' => 'string', 'value' => $first],
+        ['key' => $secondLabel, 'type' => 'string', 'value' => $second],
+    ];
+};
+$document = static function (array $sourceRows): string {
+    return (string)json_encode(['format' => 1, 'fogVersion' => '1.9.0-beta.4', 'settings' => $sourceRows]);
+};
+$peerBody = $document($sourceSettings('', 'Peer inventory'));
+$apply = static function (array $keys, array $preview) use ($call): array {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    // The management bootstrap trims strings in the live session on the
+    // next request. The direct page fixture does not run that bootstrap.
+    array_walk_recursive($_SESSION, static function (&$value) {
+        if (is_string($value)) {
+            $value = trim(str_replace("\0", '', $value));
+        }
+    });
+    Authorization::requirePagePermission('remoteserver', 'applysharedsettings');
+    return $call('applySharedSettingsPost', ['id' => 1, 'preview' => $preview['preview'] ?? '', 'keys' => $keys]);
+};
+$compare = static function () use ($call): array {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    Authorization::requirePagePermission('remoteserver', 'comparesharedsettings');
+    return $call('compareSharedSettings', [], ['id' => 1]);
+};
+$actAs(2);
+$setPerms(['remoteserver.view']);
+list($status) = $compare();
+$t->check('settings preview also requires settings.view', $status === 403);
+$setPerms(['settings.edit']);
+list($status) = $apply([$firstLabel], []);
+$t->check('settings apply also requires remoteserver.view', $status === 403);
+$actAs(1);
+$pairingBefore = $server();
+list($status, $preview) = $compare();
+$diff = array_column((array)($preview['rows'] ?? []), null, 'key');
+$request = end($peerRequests);
+$t->check(
+    'settings preview uses the existing pinned pairing and offers an empty string while listing all eight keys',
+    $status === 200 && count($diff) === 8 && ($diff[$firstLabel]['selectable'] ?? false)
+    && ($diff[$firstLabel]['source'] ?? null) === '' && ($diff['FOG_TIME_FORMAT']['status'] ?? '') === 'Not on source'
+    && $request[0] === RSP_URL . '/api/v1/imagetransfer/settings'
+    && $request[1][CURLOPT_PINNEDPUBLICKEY] === 'sha256//' . RSP_PIN_A && $request[1][CURLOPT_TIMEOUT] === 10
+);
+list($status, $appliedSettings) = $apply([$firstLabel], $preview);
+$t->check(
+    'settings apply writes only the selected empty label and preserves the pairing',
+    $status === 200 && ($appliedSettings['results'][$firstLabel] ?? '') === 'Applied'
+    && $settingValue($firstLabel) === '' && $settingValue($secondLabel) === 'Local inventory'
+    && $settingValue('FOG_SERVER_LABEL') === 'Destination identity'
+    && $server() === $pairingBefore
+);
+$auditChange = rpfRow(
+    $pdo,
+    "SELECT * FROM `auditChange` JOIN `auditLog` ON `alID` = `acAuditID` WHERE `acSubjectLabel` = '$firstLabel'"
+);
+$t->check(
+    'settings apply records the source, count, key, and committed values in one audit',
+    ($auditChange['alText'] ?? '') === 'applied 1 of 1 settings from source one (' . RSP_URL . ')'
+    && (int)($auditChange['alSubjectID'] ?? 0) === 1 && ($auditChange['alSubjectType'] ?? '') === 'remoteserver'
+    && ($auditChange['acOldValue'] ?? '') === 'Local asset' && ($auditChange['acNewValue'] ?? null) === ''
+);
+list($status) = $apply([$firstLabel], $preview);
+$t->check('settings apply requires a fresh comparison after use', $status === 409);
+
+$settingsWrite->execute([$firstLabel, ' Local legacy label ']);
+$peerBody = $document($sourceSettings(' Source legacy label ', 'Peer inventory'));
+list(, $preview) = $compare();
+list($status) = $apply([$firstLabel], $preview);
+$t->check(
+    'legacy padded values survive session sanitization and apply the trimmed preview value',
+    $status === 200 && $settingValue($firstLabel) === 'Source legacy label'
+);
+
+$settingsWrite->execute([$firstLabel, 'Local asset']);
+$peerBody = $document($sourceSettings('', 'Peer inventory'));
+list(, $preview) = $compare();
+$settingsWrite->execute([$firstLabel, 'Concurrent local edit']);
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
+$t->check(
+    'a changed local baseline refuses all selected writes',
+    $status === 409 && ($conflict['results'][$firstLabel] ?? '') === 'Local value changed since comparison.'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+list(, $preview) = $compare();
+$peerBody = $document($sourceSettings('New source value', 'Peer inventory'));
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
+$t->check(
+    'a changed source baseline refuses all selected writes',
+    $status === 409 && ($conflict['results'][$firstLabel] ?? '') === 'Source value changed since comparison.'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+list(, $preview) = $compare();
+$peerBody = $document($sourceSettings("invalid\ntext", 'Peer inventory'));
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
+$t->check(
+    'a source value that became invalid after the comparison is a moved value and refuses all selected writes',
+    $status === 409 && ($conflict['results'][$firstLabel] ?? '') === 'Source value changed since comparison.'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+$peerBody = $document($sourceSettings('Type probe', 'Peer inventory'));
+list(, $preview) = $compare();
+$typeChanged = $sourceSettings('Type probe', 'Peer inventory');
+$typeChanged[0]['type'] = 'enum';
+$peerBody = $document($typeChanged);
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
+$t->check(
+    'a source row that changed only its type refuses all selected writes',
+    $status === 409 && !empty($conflict['results'][$firstLabel])
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+$peerBody = $document($sourceSettings("invalid\ntext", 'Peer inventory'));
+list(, $preview) = $compare();
+$diff = array_column((array)($preview['rows'] ?? []), null, 'key');
+list($status, $partial) = $apply([$secondLabel], $preview);
+$t->check(
+    'an invalid single source value is reported and not selectable while a valid difference is applied',
+    ($diff[$firstLabel]['status'] ?? '') === 'Unsupported: source value is invalid here.'
+    && empty($diff[$firstLabel]['selectable']) && !empty($diff[$secondLabel]['selectable'])
+    && $status === 200 && ($partial['results'][$secondLabel] ?? '') === 'Applied'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Peer inventory'
+);
+$pdo->exec(
+    "CREATE TRIGGER `rsp_refuse_one_setting` BEFORE UPDATE ON `globalSettings` FOR EACH ROW "
+    . "BEGIN IF OLD.settingKey = '$firstLabel' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+);
+$peerBody = $document($sourceSettings('Proposed value', 'New inventory label'));
+list(, $preview) = $compare();
+$auditBeforeFailure = $count('auditChange');
+list($status, $partial) = $apply([$firstLabel, $secondLabel], $preview);
+$pdo->exec('DROP TRIGGER `rsp_refuse_one_setting`');
+$t->check(
+    'one failed setting save preserves the other selected change and the source audit',
+    $status === 200 && ($partial['results'][$firstLabel] ?? '') === 'Failed to save and audit the setting.'
+    && ($partial['results'][$secondLabel] ?? '') === 'Applied'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'New inventory label'
+    && $count('auditChange') === $auditBeforeFailure + 1
+    && rpfRow($pdo, 'SELECT `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1')
+        === ['alOutcome' => 'partial', 'alText' => 'applied 1 of 2 settings from source one (' . RSP_URL . ')']
+);
+$auditCount = $count('auditChange');
+foreach ([[502, 0, 0, 'unreachable'], [504, 0, CURLE_OPERATION_TIMEDOUT, 'timeout'],
+    [502, 0, \FOG\Service\RemotePull::CURLE_PIN, 'pin conflict'], [409, 404, 0, 'older source'],
+    [502, 200, 0, 'duplicate keys']] as [$expected, $remoteStatus, $errno, $scenario]) {
+    $peerBody = $document($sourceSettings('Proposed value', 'Peer inventory'));
+    $peerStatus = 200;
+    $peerErrno = 0;
+    list(, $preview) = $compare();
+    $peerErrno = $errno;
+    $peerStatus = $remoteStatus;
+    if ($remoteStatus === 200) {
+        $entries = $sourceSettings('Proposed value', 'Peer inventory');
+        $entries[] = $entries[0];
+        $peerBody = $document($entries);
+    }
+    list($status) = $apply([$firstLabel], $preview);
+    $t->check(
+        'settings apply makes no changes for ' . $scenario,
+        $status === $expected && $settingValue($firstLabel) === 'Concurrent local edit'
+        && $count('auditChange') === $auditCount
+    );
+}
 unset($_SERVER['REQUEST_METHOD']);
 ImagePull::$fetcher = $oldFetcher;
 

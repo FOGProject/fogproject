@@ -23,6 +23,7 @@ use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
 use FOG\Util\UpdateInformation;
+use FOG\Util\SharedSettings;
 
 /**
  * Agent routes: enrollment and its review, polling and results, token mint and revoke, and peer approval.
@@ -662,6 +663,28 @@ final class RouteAgent extends FOGBase
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
 
         return UpdateInformation::localVersions($directory);
+    }
+
+    /**
+     * Export the installed shareable settings over the paired v1 channel.
+     *
+     * @return string
+     */
+    public static function peerSharedSettings()
+    {
+        RouteImages::_requireImageTransfer('peersharedsettings');
+        if (!HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                'auth.tls_required',
+                _('Settings synchronization requires HTTPS.')
+            );
+        }
+        $body = json_encode(SharedSettings::export(FOG_VERSION));
+        if ($body === false || strlen($body) > SharedSettings::MAX_BYTES) {
+            throw RouteProblem::coded(500, 'settings.export_failed', _('Could not export the shared settings.'));
+        }
+        return $body;
     }
     /**
      * Read-only firmware export for a server paired with HTTPS and a Bearer.

@@ -125,13 +125,13 @@ $t->check(
 list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', []);
 $t->check(
     'FOS: a WIM deploy is refused (' . json_encode($refused) . ')',
-    null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused
+    null === $fields && 'This task is a WIM image; it boots WinPE, not FOS.' === $refused
 );
 $t->check('FOS: a refused WIM deploy writes and clears no token hash', $untouched($hashes));
 list($fields, $refused, $hashes) = wimHostinfo(PARITY_CAPTURE, 'wim', []);
 $t->check(
     'FOS: a WIM capture is refused and no hash moves (' . json_encode($refused) . ')',
-    null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused && $untouched($hashes)
+    null === $fields && 'This task is a WIM image; it boots WinPE, not FOS.' === $refused && $untouched($hashes)
 );
 
 // ----- who asks: the WinPE runner
@@ -194,7 +194,7 @@ foreach ([
     list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', $post, $get);
     $t->check(
         "$label: a WIM deploy is refused, no hash moves (" . json_encode($refused) . ')',
-        null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused && $untouched($hashes)
+        null === $fields && 'This task is a WIM image; it boots WinPE, not FOS.' === $refused && $untouched($hashes)
     );
 }
 list($fields, $refused, $hashes) = wimHostinfo(PARITY_MULTICAST, 'wim', $winpe);

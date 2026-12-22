@@ -352,7 +352,9 @@ $t->check(
 );
 
 $routeAt = strpos($routeSrc, 'if (!$sessionAuthed' . "\n" . '            && !$isunauth');
-$gateAt = strpos($routeSrc, 'networkAllows(User::requestAddress())');
+$gateAt = false === $routeAt
+    ? false
+    : strpos($routeSrc, 'self::_requireNetwork();', $routeAt);
 $blockEnd = false === $routeAt
     ? false
     : strpos($routeSrc, 'CSRF::requireForStateChanging()', $routeAt);
@@ -363,6 +365,19 @@ $t->check(
     && false !== $blockEnd
     && $gateAt > strpos($routeSrc, 'self::_testAuth();', $routeAt)
     && $gateAt < $blockEnd
+);
+$t->check(
+    'the Route gate asks the role networks',
+    false !== strpos(
+        $bodyOf($routeSrc, 'private static function _requireNetwork('),
+        'networkAllows(User::requestAddress())'
+    )
+);
+$v2Body = $bodyOf($routeSrc, 'private static function _openV2(');
+$t->check(
+    '/api/v2 runs the same gate, after its token test',
+    false !== strpos($v2Body, 'self::_testBearer()')
+    && strpos($v2Body, 'self::_requireNetwork();') > strpos($v2Body, 'self::_testBearer()')
 );
 $t->check(
     'the Route gate audits API_DENIED and answers 403',

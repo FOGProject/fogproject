@@ -757,18 +757,21 @@ $t->check(
         && $noOrphanGroups() && $auditBefore === count($audit('image.generation.restore.requested'))
 );
 
-// 7b2. The second read of the generation throws (the archive table is gone
-// for a moment) after the new image and the request row are written. Both
-// are removed, and the answer is a 500.
+// 7b2. The second read of the generation throws after the new image and
+// the request row are written. Fail just that statement so the compensating
+// image delete can still read the archive and check its deployment holds.
 $imagesBefore = $count('images');
 $rowsBefore = $count('imageRestore');
 $r = $as(
     'create',
     'POST',
     $base . '24/generations/1/restore',
-    ['SNAP_RACE_MATCH' => $insertRestore, 'SNAP_RACE_SQL' => 'RENAME TABLE `imageArchive` TO `imageArchive_away`']
+    [
+        'SNAP_RACE_MATCH' => '/SELECT `iaID`, `iaGeneration`, `iaNodeID`.*FROM `imageArchive`/i',
+        'SNAP_RACE_SKIP' => '1',
+        'SNAP_RACE_SQL' => "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced archive read failure'",
+    ]
 );
-$pdo->exec('RENAME TABLE `imageArchive_away` TO `imageArchive`');
 $t->check(
     'race: a throw after the image and the request row exist answers 500, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
     500 === $r['status']

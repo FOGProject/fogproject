@@ -17,6 +17,21 @@ use FOG\Items\StorageNode;
 class StoragePaths extends FOGBase
 {
     /**
+     * The configured pool aliases on the local nodes, including disabled pools.
+     *
+     * @param int[] $nodeIDs The local storage node IDs.
+     * @return string[] FTP paths that the archive worker can check for owned trees.
+     */
+    public static function ftpPathsForNodes(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $query = self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpNodeID IN (' . $marks . ')', $nodeIDs);
+        return array_map('strval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+    /**
      * Resolve storage for an image and a node the caller already selected.
      *
      * @return array{path: string, ftppath: string} Image root and FTP/SFTP alias.
@@ -119,6 +134,132 @@ class StoragePaths extends FOGBase
         if (null !== $expectedUuid && self::filesystemUuid($path) !== $expectedUuid) {
             throw new \RuntimeException(sprintf(_('Filesystem UUID does not match storage path %s'), $path));
         }
+    }
+
+    /**
+     * Installer input from the native records at this machine's address.
+     * The caller verifies the address belongs to a local interface.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function installerPools(string $address): array
+    {
+        return self::statement(
+            'SELECT p.snpID, p.snpPath, p.snpFilesystemUUID, n.ngmRootPath '
+            . 'FROM nfsGroupMembers n JOIN storageNodePaths p ON p.snpNodeID = n.ngmID '
+            . 'WHERE n.ngmHostname = ? AND n.ngmIsExternal = 0 AND p.snpEnabled = 1 ORDER BY p.snpID',
+            [$address]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /** Check the selected pool on the node that performs the write. */
+    public static function assertPoolWrite(int $nodeID, string $path): void
+    {
+        $pools = self::statement(
+            'SELECT n.ngmRootPath, n.ngmIsExternal, p.snpPath, p.snpFilesystemUUID, p.snpEnabled '
+            . 'FROM nfsGroupMembers n LEFT JOIN storageNodePaths p ON n.ngmID = p.snpNodeID WHERE n.ngmID = ?',
+            [$nodeID]
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$pools) {
+            throw new \RuntimeException(_('The capture storage node is unavailable'));
+        }
+        $path = rtrim($path, '/');
+        $legacy = $path === rtrim($pools[0]['ngmRootPath'], '/');
+        if ((int)$pools[0]['ngmIsExternal']) {
+            if ($legacy) {
+                return;
+            }
+            throw new \RuntimeException(_('The capture storage pool is not configured on this node'));
+        }
+        foreach ($pools as $pool) {
+            if (null !== $pool['snpPath'] && $path === rtrim($pool['snpPath'], '/')) {
+                if (!(int)$pool['snpEnabled']) {
+                    throw new \RuntimeException(_('The capture storage pool is unavailable'));
+                }
+                self::assertFilesystem($path, $pool['snpFilesystemUUID']);
+                if (!$legacy) {
+                    self::assertManagedExport($path, $pool['snpFilesystemUUID']);
+                }
+                return;
+            }
+        }
+        if (!$legacy) {
+            throw new \RuntimeException(_('The capture storage pool is not configured on this node'));
+        }
+    }
+
+    /** The NFS server records the currently loaded exports in its export table. */
+    private static function assertManagedExport(string $path, ?string $uuid): void
+    {
+        if (null === $uuid || realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev') {
+            throw new \RuntimeException(_('The capture storage pool is unavailable'));
+        }
+        self::assertFilesystem($path . '/dev', $uuid);
+        $table = @file_get_contents('/var/lib/nfs/etab');
+        $exported = false !== $table ? self::hasExportPair($path, $table) : self::mountdHasExportPair($path);
+        if (!$exported) {
+            throw new \RuntimeException(_('The capture storage pool needs its NFS export pair'));
+        }
+    }
+
+    /**
+     * Some distributions keep etab root-readable. Check the installed
+     * options and ask the existing local mountd whether both paths are live.
+     */
+    private static function mountdHasExportPair(string $path): bool
+    {
+        $config = @file_get_contents('/etc/exports.d/fog-pools.exports');
+        if (false === $config || !self::hasExportPair($path, $config) || !function_exists('exec')) {
+            return false;
+        }
+        $showmount = is_executable('/usr/sbin/showmount') ? '/usr/sbin/showmount' : '/sbin/showmount';
+        $lines = [];
+        exec('timeout 3 ' . $showmount . ' --no-headers --exports 127.0.0.1 2>/dev/null', $lines, $status);
+        return 0 === $status && self::hasMountdPair($path, implode("\n", $lines));
+    }
+
+    /** Does the active export table grant the installer-managed pair? */
+    public static function hasExportPair(string $path, string $table): bool
+    {
+        $root = preg_quote(str_replace(' ', '\\040', $path), '~');
+        return 1 === preg_match('~^' . $root . '\h+\*\(ro(?:,|\))~m', $table)
+            && 1 === preg_match('~^' . $root . '/dev\h+\*\(rw(?:,|\))~m', $table);
+    }
+
+    /** Check the unprivileged mountd listing for the same two public paths. */
+    public static function hasMountdPair(string $path, string $table): bool
+    {
+        $root = preg_quote($path, '~');
+        $wildcard = '\h+(?:\*|\(everyone\))\h*$';
+        return 1 === preg_match('~^' . $root . $wildcard . '~m', $table)
+            && 1 === preg_match('~^' . $root . '/dev' . $wildcard . '~m', $table);
+    }
+
+    /**
+     * Change only the selected pool's identity after an intentional replacement.
+     * The root-side caller verifies the new filesystem on the owning node.
+     */
+    public static function replaceFilesystemUuid(int $nodeID, int $poolID, string $expected, string $observed): void
+    {
+        $expected = self::normalizeUuid($expected);
+        $observed = self::normalizeUuid($observed);
+        if (null === $expected || null === $observed) {
+            throw new \InvalidArgumentException(_('A disk replacement requires both filesystem UUIDs'));
+        }
+        self::$DB->transaction(static function () use ($nodeID, $poolID, $expected, $observed) {
+            self::lockNativeNode($nodeID);
+            $row = self::statement(
+                'SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ? FOR UPDATE',
+                [$nodeID, $poolID]
+            )->fetch(\PDO::FETCH_ASSOC);
+            if (!$row || $row['snpFilesystemUUID'] !== $expected) {
+                throw new \RuntimeException(_('The selected storage pool or its recorded UUID changed'));
+            }
+            self::statement(
+                'UPDATE storageNodePaths SET snpFilesystemUUID = ? WHERE snpNodeID = ? AND snpID = ?',
+                [$observed, $nodeID, $poolID]
+            );
+        });
     }
 
     /**

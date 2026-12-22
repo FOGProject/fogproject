@@ -24,6 +24,7 @@ use FOG\Items\AuditLog;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
+use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
@@ -37,6 +38,7 @@ use FOG\Service\ImagePull;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\RemoteSecret;
+use FOG\Util\SharedSettings;
 use FOG\Util\TokenIssueForm;
 use FOG\Util\UpdateInformation;
 
@@ -281,6 +283,16 @@ class RemoteServerManagement extends FOGPage
                             'linkConflict' => RemoteImage::STATE_CONFLICT
                         ]
                     ),
+                    'settings-overview' => _('Overview'),
+                    'settings-tab' => _('Settings'),
+                    'settings-compare' => _('Compare with this server'),
+                    'settings-apply' => _('Apply selected'),
+                    'settings-setting' => _('Setting'),
+                    'settings-local' => _('Local value'),
+                    'settings-source' => _('Source value'),
+                    'settings-status' => _('Status'),
+                    'settings-empty' => _('Empty'),
+                    'settings-pick' => _('Select'),
                     // One label per link state; the JS never shows the raw value.
                     'state-' . RemoteImage::STATE_NEW => _('New'),
                     'state-' . RemoteImage::STATE_PULLING => _('Pulling'),
@@ -394,6 +406,7 @@ class RemoteServerManagement extends FOGPage
                 'canPullFirmware' => Authorization::can('remoteserver.edit')
                     && RemoteServer::STATE_READY === self::_stateOf($row)
                     && 1 === (int)$row['rsEnabled'],
+                'canCompareSettings' => Authorization::can('settings.view'),
                 // Shown to the person, so in their zone and date and time
                 // format (#3154); empty stays empty.
                 'lastContact' => self::validDate((string)$row['rsLastContact'])
@@ -442,6 +455,228 @@ class RemoteServerManagement extends FOGPage
             $this->_jsonExit(404, ['status' => _('No such server.')]);
         }
         $this->_jsonExit(200, static::readVersionInformation($row));
+    }
+
+    /**
+     * Compare settings on demand. Keep only the selectable baselines and
+     * bind the latest comparison to this management session and pairing.
+     */
+    public function compareSharedSettings()
+    {
+        header('Cache-Control: no-store');
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            header('Allow: GET');
+            $this->_jsonExit(405, ['error' => _('Method Not Allowed')]);
+        }
+        try {
+            self::_refuseWithout('settings.view');
+            $row = self::_serverRow(self::_settingsServerID());
+            $remote = self::_readSharedSettings($row);
+            $local = SharedSettings::installed();
+            $diff = SharedSettings::compare($local, $remote);
+            $selected = [];
+            foreach ($diff as $key => $entry) {
+                if ($entry['selectable']) {
+                    $selected[$key] = [
+                        'id' => $local[$key]['id'],
+                        // Bootstrap trims strings in the session. Keep the
+                        // exact stored baselines by hashing them before that.
+                        'localHash' => hash('sha256', $local[$key]['value']),
+                        'sourceHash' => hash('sha256', $remote[$key]['value']),
+                    ];
+                }
+            }
+            $ref = bin2hex(random_bytes(16));
+            $_SESSION['FOG_SHARED_SETTINGS_PREVIEW'] = [
+                'ref' => $ref,
+                'user' => (int)self::$FOGUser->get('id'),
+                'server' => (int)$row['rsID'],
+                'pairing' => self::_settingsPairing($row),
+                'expires' => time() + 600,
+                'rows' => $selected,
+            ];
+            $this->_jsonExit(200, [
+                'rows' => array_values($diff),
+                'preview' => $ref,
+                'canApply' => Authorization::can('settings.edit'),
+            ]);
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Settings Comparison'));
+        }
+    }
+
+    public function applySharedSettings()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Recheck the source before opening the transaction. Acquire the local
+     * locks before comparing and retain them until the setting saves commit.
+     */
+    public function applySharedSettingsPost()
+    {
+        self::requirePostMethod();
+        static::checkAuthAndCSRF();
+        header('Cache-Control: no-store');
+        $count = 0;
+        $source = '';
+        try {
+            self::_refuseWithout('remoteserver.view');
+            $id = self::_settingsServerID();
+            $row = self::_serverRow($id);
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            // The outcome text names the source by name and URL (#3321).
+            $source = sprintf('%s (%s)', $row['rsName'], $row['rsURL']);
+            $preview = $_SESSION['FOG_SHARED_SETTINGS_PREVIEW'] ?? [];
+            if ($id !== ($preview['server'] ?? null)
+                || (int)self::$FOGUser->get('id') !== ($preview['user'] ?? null)
+                || time() >= ($preview['expires'] ?? 0)
+                || filter_input(INPUT_POST, 'preview') !== ($preview['ref'] ?? null)
+                || self::_settingsPairing($row) !== ($preview['pairing'] ?? null)
+            ) {
+                throw new \RuntimeException(_('Compare settings again before applying.'), 409);
+            }
+            $keys = filter_input(INPUT_POST, 'keys', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY);
+            if (!is_array($keys) || $keys === [] || count($keys) > count(SharedSettings::KEYS)) {
+                throw new \RuntimeException(_('Select one or more compared settings.'), 400);
+            }
+            $seen = [];
+            foreach ($keys as $key) {
+                if (!is_string($key) || !isset($preview['rows'][$key]) || isset($seen[$key])) {
+                    throw new \RuntimeException(_('The selection contains a setting that cannot be applied.'), 400);
+                }
+                $seen[$key] = true;
+            }
+            $count = count($keys);
+            unset($_SESSION['FOG_SHARED_SETTINGS_PREVIEW']);
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+
+            $remote = self::_readSharedSettings($row);
+            $result = self::$DB->transaction(static function () use ($id, $keys, $preview, $remote) {
+                $locked = self::_serverRow($id, true);
+                if (self::_settingsPairing($locked) !== $preview['pairing']) {
+                    throw new \RuntimeException(_('The pairing changed. Compare settings again.'), 409);
+                }
+                $plan = SharedSettings::plan($keys, $preview['rows'], SharedSettings::installed(true), $remote);
+                return self::_saveSharedSettings($plan);
+            });
+        } catch (\Exception $e) {
+            if ($source !== '') {
+                Audit::markOutcome(Audit::FAILED, sprintf('applied 0 of %d settings from %s', $count, $source));
+            }
+            self::sendFail($e, _('Apply Settings'));
+        }
+        $applied = $result['applied'];
+        if ($applied > 0) {
+            // Setting::save() also flushes. Signal again after commit so
+            // another process cannot retain a value read during the write.
+            self::clearSettingsCache();
+        }
+        Audit::markOutcome(
+            $applied === $count ? Audit::ALLOWED : ($applied > 0 ? Audit::PARTIAL : Audit::FAILED),
+            sprintf('applied %d of %d settings from %s', $applied, $count, $source)
+        );
+        $message = sprintf(_('Applied %d of %d settings.'), $applied, $count);
+        $this->_jsonExit($result['conflict'] ? 409 : 200, [
+            $result['conflict'] ? 'error' : 'msg' => $message,
+            'results' => $result['results'],
+        ]);
+    }
+
+    /**
+     * Save approved rows inside the transaction. Isolate a failed write
+     * so other independent settings can still be applied and audited.
+     */
+    private static function _saveSharedSettings(array $plan): array
+    {
+        $applied = 0;
+        $audit = Audit::current();
+        if ($plan['changes'] !== [] && (!$audit || !$audit->isValid())) {
+            throw new \RuntimeException(_('Could not open the settings audit record.'), 500);
+        }
+        foreach ($plan['changes'] as $key => $change) {
+            self::$DB->query('SAVEPOINT shared_setting');
+            try {
+                $setting = new Setting($change['id']);
+                // An absent row must never turn this edit into an insert.
+                if (!$setting->isValid() || $setting->get('name') !== $key
+                    || !$setting->set('value', $change['value'])->save()
+                    || !RemotePull::rows(
+                        'SELECT 1 FROM `auditChange` WHERE `acAuditID` = ? AND `acSubjectType` = ?'
+                            . ' AND `acSubjectID` = ? AND `acField` = ?',
+                        [(int)$audit->get('id'), 'setting', $change['id'], 'value']
+                    )
+                ) {
+                    throw new \RuntimeException(_('Could not save and audit the setting.'));
+                }
+                $applied++;
+                $plan['results'][$key] = _('Applied');
+            } catch (\Exception $e) {
+                self::$DB->query('ROLLBACK TO SAVEPOINT shared_setting');
+                $plan['results'][$key] = _('Failed to save and audit the setting.');
+            }
+            self::$DB->query('RELEASE SAVEPOINT shared_setting');
+        }
+        return ['applied' => $applied, 'results' => $plan['results'], 'conflict' => $plan['conflict']];
+    }
+
+    private static function _settingsServerID(): int
+    {
+        $id = filter_var(self::requestParam('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            throw new \RuntimeException(_('Invalid server identifier.'), 400);
+        }
+        return $id;
+    }
+
+    /**
+     * Track the connection and trust state, excluding background metadata.
+     */
+    private static function _settingsPairing(array $row): string
+    {
+        return hash('sha256', serialize([
+            (int)$row['rsEnabled'], $row['rsURL'], $row['rsPin'], $row['rsPendingPin'], $row['rsTokenCipher'],
+        ]));
+    }
+
+    private static function _readSharedSettings(array $row): array
+    {
+        if ((int)$row['rsEnabled'] !== 1 || self::_stateOf($row) !== RemoteServer::STATE_READY) {
+            throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+        }
+        $reply = self::_pinnedResponse(
+            $row,
+            self::_readyToken($row),
+            '/api/v1/imagetransfer/settings',
+            'GET',
+            200,
+            SharedSettings::MAX_BYTES,
+            10
+        );
+        $status = (int)$reply['status'];
+        $errno = (int)$reply['errno'];
+        if ($errno === RemotePull::CURLE_PIN) {
+            throw new \RuntimeException(_('Server key does not match the confirmed pin.'), 502);
+        }
+        if ($errno === CURLE_OPERATION_TIMEDOUT) {
+            throw new \RuntimeException(_('Server request timed out.'), 504);
+        }
+        if ($status === 0) {
+            throw new \RuntimeException(_('Server unreachable.'), 502);
+        }
+        if ($status === 404) {
+            throw new \RuntimeException(_('This server does not offer settings sync. Update it to use this.'), 409);
+        }
+        if ($status === 401 || $status === 403) {
+            throw new \RuntimeException(_('Server rejected the pairing token or its permission.'), 409);
+        }
+        if ($status !== 200 || $errno !== 0 || !empty($reply['error'])) {
+            throw new \RuntimeException(_('Server returned an unsuccessful or oversized settings response.'), 502);
+        }
+        return SharedSettings::decode($reply['body']);
     }
 
     /**
@@ -2102,7 +2337,7 @@ class RemoteServerManagement extends FOGPage
             . '><p>'
             . \Initiator::e(
                 _(
-                    'Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. '
+                    'Create an account and an API token for another FOG server. The token can pull images and read groups, hosts, and shareable display settings. '
                     . 'Paste it on the Remote FOG Servers page of the other server.'
                 )
             )
@@ -2569,9 +2804,12 @@ class RemoteServerManagement extends FOGPage
      *
      * @return array
      */
-    private static function _serverRow(int $id): array
+    private static function _serverRow(int $id, bool $lock = false): array
     {
-        $rows = RemotePull::rows('SELECT * FROM `remoteServers` WHERE `rsID` = :id', [':id' => $id]);
+        $rows = RemotePull::rows(
+            'SELECT * FROM `remoteServers` WHERE `rsID` = :id' . ($lock ? ' FOR UPDATE' : ''),
+            [':id' => $id]
+        );
         if ([] === $rows) {
             throw new \Exception(_('No such server.'), HTTPResponseCodes::HTTP_NOT_FOUND);
         }

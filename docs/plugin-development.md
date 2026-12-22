@@ -926,6 +926,25 @@ will be refused. Let the exception reach the user with your own context added;
 do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
 
+Core refuses to assign a role that grants more than the signed-in user holds
+(`Authorization::assertCanAssignRoles()`, 403). A sign-in does not act for the
+account that still holds the browser session, so the check is off inside the
+`USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
+your plugin stores directory grants anywhere else, wrap that write in
+`Authorization::asSignIn()`. Never wrap a write that a person asked for.
+
+A row that maps a directory group to a role is an assignment too. Declare a
+public `assertAssignable()` on its model that calls the same check, and call it
+from `save()`: the bulk edit asks it before its transaction. Make the check in
+the manager's `insertBatch()` too, because an association tab writes there. Name
+a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
+FOG Settings and in the REST API. Your own page must check before it calls
+`setSetting()`, which does not ask.
+
+If only full access may add a row of your model, declare
+`protected $restoreNeedsAll = true;` on the model. A restore from Recently
+Deleted then needs full access too.
+
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
 has to downgrade them next time. That needs an answer to "which of this user's
@@ -1046,6 +1065,10 @@ public function scopeWhere($arguments)
 and is only consulted when nothing answered the fragment event. Register both
 if you like — the fragment wins and the id list is not even asked for.
 
+Some core callers need ids and not SQL, for example the group edit that keeps
+the members its user cannot see. Core runs your fragment for them, so
+`API_SCOPE_WHERE` alone is enough.
+
 **Mind the tri-states. They are not the same tri-state.**
 
 | | means "no boundary" | means "you may see nothing" |
@@ -1088,6 +1111,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | `PERMISSION_REGISTRY_DATA` | register the node and its actions — **required**, see §4.5 |
 | `API_VALID_CLASSES` | expose the node over the REST API (name classes after your permission node — see §4.5) |
 | `API_CLASS_POLICY` | declare a REST class you added as admin-only (`adminOnly`) and/or without create, update, join or import routes (`readDeleteOnly`, those answer 405). Add `$arguments['policies'][$class] = ['adminOnly' => true, 'readDeleteOnly' => true]`. A class that declares nothing and matches no permission node stays admin-only and logs a warning on every request. A core class cannot be redeclared. An older core never fires the event and ignores the declaration |
+| `API_CLASS_POLICY`, for `/api/v2` | name your class and its fields in v2. The default path is `/ext/` and the kebab-case plural of the class name: `LocationAssociation` is `/ext/location-associations`. If that reads badly, add `'v2Path' => 'locations'` to the entry of the class. It must be kebab-case and no other class may have it, else core logs it and uses the default. A field follows the casing rules of v2 (`hostID` is `hostId`). For a run-together key add `'v2Fields' => ['isdefault' => 'isDefault']`: the same letters, with the word breaks. A name that changes a letter is logged and not used |
 | `API_SENSITIVE_FIELDS` | keep credential columns out of API and boot-endpoint output — see §8 |
 | `OBJECT_SCOPE_CHECK` | deny **one** object the acting user would otherwise reach — see §8a |
 | `API_SCOPE_WHERE` / `API_SCOPE_IDS` | bound a **list** to the objects the acting user may see — see §8a |

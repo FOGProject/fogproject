@@ -198,9 +198,9 @@ final class RouteProblem extends \RuntimeException
         }
         if ($e instanceof \PDOException || $e instanceof \Error) {
             Problem::logInternal($e, '_sendCaught');
-            // The versioned prefix would turn a 406 into a 422. This is not a
+            // A versioned prefix would turn a 406 into a 422. This is not a
             // refusal, so it goes out as the 500 it is.
-            if (Problem::$strict) {
+            if (ApiVersion::typed()) {
                 $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }
             return new self(

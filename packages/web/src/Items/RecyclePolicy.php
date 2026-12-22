@@ -438,7 +438,9 @@ class RecyclePolicy extends FOGBase
 
     /**
      * The permission a restore of this type needs (D3). With the copy, a
-     * plugin copy that brings back access needs '*' (_grantsAccess()).
+     * plugin copy that brings back access needs '*' (_grantsAccess()). A
+     * plugin model whose rows only full access may add declares
+     * `protected $restoreNeedsAll = true`.
      *
      * @param string     $type     the type
      * @param string     $node     its permission node
@@ -449,6 +451,7 @@ class RecyclePolicy extends FOGBase
     public static function restorePermission($type, $node, $snapshot = null)
     {
         if (in_array($type, self::restoreNeedsAll(), true)
+            || !empty(self::registry()[$type]['restoreNeedsAll'])
             || (is_array($snapshot) && self::_grantsAccess($type, $snapshot))
         ) {
             return '*';
@@ -599,6 +602,52 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
+     * Live plugin indexes, grouped by index name with the parts in index order.
+     * Core keys continue to come exclusively from the manifest.
+     *
+     * @param string $table a plugin table
+     *
+     * @return array|null index name => list of [column, prefix, type], or null on a read failure
+     */
+    public static function pluginKeys(string $table): ?array
+    {
+        if (self::isCoreTable($table)) {
+            return [];
+        }
+        $rows = SchemaReconciler::uniqueIndexSnapshot($table);
+        if (null === $rows) {
+            return null;
+        }
+        $keys = [];
+        foreach ($rows as $row) {
+            $keys[$row['INDEX_NAME']][] = [
+                'column' => $row['COLUMN_NAME'],
+                'prefix' => null === $row['SUB_PART'] ? null : (int)$row['SUB_PART'],
+                'type' => $row['DATA_TYPE']
+            ];
+        }
+        return $keys;
+    }
+
+    /**
+     * The plugin primary key part D10 can represent as a PHP integer.
+     *
+     * @param array $keys the live plugin indexes
+     *
+     * @return array|null the key part, or null for an unsupported key
+     */
+    public static function pluginPointBackKey(array $keys): ?array
+    {
+        $primary = $keys['PRIMARY'] ?? [];
+        if (1 !== count($primary) || !is_string($primary[0]['column']) || null !== $primary[0]['prefix']
+            || !in_array($primary[0]['type'], ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'], true)
+        ) {
+            return null;
+        }
+        return $primary[0];
+    }
+
+    /**
      * The tables a runtime class reads.
      *
      * @return string[]
@@ -738,7 +787,8 @@ class RecyclePolicy extends FOGBase
             'table' => $table,
             'key' => $key,
             'name' => (string)($vars['databaseFields']['name'] ?? $key),
-            'plugin' => self::_pluginOf($class)
+            'plugin' => self::_pluginOf($class),
+            'restoreNeedsAll' => !empty($vars['restoreNeedsAll'])
         ];
     }
 

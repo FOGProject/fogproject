@@ -303,13 +303,22 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit and delete rules
-     * read the host through it, as they read a stored hostID. Each value is
+     * association names a task (tasks.taskHostID). The create, edit and delete
+     * rules read the host through it, as they read a stored hostID. Each value is
      * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
         'snapintask' => ['jobID', 'SnapinJob'],
         'multicastsessionassociation' => ['taskID', 'Task'],
+    ];
+    /**
+     * The fields that put a task in a multicast session: class => field. A
+     * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
+     * write of one follows the site rule of the session.
+     */
+    const SESSION_FIELDS = [
+        'multicastsessionassociation' => 'msID',
+        'task' => 'multicastSessionID',
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
@@ -1240,6 +1249,15 @@ class Route extends FOGBase
      *                  today, so for a plugin class it is a 405 for
      *                  consistency.
      *
+     * Two more optional keys name the class on /api/v2 (ADR 0050):
+     *
+     *   v2Path         the path segment under /ext/, in kebab-case. The
+     *                  default is the plural of the class name. Checked by
+     *                  V2Routes, which knows the other paths.
+     *   v2Fields       the model's key => its v2 name, for a key whose words
+     *                  run together. Checked by V2Entity, which knows the
+     *                  model.
+     *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
      * Authorization::API_CLASS_ENTITIES) cannot be redeclared. The seam is
@@ -1249,7 +1267,8 @@ class Route extends FOGBase
      *
      * @param string $class The class name (any case).
      *
-     * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool]
+     * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool,
+     *               'v2Path' => string, 'v2Fields' => array]
      */
     public static function apiClassPolicy($class)
     {
@@ -1279,13 +1298,15 @@ class Route extends FOGBase
                 $policies[$name] = [
                     'adminOnly' => true === ($policy['adminOnly'] ?? false),
                     'readDeleteOnly' => true === ($policy['readDeleteOnly'] ?? false),
+                    'v2Path' => is_string($policy['v2Path'] ?? null) ? $policy['v2Path'] : '',
+                    'v2Fields' => is_array($policy['v2Fields'] ?? null) ? $policy['v2Fields'] : [],
                 ];
             }
             self::$_classPolicies = $policies;
         }
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
-            ?? ['adminOnly' => false, 'readDeleteOnly' => false];
+            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => []];
     }
     /**
      * The classes whose create, update, join and import routes are refused.
@@ -1412,6 +1433,11 @@ class Route extends FOGBase
          * don't re-instantiate it.
          */
         if (self::$router) {
+            return;
+        }
+        // v2 has its own route table.
+        if (ApiVersion::isV2()) {
+            V2Router::run();
             return;
         }
         /**
@@ -1897,6 +1923,13 @@ class Route extends FOGBase
         );
         self::_registerRoute(
             $r,
+            'GET',
+            '/imagetransfer/settings',
+            [__CLASS__, 'peerSharedSettings'],
+            'peersharedsettings'
+        );
+        self::_registerRoute(
+            $r,
             'POST',
             '/agent-peer-approval',
             [__CLASS__, 'agentPeerApproval'],
@@ -2057,7 +2090,20 @@ class Route extends FOGBase
          * which a route and its permission are decided together.
          */
         foreach (self::pluginRoutes() as $route) {
-            self::_registerRoute($r, $route['method'], $route['path'], $route['handler'], $route['name']);
+            $handler = $route['handler'];
+            if ('public' === $route['auth']) {
+                // A public route answers for itself and not for the account
+                // in the browser session. The OIDC callback stores roles
+                // while another account can still be signed in.
+                $handler = static function (...$args) use ($route) {
+                    return Authorization::asSignIn(
+                        static function () use ($route, $args) {
+                            return call_user_func_array($route['handler'], $args);
+                        }
+                    );
+                };
+            }
+            self::_registerRoute($r, $route['method'], $route['path'], $handler, $route['name']);
             if ('public' === $route['auth']) {
                 // Declared public: no permission, because there is no
                 // authenticated user to hold one.
@@ -3084,6 +3130,20 @@ class Route extends FOGBase
         fpassthru($answer);
         fclose($answer);
         exit;
+    }
+
+    /**
+     * The handler of RouteAgent::peerSharedSettings().
+     *
+     * @return void
+     */
+    public static function peerSharedSettings()
+    {
+        header('Cache-Control: no-store');
+        $settings = self::_handle(static function () {
+            return RouteAgent::peerSharedSettings();
+        });
+        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $settings);
     }
     /**
      * The handler of RouteAgent::agentPeerApproval() (ADR 0066).

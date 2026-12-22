@@ -150,6 +150,8 @@ class ImageManagement extends FOGPage
         $compress = (int)filter_input(INPUT_POST, 'compression');
         $imagemanage = filter_input(INPUT_POST, 'imagemanage');
         $path = filter_input(INPUT_POST, 'path');
+        // Kept on a failed submit, as the other fields are.
+        $engine = filter_input(INPUT_POST, 'engine');
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
@@ -354,13 +356,17 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
-            // Every task path refuses a WIM image until WIM imaging through
-            // WinPE ships (#3029 phase 2), so the form
-            // offers only Partclone. The API still accepts wim.
+            // WIM images are captured and deployed through WinPE (#3029).
+            // The engine is fixed once the image exists (Image::save()).
+            // fog.image.add.js hides the fields WIM does not use.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
-                '<select id="engine" name="engine" class="form-control" disabled>'
-                . '<option value="partclone" selected>Partclone</option></select>'
-                . '<input type="hidden" name="engine" value="partclone"/>',
+                '<select id="engine" name="engine" class="form-control">'
+                . '<option value="' . ImagingEngine::PARTCLONE . '"'
+                . (ImagingEngine::WIM !== $engine ? ' selected' : '')
+                . '>Partclone</option>'
+                . '<option value="' . ImagingEngine::WIM . '"'
+                . (ImagingEngine::WIM === $engine ? ' selected' : '')
+                . '>' . _('WIM (WinPE)') . '</option></select>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -841,9 +847,15 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            // Read-only: the engine cannot change. The data attribute tells
+            // fog.image.edit.js to hide the fields WIM does not use.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
-                ImagingEngine::WIM === $this->obj->get('engine')
-                    ? _('WIM (WinPE imaging unavailable)') : 'Partclone',
+                '<span id="engine" data-engine="'
+                . \Initiator::e($this->obj->get('engine') ?: ImagingEngine::PARTCLONE)
+                . '">'
+                . (ImagingEngine::WIM === $this->obj->get('engine')
+                    ? _('WIM (WinPE)') : 'Partclone')
+                . '</span>',
             self::makeLabel(
                 $labelClass,
                 'imagemanage',

@@ -988,7 +988,7 @@ $t->check(
 $out = newestWimCheckout('wim', $fosPost);
 $t->check(
     "FOS: a WIM capture is refused; the upload, the image and the task stay (got: $out)",
-    false !== strpos($out, 'WIM imaging through WinPE is not available yet.')
+    false !== strpos($out, 'This task is a WIM image; it boots WinPE, not FOS.')
         && 0 === $fs->tries && $fs->has($httpsDev) && 'old image' === ($fs->tree[$dest] ?? null)
         && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
 );

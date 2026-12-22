@@ -1,0 +1,695 @@
+<?php
+/**
+ * What /api/v2 refuses, narrows and converts, through the REAL router on a
+ * REAL database (ADR 0050). tests/openapi-contract-v2.test.php checks the
+ * shape of every answer; this checks the rules around it.
+ *
+ * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-v2.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/api-route-cgi.php';
+require_once __DIR__ . '/lib/openapi-contract-fixture.php';
+require_once __DIR__ . '/lib/openapi-contract-runner.php';
+require_once __DIR__ . '/lib/api-v2-fixture.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP api v2: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the v2 rules were not tested');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
+
+FogTestHarness::boot('api-v2');
+$t = new FogChecks();
+$db = cfxBuild();
+$pdo = wsafePdo($db);
+$one = static function ($sql) use ($pdo) {
+    return $pdo->query($sql)->fetchColumn();
+};
+$pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)')
+    ->execute(['view', hash('sha256', 'fog_v2_view'), '["host.view"]']);
+
+/** One v2 request. The Bearer token of user 1 goes with it unless $env says. */
+$call = static function ($method, $path, $body = null, array $env = []) use ($db) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/api/v2' . $path,
+        null === $body ? '' : (is_string($body) ? $body : json_encode($body)),
+        $env + ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER],
+        false
+    );
+    $r['json'] = json_decode($r['body'], true);
+    $r['code'] = (string)($r['json']['code'] ?? '');
+
+    return $r;
+};
+/** Checks a refusal: the status, the code and the v2 body. */
+$refused = static function ($label, $r, $status, $code) use ($t) {
+    $t->check(
+        "$label: $status $code, got " . $r['status'] . ' ' . $r['code'],
+        $status === $r['status'] && $code === $r['code']
+        && 'application/problem+json' === $r['type']
+        && !isset($r['json']['error'])
+        && 'preview' === ($r['headers']['fog-api-stability'] ?? '')
+        && isset($r['headers']['fog-request-id'])
+    );
+};
+
+// The fixture has sites. A token with no `*` is held to its owner's site.
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'v2 site')");
+$pdo->exec("INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 1)");
+$pdo->exec("INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 1)");
+$pdo->exec("INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (901, 1)");
+$pdo->exec('DELETE FROM `siteHostMembers` WHERE `shmSiteID` <> 901');
+
+// ---- who may call.
+$none = ['HTTP_AUTHORIZATION' => ''];
+$legacy = [
+    'HTTP_AUTHORIZATION' => '',
+    'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
+    'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
+    'HTTPS' => 'on',
+];
+$refused('no credential', $call('GET', '/hosts', null, $none), 401, 'auth.unauthenticated');
+$refused('the legacy token pair', $call('GET', '/hosts', null, $legacy), 401, 'auth.bearer_required');
+$refused(
+    'a password',
+    $call('GET', '/hosts', null, ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('snapshot:x'), 'HTTPS' => 'on']),
+    401,
+    'auth.bearer_required'
+);
+$refused('a bad token', $call('GET', '/hosts', null, ['HTTP_AUTHORIZATION' => 'Bearer nope']), 401, 'auth.token_invalid');
+$refused('plain HTTP', $call('GET', '/hosts', null, ['HTTPS' => '']), 403, 'auth.tls_required');
+$refused('a session and no token', $call('GET', '/hosts', null, $none + ['SNAP_SESSION' => '1']), 401, 'auth.unauthenticated');
+$refused('an unknown path with no credential', $call('GET', '/nope', null, $none), 401, 'auth.unauthenticated');
+$narrow = ['HTTP_AUTHORIZATION' => 'Bearer fog_v2_view'];
+$t->check('a narrow token reads a host', 200 === $call('GET', '/hosts/1', null, $narrow)['status']);
+$refused('a narrow token deletes a host', $call('DELETE', '/hosts/1', null, $narrow), 403, 'auth.forbidden');
+$refused(
+    'a narrow token with the session of an administrator',
+    $call('DELETE', '/hosts/1', null, $narrow + ['SNAP_SESSION' => '1']),
+    403,
+    'auth.forbidden'
+);
+$refused('a wrong method on a class the token may not view', $call('DELETE', '/images', null, $narrow), 403, 'auth.forbidden');
+$r = $call('DELETE', '/images');
+$refused('a wrong method', $r, 405, 'request.method_not_allowed');
+$t->check('Allow names the methods', 'GET, POST, HEAD' === ($r['headers']['allow'] ?? ''));
+$refused('the v1 spelling of a path', $call('GET', '/host/1'), 404, 'route.not_found');
+$refused('an agent path', $call('POST', '/agent/v1/poll', '{}'), 404, 'route.not_found');
+$refused('a token endpoint', $call('POST', '/oauth/token', null, $none), 401, 'auth.unauthenticated');
+$t->check('no v2 answer is marked deprecated', !isset($call('GET', '/hosts/1')['headers']['deprecation']));
+
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '0' WHERE `settingKey` = 'FOG_API_ENABLED'");
+$refused('the API is off', $call('GET', '/hosts'), 503, 'server.unavailable');
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingKey` = 'FOG_API_ENABLED'");
+$pdo->exec("UPDATE `roles` SET `rAllowedNetworks` = '203.0.113.0/24' WHERE `rName` = 'CFX Administrator'");
+$refused('a role that does not allow the network', $call('GET', '/hosts'), 403, 'auth.network_denied');
+$pdo->exec("UPDATE `roles` SET `rAllowedNetworks` = '' WHERE `rName` = 'CFX Administrator'");
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
+// The window is one minute. Do not start in the last seconds of one.
+$left = 60 - time() % 60;
+if ($left < 10) {
+    sleep($left + 1);
+}
+$call('GET', '/hosts/1');
+$refused('too many requests', $call('GET', '/hosts/1'), 429, 'rate_limit.exceeded');
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
+
+$r = $call('GET', '/hosts/1', null, ['HTTP_TRACEPARENT' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01']);
+$t->check('a traceparent is echoed', false !== strpos(json_encode($r['headers']), '4bf92f3577b34da6a3ce929d0e0e4736'));
+
+// ---- the site boundary, on every read and write by id.
+$pdo->exec('INSERT IGNORE INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (2, 1), (1, 2)');
+$scoped = ['SNAP_PERMS' => 'host.view,host.edit,host.delete,group.view,group.edit,task.view,snapin.view,snapin.edit,snapin.create,snapin.delete,host.task,task.create,task.edit'];
+$r = $call('GET', '/hosts', null, $scoped);
+$t->check('a site caller lists its hosts only: ' . json_encode(array_column((array)$r['json']['data'], 'id')), [1] === array_column((array)$r['json']['data'], 'id'));
+$t->check('and the total counts them only', 1 === ($r['json']['page']['total'] ?? null));
+foreach (
+    [
+        ['GET', '/hosts/2', null], ['PATCH', '/hosts/2', ['description' => 'x']], ['PUT', '/hosts/2', ['description' => 'x']],
+        ['DELETE', '/hosts/2', null], ['POST', '/hosts/2/tasks', ['taskTypeId' => 1]], ['POST', '/hosts/2/actions/cancel-task', null]
+    ] as $case
+) {
+    $refused($case[0] . ' ' . $case[1] . ' on another site', $call($case[0], $case[1], $case[2], $scoped), 404, 'host.not_found');
+}
+$row = (int)$one('SELECT `saID` FROM `snapinAssoc` WHERE `saHostID` = 2 LIMIT 1');
+foreach ([['GET', null], ['PATCH', ['sequence' => 1]]] as $case) {
+    $r = $call($case[0], '/snapin-associations/' . $row, $case[1], $scoped);
+    $t->check($case[0] . ' of a row on another site\'s host is 404, got ' . $r['status'], 404 === $r['status']);
+}
+$r = $call('GET', '/snapin-associations', null, $scoped);
+$t->check('a list holds no row on another site\'s host', [1] === array_values(array_unique(array_column((array)$r['json']['data'], 'hostId'))));
+$t->check('a group shows only the hosts the caller may see', [1] === $call('GET', '/groups/1', null, $scoped)['json']['hostIds']);
+$t->check('a host shows only the groups the caller may see', [1] === $call('GET', '/hosts/1', null, $scoped)['json']['groupIds']);
+$r = $call('PATCH', '/groups/1', ['hostIds' => []], $scoped);
+$t->check(
+    'a replace of the hosts keeps the hidden one: ' . $r['status'],
+    200 === $r['status'] && [] === $r['json']['hostIds']
+    && 1 === (int)$one('SELECT COUNT(*) FROM `groupMembers` WHERE `gmGroupID` = 1 AND `gmHostID` = 2')
+    && 0 === (int)$one('SELECT COUNT(*) FROM `groupMembers` WHERE `gmGroupID` = 1 AND `gmHostID` = 1')
+);
+
+// A row whose host is one hop away: the job of a host on another site.
+$job = (int)$one('SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` <> 1 LIMIT 1');
+$before = (int)$one('SELECT COUNT(*) FROM `snapinTasks`');
+$r = $call('POST', '/snapin-tasks', ['jobId' => $job, 'snapinId' => 5, 'stateId' => 1], $scoped);
+$refused('a snapin task on a job of another site', $r, 422, 'validation.invalid');
+$t->check('names the job', 'jobId' === $r['json']['errors'][0]['field']);
+$t->check('and writes nothing', $before === (int)$one('SELECT COUNT(*) FROM `snapinTasks`'));
+$r = $call('PATCH', '/snapin-tasks/' . (int)$one('SELECT `stID` FROM `snapinTasks` JOIN `snapinJobs` ON `sjID` = `stJobID` WHERE `sjHostID` = 1 LIMIT 1'), ['jobId' => $job], $scoped);
+$refused('a move of a snapin task to such a job', $r, 422, 'validation.invalid');
+
+// 9002 holds a task of host 2, 9003 no task, 9001 a task of host 1.
+$group = (int)$one('SELECT MIN(`ngID`) FROM `nfsGroups`');
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) VALUES (9001, 'a', $group), (9002, 'b', $group), (9003, 'c', $group)");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9001, 'a', 1, 1, 1, 9001), (9002, 'b', 2, 1, 1, 9002), (9004, 'd', 1, 1, 1, NULL)");
+foreach ([9002, 9003] as $session) {
+    $r = $call('PATCH', '/tasks/9004', ['multicastSessionId' => $session], $scoped);
+    $refused("session $session through the task", $r, 422, 'validation.invalid');
+}
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9050, 9001, 9001), (9051, 9001, 9002)');
+$r = $call('GET', '/multicast-sessions/9001', null, $scoped);
+$t->check('a session shows only the tasks the caller may see: ' . $r['body'], [9001] === ($r['json']['taskIds'] ?? null));
+$t->check('an administrator sees all of them', [9001, 9002] === ($call('GET', '/multicast-sessions/9001')['json']['taskIds'] ?? null));
+$refused('a write of the tasks', $call('PATCH', '/multicast-sessions/9001', ['taskIds' => []]), 422, 'validation.invalid');
+$tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
+$r = $call('PATCH', '/tasks/9001', ['multicastSessionId' => null], $tasker);
+$t->check(
+    'null takes a task out of its session: ' . $r['status'],
+    200 === $r['status'] && !$one('SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = 9001')
+);
+
+$site = (int)$one('SELECT `shmSiteID` FROM `siteHostMembers` WHERE `shmHostID` = 1 LIMIT 1');
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`, `ttType`, `ttIsAccess`) VALUES (8, 'Multi-Cast', 'x', 'type=down mc=yes', 'fog', 'both')");
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (2, 'Capture', 'x', 'fog'), (12, 'Snapins', 'x', 'fog'), (13, 'Snapin', 'x', 'fog'), (14, 'Wake', 'x', 'fog')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) VALUES (950, 'im', 'im', 1, 1, 1, '1')");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (960, 'g')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
+    . "VALUES (961, 'n', '1', 960, '127.0.0.1', '1', 10, '/images', '/images', 'fog', 'x', 'lo')"
+);
+$pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (950, 960, '1')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (911, 'own-a', 950)");
+$pdo->exec("INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES ($site, 911)");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1')");
+$pdo->exec(
+    'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
+    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960)"
+);
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9030, 'e', 2, 8, 1, 920), (9031, 'f', 1, 8, 1, 921)");
+foreach ([['theirs', $tasker, 404, 0], ['ours', $tasker, 201, 921], ['theirs', [], 201, 920]] as $case) {
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+    $r = $call('POST', '/hosts/911/tasks', ['taskTypeId' => 8, 'taskName' => $case[0], 'sessionJoin' => true], $case[1]);
+    $got = [$r['status'], (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911')];
+    $t->check("a join of '{$case[0]}': " . json_encode($got) . ' ' . $r['body'], [$case[2], $case[3]] === $got);
+}
+// With no session named: it joins the one of its own sites, else makes one.
+foreach (['its site waits' => [1, 921], 'only another site waits' => [5, 0]] as $what => list($state, $joins)) {
+    foreach (['a site user' => $tasker, 'an administrator' => []] as $who => $env) {
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $pdo->exec("UPDATE `multicastSessions` SET `msState` = $state WHERE `msID` = 921");
+        $last = (int)$one('SELECT MAX(`msID`) FROM `multicastSessions`');
+        $r = $call('POST', '/hosts/911/tasks', ['taskTypeId' => 8, 'taskName' => 'auto'], $env);
+        $got = (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911');
+        $t->check(
+            "$who, no session named, $what: $got " . $r['body'],
+            201 === $r['status'] && ($joins ? $joins === $got : $got > $last)
+        );
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $pdo->exec("DELETE FROM `multicastSessions` WHERE `msID` > $last");
+    }
+}
+$pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` = 921');
+
+// ---- the classes that name no host in a column.
+$pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (902, 'other site')");
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) VALUES (922, 'mixed', 960), (923, 'empty', 960)");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`) VALUES '
+    . "(9034, 'g', 1, 8, 1), (9035, 'h', 2, 8, 1)");
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (922, 9034), (922, 9035)');
+$pdo->exec('INSERT INTO `history` (`hID`, `hText`, `hUser`, `hTime`, `hSubjectType`, `hSubjectID`) VALUES '
+    . "(9501, 'a', 'u', '2026-01-01 00:00:01', 'host', 1), (9502, 'b', 'u', '2026-01-01 00:00:02', 'host', 2),"
+    . " (9503, 'c', 'u', '2026-01-01 00:00:03', 'site', 901), (9504, 'd', 'u', '2026-01-01 00:00:04', 'site', 902),"
+    . " (9505, 'e', 'u', '2026-01-01 00:00:05', 'task', 9034), (9506, 'f', 'u', '2026-01-01 00:00:06', 'task', 9035),"
+    . " (9507, 'g', 'u', '2026-01-01 00:00:07', 'image', 1), (9508, 'h', 'u', '2026-01-01 00:00:08', '', NULL)");
+$reader = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',site.view,site.edit,site.delete,site.create,report.view,report.delete,task.delete,tasktype.8'];
+foreach (
+    [
+        '/sites' => [[901], [902], 900],
+        '/multicast-sessions' => [[921, 922], [920, 923], 919],
+        '/history-entries' => [[9501, 9503, 9505], [9502, 9504, 9506, 9507, 9508], 9500]
+    ] as $path => $rows
+) {
+    list($shown, $hidden, $after) = $rows;
+    $filter = $path . '?filter[id][gt]=' . $after . '&filter[id][lt]=9600&sort=id&limit=1';
+    $seen = [];
+    $totals = [];
+    for ($next = $filter; null !== $next && count($seen) < 20;) {
+        $page = $call('GET', $next, null, $reader)['json'];
+        $seen = array_merge($seen, array_column((array)($page['data'] ?? []), 'id'));
+        $totals[] = $page['page']['total'] ?? null;
+        $cursor = $page['page']['nextCursor'] ?? null;
+        $next = null === $cursor ? null : $filter . '&cursor=' . urlencode($cursor);
+    }
+    $got = array_values(array_intersect($seen, array_merge($shown, $hidden)));
+    $t->check("$path of a site caller, page by page: " . json_encode($seen), $shown === $got);
+    $t->check("$path counts what it shows: " . json_encode($totals), [count($seen)] === array_values(array_unique($totals)));
+    $every = array_column((array)$call('GET', $path . '?filter[id][gt]=' . $after . '&limit=1000')['json']['data'], 'id');
+    $t->check("$path of an administrator holds every row", [] === array_diff(array_merge($shown, $hidden), $every));
+    foreach ($shown as $id) {
+        $t->check("$path/$id is readable", 200 === $call('GET', "$path/$id", null, $reader)['status']);
+    }
+    foreach ($hidden as $id) {
+        $tag = $call('GET', "$path/$id")['headers']['etag'] ?? '';
+        $r = $call('GET', "$path/$id", null, $reader + ['HTTP_IF_NONE_MATCH' => $tag]);
+        $t->check("$path/$id is 404, with its tag too: " . $r['status'], '' !== $tag && 404 === $r['status'] && !isset($r['headers']['etag']));
+    }
+}
+$missing = $call('GET', '/sites/99999', null, $reader)['body'];
+$t->check('a hidden site reads as a missing one', $missing === $call('GET', '/sites/902', null, $reader)['body']);
+$t->check('a hidden site takes no change', 404 === $call('PATCH', '/sites/902', ['name' => 'x'], $reader)['status']);
+$t->check('a hidden site is not deleted', 404 === $call('DELETE', '/sites/902', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `sites` WHERE `siteID` = 902'));
+$t->check('a mixed session is read-only', 404 === $call('DELETE', '/multicast-sessions/922', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `multicastSessions` WHERE `msID` = 922'));
+
+// ---- the key of the entity tags.
+$call('GET', '/hosts/1');
+$key = static function () use ($one) {
+    return $one("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+};
+$made = $key();
+$path = '/settings/' . (int)$one("SELECT `settingID` FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+$refused('a value for the tag key', $call('PATCH', $path, ['value' => 'x']), 422, 'validation.invalid');
+$t->check('which stays', '' !== (string)$made && $made === $key());
+$t->check('its description can change', 200 === $call('PATCH', $path, ['description' => 'x'])['status']);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+$r = $call('POST', '/settings', ['name' => 'fog_api_etag_key', 'description' => 'd', 'category' => 'c', 'value' => 'x']);
+$refused('a create of the tag key', $r, 422, 'validation.invalid');
+
+// ---- lists.
+foreach (['limit=0', 'limit=1001', 'limit=x', 'limit[]=5', 'length=5', 'start=0', 'expand=image', 'cursor[]=x'] as $query) {
+    $t->check("$query is a 422", 422 === $call('GET', '/hosts?' . $query)['status']);
+}
+$t->check('the default limit is 100', 100 === $call('GET', '/hosts')['json']['page']['limit']);
+$t->check('the largest limit is 1000', 1000 === $call('GET', '/hosts?limit=1000')['json']['page']['limit']);
+$refused('a sort by a field that can be null', $call('GET', '/hosts?sort=lastPing'), 422, 'validation.unknown_field');
+$refused('a filter on a secret', $call('GET', '/hosts?filter[adPass]=x'), 422, 'validation.unknown_field');
+$refused('a sort by a masked value', $call('GET', '/settings?sort=value'), 422, 'validation.unknown_field');
+$refused('a v1 field name', $call('GET', '/hosts?filter[ADDomain]=x'), 422, 'validation.unknown_field');
+$pdo->exec("INSERT INTO `hosts` (`hostName`, `hostPending`, `hostCreateDate`) VALUES ('v2_a%b', '1', '2026-11-01 10:00:00'), ('v2xa1b', '0', '2026-11-02 10:00:00')");
+$names = static function ($query) use ($call) {
+    return array_column((array)($call('GET', '/hosts?sort=name&fields=name&' . $query)['json']['data'] ?? []), 'name');
+};
+$t->check('an equal test takes % as text', ['v2_a%b'] === $names('filter[name]=v2_a%25b'));
+$t->check('an equal test with * finds nothing', [] === $names('filter[name]=v2*'));
+$t->check('like takes * only', ['v2_a%b'] === $names('filter[name][like]=v2_*'));
+$t->check('a boolean filter', ['v2_a%b'] === $names('filter[name][like]=v2*&filter[pending]=true'));
+$t->check('a date filter with a zone', ['v2xa1b'] === $names('filter[name][like]=v2*&filter[createdTime][gte]=2026-11-02T05:00:00-05:00'));
+foreach (['filter[name]=a&filter[name][ne]=b', 'filter[name][ne]=b&filter[name]=a', 'filter[id][gt]=1&filter[id][gt]=2', 'limit=5&limit=6', 'filter[createdTime]=2026-11-02', 'filter[pending]=1', 'filter[id]=1x', 'filter[id][like]=1', 'filter[name][in]=x', 'filter=x'] as $query) {
+    $t->check("$query is a 422", 422 === $call('GET', '/hosts?' . $query)['status']);
+}
+$secret = $call('GET', '/settings?filter[name]=FOG_API_TOKEN')['json']['data'][0] ?? [];
+$t->check('a secret setting shows no value', array_key_exists('value', $secret) && null === $secret['value']);
+$t->check(
+    'a filter on the value of a secret setting finds nothing',
+    [] === $call('GET', '/settings?filter[value][like]=' . rawurlencode('sha256:*'))['json']['data']
+);
+
+// ---- bodies.
+$refused('a body that is no object', $call('POST', '/hosts', '[1]'), 400, 'request.body_not_object');
+$refused('no body', $call('POST', '/hosts'), 400, 'request.body_not_object');
+$r = $call('PATCH', '/hosts/1', ['ADDomain' => 'x', 'pending' => 'yes', 'id' => 9, 'name' => null, 'building' => '1']);
+$refused('many bad fields', $r, 422, 'validation.failed');
+$t->check('each one is named', ['ADDomain', 'pending', 'id', 'name', 'building'] === array_column((array)$r['json']['errors'], 'field'));
+$r = $call('PATCH', '/hosts/1', ['name' => 'a name that is too long']);
+$t->check('a rule of the model names the v2 field', 422 === $r['status'] && 'name' === ($r['json']['errors'][0]['field'] ?? 'name'));
+$r = $call('POST', '/storage-nodes', ['name' => 'n']);
+$t->check('a create names each required field, a reference included: ' . json_encode($r['json']['errors'] ?? null), 422 === $r['status'] && ['ip', 'storageGroupId'] === array_values(array_intersect(['ip', 'storageGroupId'], array_column((array)$r['json']['errors'], 'field'))));
+$pdo->exec("UPDATE `hosts` SET `hostKernel` = 'k', `hostInit` = 'i' WHERE `hostID` = 1");
+$r = $call('PATCH', '/hosts/1', ['init' => null]);
+$t->check('null clears a nullable field and leaves the rest', 200 === $r['status'] && null === $r['json']['init'] && 'k' === $r['json']['kernel']);
+$t->check('null in a secret is refused', 422 === $call('PATCH', '/users/2', ['password' => null])['status']);
+$r = $call('POST', '/snapin-tasks', ['jobId' => 1, 'snapinId' => 2, 'stateId' => 1, 'complete' => '2026-05-20T16:00:00Z']);
+$t->check('an instant from before the move to UTC reads back as sent', '2026-05-20T16:00:00Z' === ($r['json']['complete'] ?? $r['body']));
+$pdo->exec("UPDATE `taskLog` SET `ip` = '198.51.100.7' WHERE `id` = 1");
+$t->check('a task log shows the stored address', '198.51.100.7' === $call('GET', '/task-logs/1')['json']['ip']);
+
+foreach (
+    [
+        ['POST', '/software-associations', ['hostId' => 99999, 'softwareId' => 1], 'hostId'],
+        ['PATCH', '/hosts/1', ['imageId' => 99999], 'imageId'],
+        ['PATCH', '/hosts/1', ['snapinIds' => [1, 99999]], 'snapinIds'],
+        ['POST', '/software-associations', ['hostId' => 0, 'softwareId' => 1], 'hostId'],
+        ['PATCH', '/snapin-associations/1', ['hostId' => 0], 'hostId'],
+        ['PATCH', '/hosts/1', ['groupIds' => [99999]], 'groupIds'],
+        ['PATCH', '/hosts/1', ['moduleIds' => [99999]], 'moduleIds'],
+        ['PATCH', '/roles/2', ['userIds' => [99999]], 'userIds'],
+        ['PATCH', '/hosts/1', ['imageId' => 0], 'imageId'],
+        ['PATCH', '/bundle-items/1', ['itemId' => 99999], 'itemId'],
+        ['PATCH', '/scheduled-tasks/1', ['hostId' => 99999], 'hostId'],
+        ['POST', '/hosts/1/tasks', ['taskTypeId' => 99999], 'taskTypeId'],
+        ['POST', '/groups/1/tasks', ['taskTypeId' => 1, 'imageId' => 99999], 'imageId'],
+        ['POST', '/groups/1/tasks', ['taskTypeId' => 1, 'conflicts' => 'x'], 'conflicts']
+    ] as $case
+) {
+    $r = $call($case[0], $case[1], $case[2]);
+    $refused($case[0] . ' ' . $case[1] . ' with a value that names nothing', $r, 422, 'validation.invalid');
+    $t->check('names ' . $case[3], $case[3] === ($r['json']['errors'][0]['field'] ?? ''));
+}
+$granter = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',software.create'];
+$absent = $call('POST', '/software-associations', ['hostId' => 99999, 'softwareId' => 1], $granter);
+foreach ([['/images/2', 'osId', null], ['/storage-nodes/1', 'path', ''], ['/hosts/1', 'name', '']] as $case) {
+    $r = $call('PATCH', $case[0], [$case[1] => $case[2]]);
+    $t->check(
+        $case[0] . ' keeps its ' . $case[1] . ': ' . $r['status'],
+        422 === $r['status'] && 'validation.required' === $r['json']['errors'][0]['code'] && $case[1] === $r['json']['errors'][0]['field']
+    );
+}
+$name = (string)$one('SELECT `settingKey` FROM `globalSettings` WHERE `settingID` = 1');
+$r = $call('PATCH', '/settings/1', ['name' => 'OTHER']);
+$refused('a new name for a setting', $r, 422, 'validation.invalid');
+$t->check('leaves the setting', $name === (string)$one('SELECT `settingKey` FROM `globalSettings` WHERE `settingID` = 1'));
+$hidden = $call('POST', '/software-associations', ['hostId' => 2, 'softwareId' => 1], $granter);
+$t->check(
+    'a host of another site reads like one that does not exist: ' . $hidden['status'],
+    422 === $hidden['status'] && $hidden['status'] === $absent['status']
+    && str_replace('99999', '2', (string)$absent['json']['errors'][0]['message']) === ($hidden['json']['errors'][0]['message'] ?? '')
+);
+
+// ---- two at once: a second connection writes between two statements.
+$rival = static function ($sql, $match, $skip) {
+    return ['SNAP_RACE_OWN_CONN' => '1', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_MATCH' => $match, 'SNAP_RACE_SKIP' => (string)$skip];
+};
+$old = "UPDATE `hosts` SET `hostKernel` = 'OLDK', `hostInit` = 'OLDI', `hostDesc` = 'OLDD' WHERE `hostID` = 3";
+$mixed = $stale = [];
+$pdo->exec($old);
+$put = ['kernel' => 'NEWK'] + (array)$call('GET', '/hosts/3')['json'];
+for ($skip = 0; $skip < 6; $skip++) {
+    $pdo->exec($old);
+    $call('PUT', '/hosts/3', $put, $rival("UPDATE `hosts` SET `hostInit` = `hostKernel`, `hostDesc` = 'RIVAL' WHERE `hostID` = 3", '/FROM\s+`hosts`/i', $skip));
+    $row = $pdo->query('SELECT `hostKernel`, `hostInit`, `hostDesc` FROM `hosts` WHERE `hostID` = 3')->fetch(\PDO::FETCH_NUM);
+    // The PUT whole, or a rival that came after it. Never some of each.
+    if (['NEWK', 'OLDI', 'OLDD'] !== $row && ['NEWK', 'NEWK', 'RIVAL'] !== $row) {
+        $mixed[] = "$skip: " . implode(',', $row);
+    }
+    $pdo->exec($old);
+    $r = $call('GET', '/hosts/3', null, $rival("UPDATE `hosts` SET `hostDesc` = 'RIVAL' WHERE `hostID` = 3", '/FROM\s+`hosts`/i', $skip));
+    $w = $call('PATCH', '/hosts/3', ['kernel' => 'X'], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+    if ('OLDD' === ($r['json']['description'] ?? '') && 412 !== $w['status'] && 'RIVAL' === $one('SELECT `hostDesc` FROM `hosts` WHERE `hostID` = 3')) {
+        $stale[] = $skip;
+    }
+}
+$t->check('a PUT is whole when another writer comes between: ' . implode('; ', $mixed), !$mixed);
+$t->check('an old body never carries a new tag: ' . implode(',', $stale), !$stale);
+
+// ---- the MAC list: the first is the primary, and the list is the whole set.
+$r = $call('POST', '/hosts', ['name' => 'v2-macs', 'macs' => ['00:00:5E:00:53:01', '00:00:5e:00:53:02'], 'snapinIds' => [1]]);
+$t->check('a create stores the MACs in lowercase', 201 === $r['status'] && ['00:00:5e:00:53:01', '00:00:5e:00:53:02'] === $r['json']['macs'] && [1] === $r['json']['snapinIds']);
+$host = '/hosts/' . (int)($r['json']['id'] ?? 0);
+$r = $call('PATCH', $host, ['macs' => ['00:00:5E:00:53:02', '00:00:5e:00:53:01']]);
+$t->check('an order change makes the other one primary: ' . $r['body'], ['00:00:5e:00:53:02', '00:00:5e:00:53:01'] === ($r['json']['macs'] ?? null));
+$r = $call('PATCH', $host, ['macs' => ['00:00:5e:00:53:03']]);
+$t->check('a MAC the list leaves out is gone, the old primary included', ['00:00:5e:00:53:03'] === ($r['json']['macs'] ?? null));
+$t->check('the answer of the write is what a read gives', $r['json'] === $call('GET', $host)['json']);
+$t->check('and so is the tag', ($r['headers']['etag'] ?? 'a') === ($call('GET', $host)['headers']['etag'] ?? 'b'));
+$refused('a host keeps one MAC', $call('PATCH', $host, ['macs' => []]), 422, 'validation.invalid');
+$mine = $r['headers']['etag'] ?? '';
+$call('PATCH', $host, ['snapinIds' => []]);
+$refused('a changed list changes the tag', $call('PATCH', $host, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
+$taken = (string)$one('SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = 1 LIMIT 1');
+$r = $call('PATCH', $host, ['macs' => ['00:00:5e:00:53:03', $taken]]);
+$t->check('a MAC of another host is a 409 on macs', 409 === $r['status'] && 'macs' === ($r['json']['errors'][0]['field'] ?? ''));
+
+// ---- the member lists: the permissions and the guards of the v1 join rows.
+$members = static function ($sql) use ($pdo) {
+    return array_map('intval', $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN));
+};
+$ofRole = 'SELECT `ruaUserID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2 ORDER BY `ruaUserID`';
+$pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaRoleID` = 2');
+// A caller with no `*` sees the users of its site.
+$pdo->exec('INSERT IGNORE INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 3), (901, 4)');
+$perms = static function ($list) {
+    return ['SNAP_PERMS' => $list];
+};
+$roles = 'role.view,role.edit,user.view';
+$refused('role.edit adds no user', $call('PATCH', '/roles/2', ['userIds' => [3], 'description' => 'half'], $perms($roles)), 403, 'auth.forbidden');
+$t->check('and writes nothing', [] === $members($ofRole) && 'half' !== $one('SELECT `rDesc` FROM `roles` WHERE `rID` = 2'));
+$refused('nor a role that grants more than the caller holds', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
+$ofRoleHeld = ',' . $one("SELECT GROUP_CONCAT(`rpName`) FROM `rolePermissions` WHERE `rpRoleID` = 2");
+$r = $call('PATCH', '/roles/2', ['userIds' => [3, 4, 3]], $perms($roles . ',role.create' . $ofRoleHeld));
+$t->check('role.create adds: ' . $r['body'], 200 === $r['status'] && [3, 4] === $r['json']['userIds'] && [3, 4] === $members($ofRole));
+$refused('role.create removes no user', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
+$t->check('and keeps both', [3, 4] === $members($ofRole));
+$kept = (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2 AND `ruaUserID` = 3');
+$r = $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.delete'));
+$t->check('role.delete removes', 200 === $r['status'] && [3] === $r['json']['userIds'] && [3] === $members($ofRole));
+$t->check('and leaves the row that stays', $kept === (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2'));
+$t->check('v1 still refuses users on a role', 422 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/role/2', '{"users":[4]}', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false)['status']);
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (2, 6)');
+$r = $call('PATCH', '/roles/2', ['userIds' => []], $perms($roles . ',role.delete'));
+$t->check('a user of another site is not shown, and stays: ' . $r['status'], 200 === $r['status'] && [] === $r['json']['userIds'] && [6] === $members($ofRole));
+$refused('a permission is not a list of a role', $call('PATCH', '/roles/2', ['permissions' => ['*']]), 422, 'validation.unknown_field');
+
+// The last administrator. One can replace another, and none is refused whole.
+$admin = 'SELECT `ruaUserID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 1 ORDER BY `ruaUserID`';
+$start = $members($admin);
+$r = $call('PATCH', '/roles/1', ['userIds' => [], 'description' => 'none left']);
+$t->check('the last administrator stays: ' . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && $start === $members($admin));
+$t->check('and the rest of the write is undone', 'none left' !== $one('SELECT `rDesc` FROM `roles` WHERE `rID` = 1'));
+$t->check('the refusal is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'guard.lastadmin'"));
+// The fixture disables user 4 and not user 5.
+$refused('a disabled account is no administrator', $call('PATCH', '/roles/1', ['userIds' => [4]]), 422, 'request.refused');
+$t->check('and the first one is still there', $start === $members($admin));
+$r = $call('PATCH', '/roles/1', ['userIds' => [5]]);
+$t->check('one administrator replaces another: ' . $r['status'], 200 === $r['status'] && [5] === $members($admin));
+$r = $call('PATCH', '/roles/1', ['userIds' => $start]);
+$t->check('and back', 200 === $r['status'] && $start === $members($admin));
+
+// A user group has two lists. A create writes them, and a site hides members.
+$r = $call('POST', '/user-groups', ['name' => 'v2 team', 'userIds' => [3], 'roleIds' => [2]]);
+$t->check('a create writes both lists: ' . $r['body'], 201 === $r['status'] && [3] === $r['json']['userIds'] && [2] === $r['json']['roleIds']);
+$team = '/user-groups/' . (int)($r['json']['id'] ?? 0);
+$t->check('a read gives the same', $r['json'] === $call('GET', $team)['json']);
+$mine = $call('GET', $team)['headers']['etag'] ?? '';
+$call('PATCH', $team, ['roleIds' => [3]]);
+$refused('a changed member list changes the tag', $call('PATCH', $team, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
+// If-Match names the parent, for each row that goes with the write too.
+foreach ([['PATCH', $team, 'roleIds'], ['PATCH', $team, 'userIds']] as list($method, $path, $list)) {
+    $now = $call('GET', $path)['headers']['etag'] ?? '';
+    $refused("a stale tag keeps $list", $call($method, $path, [$list => []], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
+    $r = $call($method, $path, [$list => []], ['HTTP_IF_MATCH' => $now]);
+    $t->check("a current tag removes $list: " . $r['status'], 200 === $r['status'] && [] === $r['json'][$list]);
+}
+$call('PATCH', '/roles/2', ['userIds' => [3, 4]]);
+$r = $call('GET', '/roles/2');
+$r = $call('PUT', '/roles/2', ['userIds' => [3]] + $r['json'], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+$t->check('a PUT with a current tag removes a member: ' . $r['body'], 200 === $r['status'] && [3] === $r['json']['userIds']);
+
+// What a group grants.
+$grants = ['snapinIds' => [1, 2], 'printerIds' => [1], 'moduleIds' => [1]];
+$r = $call('PATCH', '/groups/1', $grants);
+$t->check('a group carries its grants: ' . $r['body'], 200 === $r['status'] && $grants === array_intersect_key($r['json'], $grants));
+$r = $call('PATCH', '/groups/1', ['snapinIds' => [2]], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+$t->check('and loses one', 200 === $r['status'] && [2] === $r['json']['snapinIds'] && [1] === $r['json']['printerIds']);
+$r = $call('POST', '/groups', ['name' => 'v2 grants', 'snapinIds' => [1]]);
+$t->check('a create writes them: ' . $r['body'], 201 === $r['status'] && [1] === $r['json']['snapinIds']);
+
+// One primary and one default for each parent.
+foreach (
+    [
+        ['/image-associations', 'imageGroupAssoc', 'igaID', 'igaPrimary', '(`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (2, 1, 1), (2, 2, 0)', '`igaImageID` = 2', 'primary'],
+        ['/snapin-group-associations', 'snapinGroupAssoc', 'sgaID', 'sgaPrimary', '(`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (2, 1, 1), (2, 2, 0)', '`sgaSnapinID` = 2', 'primary'],
+        ['/printer-associations', 'printerAssoc', 'paID', 'paIsDefault', '(`paHostID`, `paPrinterID`, `paIsDefault`) VALUES (2, 1, 1), (2, 2, 0)', '`paHostID` = 2', 'isDefault'],
+    ] as list($path, $table, $column, $flag, $rows, $of, $field)
+) {
+    $pdo->exec("DELETE FROM `$table` WHERE $of");
+    $pdo->exec("INSERT INTO `$table` $rows");
+    $last = (int)$one("SELECT MAX(`$column`) FROM `$table` WHERE $of");
+    $r = $call('PATCH', "$path/$last", [$field => true]);
+    $t->check("$path has one $field: " . $r['body'], 200 === $r['status'] && true === $r['json'][$field]
+        && [$last] === array_map('intval', $pdo->query("SELECT `$column` FROM `$table` WHERE $of AND `$flag` = 1")->fetchAll(\PDO::FETCH_COLUMN)));
+}
+$mac = $call('GET', '/mac-address-associations?filter[primary]=true&limit=1')['json']['data'][0];
+$refused('the list of the host says which MAC is the primary', $call('PATCH', '/mac-address-associations/' . $mac['id'], ['primary' => false]), 422, 'validation.invalid');
+$refused('a missing object is a 404 for any tag', $call('GET', '/webhooks/999999', null, ['HTTP_IF_NONE_MATCH' => '*']), 404, 'webhookendpoint.not_found');
+
+// ---- the classes v1 serves by fixed routes.
+v2fSeed($pdo);
+// Webhook 1 is the caller's. The others belong to someone else. Delivery 1 is
+// of webhook 1, delivery 2 is not.
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepOwnerID` = IF(`wepID` = 1, 1, 3), `wepPaused` = 0, `wepDeadCount` = 0');
+$pdo->exec('UPDATE `webhookDeliveries` SET `wdlEndpointID` = IF(`wdlID` = 1, 1, 2)');
+$pdo->exec('UPDATE `webhookEvents` SET `wevTaskID` = -5 WHERE `wevID` = (SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 1)');
+$pdo->exec('DELETE FROM `webhookAttempts`');
+$pdo->exec("INSERT INTO `webhookAttempts` (`watID`, `watDeliveryID`, `watTime`, `watStatus`, `watResponse`, `watError`) VALUES"
+    . " (1, 1, '2026-10-01 12:00:00', 500, 'inside text', 'inside error'), (2, 2, '2026-10-01 12:00:00', 500, 'x', 'y')");
+$own = $perms('webhook.view');
+$mayEdit = $perms('webhook.view,webhook.edit,webhook.delete');
+$event = (int)$one('SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 1');
+$other = (int)$one('SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 2');
+foreach (['/webhooks' => [1, 2], '/webhook-deliveries' => [1, 2], '/webhook-attempts' => [1, 2], '/webhook-events' => [$event, $other]] as $path => list($mine, $theirs)) {
+    $r = $call('GET', $path, null, $own);
+    $t->check("$path of an owner: " . $r['body'], [$mine] === array_column((array)($r['json']['data'] ?? []), 'id') && 1 === ($r['json']['page']['total'] ?? null));
+    $t->check("$path/$mine is readable", 200 === $call('GET', "$path/$mine", null, $own)['status']);
+    $r = $call('GET', "$path/$theirs", null, $own);
+    $t->check("$path/$theirs of another owner is a missing one", 404 === $r['status'] && $r['json']['code'] === $call('GET', "$path/999999", null, $own)['json']['code']);
+    $t->check("$path of an administrator holds both", 1 < ($call('GET', $path)['json']['page']['total'] ?? 0));
+    $refused("$path without webhook.view", $call('GET', $path, null, $perms('host.view')), 403, 'auth.forbidden');
+}
+$t->check('a test event names no task', null === $call('GET', '/webhook-events/' . $event)['json']['taskId']);
+$refused('no change of another owner\'s webhook', $call('PATCH', '/webhooks/2', ['name' => 'x'], $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no delete of it', $call('DELETE', '/webhooks/2', null, $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhookdelivery.not_found');
+$refused('webhook.view changes nothing', $call('PATCH', '/webhooks/1', ['name' => 'x'], $own), 403, 'auth.forbidden');
+$refused('and tests nothing', $call('POST', '/webhooks/1/actions/test', null, $own), 403, 'auth.forbidden');
+// A webhook is made on v1, where the secret is answered.
+$refused('v2 makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 405, 'request.method_not_allowed');
+$refused('which a caller without the view is not told', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
+// The text a webhook answered.
+$r = $call('GET', '/webhook-attempts/1', null, $own)['json'];
+$t->check('the answer of a webhook needs webhook.edit: ' . json_encode($r), null === $r['response'] && null === $r['error'] && 500 === $r['status']);
+$r = $call('GET', '/webhook-attempts/1', null, $mayEdit)['json'];
+$t->check('and is there with it', 'inside text' === $r['response'] && 'inside error' === $r['error']);
+foreach (
+    [
+        '/webhook-attempts?filter[error][like]=in*', '/webhook-attempts?filter[response][like]=in*', '/webhook-attempts?sort=error',
+        '/webhook-events?filter[taskId][lt]=0', '/webhook-events?sort=taskId',
+        '/webhooks?filter[secretHash]=x', '/webhooks?filter[events][like]=*', '/webhook-events?filter[payload][like]=*',
+        '/image-verifications?filter[state]=verified', '/image-verifications?sort=state', '/image-generations?filter[pendingPath][like]=*'
+    ] as $path
+) {
+    $refused($path, $call('GET', $path, null, $path[1] === 'w' ? $own : []), 422, 'validation.unknown_field');
+}
+// The writes of a webhook.
+$r = $call('GET', '/webhooks/1', null, $mayEdit);
+$t->check('a webhook shows no secret: ' . $r['body'], !array_filter(array_keys($r['json']), static function ($name) {
+    return false !== stripos($name, 'secret') && 'prevSecretExpires' !== $name;
+}));
+$tag = $r['headers']['etag'] ?? '';
+$r = $call('PATCH', '/webhooks/1', ['name' => 'v2 hook', 'events' => ['task.completed'], 'enabled' => false], $mayEdit + ['HTTP_IF_MATCH' => $tag]);
+$t->check('a change is stored: ' . $r['body'], 200 === $r['status'] && 'v2 hook' === $r['json']['name'] && ['task.completed'] === $r['json']['events'] && false === $r['json']['enabled']);
+$refused('the old tag does not match', $call('PATCH', '/webhooks/1', ['name' => 'late'], $mayEdit + ['HTTP_IF_MATCH' => $tag]), 412, 'request.precondition_failed');
+$refused('nor for a delete', $call('DELETE', '/webhooks/1', null, $mayEdit + ['HTTP_IF_MATCH' => $tag]), 412, 'request.precondition_failed');
+foreach (['paused' => true, 'events' => ['no.such'], 'url' => 'http://127.0.0.1/', 'ownerId' => 3] as $field => $value) {
+    $r = $call('PATCH', '/webhooks/1', [$field => $value], $mayEdit);
+    $t->check("$field is refused by name: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
+}
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 5 WHERE `wepID` = 1');
+$r = $call('PATCH', '/webhooks/1', ['paused' => false], $mayEdit);
+$t->check('a paused webhook starts again', 200 === $r['status'] && false === $r['json']['paused'] && 0 === $r['json']['deadCount']);
+$pdo->exec("UPDATE `webhookEndpoints` SET `wepPrevSecretEnc` = 'x', `wepPrevSecretExpires` = '2026-01-01 00:00:00' WHERE `wepID` = 1");
+$t->check('an overlap that ended is not shown', null === $call('GET', '/webhooks/1')['json']['prevSecretExpires']);
+$key = $mayEdit + ['HTTP_IDEMPOTENCY_KEY' => 'v2-hook-test'];
+$first = $call('POST', '/webhooks/1/actions/test', null, $key);
+$again = $call('POST', '/webhooks/1/actions/test', null, $key);
+$t->check('one key sends one test: ' . $first['body'], 202 === $first['status'] && $first['body'] === $again['body']);
+$t->check('a delete removes it', 204 === $call('DELETE', '/webhooks/1', null, $mayEdit)['status'] && 404 === $call('GET', '/webhooks/1')['status']);
+
+// The generations of an image.
+$r = $call('GET', '/image-generations/1');
+$t->check('a generation shows no internal column: ' . $r['body'], 200 === $r['status'] && false === strpos($r['body'], 'v2-hidden'));
+$r = $call('PATCH', '/image-generations/1', ['protected' => true, 'label' => 'keep']);
+$t->check('a generation is protected: ' . $r['body'], 200 === $r['status'] && true === $r['json']['protected'] && 'keep' === $r['json']['label']);
+$refused('a protected one is not deleted', $call('DELETE', '/image-generations/1'), 409, 'request.conflict');
+$r = $call('PATCH', '/image-generations/1', ['label' => "a\tb"]);
+$t->check('a bad label is refused by name', 422 === $r['status'] && 'label' === ($r['json']['errors'][0]['field'] ?? ''));
+$refused('image.view protects nothing', $call('PATCH', '/image-generations/2', ['protected' => true], $perms('image.view')), 403, 'auth.forbidden');
+$t->check('a delete says so', 'deleting' === $call('DELETE', '/image-generations/4')['json']['state']);
+$refused('image.edit deletes nothing', $call('DELETE', '/image-generations/2', null, $perms('image.view,image.edit')), 403, 'auth.forbidden');
+$t->check('each change is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM `auditLog` WHERE `alSubjectType` = 'image' AND `alText` = 'generation 1'"));
+$refused('a restore needs image.create', $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $perms('image.view,image.edit')), 403, 'auth.forbidden');
+foreach (['sourceImageId' => ['sourceImageId' => 99999, 'generation' => 2], 'generation' => ['sourceImageId' => 1, 'generation' => 99]] as $field => $body) {
+    $r = $call('POST', '/image-restores', $body);
+    $t->check("a restore of no such $field names it: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
+}
+$r = $call('POST', '/image-restores', new \stdClass());
+$t->check('a restore needs both', 422 === $r['status'] && ['sourceImageId', 'generation'] === array_column((array)$r['json']['errors'], 'field'));
+
+// A generation, a restore and a verification are as visible as their image.
+$blind = ['SNAP_HIDE' => 'image:1'] + $perms('image.view,image.create,image.edit,image.delete');
+foreach (['/image-generations', '/image-restores', '/image-verifications'] as $path) {
+    $t->check("$path has rows of image 1", 200 === $call('GET', "$path/2")['status']);
+    $r = $call('GET', $path, null, $blind);
+    $t->check("$path hides those of a hidden image: " . $r['body'], 200 === $r['status'] && [] === $r['json']['data'] && 0 === $r['json']['page']['total']);
+    $r = $call('GET', "$path/2", null, $blind);
+    $t->check("$path/2 reads as a missing one", 404 === $r['status'] && $r['json']['code'] === $call('GET', "$path/999999", null, $blind)['json']['code']);
+}
+$refused('no change of a hidden generation', $call('PATCH', '/image-generations/2', ['label' => 'x'], $blind), 404, 'imagearchive.not_found');
+$refused('no delete of it', $call('DELETE', '/image-generations/2', null, $blind), 404, 'imagearchive.not_found');
+$refused('no verify of the image', $call('POST', '/images/1/actions/verify', null, $blind), 404, 'image.not_found');
+$r = $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $blind);
+$absent = $call('POST', '/image-restores', ['sourceImageId' => 99999, 'generation' => 2], $blind);
+$t->check(
+    'a restore of a hidden image reads like one of a missing image: ' . $r['body'],
+    422 === $r['status'] && str_replace('99999', '1', (string)$absent['json']['errors'][0]['message']) === $r['json']['errors'][0]['message']
+);
+
+// The same boundary on a list of a parent: a hidden member is not shown, and a
+// write of the list keeps it.
+$pdo->exec('DELETE FROM `snapinAssoc` WHERE `saHostID` = 1');
+$pdo->exec('INSERT INTO `snapinAssoc` (`saHostID`, `saSnapinID`) VALUES (1, 1), (1, 2)');
+$blind = ['SNAP_HIDE' => 'snapin:1'] + $scoped;
+$t->check('a hidden snapin is not in the list of its host', [2] === $call('GET', '/hosts/1', null, $blind)['json']['snapinIds']);
+$refused('a list that names the hidden one', $call('PATCH', '/hosts/1', ['snapinIds' => [1, 2]], $blind), 422, 'validation.invalid');
+$r = $call('PATCH', '/hosts/1', ['snapinIds' => []], $blind);
+$t->check('and an edit keeps it: ' . $r['status'], 200 === $r['status'] && [] === $r['json']['snapinIds']
+    && [1] === array_map('intval', $pdo->query('SELECT `saSnapinID` FROM `snapinAssoc` WHERE `saHostID` = 1')->fetchAll(\PDO::FETCH_COLUMN)));
+
+// The computed state of a verification, and its tag.
+$states = array_column((array)$call('GET', '/image-verifications')['json']['data'], null, 'id');
+$t->check('a copy checked before the last capture is stale', 'stale' === $states[1]['state']);
+$t->check('a failed file is an object: ' . json_encode($states[4]['failures']), ['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'hash']]] === $states[4]['failures']);
+$tag = $call('GET', '/image-verifications/2')['headers']['etag'] ?? '';
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 6 WHERE `imageID` = 1');
+$r = $call('GET', '/image-verifications/2', null, ['HTTP_IF_NONE_MATCH' => $tag]);
+$t->check('a new capture changes the state and the tag: ' . $r['status'], 200 === $r['status'] && 'stale' === ($r['json']['state'] ?? ''));
+
+$refused('the install needs plugin.install', $call('POST', '/plugins/1/actions/install', null, $perms('plugin.view,plugin.edit')), 403, 'auth.forbidden');
+$refused('the server information needs a token', $call('GET', '/server-information', null, $none), 401, 'auth.unauthenticated');
+$t->check('and no permission', 200 === $call('GET', '/server-information', null, $perms('host.view'))['status']);
+
+// ---- Idempotency-Key.
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-key-1'];
+$first = $call('POST', '/groups', ['name' => 'v2 idempotent'], $key);
+$again = $call('POST', '/groups', ['name' => 'v2 idempotent'], $key);
+$t->check(
+    'the same key answers the first answer again',
+    201 === $first['status'] && 201 === $again['status'] && $first['body'] === $again['body']
+    && 'true' === ($again['headers']['idempotent-replayed'] ?? '')
+    && ($first['headers']['location'] ?? 'a') === ($again['headers']['location'] ?? 'b')
+    && 1 === (int)$one("SELECT COUNT(*) FROM `groups` WHERE `groupName` = 'v2 idempotent'")
+);
+$refused('the same key for another body', $call('POST', '/groups', ['name' => 'other'], $key), 422, 'idempotency.key_reused');
+$refused('the same key on v2 and another path', $call('POST', '/printers', ['name' => 'v2 idempotent'], $key), 422, 'idempotency.key_reused');
+
+// ---- tasks.
+$pdo->exec('UPDATE `images` SET `imageEnabled` = 0');
+$r = $call('POST', '/hosts/1/tasks', ['taskTypeId' => 1], ['HTTP_IDEMPOTENCY_KEY' => 'v2-task']);
+$refused('a host with an image that cannot be used', $r, 422, 'validation.failed');
+$refused('a group with one', $call('POST', '/groups/1/tasks', ['taskTypeId' => 1]), 422, 'validation.failed');
+$refused('a task with no type', $call('POST', '/hosts/1/tasks', new \stdClass()), 422, 'validation.required');
+$refused('a group field on a host', $call('POST', '/hosts/1/tasks', ['taskTypeId' => 1, 'imageId' => 1]), 422, 'validation.unknown_field');
+$refused('a text where a boolean goes', $call('POST', '/hosts/1/tasks', ['taskTypeId' => 1, 'wol' => '0']), 422, 'validation.invalid');
+$t->finish();

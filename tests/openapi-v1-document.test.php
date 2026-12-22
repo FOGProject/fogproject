@@ -220,6 +220,7 @@ $v1Only = [
     '/imagetransfer/{id}',
     '/imagetransfer/versions',
     '/imagetransfer/firmware',
+    '/imagetransfer/settings',
     '/agent-peer-approval',
     '/system/metrics',
 ];

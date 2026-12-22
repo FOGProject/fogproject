@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 
 /**
@@ -73,5 +74,33 @@ class UserGroupMember extends FOGController
     public function getUser()
     {
         return new User($this->get('userID'));
+    }
+    /**
+     * Refuses a link that gives a user more than the caller holds.
+     *
+     * A link saved again with the same two ends grants nothing new.
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        if ($this->differsFromStored(['usergroupID', 'userID'])) {
+            Authorization::assertCanJoinUserGroups([$this->get('usergroupID')]);
+        }
+    }
+    /**
+     * Stores the link. The check is here, and in the manager's
+     * insertBatch(), because every writer passes one of the two.
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $this->assertAssignable();
+        return parent::save();
     }
 }

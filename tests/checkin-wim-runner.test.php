@@ -266,7 +266,7 @@ namespace {
     list($out, $Task) = wimCheckIn('wim', []);
     $t->check(
         "FOS: a WIM task is refused and not started (got: $out)",
-        $refused($out, $Task, 'WIM imaging through WinPE is not available yet.')
+        $refused($out, $Task, 'This task is a WIM image; it boots WinPE, not FOS.')
     );
 
     // Who asks.
@@ -296,7 +296,7 @@ namespace {
         list($out, $Task) = wimCheckIn('wim', $post, $get);
         $t->check(
             "$label: a WIM task is refused (got: $out)",
-            $refused($out, $Task, 'WIM imaging through WinPE is not available yet.')
+            $refused($out, $Task, 'This task is a WIM image; it boots WinPE, not FOS.')
         );
     }
     list($out, $Task) = wimCheckIn('WIM', $winpe);
@@ -312,7 +312,7 @@ namespace {
     $second = wimCheckInTask($Task, $Img, []);
     $t->check(
         "WinPE then no engine: the first starts, the second is refused (got: $first / $second)",
-        $firstStarted && $refused($second, $Task, 'WIM imaging through WinPE is not available yet.')
+        $firstStarted && $refused($second, $Task, 'This task is a WIM image; it boots WinPE, not FOS.')
     );
 
     // Two at once: both declared WinPE, both get through.

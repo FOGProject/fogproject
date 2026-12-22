@@ -13,6 +13,23 @@
         });
     }
     $('.slider').slider();
+    // A WIM image (#3029) has no image type, partition, Image Manager or
+    // compression, and cannot be offered for remote pull, so the form hides
+    // those rows while WIM is chosen. Hidden fields still post their values.
+    var showEngineFields = function() {
+        var wim = 'wim' === $('#engine').val();
+        $.each(
+            ['imagetype', 'imagepartitiontype', 'imagemanage', 'compression', 'allowRemotePull'],
+            function(i, field) {
+                $('label[for="' + field + '"]').closest('.row').toggleClass('d-none', wim);
+            }
+        );
+        if (wim) {
+            $('#allowRemotePull').prop('checked', false);
+        }
+    };
+    $('#engine').on('change', showEngineFields);
+    showEngineFields();
     var image = $('#image'),
         path = $('#path');
     if (path.val().length == 0 || path.val() == null) {

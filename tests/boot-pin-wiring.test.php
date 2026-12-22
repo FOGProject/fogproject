@@ -512,8 +512,8 @@ $t->check(
 
 // The site-scope check lives in one place.
 $t->check(
-    'issueForSession() checks the session is visible, answering 404',
-    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::sessionInScope(')
+    'issueForSession() checks the session and its hosts, answering 404',
+    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::requireSession(')
 );
 $t->check(
     'the site-scope test exists once, in BootPin::sessionInScope()',

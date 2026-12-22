@@ -25,6 +25,7 @@ use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Image;
 use FOG\Items\Plugin;
+use FOG\Items\RegProfile;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -89,7 +90,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return string
      */
-    private static function _idempotencyBody()
+    public static function _idempotencyBody()
     {
         $raw = RouteRequest::_rawRequestBody();
         if ('' !== $raw
@@ -145,10 +146,14 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _entityTag($entity, $classname)
     {
-        return ETag::forEntity(
+        $tag = ETag::forEntity(
             $entity,
             array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
+
+        return ApiVersion::isV2()
+            ? V2Entity::tag($tag, $classname, $entity)
+            : $tag;
     }
     /**
      * Records the ETag of the object the request is about to answer with, and
@@ -168,14 +173,16 @@ final class RouteEntityWrite extends FOGBase
      * @param ReadScope $scope     The scope of the read. It gets the tag.
      * @param object    $entity    The loaded object.
      * @param string    $classname The lowercased class name.
+     * @param string    $route     What the route does, `indiv` or `update`, when
+     *                             its name does not say it (a v2 service).
      *
      * @throws RouteProblem 304 when If-None-Match names the tag.
      *
      * @return void
      */
-    public static function _recordETag(ReadScope $scope, $entity, $classname)
+    public static function _recordETag(ReadScope $scope, $entity, $classname, $route = '')
     {
-        $route = (string)(Route::$matches['name'] ?? '');
+        $route = '' !== $route ? $route : (string)(Route::$matches['name'] ?? '');
         if ('indiv' !== $route && 'update' !== $route) {
             return;
         }
@@ -279,6 +286,65 @@ final class RouteEntityWrite extends FOGBase
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+    }
+    /**
+     * Refuses a new name for a setting.
+     *
+     * FOG finds a setting by its name, so the name is its identity and not a
+     * label. The stored name is accepted, so a GET then PUT still works.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertSettingName($class, $classname, $vars)
+    {
+        if ('setting' !== $classname
+            || !isset($vars->name)
+            || self::_requestName($vars->name) === trim((string)$class->get('name'))
+        ) {
+            return;
+        }
+        $message = _('The name of a setting cannot be changed');
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('name', 'validation.invalid', $message)
+        );
+    }
+    /**
+     * Refuses a value for the key of the entity tags.
+     *
+     * The server makes that key (ETag::key()). On an edit and on a create, so
+     * a deleted key cannot come back with a chosen value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param mixed  $name      The name of the setting.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertTagKeyUnset($classname, $name, $vars)
+    {
+        // The column compares without case.
+        if ('setting' !== $classname
+            || !isset($vars->value)
+            || !is_scalar($name)
+            || 0 !== strcasecmp(trim((string)$name), ETag::KEY_SETTING)
+        ) {
+            return;
+        }
+        $message = sprintf(
+            _('%s is maintained by the server and cannot be set'),
+            ETag::KEY_SETTING
+        );
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('value', 'validation.invalid', $message)
+        );
     }
     /**
      * The scoped node a body field names, or null when it names none.
@@ -511,11 +577,13 @@ final class RouteEntityWrite extends FOGBase
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
+        self::_assertSettingName($class, $classname, $vars);
+        self::_assertTagKeyUnset($classname, $class->get('name'), $vars);
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
@@ -857,13 +925,58 @@ final class RouteEntityWrite extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     * The lists of links the generic create and edit paths do not write.
      *
-     * The generic create and edit paths have no 'role' case in the
-     * association switch, so these keys answered 200 and wrote nothing
-     * (#2691). Making them write would add a second way to grant permissions,
-     * so the generic route refuses them and names the route that does the
-     * work. Runs before any write, for create and edit alike.
+     * Class => list => the class whose route writes the link, or '' when
+     * no route does. A list a GET sends back (a storage group's
+     * nodes) is not here, so a client can send back what it read.
+     *
+     * @var array
+     */
+    private static $_unwrittenLists = [
+        'host' => [
+            'softwares' => 'softwareassociation',
+            'bundles' => 'bundleassociation',
+            'powermanagementtasks' => 'powermanagement',
+        ],
+        'module' => ['hosts' => 'moduleassociation'],
+        'powermanagement' => ['hosts' => ''],
+        'regprofile' => ['groups' => ''],
+        'role' => [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ],
+        'site' => [
+            'users' => '',
+            'hosts' => '',
+            'groups' => '',
+            'usergroups' => '',
+            'grantroles' => '',
+            'grantusergroups' => '',
+        ],
+        'software' => ['hosts' => 'softwareassociation'],
+        'storagegroup' => [
+            'images' => 'imageassociation',
+            'snapins' => 'snapingroupassociation',
+        ],
+        'user' => [
+            'roles' => 'roleuserassociation',
+            'usergroups' => 'usergroupmember',
+        ],
+        'usergroup' => [
+            'roles' => 'roleusergroupassociation',
+            'users' => 'usergroupmember',
+        ],
+    ];
+    /**
+     * Refuse a body that carries a list of links this route does not write.
+     *
+     * The generic create and edit paths have no case for these keys in the
+     * association switch, so they answered 200 and wrote nothing (#2691).
+     * Making them write would add a second way to grant access, so the
+     * generic route refuses them and names the route that does the work.
+     * Runs before any write, for create and edit alike.
      *
      * @param string $classname The lowercased class name.
      * @param object $vars      The decoded request body.
@@ -872,25 +985,15 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return void
      */
-    private static function _refuseRoleAssociations($classname, $vars)
+    private static function _refuseUnwrittenLists($classname, $vars)
     {
-        if ('role' !== $classname) {
-            return;
-        }
-        $routes = [
-            'permissions' => 'rolepermission',
-            'users' => 'roleuserassociation',
-            'usergroups' => 'roleusergroupassociation',
-        ];
-        foreach ($routes as $key => $route) {
+        foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            $message = sprintf(
-                _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                $key,
-                $route
-            );
+            $message = '' === $route
+                ? sprintf(_('%s cannot be set here. Nothing was written.'), $key)
+                : sprintf(_('%1$s cannot be set here. Use the %2$s route.'), $key, $route);
             throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -916,16 +1019,23 @@ final class RouteEntityWrite extends FOGBase
      * image pages); a one character column would store "9" or "x" without
      * error, so the length check alone does not cover it.
      *
-     * @param string $classname The lowercased class name.
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and the check goes on, so the create can name every problem in
+     * one answer (#3294). Without it the first problem is answered at once.
+     *
+     * @param string     $classname The lowercased class name.
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @throws \Exception 400 for a value that does not fit
      *
      * @return void
      */
-    private static function _assertFieldLengths($classname, $classVars, $vars)
+    private static function _assertFieldLengths($classname, $classVars, $vars, &$problems = null)
     {
+        $collect = is_array($problems);
         $fields = (array)($classVars['databaseFields'] ?? []);
         $table = (string)($classVars['databaseTable'] ?? '');
         foreach ($fields as $property => $column) {
@@ -961,6 +1071,14 @@ final class RouteEntityWrite extends FOGBase
                                 && (int)$stored <= Image::FORMAT_MAX));
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
+                    if ($collect) {
+                        $problems[$property] = self::_fieldProblem(
+                            $property,
+                            'validation.invalid',
+                            $message
+                        )['errors'][0];
+                        continue;
+                    }
                     throw RouteProblem::message(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -984,6 +1102,14 @@ final class RouteEntityWrite extends FOGBase
                 $classVars
             );
             if ('' !== $problem) {
+                if ($collect) {
+                    $problems[$property] = self::_fieldProblem(
+                        $property,
+                        'validation.invalid',
+                        $problem
+                    )['errors'][0];
+                    continue;
+                }
                 throw RouteProblem::message(
                     $problem,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -1012,6 +1138,14 @@ final class RouteEntityWrite extends FOGBase
                 $property,
                 $max
             );
+            if ($collect) {
+                $problems[$property] = self::_fieldProblem(
+                    $property,
+                    'validation.invalid',
+                    $message
+                )['errors'][0];
+                continue;
+            }
             throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -1866,7 +2000,7 @@ final class RouteEntityWrite extends FOGBase
     /**
      * The hosts the jobs or tasks of a hop class name (#2708).
      *
-     * The edit and delete rules share this. The read loads each owner row by
+     * The create, edit and delete rules share this. The read loads each owner row by
      * its own id, with no site-scope fragment: a scoped read would drop
      * another site's job or task, and then nothing would refuse.
      *
@@ -1883,6 +2017,81 @@ final class RouteEntityWrite extends FOGBase
             $hosts[] = (int)RouteRead::_newEntity($owner, $id)->get('hostID');
         }
         return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a job or task a body names when its host is outside the
+     * caller's scope (#2708).
+     *
+     * For a hop class, on a create and on an edit that changes the field. An
+     * id that names no host is refused the same way, so the answer does not
+     * say whether the job or task exists. A caller with no bound passes.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param mixed  $id        the job or task id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when the host
+     *                    is out of scope
+     *
+     * @return void
+     */
+    private static function _assertHopInScope($classname, $id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        $hosts = self::_hopHostIDs($classname, [$id]);
+        self::_assertReferencesInScope(
+            'host',
+            count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST]
+        );
+    }
+    /**
+     * Refuses a multicast session a body names, unless every host in it is in
+     * the caller's scope.
+     *
+     * For the SESSION_FIELDS, on a create and on an edit that changes the
+     * field. A session with no task host is refused too, as its own edit and
+     * delete are. 0 names no session: it takes a task out of one. A caller
+     * with no bound passes.
+     *
+     * @param mixed $id the session id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when a host is
+     *                    out of scope
+     *
+     * @return void
+     */
+    public static function _assertSessionInScope($id)
+    {
+        // Empty means "no session", as for any other reference.
+        if ('' === $id || null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        if ((int)$id > 0) {
+            self::_assertReferencesInScope('host', RouteTasking::_sessionHostIDs((int)$id));
+        }
+    }
+    /**
+     * Refuses a value that is not a whole number. A check casts to int and
+     * the column can round, so "5.9" would be judged as one id and stored as
+     * another.
+     *
+     * @param mixed $id the id the body names
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertWholeId($id)
+    {
+        if (!RouteJoining::_isWholeId($id)) {
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
     }
     /**
      * Refuses a change to a row whose stored host is outside the caller's
@@ -1939,12 +2148,22 @@ final class RouteEntityWrite extends FOGBase
             // group is left out here, so a rename still passes.
             $hosts = RouteTasking::_rowHosts($classname, $classVars, $class, false);
             // The one a changed hop field would move the row to counts too.
+            $changes = static function ($field) use ($class, $vars) {
+                return null !== $field
+                    && isset($vars->$field)
+                    && !(is_scalar($vars->$field)
+                    && (string)$vars->$field === (string)$class->get($field));
+            };
             $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop && isset($vars->$hop)) {
-                $hosts = array_merge(
-                    $hosts,
-                    self::_hopHostIDs($classname, [$vars->$hop])
-                );
+            if ($changes($hop)) {
+                self::_assertHopInScope($classname, $vars->$hop);
+            }
+            // Another task in the same session joins it too.
+            $session = Route::SESSION_FIELDS[$classname] ?? null;
+            if ($changes($session)) {
+                self::_assertSessionInScope($vars->$session);
+            } elseif (null !== $session && $changes($hop)) {
+                self::_assertSessionInScope($class->get($session));
             }
             self::_assertReferencesInScope('host', $hosts);
             return;
@@ -2049,6 +2268,19 @@ final class RouteEntityWrite extends FOGBase
                 $groupBundleBefore
             );
             self::_applyEditAssociations($class, $classname, $vars, $id);
+            // A bad slug or mask is a refused field value: 400 (v1: 422),
+            // as on create, not the 406 save() would answer (ADR 0049 §7).
+            if ($class instanceof RegProfile) {
+                $formatErrors = [];
+                foreach ($class->formatProblems() as $field => $message) {
+                    $formatErrors[] = self::_fieldProblem(
+                        $field,
+                        'validation.invalid',
+                        $message
+                    )['errors'][0];
+                }
+                self::_sendFieldProblems($formatErrors);
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {
@@ -2219,7 +2451,9 @@ final class RouteEntityWrite extends FOGBase
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
-     * @return void
+     * @return array The fields refused for length or type, field => errors[]
+     *               entry. Not set on the object; create() answers them with
+     *               the required fields (#3294).
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
@@ -2227,14 +2461,18 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'engine')) {
             ImagingEngine::assertValue($vars->engine);
         }
+        // Collected, so the create names every problem at once (#3294).
+        $problems = [];
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
-        // the checks below, which judge what is stored.
-        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
+        // the checks below, which judge what is stored. A date without a
+        // zone is collected too.
+        $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars, $problems);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
-        self::_assertFieldLengths($classname, $classVars, $vars);
+        self::_assertFieldLengths($classname, $classVars, $vars, $problems);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -2248,8 +2486,10 @@ final class RouteEntityWrite extends FOGBase
             } else {
                 $val = null;
             }
+            // A refused value is never set.
             if ('id' == $key
                 || null === $val
+                || isset($problems[$key])
             ) {
                 continue;
             }
@@ -2267,6 +2507,12 @@ final class RouteEntityWrite extends FOGBase
             if (null !== $node) {
                 self::_assertReferencesInScope($node, [$val]);
             }
+            if ($key === (Route::HOST_HOP_FIELDS[$classname][0] ?? null)) {
+                self::_assertHopInScope($classname, $val);
+            }
+            if ($key === (Route::SESSION_FIELDS[$classname] ?? null)) {
+                self::_assertSessionInScope($val);
+            }
             $class->set($key, $val);
             unset($key);
         }
@@ -2277,6 +2523,7 @@ final class RouteEntityWrite extends FOGBase
         if ('user' === $classname && !property_exists($vars, 'api')) {
             $class->set('api', 0);
         }
+        return $problems;
     }
     /**
      * Signals a body key that is spelled as a COLUMN of the class (ADR 0050
@@ -2429,33 +2676,99 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Refuses a create that leaves a required column null.
      *
-     * Runs after the associations rather than straight after the field loop,
-     * because an arm such as host's `modules` sets a column of its own -- so
-     * a body that only names it there would otherwise be refused for a field
-     * it did in fact supply.
+     * create() calls it at two points. When _applyCreateFields() refused a
+     * field, it runs straight after the field loop, before the checks on the
+     * populated object and the associations, with those $problems: the
+     * create is refused there, so nothing after it runs. A scope or
+     * server-owned refusal in the field loop still answers first, alone.
+     * Otherwise it runs after the
+     * associations, with no $problems, because an arm such as host's
+     * `modules` sets a column of its own -- so a body that only names it
+     * there would otherwise be refused for a field it did in fact supply.
+     * At the early call such a field can be named missing beside the
+     * refused ones.
+     *
+     * $problems are the fields _applyCreateFields() refused for length,
+     * type or (v1) a date without a zone. They lead errors[], and a field
+     * among them is not also called missing.
      *
      * @param object $class     The populated object, not yet saved.
      * @param array  $classVars The class's reflected variables.
+     * @param array  $problems  Refused fields, field => errors[] entry.
      *
      * @return void
      */
-    private static function _assertCreateRequired($class, $classVars)
+    private static function _assertCreateRequired($class, $classVars, array $problems = [])
     {
-        foreach ($classVars['databaseFieldsRequired'] as &$key) {
-            $key = $class->key($key);
+        // Every problem in one answer, so a client fixes the payload once
+        // (#3294). One missing field answers exactly as it always did.
+        $errors = $problems;
+        foreach ($classVars['databaseFieldsRequired'] as $required) {
+            $key = (string)$class->key($required);
+            if (isset($errors[$key])) {
+                continue;
+            }
             $val = $class->get($key);
             // get() answers '' for a field nobody set, never null, so a
             // null-only test never fired and save() failed later as a 500.
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
-                $message = _('Required database field is empty') . ": " . $key;
-                throw RouteProblem::message(
-                    $message,
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    self::_fieldProblem($key, 'validation.required', $message)
-                );
+                $errors[$key] = [
+                    'field' => $key,
+                    'code' => 'validation.required',
+                    'message' => _('Required database field is empty') . ": " . $key
+                ];
             }
         }
+        // A registration profile's slug and mask have a format of their
+        // own, which save() would refuse one at a time.
+        if ($class instanceof RegProfile) {
+            foreach ($class->formatProblems() as $field => $message) {
+                if (isset($errors[$field])) {
+                    continue;
+                }
+                $errors[$field] = [
+                    'field' => $field,
+                    'code' => 'validation.invalid',
+                    'message' => $message
+                ];
+            }
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
+     * Answers 400 (v1: 422) naming every refused field, or returns if none.
+     *
+     * One field answers the body _fieldProblem() builds. More fields answer
+     * one body: the shared code when every field has it, else
+     * validation.invalid, and the messages joined with "; " (ADR 0049).
+     *
+     * @param array $errors errors[] entries, keyed by field or not.
+     *
+     * @throws RouteProblem 400 (v1: 422) when $errors is not empty.
+     *
+     * @return void
+     */
+    private static function _sendFieldProblems(array $errors)
+    {
+        if (0 === count($errors)) {
+            return;
+        }
+        $errors = array_values($errors);
+        if (1 === count($errors)) {
+            $message = $errors[0]['message'];
+            $code = $errors[0]['code'];
+        } else {
+            $codes = array_unique(array_column($errors, 'code'));
+            $code = 1 === count($codes) ? $codes[0] : 'validation.invalid';
+            // Every field is named in the text, as in errors[].
+            $message = implode('; ', array_column($errors, 'message'));
+        }
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            ['code' => $code, 'errors' => $errors]
+        );
     }
     /**
      * The problem members for a refusal that names one field (ADR 0049).
@@ -2539,7 +2852,13 @@ final class RouteEntityWrite extends FOGBase
             self::_assertStorageNodeAddress($class, $classname, $vars);
             // Before any key compare (#2708).
             self::_assertGrantIdsWhole($classname, $vars);
-            self::_applyCreateFields($class, $classname, $classVars, $vars);
+            $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
+            // A value that cannot be stored is answered now, with every
+            // missing or invalid field beside it (#3294). The checks below
+            // would judge an object that lacks the refused value.
+            if ([] !== $problems) {
+                self::_assertCreateRequired($class, $classVars, $problems);
+            }
             self::_assertTaskTypeOf($class, $classname);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);

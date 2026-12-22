@@ -14,6 +14,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
@@ -190,6 +191,15 @@ class RowSnapshot extends FOGBase
         return ($live['parent'] ?? '') === strtolower($relation['parent'])
             && ($live['pcolumn'] ?? '') === strtolower($relation['pcolumn'])
             && ($live['action'] ?? '') === $relation['action'];
+    }
+
+    /** Checks that a plugin point-back still describes the actual FK columns. */
+    private static function _pointBackInstalled(array $relation, array $installed): bool
+    {
+        $live = $installed[strtolower(SchemaReconciler::constraintName($relation))] ?? [];
+        return ($live['child'] ?? '') === strtolower($relation['child'])
+            && ($live['column'] ?? '') === strtolower($relation['column'])
+            && self::_installed($relation, $installed);
     }
 
     /** Whether a relationship is an eligible incoming ownership edge. */
@@ -401,7 +411,24 @@ class RowSnapshot extends FOGBase
             ) {
                 $kind = 'unrestorable';
             }
-            foreach (self::rows($selection['sql'] . ' FOR UPDATE', $selection['params']) as $dependent) {
+            // Lock without the ORDER BY, and sort the rows here (#3327).
+            // ORDER BY the primary key makes the server scan the whole key
+            // of a small table, so the lock reads the rows of other owners
+            // too. The guards' plain reads came first, so on MariaDB 11.6+
+            // any such row that another connection changed since raises
+            // error 1020, and an unrelated write failed the delete.
+            // A change to the tail _buildSql() writes must fail here, not
+            // silently bring the whole-key scan back.
+            $unordered = preg_replace('/ ORDER BY `[^`]+` ASC$/', '', $selection['sql'], 1, $stripped);
+            if (1 !== $stripped || !is_string($unordered)) {
+                throw new \LogicException('RouteQuery::_buildSql() no longer ends with the ORDER BY this strips');
+            }
+            $dependents = self::rows($unordered . ' FOR UPDATE', $selection['params']);
+            $key = $vars['databaseFields']['id'];
+            usort($dependents, static function ($a, $b) use ($key) {
+                return $a[$key] <=> $b[$key];
+            });
+            foreach ($dependents as $dependent) {
                 $owner = null === $column
                     ? (1 === count($pending) ? (int)key($pending) : 0)
                     : (int)($dependent[$column] ?? 0);
@@ -533,8 +560,9 @@ class RowSnapshot extends FOGBase
                 $yielded = true;
             }
         }
-        // The unique keys of the root.
-        $keys = RecyclePolicy::uniqueKeys($table) ?: [[$entry['key']]];
+        // Core conflict checks keep using the core manifest.
+        $core = RecyclePolicy::isCoreTable($table);
+        $keys = $core ? (RecyclePolicy::uniqueKeys($table) ?: [[$entry['key']]]) : [];
         $holders = [];
         foreach ($keys as $columns) {
             $where = [];
@@ -566,13 +594,46 @@ class RowSnapshot extends FOGBase
             }
         }
         $pointBack = [];
+        $pointBackKeys = [];
+        $notRepointed = 0;
+        $pluginKeys = [];
+        $installed = null;
         foreach ((array)($snapshot['affected'] ?? []) as $n => $affected) {
-            $key = RecyclePolicy::primaryKey((string)($affected['table'] ?? ''));
-            if (1 !== count($key) || !isset($affected['column'], $affected['pcolumn'])) {
+            $child = $affected['table'];
+            $plugin = !RecyclePolicy::isCoreTable($child);
+            if ($plugin) {
+                self::_lockPluginTable($child);
+                $pluginKeys[$child] = RecyclePolicy::pluginKeys($child);
+                if (null === $pluginKeys[$child]) {
+                    $notRepointed += count((array)($affected['rows'] ?? []));
+                    continue;
+                }
+                $currentKey = RecyclePolicy::pluginPointBackKey($pluginKeys[$child]);
+                $installed = $installed ?? SchemaReconciler::constraintSnapshot() ?? [];
+                if (null === $currentKey || $currentKey !== ($affected['key'] ?? null)
+                    || !self::_pointBackInstalled([
+                        'child' => $child,
+                        'column' => $affected['column'],
+                        'parent' => $table,
+                        'pcolumn' => $affected['pcolumn'],
+                        'action' => 'SET NULL'
+                    ], $installed)
+                ) {
+                    throw new \RuntimeException(_('The plugin relationship in the saved copy has changed.'), 409);
+                }
+                $key = [$currentKey['column']];
+            } else {
+                $key = RecyclePolicy::primaryKey($child);
+            }
+            if (1 !== count($key) || (!$plugin && array_key_exists('key', $affected))) {
                 throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
             }
+            $pointBackKeys[$n] = $key[0];
             foreach ((array)($affected['rows'] ?? []) as $item) {
-                $pointBack[$n][] = [$item, self::matching($affected['table'], [$key[0] => $item['id']])[0] ?? null];
+                if ($plugin && (!is_array($item) || !is_int($item['id'] ?? null) || $item['id'] < 1)) {
+                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+                }
+                $pointBack[$n][] = [$item, self::matching($child, [$key[0] => $item['id']])[0] ?? null];
             }
         }
         // 2. Decisions, now that every row they depend on is locked.
@@ -598,7 +659,7 @@ class RowSnapshot extends FOGBase
             'unrestorable' => (array)($snapshot['unrestorable'] ?? []),
             'nulled' => [],
             'repointed' => 0,
-            'notRepointed' => 0,
+            'notRepointed' => $notRepointed,
             'restoredAs' => [] !== $restoredAs,
             'yielded' => $yielded
         ];
@@ -620,7 +681,7 @@ class RowSnapshot extends FOGBase
             $row[$relation['column']] = null;
             $report['nulled'][] = ['type' => self::_label($ptable), 'id' => (int)$value];
         }
-        self::insert($table, $row);
+        self::_insertRestored($table, $row, $entry, $pluginKeys);
         $restored = [$table => [$row]];
         foreach (self::_order(array_keys($tables), $table, $relations) as $child) {
             foreach ($tables[$child] as $dependent) {
@@ -629,14 +690,14 @@ class RowSnapshot extends FOGBase
                     $report['skipped'][] = $reason;
                     continue;
                 }
-                self::insert($child, $dependent);
+                self::_insertRestored($child, $dependent, null, $pluginKeys);
                 $restored[$child][] = $dependent;
             }
         }
         // 3. Surviving rows the delete cleared (D10).
         foreach ($pointBack as $n => $items) {
             $affected = $snapshot['affected'][$n];
-            $key = RecyclePolicy::primaryKey($affected['table'])[0];
+            $key = $pointBackKeys[$n];
             $column = (string)$affected['column'];
             $companions = RecyclePolicy::COMPANIONS[$affected['table']][$column] ?? [];
             foreach ($items as list($item, $current)) {
@@ -772,25 +833,45 @@ class RowSnapshot extends FOGBase
             ) {
                 continue;
             }
-            $key = RecyclePolicy::primaryKey($rel['child']);
+            $child = $rel['child'];
+            $pluginKey = null;
+            if (RecyclePolicy::isCoreTable($child)) {
+                $key = RecyclePolicy::primaryKey($child);
+            } else {
+                if (!self::_pointBackInstalled($rel, $installed)) {
+                    continue;
+                }
+                self::_lockPluginTable($child);
+                $pluginKey = RecyclePolicy::pluginPointBackKey(RecyclePolicy::pluginKeys($child) ?? []);
+                $key = null === $pluginKey ? [] : [$pluginKey['column']];
+            }
             if (1 !== count($key)) {
                 continue;
             }
             $companions = RecyclePolicy::COMPANIONS[$rel['child']][$rel['column']] ?? [];
             $items = [];
             foreach (self::matching($rel['child'], [$rel['column'] => $row[$rel['pcolumn']]]) as $survivor) {
+                $id = (int)$survivor[$key[0]];
+                if (null !== $pluginKey && ($id < 1 || (string)$id !== (string)$survivor[$key[0]])) {
+                    // D10 uses positive ids that PHP and the scope check can represent.
+                    continue;
+                }
                 $items[] = [
-                    'id' => (int)$survivor[$key[0]],
+                    'id' => $id,
                     'companions' => array_intersect_key($survivor, array_flip($companions))
                 ];
             }
             if ($items) {
-                $affected[] = [
+                $item = [
                     'table' => $rel['child'],
                     'column' => $rel['column'],
                     'pcolumn' => $rel['pcolumn'],
                     'rows' => $items
                 ];
+                if (null !== $pluginKey) {
+                    $item['key'] = $pluginKey;
+                }
+                $affected[] = $item;
             }
         }
         return $affected;
@@ -1053,6 +1134,112 @@ class RowSnapshot extends FOGBase
         return (array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
     }
 
+    /** Keeps the plugin table definition stable for the rest of the restore transaction. */
+    private static function _lockPluginTable(string $table): void
+    {
+        try {
+            self::rows('SELECT 1 FROM ' . self::_identifier($table) . ' LIMIT 0 FOR UPDATE');
+        } catch (\PDOException $e) {
+            if (1146 === (int)($e->errorInfo[1] ?? 0)) {
+                throw new \RuntimeException(_('A plugin table required by the saved copy is missing.'), 409);
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Checks plugin indexes against the values that will actually be inserted.
+     * Cache metadata only within this restore. The table metadata lock and
+     * row locks live until the caller commits or rolls back.
+     */
+    private static function _insertRestored(string $table, array $row, ?array $entry, array &$pluginKeys): void
+    {
+        if (!RecyclePolicy::isCoreTable($table)) {
+            if (!array_key_exists($table, $pluginKeys)) {
+                self::_lockPluginTable($table);
+                $pluginKeys[$table] = RecyclePolicy::pluginKeys($table);
+            }
+            $keys = $pluginKeys[$table];
+            $primary = $keys['PRIMARY'] ?? [];
+            if (null !== $keys && null !== $entry
+                && (1 !== count($primary) || $entry['key'] !== $primary[0]['column'] || null !== $primary[0]['prefix'])
+            ) {
+                // Preserve the root class's id check if the SQL primary key differs.
+                self::_checkPluginConflict($table, $row, $entry, [['column' => $entry['key'], 'prefix' => null]]);
+            }
+            foreach ($keys ?? [] as $parts) {
+                self::_checkPluginConflict($table, $row, $entry, $parts);
+            }
+        }
+        self::insert($table, $row);
+    }
+
+    /** Finds the live holder of an ordinary unique key without exposing its key values. */
+    private static function _checkPluginConflict(string $table, array $row, ?array $entry, array $parts): void
+    {
+        $columns = [];
+        $predicates = [];
+        $bind = [];
+        foreach ($parts as $part) {
+            $column = $part['column'];
+            if (null === $column || null !== $part['prefix'] || !isset($row[$column])
+                || !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D', $column)
+            ) {
+                // SQL UNIQUE permits NULL in any part. Let the server check
+                // expression and prefix indexes and values supplied by defaults.
+                return;
+            }
+            $columns[] = $column;
+            $placeholder = ':p' . count($bind);
+            $bind[$placeholder] = $row[$column];
+            $predicates[] = self::_identifier($column) . ' = ' . $placeholder;
+        }
+        // This lock comes after the scope checks, which read without a lock.
+        // On MariaDB 11.6+ a key row that changed after that plain read
+        // raises error 1020: someone else took the key, so it is a conflict.
+        $query = null;
+        try {
+            $query = self::$DB->query(
+                'SELECT * FROM ' . self::_identifier($table)
+                . ' WHERE ' . implode(' AND ', $predicates) . ' LIMIT 1 FOR UPDATE',
+                [],
+                $bind
+            );
+            $code = false !== $query->error ? (int)$query->errorCode : 0;
+        } catch (\PDOException $e) {
+            $code = (int)($e->errorInfo[1] ?? 0);
+            if (1020 !== $code) {
+                throw $e;
+            }
+        }
+        if (1020 === $code) {
+            throw new \RuntimeException(_('A live record conflicts with this snapshot.'), 409);
+        }
+        if (null === $query || false !== $query->error) {
+            throw new \PDOException('Unable to read snapshot rows');
+        }
+        $holder = ((array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get())[0] ?? null;
+        if (null === $holder) {
+            return;
+        }
+        $holderEntry = $entry ?? RecyclePolicy::tableEntry($table);
+        $rawID = $holder[$holderEntry['key'] ?? ''] ?? null;
+        $id = (int)$rawID;
+        throw new \RuntimeException(
+            $id > 0 && (string)$id === (string)$rawID
+                && (null !== $entry ? RecyclePolicy::inScope($entry, $id) : self::_visible($table, $id))
+                ? sprintf(
+                    _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
+                    self::_label($table),
+                    $id,
+                    (string)($holder[$holderEntry['name']] ?? ''),
+                    implode(', ', $columns)
+                )
+                : _('A live record conflicts with this snapshot.'),
+            409
+        );
+    }
+
     /** Inserts a row without updating any existing record. */
     public static function insert($table, array $row)
     {
@@ -1068,6 +1255,8 @@ class RowSnapshot extends FOGBase
         if (!$columns) {
             throw new \RuntimeException(_('The snapshot contains an empty row.'), 409);
         }
+        $quiet = PDODB::$quietDuplicateKey;
+        PDODB::$quietDuplicateKey = true;
         try {
             $query = self::$DB->query(
                 'INSERT INTO ' . self::_identifier($table)
@@ -1076,6 +1265,9 @@ class RowSnapshot extends FOGBase
                 $bind
             );
             if (false !== $query->error) {
+                if (1062 === (int)$query->errorCode) {
+                    throw new \RuntimeException(_('A live record conflicts with this snapshot.'), 409);
+                }
                 throw new \PDOException('Unable to insert snapshot row');
             }
         } catch (\PDOException $e) {
@@ -1083,6 +1275,8 @@ class RowSnapshot extends FOGBase
                 throw new \RuntimeException(_('A live record conflicts with this snapshot.'), 409);
             }
             throw $e;
+        } finally {
+            PDODB::$quietDuplicateKey = $quiet;
         }
     }
 
