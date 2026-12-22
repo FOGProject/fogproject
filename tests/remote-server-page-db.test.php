@@ -568,6 +568,7 @@ $document = static function (array $sourceRows): string {
 $peerBody = $document($sourceSettings('', 'Peer inventory'));
 $apply = static function (array $keys, array $preview) use ($call): array {
     $_SERVER['REQUEST_METHOD'] = 'POST';
+    \Initiator::sanitizeItems();
     Authorization::requirePagePermission('remoteserver', 'applysharedsettings');
     return $call('applySharedSettingsPost', ['id' => 1, 'preview' => $preview['preview'] ?? '', 'keys' => $keys]);
 };
@@ -616,7 +617,17 @@ $t->check(
 list($status) = $apply([$firstLabel], $preview);
 $t->check('settings apply requires a fresh comparison after use', $status === 409);
 
+$settingsWrite->execute([$firstLabel, ' Local legacy label ']);
+$peerBody = $document($sourceSettings(' Source legacy label ', 'Peer inventory'));
+list(, $preview) = $compare();
+list($status) = $apply([$firstLabel], $preview);
+$t->check(
+    'legacy padded values survive session sanitization and apply the trimmed preview value',
+    $status === 200 && $settingValue($firstLabel) === 'Source legacy label'
+);
+
 $settingsWrite->execute([$firstLabel, 'Local asset']);
+$peerBody = $document($sourceSettings('', 'Peer inventory'));
 list(, $preview) = $compare();
 $settingsWrite->execute([$firstLabel, 'Concurrent local edit']);
 list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);

@@ -474,8 +474,10 @@ class RemoteServerManagement extends FOGPage
                 if ($entry['selectable']) {
                     $selected[$key] = [
                         'id' => $local[$key]['id'],
-                        'local' => $local[$key]['value'],
-                        'source' => $remote[$key]['value'],
+                        // Bootstrap trims strings in the session. Keep the
+                        // exact stored baselines by hashing them before that.
+                        'localHash' => hash('sha256', $local[$key]['value']),
+                        'sourceHash' => hash('sha256', $remote[$key]['value']),
                     ];
                 }
             }
