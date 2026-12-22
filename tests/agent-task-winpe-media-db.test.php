@@ -15,6 +15,7 @@
  *   - a script file changed on disk is seen by the next call; a missing or
  *     empty one, a web address with no https and a missing pin leave no key;
  *   - a MAC ignored for imaging leaves no key;
+ *   - a task in progress leaves no key, and one that only checked in keeps it;
  *   - the key stays while one node of the image's groups (a master, for a
  *     capture) passes the transport check, and goes when none does; a node
  *     hook and a changed load change nothing;
@@ -216,9 +217,11 @@ $pdo->exec('UPDATE winpeMedia SET wpmWimImaging = 0');
 $t->check('no flagged media: no winpe key, the task block stays', $bare($desired()));
 $pdo->exec('UPDATE winpeMedia SET wpmWimImaging = 1');
 
-// --- a task that already checked in ----------------------------------------------
+// --- a task in progress ----------------------------------------------------------
 $task(TaskType::DEPLOY, 1, ['taskStateID' => TaskState::getProgressState()]);
 $t->check('a task in progress: no winpe key, the task block stays', $bare($desired()));
+$task(TaskType::DEPLOY, 1, ['taskStateID' => TaskState::getCheckedInState()]);
+$t->check('a task that waits for a slot: the winpe key', $block($stored) === ($desired()['task']['winpe'] ?? null));
 $task(TaskType::DEPLOY, 1);
 $t->check('the same task queued: the winpe key', $block($stored) === ($desired()['task']['winpe'] ?? null));
 

@@ -301,7 +301,8 @@ class State extends FOGBase
      * every call and never cached. Only a Windows seat with a WIM task that
      * passes ImagingEngine::hostTaskRefusal(), with a node that passes
      * wimTransportRefusal(), gets them. A media in the middle of a swap has
-     * empty hashes and is not picked.
+     * empty hashes and is not picked. A task in progress gets nothing; one
+     * that only waits for a slot (Checked In) still does.
      *
      * The block also carries what wimboot injects on the PXE path: the
      * script and winpeshl.ini, hashed from the disk on every call, and the
