@@ -271,6 +271,23 @@ class OpenAPI extends FOGBase
     {
         return self::_to31($doc);
     }
+    /**
+     * The webhooks of the v1 document for the v2 one: an event body is the
+     * same for both versions (ADR 0051).
+     *
+     * @return array Wire name => [the Path Item, the schema of the body].
+     */
+    public static function webhookParts()
+    {
+        $schemas = self::_webhookEventSchemas();
+        $parts = [];
+        foreach (self::_webhooks() as $wire => $item) {
+            $ref = $item['post']['requestBody']['content']['application/json']['schema']['$ref'];
+            $parts[$wire] = [$item, $schemas[substr($ref, strlen('#/components/schemas/'))]];
+        }
+
+        return $parts;
+    }
 
     /**
      * Respells a finished 3.0 document as 3.1, for the v1 document only.

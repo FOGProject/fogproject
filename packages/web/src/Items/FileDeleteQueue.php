@@ -27,6 +27,10 @@ use FOG\Base\FOGController;
 class FileDeleteQueue extends FOGController
 {
     /**
+     * The path types, as save() stores them.
+     */
+    const PATH_TYPES = ['Image', 'Snapin'];
+    /**
      * The table name.
      *
      * @var string

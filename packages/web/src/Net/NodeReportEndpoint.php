@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\ImageRestore;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
@@ -554,7 +555,7 @@ class NodeReportEndpoint extends FOGBase
         $files = self::_files($op['files'] ?? null);
         $row = null === $id ? null : self::_restoreRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || null === $files
-            || count($files) < 1 || !in_array($checked, ['manifest', 'ingest'], true)
+            || count($files) < 1 || !in_array($checked, ImageRestore::CHECKED, true)
         ) {
             return NodeReportOps::no('refused');
         }

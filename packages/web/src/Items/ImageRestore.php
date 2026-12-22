@@ -35,6 +35,14 @@ use FOG\Base\FOGController;
 class ImageRestore extends FOGController
 {
     /**
+     * The states ImageRestoreManager writes, in the order of a restore.
+     */
+    const STATES = ['queued', 'running', 'placing', 'done', 'failed'];
+    /**
+     * What a finished restore was checked against.
+     */
+    const CHECKED = ['manifest', 'ingest'];
+    /**
      * The table.
      *
      * @var string

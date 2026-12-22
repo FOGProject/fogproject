@@ -13,8 +13,34 @@
 
 namespace FOG\Router;
 
+use FOG\Agent\DirectoryFacts;
+use FOG\Agent\PrinterFacts;
+use FOG\Agent\Snapins;
+use FOG\Agent\SoftwareSet;
+use FOG\Agent\Update;
+use FOG\Agent\UserSessions;
+use FOG\Agent\WakeRelay;
+use FOG\Assign\Resolver;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Boot\SecureBootState;
+use FOG\Items\BundleItem;
+use FOG\Items\FileDeleteQueue;
+use FOG\Items\History;
+use FOG\Items\Host;
+use FOG\Items\ImageArchive;
+use FOG\Items\ImageRestore;
+use FOG\Items\Printer;
+use FOG\Items\ScheduledTask;
+use FOG\Items\Setting;
+use FOG\Items\Software;
+use FOG\Items\TaskLog;
+use FOG\Items\UserTracking;
+use FOG\Items\WebhookDelivery;
+use FOG\Net\Ping;
+use FOG\Pages\HostManagement;
+use FOG\Util\ImageIntegrity;
+use FOG\Webhook\Endpoints;
 
 /**
  * Generates the v2 document from V2Routes and V2Entity (ADR 0050).
@@ -56,6 +82,27 @@ final class V2OpenAPI extends FOGBase
         'plugins' => 'Resources that installed plugins add.',
     ];
     /**
+     * What an enum of values the server writes says about itself.
+     */
+    const OPEN = 'The list is open: a newer server or a plugin can answer a value that '
+        . 'is not here, so a client must accept it.';
+    /**
+     * A value for each field with a pattern, which a generator cannot make.
+     */
+    const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
+    /**
+     * A value for the MAC pattern (V2Entity::MAC_PATTERN).
+     */
+    const MAC_EXAMPLE = '00:11:22:aa:bb:cc';
+    /**
+     * What a create-only field of a write body says.
+     */
+    const CREATE_ONLY_TEXT = 'It is set on create. A later write must send the stored value.';
+    /**
+     * What an object schema says about `required`.
+     */
+    const EVERY_PROPERTY = 'Without the `fields` parameter the answer holds every property.';
+    /**
      * The document.
      *
      * @return array
@@ -72,6 +119,7 @@ final class V2OpenAPI extends FOGBase
                 self::_classSchemas($route['class'], $schemas);
             }
         }
+        $webhooks = self::_webhooks($schemas);
         ksort($schemas);
 
         return OpenAPI::to31(
@@ -95,6 +143,7 @@ final class V2OpenAPI extends FOGBase
                 ],
                 'tags' => array_values($tags),
                 'paths' => $paths,
+                'webhooks' => $webhooks,
                 'components' => [
                     'securitySchemes' => [
                         'bearerAuth' => [
@@ -489,6 +538,10 @@ final class V2OpenAPI extends FOGBase
         $schemas = [];
         foreach (V2Routes::FILTER_KINDS as $kind) {
             $value = ['type' => $types[$kind]];
+            // V1Shape::operandIn(): an instant with a zone, or a day.
+            if ('Date' === $kind) {
+                $value += ['format' => 'date-time', 'example' => '2026-12-12T14:03:00Z'];
+            }
             // like applies to text only.
             $operators = 'Text' === $kind
                 ? V2Handler::OPERATORS
@@ -497,6 +550,12 @@ final class V2OpenAPI extends FOGBase
                 'oneOf' => [$value, ['$ref' => '#/components/schemas/' . $kind . 'FilterOperators']]
             ];
             $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []);
+            if ('Date' === $kind) {
+                $text = 'A date and time is RFC 3339 with a zone (Z or an offset). A field '
+                    . 'that answers a date with no time takes YYYY-MM-DD and no other form.';
+                $schemas[$kind . 'Filter']['description'] = $text;
+                $schemas[$kind . 'FilterOperators']['description'] = $text;
+            }
         }
 
         return $schemas;
@@ -611,9 +670,36 @@ final class V2OpenAPI extends FOGBase
         $name = V2Routes::noun($class);
         $read = $create = $update = $replaced = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
+        $sets = self::_closedSets()[$class] ?? [];
         foreach (V2Entity::fields($class) as $field => $def) {
             $schema = $def['schema'] ?? OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
             unset($schema['readOnly'], $schema['writeOnly'], $schema['nullable']);
+            if (isset(self::EXAMPLES[$class][$field])) {
+                $schema['example'] = self::EXAMPLES[$class][$field];
+            }
+            if (isset($sets[$field])) {
+                $values = $sets[$field];
+                // A column that can be empty, as well as one of the values.
+                if ($def['nullable'] || false !== strpos($def['definition'], "DEFAULT ''")) {
+                    array_unshift($values, '');
+                }
+                $enum = $name . ucfirst($field);
+                if ('webhookevent' === $class) {
+                    $schema = ['$ref' => '#/components/schemas/WebhookEventType'];
+                } elseif (isset($schema['items'])) {
+                    $schema['items'] = self::_openEnum($schemas, 'WebhookSubscription', $values, true);
+                } else {
+                    $schema = self::_openEnum($schemas, $enum, $values)
+                        + array_diff_key($schema, ['type' => 1, 'enum' => 1]);
+                }
+            }
+            if ('imageverification' === $class && 'failures' === $field) {
+                $schema['properties']['items']['items']['properties']['problem'] = self::_openEnum(
+                    $schemas,
+                    $name . 'FailuresItemProblem',
+                    ImageIntegrity::PROBLEMS
+                );
+            }
             if (in_array($def['key'], $hidden, true)) {
                 $schema['x-fog-sensitive'] = 'masked';
                 $schema['description'] = 'The answer is null when the value is a secret.';
@@ -641,11 +727,15 @@ final class V2OpenAPI extends FOGBase
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
                 // Taken back with the value the object has.
-                $update[$field] = $answer;
+                $update[$field] = ['readOnly' => true] + $answer;
                 continue;
             }
             $create[$field] = $schema;
             $update[$field] = in_array($def['key'], $hidden, true) ? $answer : $schema;
+            if (V2Entity::CREATE_ONLY === $def['mode']) {
+                $text = trim(($update[$field]['description'] ?? '') . ' ' . self::CREATE_ONLY_TEXT);
+                $update[$field] = ['readOnly' => true, 'description' => $text] + $update[$field];
+            }
             if (V2Entity::WRITABLE === $def['mode']) {
                 $replaced[] = $field;
             }
@@ -654,7 +744,7 @@ final class V2OpenAPI extends FOGBase
             $list = [
                 'type' => 'array',
                 'items' => 'macs' === $field
-                    ? ['type' => 'string', 'pattern' => V2Entity::MAC_PATTERN]
+                    ? ['type' => 'string', 'pattern' => V2Entity::MAC_PATTERN, 'example' => self::MAC_EXAMPLE]
                     : ['type' => 'integer', 'minimum' => 1],
                 'description' => 'macs' === $field
                     ? 'Every MAC address of the host. The first one is the primary.'
@@ -663,13 +753,13 @@ final class V2OpenAPI extends FOGBase
             if (V2Entity::READ_ONLY === ($relation['mode'] ?? '')) {
                 $list['description'] = 'Read-only. ' . V2Entity::READ_ONLY_LISTS[$class][$field];
                 $read[$field] = ['readOnly' => true] + $list;
-                $update[$field] = $list;
+                $update[$field] = ['readOnly' => true] + $list;
                 continue;
             }
             $read[$field] = $create[$field] = $update[$field] = $list;
             $replaced[] = $field;
         }
-        $schemas[$name] = self::_object($read, ['id']);
+        $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
         $schemas[$name . 'List'] = self::_object(
             [
                 'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
@@ -700,6 +790,172 @@ final class V2OpenAPI extends FOGBase
         if (in_array('startTask', $ops, true)) {
             $schemas[$name . 'TaskStart'] = self::_taskStart($class, $schemas);
         }
+    }
+    /**
+     * The string fields whose values the source fixes: class => v2 field =>
+     * the values, from the constants of the code that writes them.
+     *
+     * @return array
+     */
+    private static function _closedSets()
+    {
+        $state = Software::STATES;
+        $wires = array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE]);
+
+        return [
+            'agentwake' => [
+                'status' => array_merge(
+                    [WakeRelay::STATUS_PENDING],
+                    WakeRelay::STATUSES,
+                    [WakeRelay::STATUS_EXPIRED]
+                ),
+            ],
+            'bundleitem' => ['type' => BundleItem::TYPES, 'state' => $state],
+            'filedeletequeue' => ['pathType' => FileDeleteQueue::PATH_TYPES],
+            'groupsoftwareassociation' => ['state' => $state],
+            'history' => [
+                'type' => [
+                    History::TYPE_UPDATE,
+                    History::TYPE_UPDATE_FAILED,
+                    History::TYPE_DELETE,
+                    History::TYPE_DELETE_FAILED,
+                    History::TYPE_LOG,
+                ],
+            ],
+            'host' => [
+                'printerLevel' => Resolver::PRINTER_LEVELS,
+                'pingMethod' => [Ping::METHOD_ICMP, Ping::METHOD_TCP],
+                'sbState' => SecureBootState::all(),
+                'sbEnrollVia' => HostManagement::SB_ENROLL_VIA,
+                'agentUpdateState' => [
+                    Update::STATE_NONE,
+                    Update::STATE_OK,
+                    Update::STATE_PENDING,
+                    Update::STATE_REFUSED,
+                    Update::STATE_CANNOT,
+                ],
+                'authFailCode' => Host::AUTH_FAIL_CODES,
+                'softwareLevel' => SoftwareSet::LEVELS,
+                'biosExit' => Setting::EXIT_TYPES,
+                'efiExit' => Setting::EXIT_TYPES,
+            ],
+            'hostdirectory' => ['kind' => DirectoryFacts::KINDS],
+            'hostspooler' => ['subsystem' => PrinterFacts::SUBSYSTEMS],
+            'hostusersession' => [
+                'endReason' => array_merge(UserSessions::AGENT_END_REASONS, [UserSessions::END_INFERRED]),
+            ],
+            'imagearchive' => ['state' => ImageArchive::STATES],
+            'imagerestore' => ['state' => ImageRestore::STATES, 'checked' => ImageRestore::CHECKED],
+            'printer' => ['config' => Printer::TYPES],
+            'scheduledtask' => ['type' => ScheduledTask::TYPES],
+            'snapintask' => [
+                'status' => array_merge(
+                    Snapins::SNAPIN_OUTCOMES,
+                    array_diff(Snapins::STATUSES, [Snapins::STATUS_RAN])
+                ),
+            ],
+            'software' => [
+                'state' => $state,
+                'backend' => array_keys(Software::BACKENDS),
+                'detectType' => Software::DETECT_TYPES,
+            ],
+            'softwareassociation' => ['state' => $state],
+            'softwarestatus' => ['status' => array_merge(SoftwareSet::STATUSES, Snapins::OUTCOMES)],
+            'tasklog' => ['type' => [TaskLog::TYPE_STATE, TaskLog::TYPE_ERROR, TaskLog::TYPE_WARNING]],
+            'usertracking' => [
+                'action' => array_map(
+                    'strval',
+                    [UserTracking::ACTION_LOGOUT, UserTracking::ACTION_LOGIN, UserTracking::ACTION_SERVICE_START]
+                ),
+            ],
+            'webhookdelivery' => ['state' => WebhookDelivery::STATES],
+            // What an endpoint may ask for, and what an event may be.
+            'webhookendpoint' => [
+                'events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX]),
+            ],
+            'webhookevent' => ['wireName' => $wires],
+        ];
+    }
+    /**
+     * An enum of values the server writes, as a component a client must not
+     * treat as the whole list.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $values  The values.
+     * @param bool   $owner   See _component().
+     *
+     * @return array
+     */
+    private static function _openEnum(array &$schemas, $name, array $values, $owner = false)
+    {
+        return self::_component(
+            $schemas,
+            $name,
+            [
+                'type' => 'string',
+                'description' => self::OPEN,
+                'enum' => array_values(array_unique($values)),
+            ],
+            $owner
+        );
+    }
+    /**
+     * The webhooks of the document: the requests FOG sends. They are the ones
+     * of v1 (OpenAPI::webhookParts()), since an event body does not depend on
+     * the API version, with the names v2 gives its components and paths.
+     *
+     * @param array $schemas The components, which gain the event schemas.
+     *
+     * @return array Wire name => Path Item.
+     */
+    private static function _webhooks(array &$schemas)
+    {
+        $parts = OpenAPI::webhookParts();
+        $type = self::_openEnum($schemas, 'WebhookEventType', array_keys($parts), true);
+        $paths = [
+            'PUT /webhook/{id}' => 'PATCH /webhooks/{id}',
+            'POST /webhook/{id}/test' => 'POST /webhooks/{id}/actions/test',
+        ];
+        $webhooks = [];
+        foreach ($parts as $wire => list($item, $body)) {
+            $name = V2Routes::eventName($wire);
+            $data = $body['properties']['data'];
+            $data['description'] = trim(
+                strtr($data['description'] ?? '', $paths)
+                . ' The names are the ones version 1 uses, as the event is sent.'
+            );
+            $schemas[$name . 'Data'] = $data;
+            $body['properties']['type'] = ['type' => 'string', 'const' => $wire];
+            $body['properties']['data'] = ['$ref' => '#/components/schemas/' . $name . 'Data'];
+            // A later release can add a member.
+            unset($body['unevaluatedProperties']);
+            $schemas[$name] = $body;
+            $envelope = $body;
+            $post = $item['post'];
+            $post['tags'] = ['webhooks'];
+            $post['description'] = strtr($post['description'], $paths);
+            $post['responses']['default']['description'] = strtr($post['responses']['default']['description'], $paths);
+            foreach ($post['parameters'] as $i => $parameter) {
+                if (isset($parameter['schema']['enum'])) {
+                    $post['parameters'][$i]['schema'] = ['type' => 'string', 'const' => $wire];
+                }
+                // A generator reads the example beside the pattern.
+                if (isset($parameter['schema']['pattern'])) {
+                    $post['parameters'][$i]['schema']['example'] = $parameter['example'];
+                }
+            }
+            $post['requestBody']['content'] = self::_json(['$ref' => '#/components/schemas/' . $name]);
+            $webhooks[$wire] = ['post' => $post];
+        }
+        $envelope['description'] = 'The body of any delivery. `type` names the event, and `data` '
+            . 'is the schema of that event (Event<Name>Data). A consumer must ignore a member it '
+            . 'does not know.';
+        $envelope['properties']['type'] = $type;
+        $envelope['properties']['data'] = ['type' => 'object'];
+        $schemas['Event'] = $envelope;
+
+        return $webhooks;
     }
     /**
      * The body of a task start.
