@@ -285,6 +285,52 @@ $check('capture: an FTP path that is not the root path refuses', $refused($rende
 $unverified = $deploy;
 unset($unverified['verifiedNodes']);
 $check('deploy: no verified copy of the current generation refuses', $refused($render($unverified, $ipxe), 'WIM deploy needs a verified copy of the image on the storage node DefaultMember.'));
+$waiting = $unverified;
+$waiting['host']['task']['image']['generation'] = 1;
+$waiting['host']['task']['storagenodeID'] = 2;
+$waiting['host']['task']['storagegroupID'] = 2;
+$waiting['openVerifyNodes'] = [1];
+$out = $render($waiting, $ipxe);
+$check('an open verification request renders a manual retry on the live boot endpoint',
+    false !== strpos($out, 'menu Waiting for WIM image verification')
+        && false !== strpos($out, 'choose wimverifychoice || goto wimverifyexit')
+        && false !== strpos($out, 'param mac0 ${net0/mac}')
+        && false !== strpos($out, 'param platform ${platform}')
+        && false !== strpos($out, "chain -ar https://$web/fog/service/ipxe/boot.php##params || goto wimverifyerror")
+        && false === strpos($out, ':MENU')
+        && false === strpos($out, 'wimboot')
+        && false === strpos($out, 'type=down'));
+$check('waiting preserves the task assignment and does not save or arm',
+    false !== strpos($out, "#harness-task-node 2\n")
+        && false !== strpos($out, "#harness-task-group 2\n")
+        && false !== strpos($out, "#harness-task-saves 0\n")
+        && false !== strpos($out, "#harness-arms 0\n"));
+$verifiedAfterWait = $waiting;
+$verifiedAfterWait['settings']['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+$verifiedAfterWait['verifiedNodes'] = [1];
+$out = $render($verifiedAfterWait, $ipxe);
+$check('a fresh boot of the same task after verification boots native WinPE',
+    false !== strpos($out, '/ipxe/wimboot')
+        && false !== strpos($out, "#harness-task-node 1\n")
+        && false !== strpos($out, "#harness-task-saves 1\n")
+        && false !== strpos($out, "#harness-arms 1\n")
+        && false === strpos($out, 'wimverifyretry'));
+$otherNode = $waiting;
+$otherNode['openVerifyNodes'] = [2];
+$check('a verification request for another node still refuses',
+    $refused($render($otherNode, $ipxe), 'WIM deploy needs a verified copy'));
+$waitingDisabled = $waiting;
+$waitingDisabled['settings']['IMAGEVERIFYGLOBALENABLED'] = '0';
+$check('a request with verification disabled still refuses',
+    $refused($render($waitingDisabled, $ipxe), 'WIM deploy needs a verified copy'));
+$waitingNoHttps = $waiting;
+$waitingNoHttps['storageNodeFields']['serveHttps'] = 0;
+$check('a request with bad transport configuration still refuses',
+    $refused($render($waitingNoHttps, $ipxe), 'WIM imaging needs "Serve images over HTTPS"'));
+$required = $waiting;
+$required['verifiedNodes'] = [];
+$check('Require Verified still refuses before the WIM guard',
+    $refused($render($required, $ipxe), 'policy Require Verified'));
 $both = $noServe;
 unset($both['storageNodeFields']['tlsPin']);
 $check('two at once: no pin and no HTTPS node give the first, the boot address', $refused($render($both, $ipxe), $httpsBoot));

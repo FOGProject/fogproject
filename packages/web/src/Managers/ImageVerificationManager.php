@@ -329,6 +329,47 @@ class ImageVerificationManager extends FOGManagerController
             . self::SCHEDULED_DAYS . ' DAY))';
     }
     /**
+     * Whether the verifier has work for the copy a WIM task would use.
+     *
+     * Capture checkout marks the copy due after saving the new generation.
+     * markDue() retains the previous result, including its generation. In
+     * that case a request must date from the current capture. A terminal
+     * result for the current generation takes precedence over an open flag.
+     *
+     * @param int      $imageID    The image.
+     * @param int      $nodeID     The selected storage node.
+     * @param int      $generation The image generation the boot saw.
+     * @param callable $rows       The database reader used by the boot guard.
+     *
+     * @return bool
+     */
+    public static function hasOpenRequestForCopy(
+        int $imageID,
+        int $nodeID,
+        int $generation,
+        callable $rows
+    ): bool {
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
+            return false;
+        }
+        // Same full-pass interval and default as ImageVerify::_serveRequests().
+        $dueSeconds = (int)self::getSetting('IMAGEVERIFYSLEEPTIME') ?: 3600;
+        return [] !== $rows(
+            'SELECT `ivID` FROM `imageVerifications` JOIN `images` ON `imageID` = `ivImageID`'
+            . ' WHERE `ivImageID` = :image AND `ivNodeID` = :node AND `imageGeneration` = :gen'
+            . ' AND ' . self::_openFlagSql($dueSeconds)
+            . ' AND ((`ivGeneration` = `imageGeneration` AND `ivState` IN (:pending, :notVerified))'
+            . ' OR (`ivGeneration` < `imageGeneration` AND `ivRequestedAt` >= `imageDeployed`))',
+            [
+                ':image' => $imageID,
+                ':node' => $nodeID,
+                ':gen' => $generation,
+                ':pending' => ImageIntegrity::PENDING,
+                ':notVerified' => ImageIntegrity::NOT_VERIFIED,
+            ]
+        );
+    }
+    /**
      * Is any verify request open, on any node?
      *
      * @param int $dueSeconds How long a DUE stays work (_openFlagSql()).

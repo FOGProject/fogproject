@@ -523,8 +523,10 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused(_('No eligible storage node for the WinPE task.'));
                         return;
                     }
-                    $moved = (int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
-                        || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id');
+                    $previousNodeID = $Task->get('storagenodeID');
+                    $previousGroupID = $Task->get('storagegroupID');
+                    $moved = (int)$previousNodeID !== (int)$StorageNode->get('id')
+                        || (int)$previousGroupID !== (int)$StorageGroup->get('id');
                     // Set before the transport guard: it checks that the
                     // node is the task's, as hostinfo.php does later.
                     $Task->set('storagenodeID', $StorageNode->get('id'))
@@ -534,16 +536,25 @@ abstract class BootMenuBase extends FOGBase
                     // node accepts HTTPS captures into its root path; a
                     // deploy node holds a verified copy of this generation.
                     list($winpeWeb, $winpePin) = $this->_winpeWeb();
+                    $verificationPending = false;
                     $reason = ImagingEngine::wimTransportRefusal(
                         $Task,
                         $TaskType,
                         $Image,
                         $StorageNode,
                         $winpeWeb,
-                        $winpePin
+                        $winpePin,
+                        [],
+                        $verificationPending
                     );
                     if ('' !== $reason) {
-                        $this->_printDeployRefused($reason);
+                        $Task->set('storagenodeID', $previousNodeID)
+                            ->set('storagegroupID', $previousGroupID);
+                        if ($verificationPending) {
+                            $winpe(true);
+                        } else {
+                            $this->_printDeployRefused($reason);
+                        }
                         return;
                     }
                     if ($moved && !self::_saveTaskNode($Task)) {

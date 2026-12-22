@@ -25,6 +25,8 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.ph
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGManagerController.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Managers/ImageVerificationManager.php';
 // service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
@@ -150,6 +152,8 @@ FOGBase::$settings = array_merge(
             : 'off',
         // The validity period (schema 524): off, as a fresh install has it.
         'IMAGEVERIFYVALIDDAYS' => '0',
+        'IMAGEVERIFYGLOBALENABLED' => '1',
+        'IMAGEVERIFYSLEEPTIME' => '3600',
         'FOG_IPXE_BG_FILE' => 'bg.png',
         'FOG_IPXE_HOST_CPAIRS' => "cpair --foreground 1 1 ||\n"
             . "cpair --foreground 0 3 ||\ncpair --foreground 4 4 ||",
@@ -400,6 +404,7 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 // 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
 // fail (#3029 U2).
 \FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
+\FOG\VerifyDb::$openVerifyNodes = (array)($scenario['openVerifyNodes'] ?? []);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
