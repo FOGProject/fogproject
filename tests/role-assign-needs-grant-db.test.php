@@ -226,6 +226,72 @@ foreach ([1 => 403, 2 => 201] as $role => $want) {
         $t->check('the header names the missing scope', false !== strpos($header, 'insufficient_scope'));
     }
 }
+// --- the permissions of a role -----------------------------------------------
+// Without this rule the one above is empty: a caller edits a role they hold.
+$pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (90, 4, 'host.view')");
+$grants = [
+    // label, name, permissions, allowed
+    ['a permission the caller lacks', 'user.delete', $held, false],
+    ['a wildcard the caller holds one action of', 'host.*', $held, false],
+    ['full access', '*', $held, false],
+    ['a permission the caller holds', 'user.view', $held, true],
+    ['an action inside a wildcard the caller holds', 'host.delete', $held . ',host.*', true],
+    ['anything, by an administrator', 'image.delete', '*', true],
+];
+foreach ($grants as list($label, $name, $perms, $allowed)) {
+    $pdo->exec('DELETE FROM `auditLog`');
+    $r = $call('POST', 'rolepermission', ['roleID' => 4, 'name' => $name], $perms);
+    $t->check(
+        "POST rolepermission, $label: " . $r['status'] . ' ' . substr($r['body'], 0, 150),
+        $allowed === ($r['status'] >= 200 && $r['status'] < 300)
+        && (int)$allowed === $count('rolePermissions', "`rpRoleID` = 4 AND `rpName` = '$name'")
+        && (int)!$allowed === $count('auditLog', "`alType` = 'guard.grant'")
+    );
+}
+foreach (['rolepermission/90' => [], 'rolepermission/join' => ['ids' => [90]]] as $path => $ids) {
+    $pdo->exec('DELETE FROM `auditLog`');
+    $r = $call('PUT', $path, $ids + ['name' => 'user.delete'], $held);
+    $t->check(
+        "PUT $path cannot turn a row into a permission the caller lacks, got " . $r['status'],
+        403 === $r['status']
+        && 1 === $count('rolePermissions', "`rpID` = 90 AND `rpName` = 'host.view'")
+        && 1 === $count('auditLog', "`alType` = 'guard.grant'")
+    );
+}
+$pdo->exec('DELETE FROM `rolePermissions` WHERE `rpRoleID` = 4');
+// --- a plugin setting that gives users a role --------------------------------
+$pdo->exec(
+    "INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
+    . "(9001, 'FOG_PLUGIN_LDAP_USER_ROLE', '', '2', 'Plugin: LDAP')"
+);
+$settings = $held . ',settings.view,settings.create,settings.edit';
+$value = static function () use ($pdo) {
+    return $pdo->query('SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = 9001')->fetchColumn();
+};
+foreach ([
+    ['PUT', 'setting/9001', ['value' => '1']],
+    ['PUT', 'setting/join', ['ids' => [9001], 'value' => '1']],
+] as list($method, $path, $body)) {
+    $pdo->exec('DELETE FROM `auditLog`');
+    $r = $call($method, $path, $body, $settings);
+    $t->check(
+        "$method $path cannot make the admin role the LDAP default, got " . $r['status'] . ' ' . $value(),
+        403 === $r['status'] && '2' === $value() && 1 === $count('auditLog', "`alType` = 'guard.assign'")
+    );
+}
+$r = $call('PUT', 'setting/9001', ['value' => '4'], $settings);
+$t->check('a role the caller covers can be the LDAP default, got ' . $r['status'], 200 === $r['status'] && '4' === $value());
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingID` = 9001");
+$r = $call('PUT', 'setting/9001', ['value' => '1', 'description' => 'x'], $settings);
+$t->check('an unchanged LDAP default is not a new grant, got ' . $r['status'], 200 === $r['status']);
+// The key is unique, so a create reaches it only while its row is absent.
+$pdo->exec('DELETE FROM `globalSettings` WHERE `settingID` = 9001');
+$r = $call('POST', 'setting', ['name' => 'fog_plugin_ldap_user_role', 'value' => '1'], $settings);
+$t->check(
+    'a new setting row cannot name the admin role, got ' . $r['status'],
+    403 === $r['status'] && 0 === $count('globalSettings', "`settingKey` LIKE 'fog_plugin_ldap_user_role'")
+);
+
 // The OIDC callback is a public route. The browser can still hold the session
 // of another account, whose permissions say nothing about the new grant.
 $reset();
@@ -322,6 +388,36 @@ $got = $code(static function () {
     (new User(2))->removeRole([1])->save();
 });
 $t->check("a removal, got $got", 0 === $got && 0 === $count('roleUserAssoc', '`ruaUserID` = 2 AND `ruaRoleID` = 1'));
+
+// The Permissions tab.
+$names = static function ($role) use ($pdo) {
+    return $pdo->query("SELECT `rpName` FROM `rolePermissions` WHERE `rpRoleID` = $role ORDER BY `rpName`")
+        ->fetchAll(\PDO::FETCH_COLUMN);
+};
+$got = $code(static function () {
+    (new Role(4))->set('description', 'changed')->set('permissions', ['host.view', 'user.delete'])->save();
+});
+$t->check(
+    "the Permissions tab refuses with 403 and writes nothing, got $got",
+    403 === $got && [] === $names(4) && 0 === $count('roles', "`rDesc` = 'changed'")
+);
+$got = $code(static function () {
+    (new Role())->set('name', 'half-made')->set('permissions', ['user.delete'])->save();
+});
+$t->check("a refused new role is not stored, got $got", 403 === $got && 0 === $count('roles', "`rName` = 'half-made'"));
+$got = $code(static function () {
+    (new Role(4))->set('permissions', ['host.view'])->save();
+});
+$t->check("a held permission is stored, got $got", 0 === $got && ['host.view'] === $names(4));
+$got = $code(static function () {
+    $role = new Role(3);
+    $role->get('permissions');
+    $role->set('permissions', ['host.view', 'host.edit'])->save();
+});
+$t->check(
+    "host.* narrowed by a caller with host.view only, got $got " . json_encode($names(3)),
+    0 === $got && ['host.edit', 'host.view'] === $names(3)
+);
 
 // A directory sign-in stores its own grant, whoever holds the session.
 $got = $code(static function () {

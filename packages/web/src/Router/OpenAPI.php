@@ -5288,9 +5288,9 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The grant rule of the three classes that give a user a role
-     * (Authorization::assertCanAssignRoles()). It starts with a space, to
-     * follow the text before it.
+     * The grant rule of the classes that give a user a role or a role a
+     * permission (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * It starts with a space, to follow the text before it.
      *
      * @param string $class The class the operation writes.
      *
@@ -5298,6 +5298,15 @@ class OpenAPI extends FOGBase
      */
     private static function _roleAssignNote($class)
     {
+        if ('rolepermission' === $class) {
+            return ' ' . _('The caller must hold the permission. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('setting' === $class) {
+            return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
+                . 'The caller must hold every permission of that role. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
         if (!in_array(
             $class,
             ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],

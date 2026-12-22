@@ -1269,6 +1269,9 @@ msgstr ""
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
 msgstr ""
 
+msgid "A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. The caller must hold every permission of that role. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "A port must be specified"
 msgstr "No hay imagen especificada"
@@ -18534,6 +18537,9 @@ msgstr "No hay grupos en este servidor."
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr ""
 
@@ -23004,6 +23010,10 @@ msgstr ""
 
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "You cannot grant a permission you do not hold: %s"
+msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""

@@ -297,6 +297,14 @@ class Role extends FOGController
         ) {
             Authorization::assertCanAssignRoles([$this->get('id')]);
         }
+        if ($this->isDirty('permissions')) {
+            $isNew = (int)$this->get('id') < 1;
+            $this->_assertCanGrant(
+                $isNew
+                    ? self::normalizePermissions($this->get('permissions'))
+                    : $this->_permissionDelta()['add']
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
@@ -730,6 +738,28 @@ class Role extends FOGController
         return $keyOk || is_array($lists['permissions'] ?? null);
     }
     /**
+     * Refuses new permission rows the caller may not grant.
+     *
+     * save() asks before it writes the role, so a refusal changes nothing.
+     * _syncPermissions() asks again beside the write itself.
+     *
+     * @param array $add the permissions to add
+     *
+     * @throws \Exception when one may not be granted
+     *
+     * @return void
+     */
+    private function _assertCanGrant(array $add)
+    {
+        if (!count($add)) {
+            return;
+        }
+        $have = RolePermission::storedNames($this->get('id'));
+        foreach ($add as $permission) {
+            Authorization::assertCanGrant($permission, $have);
+        }
+    }
+    /**
      * Sync the rolePermissions rows to the in-memory permission list.
      *
      * Permission rows carry payload strings ('host.edit', 'image.*', '*'),
@@ -764,9 +794,7 @@ class Role extends FOGController
         // deleted, so a refused grant changes nothing. It used to run after
         // the deletes, and a refused '*' left the role with its removals
         // applied and nothing added.
-        foreach ($add as $permission) {
-            Authorization::assertCanGrant($permission);
-        }
+        $this->_assertCanGrant($add);
         if (count($rem ?: [])) {
             Route::deletemass(
                 'rolepermission',

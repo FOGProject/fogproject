@@ -19427,11 +19427,8 @@ class Route extends FOGBase
         }
         // A role assignment is refused here, before the transaction: the
         // rollback would discard the audit row of the refusal.
-        if (in_array(
-            $classname,
-            ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
-            true
-        )) {
+        // A plugin's own mapping to a role can declare the same method.
+        if (method_exists(self::qualify($classname), 'assertAssignable')) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
                 self::_requireFound($copy);

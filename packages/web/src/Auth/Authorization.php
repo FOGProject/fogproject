@@ -4687,16 +4687,21 @@ class Authorization extends FOGBase
      * the same table without passing through it.
      *
      * Two rules: the name has to be one the registry actually knows, and
-     * handing out the global wildcard requires already holding it. The
-     * second is what stops a role.create holder writing itself an
-     * administrator role.
+     * the caller has to hold it. The second is what stops a role.edit
+     * holder adding 'user.*', or '*', to a role they already hold. A
+     * permission the role covers already is not a new grant: unticking one
+     * action of 'host.*' stores the other actions as rows of their own.
+     *
+     * With no signed-in user only '*' is refused, as before: there is
+     * nobody to compare with.
      *
      * @param string $permName the permission string being granted
+     * @param array  $have     the permissions the role holds already
      *
      * @throws Exception when the grant is invalid or an escalation
      * @return void
      */
-    public static function assertCanGrant($permName)
+    public static function assertCanGrant($permName, array $have = [])
     {
         $permName = trim((string)$permName);
         if ('' === $permName) {
@@ -4753,6 +4758,49 @@ class Authorization extends FOGBase
                 )
             );
         }
+        if (!self::_hasActor()
+            || self::_holds($have, $permName)
+            || self::_holds(self::getPermissions(), $permName)
+        ) {
+            return;
+        }
+        self::_auditRefusal(
+            'guard.grant',
+            'the caller does not hold: ' . $permName,
+            'rolepermission'
+        );
+        self::_throwForbidden(
+            sprintf(
+                _('You cannot grant a permission you do not hold: %s'),
+                $permName
+            ),
+            $permName
+        );
+    }
+    /**
+     * Is there a signed-in user whose own permissions limit a grant?
+     *
+     * @return bool
+     */
+    private static function _hasActor()
+    {
+        return self::$FOGUser && self::$FOGUser->isValid();
+    }
+    /**
+     * covers(), and a bare node name ('host') is held by 'host.*'. A grant
+     * of a bare name is accepted by assertCanGrant() and gives no action.
+     *
+     * @param array  $held the permission strings held
+     * @param string $perm the permission asked about
+     *
+     * @return bool
+     */
+    private static function _holds(array $held, $perm)
+    {
+        return self::covers($held, $perm)
+            || (null === self::splitPermission($perm)
+            && '*' !== $perm
+            && self::covers($held, $perm . '.*'));
     }
     /**
      * Runs work that a sign-in does, not the signed-in user.
@@ -4798,8 +4846,7 @@ class Authorization extends FOGBase
         $roleIDs = array_values(array_unique(self::positiveIntIds($roleIDs)));
         if (!count($roleIDs)
             || self::$_signIn
-            || !self::$FOGUser
-            || !self::$FOGUser->isValid()
+            || !self::_hasActor()
         ) {
             return;
         }
@@ -4818,7 +4865,7 @@ class Authorization extends FOGBase
             // A reserved name grants nothing (ownerPermissions()).
             if ('' === $perm
                 || self::_isReservedName($perm)
-                || self::covers($held, $perm)
+                || self::_holds($held, $perm)
             ) {
                 continue;
             }
