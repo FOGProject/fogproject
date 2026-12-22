@@ -389,6 +389,24 @@ msgstr[0] "1小时"
 msgstr[1] "1小时"
 
 #, php-format
+msgid "%d identity link was left out: its sign-in provider is gone, or is not the same one now."
+msgid_plural "%d identity links were left out: their sign-in provider is gone, or is not the same one now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d identity link was left out: that identity is linked to another account now."
+msgid_plural "%d identity links were left out: those identities are linked to other accounts now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d identity link was not kept, so its account has no link to that sign-in provider."
+msgid_plural "%d identity links were not kept, so their accounts have no link to that sign-in provider."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
 msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
 msgstr[0] ""
@@ -506,8 +524,8 @@ msgstr[0] "批准选定主机"
 msgstr[1] "批准选定主机"
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored."
 msgstr[0] ""
 msgstr[1] ""
 

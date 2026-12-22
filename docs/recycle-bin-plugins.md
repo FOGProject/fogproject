@@ -9,7 +9,7 @@ Phase 2 wires the shared engine into host, printer, and iPXE-menu deletion. Phas
 A plugin cannot add its classes to `RecyclePolicy::CHILD`, so the registry derives them. These plugin classes are not types of their own:
 
 - A link: its table is the child of two or more enabled `junction` declarations, such as `ldapGroupRoleAssoc`.
-- A credential: its table is in `RecyclePolicy::CREDENTIAL_TABLES`, such as `oidcIdentity`.
+- A credential: its table is in `RecyclePolicy::CREDENTIAL_TABLES`, such as `oidcLinkRequest`. An identity link is one too: its table is in `RecyclePolicy::IDENTITY_LINKS`.
 
 A `satellite` child stays a type, such as `LDAPGroups` under `LDAPServers`. You can delete it on its own, and its parent's copy keeps it too. A named object with one `junction` key stays a type too, such as `subnetgroup`. A plugin type gets its class name as its label. A restore needs `<node>.create`. A copy that holds a row of a `junction` table into `roles` or `userGroups` needs `*` instead (Tom 2026-12-22). An example is an LDAP group's role mapping. Such a row gives a role or a user group to the people the plugin signs in. `RecyclePolicy::restorePermission()` reads the copy and the declarations, so core names no plugin. The list turns Restore off for each such entry.
 
@@ -53,7 +53,12 @@ Unit 5b turns on users, user groups, roles, sites and storage nodes.
 
 - Restoring a user, role, user group, site or storage node needs `*` (`RecyclePolicy::restoreNeedsAll()`).
 - A restored user is turned off, with no password and no API token (`RecyclePolicy::RESTORE_AS`). An administrator sets a new password and turns the account on.
-- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, OIDC identity links, open requests for one, and webhook endpoints. The restore notes count them.
+- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, open requests to link an identity, and webhook endpoints. The restore notes count them.
+- A copy of a user keeps its identity links (`RecyclePolicy::IDENTITY_LINKS`: `oidcIdentity` and `ldapIdentity`), and a restore writes them back. The restore leaves a link out, and the notes say so, when:
+  - the provider or its table is gone;
+  - the provider with that id has another issuer or client ID now, or the LDAP server has another address;
+  - the identity is linked to another account now.
+- A copy of a sign-in provider does not keep the links of its accounts. The notes count them. A copy of a user from before this rule holds no link either.
 - A storage node comes back as it was: its sealed password and key are the same ciphertext, and its approved node key comes back. A node whose storage group has another master now comes back as a normal node (`RecyclePolicy::YIELDS`). A site whose catch-all flag another site holds now comes back without it.
 
 Unit 6 turns on the plugin root types. A plugin's sealed secrets restore as they were (D4). The snapshot strips only the core columns in `RecyclePolicy::CREDENTIAL_COLUMNS`. So a sealed column of a plugin table comes back as the same ciphertext. The core manifest holds no keys of a plugin table. So a live row can hold the same plugin unique key. Then the server refuses the restore with a duplicate key error. The message does not name the live row.

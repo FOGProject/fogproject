@@ -167,19 +167,46 @@ class RecyclePolicy extends FOGBase
     /**
      * Tables that hold a credential, or a way in. A snapshot never keeps
      * their rows. It counts them in `omitted`. A restored user has none of
-     * them (D8): no API token, OAuth client, remember-me login, boot PIN or
-     * external identity link. Its webhook endpoints, which hold a signing
-     * secret, are left out too (D7). An open request to link an identity
-     * (oidcLinkRequest) is one too. The OIDC plugin links an account again
-     * by its name at the next sign-in. The restore note in
-     * RecycleBinManagement names these kinds in one translated sentence:
-     * change it with this list.
+     * them (D8): no API token, OAuth client, remember-me login or boot PIN.
+     * Its webhook endpoints, which hold a signing secret, are left out too
+     * (D7). An open request to link an identity (oidcLinkRequest) is one
+     * too. The links themselves come back: see IDENTITY_LINKS. The restore
+     * note in RecycleBinManagement names these kinds in one translated
+     * sentence: change it with this list.
      *
      * @var string[]
      */
     const CREDENTIAL_TABLES = [
         'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints',
-        'oidcIdentity', 'oidcLinkRequest'
+        'oidcLinkRequest'
+    ];
+
+    /**
+     * Plugin tables that link an account to an identity of a sign-in
+     * provider. The copy of a user keeps them, and a restore writes them
+     * back: a directory plugin never links an identity to an account that
+     * exists, so without its link the user could not use the account again.
+     * The copy of another object, such as the provider, only counts them.
+     *
+     * A link comes back only when its provider is provably the same one (the
+     * `same` columns, kept in the copy) and the identity is not linked to
+     * another account now. If not, the restore leaves it out and says so.
+     *
+     * @var array table => [key, user, owner (the provider id), external (the
+     *            identity), provider (its table), pkey, same (columns)]
+     */
+    const IDENTITY_LINKS = [
+        'oidcIdentity' => [
+            'key' => 'oiID', 'user' => 'oiUserID', 'owner' => 'oiProviderID', 'external' => 'oiSubject',
+            'provider' => 'OIDCProviders', 'pkey' => 'opID',
+            // A subject has a meaning only for one issuer and client.
+            'same' => ['opIssuer', 'opClientID']
+        ],
+        'ldapIdentity' => [
+            'key' => 'liID', 'user' => 'liUserID', 'owner' => 'liServerID', 'external' => 'liExternalID',
+            'provider' => 'LDAPServers', 'pkey' => 'lsID',
+            'same' => ['lsAddress']
+        ]
     ];
 
     /**
@@ -358,7 +385,8 @@ class RecyclePolicy extends FOGBase
      *  - the child of two or more enabled junction keys: a link between
      *    objects, such as ldapGroupRoleAssoc. It is kept in its parent's
      *    copy.
-     *  - a credential table, such as oidcIdentity: a way in, never kept.
+     *  - a credential table, or a table of identity links: a way in, never
+     *    an entry of its own.
      *
      * A satellite, such as LDAPGroups under LDAPServers, stays a type: an
      * administrator deletes one on its own, and its server's copy keeps it
@@ -373,7 +401,7 @@ class RecyclePolicy extends FOGBase
      */
     private static function _derivedChild($table)
     {
-        if (in_array($table, self::CREDENTIAL_TABLES, true)) {
+        if (in_array($table, self::CREDENTIAL_TABLES, true) || isset(self::IDENTITY_LINKS[$table])) {
             return true;
         }
         $junctions = 0;
@@ -515,6 +543,21 @@ class RecyclePolicy extends FOGBase
     public static function restoreNeedsAll()
     {
         return ['user', 'usergroup', 'role', 'site', 'storagenode'];
+    }
+
+    /**
+     * Whether a copy counts the rows of this table and does not keep them:
+     * credentials, and identity links in the copy of anything but a user.
+     *
+     * @param string $table the table
+     * @param string $root  the table of the object
+     *
+     * @return bool
+     */
+    public static function leftOut($table, $root)
+    {
+        return in_array($table, self::CREDENTIAL_TABLES, true)
+            || (isset(self::IDENTITY_LINKS[$table]) && 'users' !== $root);
     }
 
     /**

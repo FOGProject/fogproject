@@ -16,7 +16,7 @@
  *    directly, so no copy was kept.
  *  - A plugin's link rows (a junction) become objects of their own, so a
  *    delete of one link fills Recently Deleted with links.
- *  - A plugin credential table (oidcIdentity) becomes a type, and a restore
+ *  - A table of identity links (oidcIdentity) becomes a type, and a restore
  *    brings back a way in.
  *  - A restored LDAP server comes back with a changed bind password, or
  *    without its groups and their role and user group mappings (D4).
@@ -548,7 +548,7 @@ $t->check(
 $r = $call('destroy', ['BIN_CLASS' => 'OIDCIdentity', 'BIN_ID' => '861']);
 $status('identity 861: destroy()', 200, $r);
 $t->check(
-    'identity 861: deleted, with no entry: an identity link is never kept',
+    'identity 861: deleted, with no entry: an identity link is only in the copy of its user',
     0 === $count('SELECT COUNT(*) FROM oidcIdentity WHERE oiID=861')
     && 0 === $count("SELECT COUNT(*) FROM deletedObjects WHERE BINARY doType='oidcidentity'")
 );

@@ -369,8 +369,8 @@ class RecycleBinManagement extends FOGPage
         if ($credentials) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
-                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored.',
                     $credentials
                 ),
                 $credentials
@@ -386,7 +386,44 @@ class RecycleBinManagement extends FOGPage
                 $hooks
             );
         }
-        $omitted = array_sum(array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
+        // The links of a provider's accounts, or of a user whose copy is from
+        // before FOG kept them.
+        $unkept = array_sum(array_intersect_key($omittedRows, RecyclePolicy::IDENTITY_LINKS));
+        if ($unkept) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link was not kept, so its account has no link to that sign-in provider.',
+                    '%d identity links were not kept, so their accounts have no link to that sign-in provider.',
+                    $unkept
+                ),
+                $unkept
+            );
+        }
+        $noProvider = (int)($report['links']['provider'] ?? 0);
+        if ($noProvider) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link was left out: its sign-in provider is gone, or is not the same one now.',
+                    '%d identity links were left out: their sign-in provider is gone, or is not the same one now.',
+                    $noProvider
+                ),
+                $noProvider
+            );
+        }
+        $taken = (int)($report['links']['taken'] ?? 0);
+        if ($taken) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link was left out: that identity is linked to another account now.',
+                    '%d identity links were left out: those identities are linked to other accounts now.',
+                    $taken
+                ),
+                $taken
+            );
+        }
+        $omitted = array_sum(
+            array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES), RecyclePolicy::IDENTITY_LINKS)
+        );
         if ($omitted) {
             $skipped[] = sprintf(
                 ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),

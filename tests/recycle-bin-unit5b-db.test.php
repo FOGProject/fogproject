@@ -10,6 +10,9 @@
  *  - A restored user comes back able to sign in: turned on, with its
  *    password, its API token, a remember-me login, a boot PIN, an OAuth
  *    client or a webhook secret (D7, D8).
+ *  - A restored user has no identity link, and cannot use the account; or
+ *    gets one for another provider, or for an identity that another account
+ *    has now.
  *  - A caller without '*' restores an account, a role, a user group or a
  *    site, and with it who may sign in or what they may reach (D3), or a
  *    storage node, which only '*' may create.
@@ -455,5 +458,148 @@ $t->check(
     1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=742 AND ngmIsMasterNode='0'")
     && 1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=741 AND ngmIsMasterNode='1'")
 );
+
+// --- Identity links of a user ------------------------------------------------
+// The plugin tables, as the plugins make them, with their declared keys.
+$pdo->exec('CREATE TABLE OIDCProviders (opID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, opName VARCHAR(255) NOT NULL,'
+    . ' opIssuer VARCHAR(255) NOT NULL, opClientID VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8');
+$pdo->exec('CREATE TABLE LDAPServers (lsID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, lsName VARCHAR(255) NOT NULL,'
+    . ' lsAddress VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8');
+$pdo->exec('CREATE TABLE oidcIdentity (oiID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, oiName VARCHAR(255) NOT NULL,'
+    . ' oiProviderID INT NOT NULL, oiSubject VARCHAR(255) NOT NULL, oiUserID INT NOT NULL,'
+    . ' oiCreatedTime TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8');
+$pdo->exec('CREATE TABLE ldapIdentity (liID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, liName VARCHAR(255) NOT NULL,'
+    . ' liServerID INT NOT NULL, liExternalID VARCHAR(255) NOT NULL, liUserID INT NOT NULL,'
+    . ' liCreatedTime TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY liIdentity (liServerID, liExternalID),'
+    . ' UNIQUE KEY liUser (liServerID, liUserID)) ENGINE=InnoDB DEFAULT CHARSET=utf8');
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
+    if (in_array($rel['child'], ['oidcIdentity', 'ldapIdentity'], true)) {
+        $pdo->exec("ALTER TABLE `{$rel['child']}` ADD CONSTRAINT `fk_{$rel['child']}_{$rel['column']}` FOREIGN KEY"
+            . " (`{$rel['column']}`) REFERENCES `{$rel['parent']}` (`{$rel['pcolumn']}`) ON DELETE {$rel['action']}");
+    }
+}
+$pdo->exec("INSERT INTO OIDCProviders VALUES (61,'u5b-idp','https://idp.example.test/','fog')");
+$pdo->exec("INSERT INTO LDAPServers VALUES (62,'u5b-dir','192.0.2.62')");
+$nextUser = 760;
+/**
+ * Deletes a user with both links, runs $between, and restores the user.
+ * Returns the notes and what is linked to the user now.
+ */
+$linked = static function ($label, callable $between) use ($pdo, $api, $page, $entry, $status, &$nextUser) {
+    $pdo->exec('DELETE FROM oidcIdentity');
+    $pdo->exec('DELETE FROM ldapIdentity');
+    $id = $nextUser++;
+    $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource) VALUES ($id,'u5b-linked-$id','','','oidc')");
+    $pdo->exec("INSERT INTO oidcIdentity VALUES (7101,'linked',61,'Subject-A',$id,'2026-01-02 03:04:05')");
+    $pdo->exec("INSERT INTO ldapIdentity VALUES (7102,'linked',62,'GUID-A',$id,'2026-01-02 03:04:05')");
+    $status("$label: REST DELETE", 200, $api('user', $id));
+    $between($id, $entry('user', $id));
+    $r = $page('restore', 'remitems[]=' . $entry('user', $id));
+    $status("$label: the restore works", 200, $r);
+    $has = [];
+    foreach (['oidcIdentity' => ['oiSubject', 'oiName', 'oiUserID', 'oiCreatedTime'],
+        'ldapIdentity' => ['liExternalID', 'liName', 'liUserID', 'liCreatedTime']] as $table => $c) {
+        if ($pdo->query("SHOW TABLES LIKE '$table'")->fetchColumn()) {
+            foreach ($pdo->query("SELECT CONCAT_WS(' ', {$c[0]}, {$c[1]}, {$c[3]}) FROM $table WHERE {$c[2]}=$id") as $row) {
+                $has[] = $row[0];
+            }
+        }
+    }
+    return [implode(', ', $has), (string)$r['body'], $id];
+};
+$oidc = 'Subject-A linked 2026-01-02 03:04:05';
+$ldap = 'GUID-A linked 2026-01-02 03:04:05';
+$gone = 'its sign-in provider is gone, or is not the same one now.';
+$taken = 'that identity is linked to another account now.';
+$nothing = static function () {
+};
+list($has, $body, $id) = $linked('links', $nothing);
+$t->check("links: both are back, unchanged, and no note names one: $has", "$oidc, $ldap" === $has
+    && false === strpos($body, 'identity link') && false === strpos($body, 'sign-in credential'));
+$t->check('links: the account is still off, with no password', 1 === $count(
+    "SELECT COUNT(*) FROM users WHERE uId=$id AND uDisabled=1 AND uPass='' AND uAPIToken=''"
+));
+list($has, $body) = $linked('links, open request', static function () use ($pdo) {
+    $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(doSnapshot, '\"omitted\":[]', '\"omitted\":{\"oidcLinkRequest\":1}')");
+});
+$t->check('links: an open request is counted as a credential', "$oidc, $ldap" === $has
+    && false !== strpos($body, '1 sign-in credential was not kept'));
+foreach (
+    [
+        // label, the statements between the delete and the restore, the links that come back, the note
+        ['another issuer', ["UPDATE OIDCProviders SET opIssuer='https://other.example.test/'"], $ldap, $gone,
+            "UPDATE OIDCProviders SET opIssuer='https://idp.example.test/'"],
+        ['another client', ["UPDATE OIDCProviders SET opClientID='other'"], $ldap, $gone,
+            "UPDATE OIDCProviders SET opClientID='fog'"],
+        ['another LDAP server', ["UPDATE LDAPServers SET lsAddress='192.0.2.63'"], $oidc, $gone,
+            "UPDATE LDAPServers SET lsAddress='192.0.2.62'"],
+        ['the provider is gone', ['DELETE FROM OIDCProviders'], $ldap, $gone,
+            "INSERT INTO OIDCProviders VALUES (61,'u5b-idp','https://idp.example.test/','fog')"],
+        ['the OIDC identity is taken', ["INSERT INTO oidcIdentity VALUES (7103,'x',61,'Subject-A',704,NOW())"], $ldap, $taken, ''],
+        ['the LDAP identity is taken', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'GUID-A',704,NOW())"], $oidc, $taken, ''],
+        ['a unique key refuses the LDAP link', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'guid-a',704,NOW())"], $oidc, $taken, ''],
+        ['another subject in another case', ["INSERT INTO oidcIdentity VALUES (7103,'x',61,'subject-a',704,NOW())"], "$oidc, $ldap", '', ''],
+        ['another link has the old id', ["INSERT INTO oidcIdentity VALUES (7101,'x',61,'Subject-B',704,NOW())"], "$oidc, $ldap", '', '']
+    ] as list($label, $between, $want, $note, $undo)
+) {
+    list($has, $body) = $linked("links, $label", static function () use ($pdo, $between) {
+        array_map([$pdo, 'exec'], $between);
+    });
+    $t->check(
+        "links, $label: '$has' " . substr($body, 0, 600),
+        $want === $has && ('' === $note
+            ? false === strpos($body, 'identity link')
+            : false !== strpos($body, '1 identity link was left out: ' . $note))
+    );
+    if ('' !== $undo) {
+        $pdo->exec($undo);
+    }
+}
+// The key of a user and a server: a link that no foreign key removed.
+list($has, $body) = $linked('links, the user has one on that server', static function ($id) use ($pdo) {
+    $pdo->exec('ALTER TABLE ldapIdentity DROP FOREIGN KEY fk_ldapIdentity_liUserID');
+    $pdo->exec("INSERT INTO ldapIdentity VALUES (7105,'stale',62,'GUID-B',$id,'2026-01-02 03:04:05')");
+});
+$t->check("links, the user has one on that server: $has", "$oidc, GUID-B stale 2026-01-02 03:04:05" === $has
+    && false !== strpos($body, "1 identity link was left out: $taken"));
+$pdo->exec('ALTER TABLE ldapIdentity ADD CONSTRAINT fk_ldapIdentity_liUserID FOREIGN KEY (liUserID)'
+    . ' REFERENCES users (uId) ON DELETE CASCADE');
+// A copy from before links were kept: it counts them, and holds none.
+list($has, $body) = $linked('links, an old copy', static function ($id, $doID) use ($pdo) {
+    $pdo->exec('DELETE FROM ldapIdentity');
+    $copy = json_decode($pdo->query("SELECT doSnapshot FROM deletedObjects WHERE doID=$doID")->fetchColumn(), true);
+    unset($copy['providers'], $copy['tables']['oidcIdentity'], $copy['tables']['ldapIdentity'], $copy['edges']['oidcIdentity'], $copy['edges']['ldapIdentity']);
+    $copy['omitted']['oidcIdentity'] = 1;
+    $pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($copy), $doID]);
+});
+$t->check("links, an old copy: none is back, and the note says so: $has", '' === $has
+    && false !== strpos($body, '1 identity link was not kept, so its account has no link to that sign-in provider.')
+    && false === strpos($body, 'runtime row') && false === strpos($body, 'sign-in credential'));
+// A copy with a link of another user, or with no proof of the provider.
+list($has, $body) = $linked('links, no proof', static function ($id, $doID) use ($pdo) {
+    $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(doSnapshot, '\"providers\"', '\"other\"') WHERE doID=$doID");
+});
+$t->check("links, no proof of the provider: $has", '' === $has
+    && false !== strpos($body, '2 identity links were left out: their sign-in provider is gone'));
+$pdo->exec('DELETE FROM oidcIdentity');
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES (799,'u5b-forged','','')");
+$pdo->exec("INSERT INTO oidcIdentity VALUES (7106,'x',61,'Subject-C',799,NOW())");
+$status('links, a copy with a link of another user: REST DELETE', 200, $api('user', 799));
+$pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(REPLACE(doSnapshot, '\"oiUserID\":799', '\"oiUserID\":704'),"
+    . " '\"oiUserID\":\"799\"', '\"oiUserID\":\"704\"') WHERE doObjectID=799");
+$status('links, a copy with a link of another user is refused', 409, $page('restore', 'remitems[]=' . $entry('user', 799)));
+$t->check('links: and nothing is written', 0 === $count('SELECT COUNT(*) FROM oidcIdentity')
+    && 0 === $count('SELECT COUNT(*) FROM users WHERE uId=799'));
+// The plugin, or its table, is gone.
+foreach (['oidcIdentity' => $ldap, 'ldapIdentity' => $oidc] as $table => $want) {
+    list($has, $body) = $linked("links, no $table table", static function () use ($pdo, $table) {
+        $pdo->exec("RENAME TABLE $table TO away");
+    });
+    $pdo->exec("RENAME TABLE away TO $table");
+    $t->check(
+        "links, no $table table: '$has'",
+        $want === $has && false !== strpos($body, "1 identity link was left out: $gone")
+    );
+}
 
 $t->finish();
