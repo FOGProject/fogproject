@@ -27,6 +27,12 @@ use FOG\Base\FOGManagerController;
 class FileDeleteQueueManager extends FOGManagerController
 {
     /**
+     * A queue row `f` that Recently Deleted holds (#3158): its hold names an
+     * entry that still exists. heldIDs() reads it; claim() takes its negation.
+     */
+    const HELD = '`f`.`fdqHoldDoID` IS NOT NULL AND EXISTS (SELECT 1 FROM `deletedObjects` `d`'
+        . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`)';
+    /**
      * The base table name.
      *
      * @var string
@@ -80,8 +86,7 @@ class FileDeleteQueueManager extends FOGManagerController
         $st = self::$DB->link()->prepare(
             'SELECT `f`.`fdqID` FROM `fileDeleteQueue` `f`'
             . ' WHERE `f`.`fdqID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
-            . ' AND `f`.`fdqHoldDoID` IS NOT NULL AND EXISTS (SELECT 1 FROM `deletedObjects` `d`'
-            . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`)'
+            . ' AND ' . self::HELD
         );
         $st->execute($ids);
         return array_fill_keys(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)), true);
@@ -105,8 +110,7 @@ class FileDeleteQueueManager extends FOGManagerController
             'UPDATE `fileDeleteQueue` `f` SET `f`.`fdqState` = ?'
             . ' WHERE `f`.`fdqID` = ? AND `f`.`fdqState` IN ('
             . implode(',', array_fill(0, count($queued), '?')) . ')'
-            . ' AND (`f`.`fdqHoldDoID` IS NULL OR NOT EXISTS (SELECT 1 FROM `deletedObjects` `d`'
-            . ' WHERE `d`.`doID` = `f`.`fdqHoldDoID`))'
+            . ' AND NOT (' . self::HELD . ')'
         );
         $st->execute(array_merge([(int)self::getProgressState(), (int)$id], $queued));
         return 1 === $st->rowCount();

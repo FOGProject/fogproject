@@ -280,7 +280,7 @@ class RecycleBin extends FOGBase
      *
      * @throws \RuntimeException when a row has no entry: nothing is deleted
      *
-     * @return int the rows queued
+     * @return void
      */
     public static function holdFiles($type, array $rows)
     {
@@ -288,11 +288,10 @@ class RecycleBin extends FOGBase
         $stored = self::$_stored[$type] ?? [];
         unset(self::$_stored[$type]);
         if (null === $spec) {
-            return 0;
+            return;
         }
         $key = RecyclePolicy::registry()[$type]['key'];
         list($table, $owner, $group) = $spec['groups'];
-        $queued = 0;
         foreach ($rows as $row) {
             $id = (int)$row[$key];
             $doID = (int)($stored[$id] ?? 0);
@@ -308,10 +307,10 @@ class RecycleBin extends FOGBase
                 [':id' => $id]
             );
             foreach ($groups as $g) {
-                $queued += FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID) ? 1 : 0;
+                // false: the queue refuses the path, so the file is kept.
+                FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
             }
         }
-        return $queued;
     }
 
     /**

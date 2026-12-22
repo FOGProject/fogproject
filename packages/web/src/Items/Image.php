@@ -445,28 +445,6 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Image is protected and cannot be deleted'));
-        }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('path'))
-                ->set('pathtype', 'Image')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
-        return true;
-    }
-    /**
      * The lowest image that names a folder (#3158). FOGFileDeleter asks it
      * before it deletes an image folder: a live image with the same path
      * keeps the folder. Every image row counts, in any group or site. A

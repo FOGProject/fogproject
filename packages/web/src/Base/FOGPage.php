@@ -2947,7 +2947,7 @@ abstract class FOGPage extends FOGBase
                         // A type Recently Deleted keeps can be restored (#3158).
                         '<p>' . (
                             isset(RecycleBin::types()[$node])
-                                ? _('The selected items go to Recently Deleted, where they can be restored.')
+                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
                                 : _('This cannot be undone.')
                         ) . '</p>'
                         . (

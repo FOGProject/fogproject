@@ -483,6 +483,8 @@ class FileDeleter extends FOGService
                     self::outall(
                         _(' * Kept in the queue: at least one storage node still holds the file.')
                     );
+                    // Written as a new manager, not $queue, so the write
+                    // scan in node-side-code-writes-nothing sees it.
                     (new FileDeleteQueueManager())->update(
                         ['id' => [(int)$filedelete->id]],
                         '',

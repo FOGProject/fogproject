@@ -322,7 +322,7 @@ class RecycleBinManagement extends FOGPage
         // delete canceled, which a restore does not bring back.
         $filesKept = (int)($report['filesKept'] ?? 0);
         if ($filesKept) {
-            $skipped[] = _('Its files were kept: the file delete queued with it was canceled.');
+            $skipped[] = _('FOG kept its files and canceled the file delete queued with it.');
         }
         $canceledText = [
             'image' => _('Tasks and boot PINs that the delete canceled stay canceled.'),

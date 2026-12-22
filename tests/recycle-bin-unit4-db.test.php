@@ -348,7 +348,7 @@ $t->check(
 );
 $t->check(
     'image 901: the notes say the files were kept and the canceled work stays canceled',
-    false !== strpos($r['body'], 'Its files were kept: the file delete queued with it was canceled.')
+    false !== strpos($r['body'], 'FOG kept its files and canceled the file delete queued with it.')
     && false !== strpos($r['body'], 'Tasks and boot PINs that the delete canceled stay canceled.')
 );
 $run = $deleter();
@@ -411,7 +411,7 @@ $r = $page('restore', 'remitems[]=' . $entry('snapin', 952));
 $status('snapin 952: restore', 200, $r);
 $t->check(
     'snapin 952: no file note; the notes say its canceled work stays canceled',
-    false === strpos($r['body'], 'Its files were kept')
+    false === strpos($r['body'], 'FOG kept its files')
     && false !== strpos($r['body'], 'Snapin tasks and jobs that the delete canceled stay canceled.')
 );
 
@@ -473,6 +473,19 @@ $t->check(
 $t->check(
     'image 903: the bounded restore canceled the file delete',
     1 === count($queue('u4shared')) && 5 === (int)$queue('u4shared')[0]['fdqState']
+);
+// The same bounded caller deletes it, with its files. Images carry no site,
+// so the delete is not bounded: it lands, as before #3158, and the file
+// delete is held like any other.
+$r = $pageDelete('image', 903, 'mass', 1, $bounded);
+$status('image 903: a bounded caller deletes it with its files', 200, $r);
+$held903 = array_values(array_filter($queue('u4shared'), static function ($q) {
+    return 1 === (int)$q['fdqState'];
+}));
+$t->check(
+    'image 903: the bounded delete is in the bin, and its file delete is held by the entry',
+    $entry('image', 903) > 0 && 1 === count($held903)
+    && $entry('image', 903) === (int)$held903[0]['fdqHoldDoID']
 );
 $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('DELETE FROM siteHostMembers');
