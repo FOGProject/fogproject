@@ -114,6 +114,13 @@ final class V2Name
         'usergroup' => 'user_group',
     ];
     /**
+     * Plural words that no rule of noun() turns back into their singular.
+     */
+    const SINGULARS = [
+        'aliases' => 'alias',
+        'statuses' => 'status',
+    ];
+    /**
      * The v2 name of a field.
      *
      * @param string $name The v1 name.
@@ -155,6 +162,44 @@ final class V2Name
         $words[] = $last;
 
         return implode('-', $words);
+    }
+    /**
+     * The noun of a path segment, for the names of the document: the last
+     * word made singular, and every word capitalized.
+     * mac-address-associations is MacAddressAssociation. It undoes segment().
+     *
+     * @param string $segment One kebab-case path segment.
+     *
+     * @return string
+     */
+    public static function noun($segment)
+    {
+        $words = explode('-', (string)$segment);
+        $last = (string)array_pop($words);
+        if (isset(self::SINGULARS[$last])) {
+            $last = self::SINGULARS[$last];
+        } elseif (1 === preg_match('/[^aeiou]ies$/', $last)) {
+            $last = substr($last, 0, -3) . 'y';
+        } elseif (1 === preg_match('/(x|z|ch|sh|ss)es$/', $last)) {
+            $last = substr($last, 0, -2);
+        } elseif (1 === preg_match('/(?<!s|tu)s$/', $last)) {
+            // segment() adds nothing to a word like status.
+            $last = substr($last, 0, -1);
+        }
+        $words[] = $last;
+
+        return self::pascal(implode('-', $words));
+    }
+    /**
+     * A kebab-case text in PascalCase: cancel-task is CancelTask.
+     *
+     * @param string $text The text.
+     *
+     * @return string
+     */
+    public static function pascal($text)
+    {
+        return implode('', array_map('ucfirst', explode('-', (string)$text)));
     }
     /**
      * Whether a text is one kebab-case path segment.

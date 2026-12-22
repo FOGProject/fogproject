@@ -385,6 +385,31 @@ route table.
   hand. The one exception is a computed value whose column does not say its
   type: `V2Service::computed()` holds that field's schema. It is OpenAPI 3.1 and is served at `/api/v2/openapi`.
 
+### Operation and schema names
+
+SDK generators build their types and methods from these names, so they are part
+of the contract.
+
+- Each resource has a noun, made from its path segment: the last word made
+  singular, every word capitalized. `/mac-address-associations` is
+  `MacAddressAssociation`. A plugin class starts with `Ext`
+  (`/ext/location-associations` is `ExtLocationAssociation`), so it never takes
+  a core noun.
+- The v1 class names are not used. They have no word breaks
+  (`Macaddressassociation`), and a generator cannot find them again.
+- A schema is the noun, or the noun and `List`, `Create`, `Replace`, `Patch` or
+  `TaskStart`.
+- An `operationId` is `<Noun>_<Action>`, as in the v1 document. A generator
+  splits it at the underscore: the noun names the group of commands and the
+  action names the command. The action of an `/actions/` path is its last
+  segment (`Host_CancelTask`).
+- Every body and every enum is a named component. A field enum is
+  `<Noun><Field>`. `ProblemCode` holds the codes of `ProblemCode::all()`. The
+  list is open: a client accepts a code it does not know.
+- The document has no extension of one generator. Every `x-` key is `x-fog-`.
+- `tests/fixtures/api-v2-operations.txt` pins the core operations, so a rename
+  shows in a diff.
+
 ### Not in v2
 
 See the list in the amendment above.
