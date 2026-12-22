@@ -15,7 +15,7 @@
 | T11 PR A handoff | Complete | Maintainer approved `4c53670201`. Upstream merged it as `36eb5cf90a`. Nested plugin deletes remain a nonblocking follow-up. | Existing core image and node delete guards are covered. |
 | T12 PR B qualification | Complete | B was synchronized with `working-1.9` after A merged. The B-only diff passed local tests and applicable CI. The maintainer approved and merged #3325 after the review handoff. | Native worker, integrity, cancellation, reconciliation, signed node reports and cleanup. |
 | T13 Web Unicast delivery | Implemented in C | Draft #3332 includes immediate single-host and host-list bulk Web Unicast and depends on B. | Host-list bulk applies site selection per host and rolls back the entire selection on admission failure. T14 tracks physical delivery. |
-| T14 Delivery LAB | Deferred | Physical NFS and HTTPS runs are deferred during the review follow-up. | Retain Current and archive controls for each transport, cancellation, unavailable generation and insufficient space in the LAB plan. |
+| T14 Delivery LAB | In progress | A native debug-only task is queued for the designated test client. The target identity and the deployed candidate must be verified before the first write. Physical NFS and HTTPS evidence is open. | T14.1 is in progress. T14.2–T14.4 cover Current and archive controls for both transports, cancellation, unavailable and damaged generations, low space, active holds, orphan reconciliation and Current integrity. T14.5 tracks the evidence. |
 | T15 Tracker | Complete for this update | Current PR heads, prerequisites and qualification evidence are recorded below. | #3187 remains the architecture and tracking draft. |
 
 ## Maintainer findings
@@ -132,5 +132,6 @@ For B, the unchanged A base failed four assertions for signed result handling an
 
 ### Open physical qualification
 
+- T14.1 has a queued native debug task. The isolated candidate passed the archive guard, source and form tests and its named schema migration. The physical target identity and the deployed test configuration still need verification. [PR C CI](https://github.com/FOGProject/fogproject/actions/runs/51126793794)
 - Physical NFS deployment tests.
 - Physical HTTPS deployment tests.
