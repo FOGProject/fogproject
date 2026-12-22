@@ -23,6 +23,7 @@ use FOG\Net\UploadToken;
 use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImagingEngine;
 
@@ -115,9 +116,14 @@ try {
     // so its tokens, only for the WinPE runner; a Partclone task only for
     // FOS. A refusal comes before any token is minted.
     $runner = ImagingEngine::RUNNER_FOS;
+    $archived = ArchiveUnicast::selected($Task);
     if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
         $runner = ImagingEngine::runnerFromRequest();
-        ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+        if ($archived) {
+            ArchiveUnicast::assertRunner($runner);
+        } else {
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+        }
     }
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
@@ -159,7 +165,10 @@ try {
          * still chooses its node (#2188).
          */
         $RecordedNode = $Task->getStorageNode();
-        if ('1' === (string)FOGCore::requestParam('taskinfo', '')
+        if ($archived) {
+            ArchiveUnicast::forTask($Task, $RecordedNode);
+            $StorageNode = $RecordedNode;
+        } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
             && $RecordedNode->isValid()
         ) {
@@ -241,7 +250,7 @@ try {
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.
-        if (null !== $deployImageID) {
+        if (!$archived && null !== $deployImageID) {
             DeployPolicy::assertNodeVerified(
                 $Image,
                 $StorageNode,

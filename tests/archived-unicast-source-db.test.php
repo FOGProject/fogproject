@@ -1,0 +1,88 @@
+<?php
+/**
+ * An archived unicast task requires its exact Ready source at every handoff.
+ */
+
+use FOG\Exception\ArchivePreparing;
+use FOG\Exception\DeployRefused;
+use FOG\Items\StorageNode;
+use FOG\Util\ArchiveUnicast;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP archived unicast source: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+require __DIR__ . '/lib/node-report-rig.php';
+
+$db = nodeReportRigOpen('unicast_archive');
+$checks = new FogChecks();
+if (!class_exists(ArchiveUnicast::class)) {
+    $checks->check('the archived unicast handoff requires its own Ready source', false);
+    $checks->finish();
+    exit;
+}
+
+nodeReportRigNode($db, 1, 1, true);
+nodeReportRigNode($db, 2, 1, false);
+nodeReportRigImage($db, 10, 4, 1);
+nodeReportRigImage($db, 11, 4, 1);
+$db->exec("UPDATE images SET imageOSID = 1 WHERE imageID IN (10, 11)");
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'archived-unicast-test')");
+$db->exec(
+    "INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState)"
+    . " VALUES (12, 10, 0, 1, 'archived'), (13, 11, 0, 1, 'archived')"
+);
+$write = $db->prepare(
+    "INSERT INTO imageDeploySources (idsID,idsArchiveID,idsOwnerType,idsOwnerID,idsRoot,idsSettings,idsState)"
+    . " VALUES (21,12,'task',20,'/images',?,'preparing')"
+);
+$write->execute(['{"engine":"partclone","format":0,"compress":-1,"osID":null}']);
+$selected = new class {
+    public function get(string $key)
+    {
+        return ['archiveGeneration' => 0, 'id' => 20, 'imageID' => 10, 'storagenodeID' => 1, 'typeID' => 1][$key] ?? '';
+    }
+};
+$checkRefusal = static function (string $label, callable $lookup, string $expected = DeployRefused::class) use ($checks): void {
+    try {
+        $lookup();
+        $checks->check($label, false);
+    } catch (DeployRefused $error) {
+        $checks->check($label, get_class($error) === $expected);
+    }
+};
+$checks->check('generation zero selects the archive branch', ArchiveUnicast::selected($selected));
+$checkRefusal('preparing never serves an image', static function (): array {
+    return ArchiveUnicast::ready(20, 10, 1, 0);
+}, ArchivePreparing::class);
+$db->exec("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsID = 21");
+$source = ArchiveUnicast::ready(20, 10, 1, 0);
+$checks->check('Ready uses the archived path under the resolved root and keeps explicit settings',
+    '/images' === $source['root']
+    && '.chunks/fog-archived-unicast-test/deploy/21' === $source['path']
+    && 0 === $source['generation']
+    && ['engine' => 'partclone', 'format' => 0, 'compress' => -1, 'osID' => null] === $source['settings']);
+$checkRefusal('a different number cannot select this generation', static function (): array {
+    return ArchiveUnicast::ready(20, 10, 1, 4);
+});
+$checkRefusal('another node never serves this task', static function () use ($selected): array {
+    return ArchiveUnicast::forTask($selected, new StorageNode(2));
+});
+$checkRefusal('the source image cannot be substituted', static function (): array {
+    return ArchiveUnicast::ready(20, 11, 1, 0);
+});
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/other' WHERE ngmID = 1");
+$checkRefusal('moving the root refuses an existing Ready source', static function (): array {
+    return ArchiveUnicast::ready(20, 10, 1, 0);
+});
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images' WHERE ngmID = 1");
+$db->exec("UPDATE imageDeploySources SET idsState = 'done' WHERE idsID = 21");
+$checkRefusal('a terminal source refuses delivery', static function (): array {
+    return ArchiveUnicast::ready(20, 10, 1, 0);
+});
+$db->exec('DELETE FROM imageDeploySources WHERE idsID = 21');
+$checks->check('the task still requires its selected archive after the source goes away', ArchiveUnicast::selected($selected));
+$checkRefusal('a missing source never falls back to Current', static function (): array {
+    return ArchiveUnicast::ready(20, 10, 1, 0);
+});
+$checks->finish();

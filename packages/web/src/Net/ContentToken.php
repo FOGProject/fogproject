@@ -14,6 +14,8 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
+use FOG\Util\ArchiveUnicast;
 
 /**
  * Mints the read token that service/content.php accepts (ADR 0046, step 1).
@@ -204,6 +206,22 @@ class ContentToken extends FOGBase
         // URL for any other node would only ever answer 503.
         if ((int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')) {
             return null;
+        }
+        if (ArchiveUnicast::selected($Task)) {
+            $ip = trim((string)$StorageNode->get('ip'));
+            if (1 !== (int)$StorageNode->get('serveHttps') || '' === $ip) {
+                return null;
+            }
+            try {
+                $archive = ArchiveUnicast::forTask($Task, $StorageNode);
+            } catch (DeployRefused $error) {
+                return null;
+            }
+            $connection = self::nodeConnection($StorageNode, $ip, $io);
+            return null === $connection ? null : $connection + [
+                'imageID' => (int)$Task->get('imageID'),
+                'generation' => $archive['generation'],
+            ];
         }
         return self::nodeOffer($Image, $StorageNode, $io);
     }

@@ -50,6 +50,7 @@ use FOG\Managers\ArchitectureManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
@@ -10964,6 +10965,14 @@ class HostManagement extends FOGPage
             // client choose the target disk. Not wrapped in hideFromDebug: a
             // debug Deploy reads the disk through the same FOS path.
             if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+                $choices = ['current' => _('Current')];
+                foreach ((new ImageArchiveManager())->deploymentChoices((int)$image->get('id')) as $generation => $recorded) {
+                    $choices['archive:' . $generation] = $recorded
+                        ? sprintf(_('Archived generation %d'), $generation)
+                        : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+                }
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = self::selectForm('archiveGeneration', $choices, 'current', true);
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11154,6 +11163,20 @@ class HostManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
+            $archiveGeneration = null;
+            $generationChoice = self::requestParam('archiveGeneration', 'current');
+            if ('' !== $generationChoice && 'current' !== $generationChoice) {
+                $archiveGeneration = filter_var(
+                    is_string($generationChoice) && 0 === strpos($generationChoice, 'archive:')
+                        ? substr($generationChoice, 8)
+                        : false,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 0, 'max_range' => 2147483647]]
+                );
+                if (false === $archiveGeneration || !$TaskType->isDeploy || $TaskType->isMulticast || 'instant' !== $scheduleType) {
+                    throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
+                }
+            }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
                     _('Choosing the target disk at the client needs an instant task')
@@ -11211,7 +11234,8 @@ class HostManagement extends FOGPage
                     0,
                     0,
                     $diskSelect,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $archiveGeneration
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())

@@ -1784,6 +1784,14 @@ class IpxeBootMenu extends BootMenuBase
         );
         $this->printDefault();
     }
+
+    /**
+     * Retry the registered host's task after a short preparation interval.
+     */
+    protected function _printArchivePreparing($reason)
+    {
+        $this->_say('archivepreparing', ['echo ' . self::_setSafe($reason)], 15);
+    }
     /**
      * Prints a memtest tasking for the host
      *

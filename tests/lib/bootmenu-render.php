@@ -25,6 +25,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.ph
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ArchiveUnicast.php';
 // service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
@@ -809,6 +810,7 @@ register_shutdown_function(
                     . "use FOG\\Net\\UploadToken;\n"
                     . "use FOG\\Router\\Route;\n"
                     . "use FOG\\Util\\DebugSshKeys;\n"
+                    . "use FOG\\Util\\ArchiveUnicast;\n"
                     . "use FOG\\Util\\DeployPolicy;\n"
                     . "use FOG\\Util\\FirmwareApproval;\n"
                     . "use FOG\\Util\\ImagingEngine;\n"

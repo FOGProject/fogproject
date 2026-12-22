@@ -107,7 +107,8 @@ class Task extends TaskType
         // raw atomic SQL.
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
-        'secretsServed' => 'taskSecretsServed'
+        'secretsServed' => 'taskSecretsServed',
+        'archiveGeneration' => 'taskArchiveGeneration'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -128,7 +129,8 @@ class Task extends TaskType
         'uploadTokenHash',
         'bootIP',
         'bootTime',
-        'secretsServed'
+        'secretsServed',
+        'archiveGeneration'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).

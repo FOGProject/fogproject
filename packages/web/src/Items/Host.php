@@ -22,6 +22,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Managers\BundleAssociationManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\SnapinAssociationManager;
@@ -34,6 +35,7 @@ use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * The host object (main item FOG deals with
@@ -1643,7 +1645,7 @@ class Host extends FOGController
      *
      * @return array group (StorageGroup) and node (StorageNode).
      */
-    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false)
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, bool $archived = false)
     {
         $isCapture = $TaskType->isCapture;
         $Host = $this;
@@ -1719,7 +1721,7 @@ class Host extends FOGController
             } else {
                 try {
                     $StorageNode = $StorageGroup->getOptimalStorageNode(
-                        (int)$Image->get('id')
+                        $archived ? null : (int)$Image->get('id')
                     );
                 } catch (DeployRefused $e) {
                     // No verified copy in this group. A verified copy in
@@ -1731,7 +1733,7 @@ class Host extends FOGController
                     $StorageNode = $StorageGroup->getOptimalStorageNode();
                 }
             }
-        } elseif (!$isCapture) {
+        } elseif (!$isCapture && !$archived) {
             // A node a listener chose has not been through the pick above.
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
@@ -1824,7 +1826,8 @@ class Host extends FOGController
         $imageID = 0,
         $taskImageID = 0,
         $diskSelect = false,
-        $firmwareFirst = false
+        $firmwareFirst = false,
+        ?int $archiveGeneration = null
     ) {
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
@@ -1846,6 +1849,9 @@ class Host extends FOGController
         // A session this call created, until a task is associated with it.
         $newSession = null;
         try {
+            if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
+                throw new \Exception(_('Select an archived generation only for a unicast deploy'));
+            }
             if (!$this->isValid()) {
                 throw new \Exception(_('Host is not valid'));
             }
@@ -2010,7 +2016,9 @@ class Host extends FOGController
                 if (!$Image->isValid()) {
                     throw new \Exception(_('Image is not valid'));
                 }
-                ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+                if (null === $archiveGeneration) {
+                    ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+                }
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
@@ -2073,7 +2081,8 @@ class Host extends FOGController
                 $target = $this->resolveStorageTarget(
                     $Image,
                     $TaskType,
-                    (bool)$TaskType->isMulticast
+                    (bool)$TaskType->isMulticast,
+                    null !== $archiveGeneration
                 );
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
@@ -2254,14 +2263,17 @@ class Host extends FOGController
             // above (InTask, image, storage node, multicast session) must not
             // have canceled anything. The same goes for the stale non-imaging
             // task set aside above.
-            if ($staleTask) {
-                $staleTask->cancel();
-            }
-            if ($TaskType->isDeploy
-                || ($TaskType->isCapture && $cancelSnapins)
-            ) {
-                self::cancelQueuedSnapins([(int)$this->get('id')]);
-                $this->set('snapinjob', new SnapinJob());
+            $cancelPrior = function () use ($staleTask, $TaskType, $cancelSnapins): void {
+                if ($staleTask) {
+                    $staleTask->cancel();
+                }
+                if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
+                    self::cancelQueuedSnapins([(int)$this->get('id')]);
+                    $this->set('snapinjob', new SnapinJob());
+                }
+            };
+            if (null === $archiveGeneration) {
+                $cancelPrior();
             }
             $username = ($username ? $username : self::$FOGUser->get('name'));
             if (!$Task->isValid()) {
@@ -2301,7 +2313,39 @@ class Host extends FOGController
                         ? 1
                         : 0
                 );
-                if (!$Task->save()) {
+                if (null !== $archiveGeneration) {
+                    if (!isset($StorageNode) || !$StorageNode->isValid()) {
+                        throw new \Exception(_('No valid storage nodes found'));
+                    }
+                    $Task->set('archiveGeneration', $archiveGeneration);
+                    $archives = new ImageArchiveManager();
+                    $sourceImageID = (int)$Task->get('imageID');
+                    $sourceNodeID = (int)$StorageNode->get('id');
+                    $root = StoragePaths::resolve($Image, $StorageNode)['path'];
+                    self::$DB->transaction(static function () use ($archives, $sourceImageID, $archiveGeneration, $sourceNodeID, $root, $Task, $Image, $cancelPrior): void {
+                        $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
+                        $legacy = ImageArchiveManager::captureSettings($Image);
+                        $settings = null === $archive['iaCaptureSettings']
+                            ? $legacy
+                            : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
+                        if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
+                            throw new \Exception(_('The archived generation does not support native unicast deployment'));
+                        }
+                        $cancelPrior();
+                        if (!$Task->save()) {
+                            throw new \Exception(_('Failed to create task'));
+                        }
+                        $archives->holdForDeployment(
+                            $sourceImageID,
+                            $archiveGeneration,
+                            $sourceNodeID,
+                            'task',
+                            (int)$Task->get('id'),
+                            $root,
+                            $legacy
+                        );
+                    });
+                } elseif (!$Task->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'));
                 }
