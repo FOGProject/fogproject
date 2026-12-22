@@ -214,6 +214,9 @@ class APIToken extends FOGController
      * gets more than the owner holds, more than the token this request came
      * in on holds, or more than the issuer holds (#2737).
      *
+     * With no scope list, and an issuer who is not the owner and has no full
+     * access, the token stores the issuer's own permissions as its scopes.
+     *
      * @param int         $userID   The owner.
      * @param string      $name     What the token is for.
      * @param array|null  $scopes   The scope list; null for full access.
@@ -264,9 +267,8 @@ class APIToken extends FOGController
         // a caller that does not. The owner may always issue their own. It
         // runs after the scope check, so a scope the issuer lacks keeps its
         // more specific SCOPE_NOT_HELD answer. Nothing is written before it.
-        if (null !== $issuerID
-            && 0 !== (int)$issuerID
-            && (int)$issuerID !== $userID
+        $forAnother = 0 !== (int)$issuerID && (int)$issuerID !== $userID;
+        if ($forAnother
             && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
         ) {
             return self::SUBSET_NOT_HELD;
@@ -274,6 +276,18 @@ class APIToken extends FOGController
         $expires = self::_checkExpiry($expires);
         if (self::INVALID_EXPIRY === $expires) {
             return self::INVALID_EXPIRY;
+        }
+        // The owner may gain permissions later. Without a list the token
+        // would follow them past what its issuer could give.
+        if (null === $scopes && $forAnother) {
+            $held = Authorization::getPermissions((int)$issuerID);
+            if (!in_array('*', $held, true)) {
+                // A permission that is not a valid scope is left out.
+                $scopes = array_filter(
+                    self::normalizeScopes($held),
+                    [self::class, 'scopeParses']
+                );
+            }
         }
         // 512 bits, the same generator users.uAPIToken uses. The prefix is
         // part of the token and therefore part of what gets hashed.

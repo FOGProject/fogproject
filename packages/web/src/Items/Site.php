@@ -860,9 +860,46 @@ class Site extends FOGController
             // Site::destroy()), so the membership rule is checked here and
             // not in a second place. Refuses before any write.
             self::_assertMember($ids, 'site.delete');
+            self::_assertSiteRemains($ids);
             return null;
         }
         throw self::_catchAllRefusal($found, 'site.delete', true);
+    }
+    /**
+     * Refuses a delete that leaves no ordinary site.
+     *
+     * With only the catch-all left, site limits stop for every user
+     * (SiteScope::sitesInUse()), so that delete needs full access. A read
+     * that fails refuses.
+     *
+     * @param array $ids the site ids being deleted, positive integers
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    private static function _assertSiteRemains(array $ids)
+    {
+        $left = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL '
+            . 'AND `siteID` NOT IN (' . implode(',', array_map('intval', $ids)) . ')'
+        );
+        $row = false === $left->error ? $left->fetch(\PDO::FETCH_ASSOC)->get() : [];
+        if ((int)($row['cnt'] ?? 0) > 0) {
+            return;
+        }
+        self::auditSiteGate(
+            (int)$ids[0],
+            (string)(new self((int)$ids[0]))->get('name'),
+            'site.delete',
+            Audit::DENIED,
+            _('Refused: tried to delete the last site'),
+            'site.manage'
+        );
+        throw new \Exception(
+            _('Only a user with full access can delete the last site, because site limits then stop for every user.'),
+            HTTPResponseCodes::HTTP_FORBIDDEN
+        );
     }
     /**
      * Writes the DENIED row and builds the 403 of a refused change of the

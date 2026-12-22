@@ -139,7 +139,7 @@ $t->check(
 );
 $t->check(
     'the 409 says another change is in progress, got ' . substr($r['body'], 0, 200),
-    false !== strpos($r['body'], 'Another change to administrator access is in progress')
+    false !== strpos($r['body'], 'Another change to administrator access or to the sites is in progress')
 );
 $t->check('a delete that cannot take the guard lock deletes nothing', 2 === $rows());
 $holder->query('SELECT RELEASE_LOCK(' . $holder->quote($lockName) . ')')->fetchColumn();

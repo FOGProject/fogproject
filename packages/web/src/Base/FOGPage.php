@@ -21,6 +21,7 @@ use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -30,7 +31,6 @@ use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
@@ -3173,62 +3173,16 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
+            $files = [];
+            // As delete() does, for the whole request.
+            Route::assertNoneProtected($this->childClass, $where);
             if (in_array($this->childClass, ['Image', 'image'], true)) {
                 // Refuse the whole request when a host outside the user's
-                // sites uses one of the images (#3299), before "and file"
-                // queues a file delete; deletemass() refuses only after it.
+                // sites uses one of the images (#3299).
                 Image::assertDeleteInScope((array)$remitems);
             }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $insert_values = [];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
+                $files = FileDeleteQueue::rowsFor($this->childClass, (array)$remitems);
             }
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
@@ -3246,6 +3200,10 @@ abstract class FOGPage extends FOGBase
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
+            FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4923,20 +4881,16 @@ abstract class FOGPage extends FOGBase
             }
             if ($this->obj instanceof Image) {
                 // Refuse an image a host outside the user's sites uses
-                // (#3299) before "and file" queues the file delete;
-                // destroy() would refuse it only after the queue write.
+                // (#3299) before anything is deleted.
                 Image::assertDeleteInScope([$this->obj->get('id')]);
             }
-            if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
-                // == 1, for the reason given on andHosts above. This one
-                // queues the image or snapin file for deletion, so reading
-                // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
-            }
+            // == 1, for the reason given on andHosts above. This one queues
+            // the image or snapin file for deletion, so reading an explicit
+            // 0 as yes destroys data the operator kept.
+            $files = ($this->obj instanceof Image || $this->obj instanceof Snapin)
+                && isset($_POST['andFile']) && $_POST['andFile'] == 1
+                ? FileDeleteQueue::rowsFor($this->childClass, [$this->obj->get('id')])
+                : [];
             if (!$this->obj->destroy()) {
                 $serverFault = true;
                 throw new \Exception(
@@ -4945,6 +4899,10 @@ abstract class FOGPage extends FOGBase
                     . \Initiator::e($this->obj->get('name'))
                 );
             }
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
+            FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $hook = "{$ucnode}_DELETE_SUCCESS";
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(

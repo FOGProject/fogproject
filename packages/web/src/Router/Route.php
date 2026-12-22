@@ -33,6 +33,7 @@ use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
@@ -11519,6 +11520,10 @@ class Route extends FOGBase
             $class->set($key, $vars->$key);
             unset($key);
         }
+        // The bulk edit reaches this before its transaction opens too.
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
+        }
     }
     /**
      * Applies the association changes an edit's body asks for.
@@ -12382,6 +12387,73 @@ class Route extends FOGBase
                 (int)$class->get('id')
             );
         }
+    }
+    /**
+     * What a task or a scheduled task would capture: its type, and its image
+     * or host. For a task also whether it is active. Read before the body is
+     * applied, for _assertCaptureAllowed().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [] for another class
+     */
+    private static function _captureKey($class, $classname)
+    {
+        $fields = [
+            'task' => ['typeID', 'imageID'],
+            'scheduledtask' => ['taskTypeID', 'hostID', 'isGroupTask']
+        ];
+        $key = [];
+        foreach ($fields[$classname] ?? [] as $field) {
+            $key[$field] = (int)$class->get($field);
+        }
+        if ('task' === $classname) {
+            $key['active'] = in_array(
+                (int)$class->get('stateID'),
+                array_merge(self::getQueuedStates(), [self::getProgressState()])
+            );
+        }
+        return $key;
+    }
+    /**
+     * Refuse a write that makes a task a capture of a protected image.
+     *
+     * createImagePackage() refuses such a task, so an edit must not make one
+     * either, or make a finished one active again. An edit that leaves the
+     * type and the image alone and does not do that passes: a capture that
+     * was queued before the image was protected goes on, and any task can be
+     * finished or canceled. A scheduled task has the check the host page has
+     * when it schedules one; a group schedule is refused when it runs. With
+     * no such host or image there is nothing to check: the other checks of
+     * the write answer that.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $before    _captureKey() before that; [] on a create
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
+     */
+    private static function _assertCaptureAllowed($class, $classname, $before)
+    {
+        $after = self::_captureKey($class, $classname);
+        // Free: nothing changed, or an active task was finished or canceled
+        // and nothing else changed ($before is $after, but active).
+        if ($before == $after || $before == ['active' => true] + $after) {
+            return;
+        }
+        $scheduled = 'scheduledtask' === $classname;
+        $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
+            return;
+        }
+        // By id: getImage() of a host that does not exist is no object.
+        $imageID = $scheduled
+            ? (new Host((int)$class->get('hostID')))->get('imageID')
+            : $class->get('imageID');
+        (new Image((int)$imageID))->assertCapturable();
     }
     /**
      * The stored firmware policy of a hardware model, read before the body is
@@ -13292,8 +13364,10 @@ class Route extends FOGBase
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
             $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+            $captureBefore = self::_captureKey($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, $captureBefore);
             self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledEditInScope(
@@ -13555,6 +13629,13 @@ class Route extends FOGBase
                     _('%s Send splitByStorageGroup as true to start one session for each group.'),
                     $e->getMessage()
                 ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        } catch (ImageProtected $e) {
+            // Nothing was created. Only a group gets here:
+            // Host::createImagePackage() sends its own 400.
+            self::setErrorMessage(
+                $e->getMessage(),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
@@ -14296,6 +14377,7 @@ class Route extends FOGBase
                 self::_assertCreateRequired($class, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, []);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
@@ -14304,6 +14386,9 @@ class Route extends FOGBase
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
+            if ('filedeletequeue' === $classname) {
+                $class->assertObjectDeletable();
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {
@@ -15151,6 +15236,7 @@ class Route extends FOGBase
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
+            self::assertNoneProtected($classname, $whereItems);
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -18438,6 +18524,34 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuses the delete when an item is protected (an image or a snapin).
+     *
+     * FOGPage::deletemulti() and delete() call it. Not deletemass(), which a
+     * cascade, a rollback and a service with no user reach.
+     *
+     * @param string $class      the class of the items
+     * @param array  $whereItems the filter that the delete itself uses
+     *
+     * @throws \Exception code 409 when one is protected, or cannot be read
+     *
+     * @return void
+     */
+    public static function assertNoneProtected($class, $whereItems)
+    {
+        $classVars = self::_classVars($class);
+        if (!isset($classVars['databaseFields']['protected'])) {
+            return;
+        }
+        $protected = self::getIds($class, $whereItems, 'protected');
+        // getIds() answers [] for a failed read, so ask the database too.
+        if (self::$DB->error || count(array_filter((array)$protected)) > 0) {
+            throw new \Exception(
+                _('Unable to remove protected items'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
      * Delete items in mass.
      *
      * Four phases, in order: announce what is going, work out what else has
@@ -18465,8 +18579,11 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
-        // Set when this call holds the last-administrator guard lock.
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
         $adminLocked = false;
+        $adminClass = in_array(strtolower($class), Authorization::ADMIN_GUARD_CLASSES, true);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -18480,9 +18597,10 @@ class Route extends FOGBase
             // #3351: the lockout guard and the DELETE it judges run under one
             // named lock, so two deletes of the last two administrators
             // cannot each see the other one. Taken before the ids are read;
-            // released in the finally below.
-            if (self::$_deleteDepth < 1
-                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || ($adminClass && self::$_deleteDepth < 1)
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;
@@ -18500,7 +18618,7 @@ class Route extends FOGBase
             // row is not an error and keeps its result. ->error, not the
             // rows: query() sets it, and fetch() only ever adds to it, so a
             // fetch that answers [] for a failed statement cannot hide it.
-            if ($adminLocked && self::$DB->error) {
+            if ($adminLocked && $adminClass && self::$DB->error) {
                 Authorization::refuseGuardUnreadable($classVars['databaseTable']);
             }
             // Lockout guard. Only at the outermost call: the cascade below
@@ -18567,6 +18685,11 @@ class Route extends FOGBase
                             $orderby
                         )
                     );
+                }
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
                 }
                 if ('hardwaremanufacturer' === $classname) {
                     // A rule that still names the manufacturer refuses the
@@ -19515,8 +19638,10 @@ class Route extends FOGBase
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = self::_firmwarePolicyBefore($copy, $classname);
+                $captureBefore = self::_captureKey($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                self::_assertCaptureAllowed($copy, $classname, $captureBefore);
                 self::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
                 self::_assertScheduledEditInScope(

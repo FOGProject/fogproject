@@ -2121,6 +2121,7 @@ class Group extends FOGController
                 // conflict. Refused before the cancels below, so it changes
                 // nothing.
                 if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),

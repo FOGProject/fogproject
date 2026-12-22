@@ -205,6 +205,10 @@ msgstr "%2$s 上の %1$s"
 msgid "%1$s on %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
 
+#, php-format
+msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "%2$s 上の %1$s"
@@ -916,6 +920,9 @@ msgid "A bundle name cannot be longer than 250 characters."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 msgid "A capture is queued or running"
+msgstr ""
+
+msgid "A capture of a protected image also answers 400. Nothing was created."
 msgstr ""
 
 msgid "A client ID is required"
@@ -2256,6 +2263,12 @@ msgstr "既に作成されています"
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "Also deletes its deliveries and attempts."
 msgstr "/delete および /remove からもアクセスできます。"
@@ -2281,6 +2294,10 @@ msgstr "/list および /all からもアクセスできます。?filter= また
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
+
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "この項目にアクセスする権限がありません。"
 
 msgid "Always `no-store`."
 msgstr ""
@@ -2475,7 +2492,7 @@ msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 #, fuzzy
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr "レコードを書き込めませんでした。"
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
@@ -2623,6 +2640,10 @@ msgstr "保留中のエージェントを承認"
 
 msgid "Approve Pending Hosts"
 msgstr "保留中のホストを承認"
+
+#, fuzzy
+msgid "Approve Sign-in Link"
+msgstr "保留中のエージェントを承認"
 
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
@@ -3899,6 +3920,10 @@ msgstr "このノードはこのグループのマスターではありません
 msgid "City or locality (L)"
 msgstr "市区町村（L）"
 
+#, fuzzy
+msgid "Claimed Name"
+msgstr "ロール名"
+
 msgid "Class"
 msgstr "クラス"
 
@@ -4189,6 +4214,10 @@ msgstr "新しい initrd をダウンロードしてもよろしいですか？"
 
 msgid "Confirm you would like to download a new kernel"
 msgstr "新しいカーネルをダウンロードしてもよろしいですか？"
+
+#, fuzzy
+msgid "Confirm your FOG account"
+msgstr "不明な電源操作"
 
 #, fuzzy
 msgid "Confirmed"
@@ -5364,6 +5393,9 @@ msgstr ""
 msgid "Disks with an issue"
 msgstr ""
 
+msgid "Dismiss"
+msgstr ""
+
 msgid "Display Name Attribute"
 msgstr "表示名属性"
 
@@ -6163,6 +6195,10 @@ msgid "FOG Version Information"
 msgstr "FOG バージョン情報"
 
 #, fuzzy
+msgid "FOG account"
+msgstr "アカウント"
+
+#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
@@ -6221,6 +6257,10 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
+
+#, fuzzy
+msgid "FOG password"
+msgstr "パスワードを表示"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -6875,6 +6915,9 @@ msgstr "開始日時"
 msgid "From address"
 msgstr "自宅住所"
 
+msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
+msgstr ""
+
 msgid "Full"
 msgstr ""
 
@@ -6885,7 +6928,7 @@ msgstr "全履歴"
 msgid "Full access"
 msgstr "アクセス"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -7856,6 +7899,18 @@ msgstr "識別情報"
 msgid "Identity Provider"
 msgstr "ID プロバイダー"
 
+#, fuzzy
+msgid "Identity Provider Link"
+msgstr "ID プロバイダー"
+
+#, fuzzy
+msgid "Identity Provider Link Fail"
+msgstr "ID プロバイダー"
+
+#, fuzzy
+msgid "Identity Provider Links"
+msgstr "ID プロバイダー"
+
 msgid "Identity mismatch, conflict or unresolved live identity. host_id is 0."
 msgstr ""
 
@@ -7874,6 +7929,9 @@ msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
+
+msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
+msgstr ""
 
 #, php-format
 msgid "If the network never comes up, use %1$s instead (arm64: %2$s)."
@@ -9391,6 +9449,10 @@ msgstr "Slack アカウントのリンクに失敗しました"
 msgid "Link Slack Account Success"
 msgstr "Slack アカウントをリンクしました"
 
+#, fuzzy
+msgid "Link and sign in"
+msgstr "クライアントバージョン"
+
 msgid "Link ntfy Topic"
 msgstr "ntfy トピックをリンク"
 
@@ -9406,6 +9468,13 @@ msgstr "すべてのソフトウェアを一覧表示"
 
 #, fuzzy
 msgid "Link speed"
+msgstr "すべてのソフトウェアを一覧表示"
+
+msgid "Linked Identities"
+msgstr ""
+
+#, fuzzy
+msgid "Linked On"
 msgstr "すべてのソフトウェアを一覧表示"
 
 msgid "Linux"
@@ -10526,6 +10595,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr "%s に対応する FOG アカウントが存在しません"
 
+msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "イメージが指定されていません"
 
@@ -11335,6 +11407,14 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
@@ -11595,6 +11675,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Nothing was selected"
+msgstr "ホストが選択されていません"
+
 msgid "Null for a task that has no host."
 msgstr ""
 
@@ -11841,6 +11925,12 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgstr ""
+
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11860,10 +11950,39 @@ msgstr ""
 msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
 msgstr ""
 
+msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to an identity provider."
+msgstr "キャッチオールサイトを作成できませんでした"
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change these addresses."
+msgstr "キャッチオールサイトを作成できませんでした"
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
 msgid "Only a user with full access can import a database."
+msgstr ""
+
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -12056,6 +12175,10 @@ msgstr "その他タグ #1"
 
 msgid "Other Tag #2"
 msgstr "その他タグ #2"
+
+#, php-format
+msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
+msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -12596,7 +12719,7 @@ msgstr "プラグインのアップロードが無効になっています。FOG
 msgid "Plugins"
 msgstr "プラグイン"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"
@@ -12940,6 +13063,10 @@ msgstr "プロバイダーグループの関連付けを更新しました！"
 msgid "Provider Groups"
 msgstr "プロバイダーグループ"
 
+#, fuzzy
+msgid "Provider Subject"
+msgstr "プロバイダーグループ"
+
 msgid "Provider added!"
 msgstr "プロバイダーを追加しました！"
 
@@ -12951,6 +13078,10 @@ msgstr "プロバイダーグループの更新に失敗しました！"
 
 msgid "Provider group updated!"
 msgstr "プロバイダーグループを更新しました！"
+
+#, fuzzy, php-format
+msgid "Provider subject: %s"
+msgstr "プロバイダーグループ"
 
 msgid "Provider update failed!"
 msgstr "プロバイダーの更新に失敗しました！"
@@ -13288,6 +13419,10 @@ msgstr "キャッチオールサイトを作成できませんでした"
 
 #, fuzzy
 msgid "Refused: tried to delete the catch-all site"
+msgstr "キャッチオールサイトを作成できませんでした"
+
+#, fuzzy
+msgid "Refused: tried to delete the last site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
 #, fuzzy
@@ -15122,6 +15257,9 @@ msgstr "%s でサインイン"
 msgid "Sign in with Kerberos"
 msgstr "%s でサインイン"
 
+msgid "Sign-in Link Requests"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr "サインインに失敗しました"
 
@@ -15576,6 +15714,9 @@ msgstr ""
 
 msgid "Some nice description, should be short."
 msgstr "簡潔で分かりやすい説明を入力してください。"
+
+msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
+msgstr ""
 
 msgid "Source"
 msgstr "ソース"
@@ -16165,6 +16306,9 @@ msgstr "システム製品"
 msgid "System version"
 msgstr "システムバージョン"
 
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
+
 msgid "TCP/IP Port Printer"
 msgstr "TCP/IP ポートプリンター"
 
@@ -16687,11 +16831,19 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
-msgid "The FOG account could not be created"
+msgid "The FOG account changed during the sign-in; please start again"
+msgstr ""
+
+#, fuzzy
+msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "FOG アカウントを作成できませんでした"
 
 msgid "The FOG account for this identity no longer exists"
 msgstr "この ID に対応する FOG アカウントは既に存在しません"
+
+#, fuzzy
+msgid "The FOG account no longer exists"
+msgstr "ホストは既に存在しません"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
 msgstr "このプラグインを更新する前に FOG のデータベーススキーマを更新する必要があります。users.uAuthSource がまだ存在しません。"
@@ -16873,8 +17025,16 @@ msgstr "イメージが有効ではありません"
 msgid "The access token."
 msgstr "アクセストークン"
 
+#, php-format
+msgid "The account also keeps its sign-in through %s."
+msgstr ""
+
 #, fuzzy
 msgid "The account could not be read."
+msgstr "FOG アカウントを作成できませんでした"
+
+#, fuzzy
+msgid "The account could not be updated"
 msgstr "FOG アカウントを作成できませんでした"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -16937,6 +17097,9 @@ msgstr ""
 #, fuzzy
 msgid "The approval could not be saved."
 msgstr "アーカイブを読み取れませんでした。"
+
+msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
+msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr "アーキテクチャ用の列がまだ存在しません。データベーススキーマのインストーラー/アップデーターを実行してから、このページを再読み込みしてください。"
@@ -17081,7 +17244,10 @@ msgstr "各機能に属する項目の実データです。スナップインの
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -17182,6 +17348,10 @@ msgstr "このサーバーには %s がありません"
 msgid "The created object."
 msgstr "作成されたオブジェクト。"
 
+#, fuzzy
+msgid "The credentials of the account could not be removed"
+msgstr "%s を削除できませんでした。"
+
 msgid "The current user is invalid."
 msgstr "現在のユーザーが無効です。"
 
@@ -17192,6 +17362,10 @@ msgstr "この項目は対象ホストの有効なレコードではありませ
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
+msgid "The database could not be read"
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -17446,6 +17620,10 @@ msgid "The form still shows your value, but it is not saved again. Reload the pa
 msgstr ""
 
 #, fuzzy
+msgid "The form was out of date; please try again"
+msgstr "サインイン処理がタイムアウトしました。最初からやり直してください"
+
+#, fuzzy
 msgid "The free space on the storage node could not be read"
 msgstr "ID プロバイダーに接続できませんでした"
 
@@ -17544,6 +17722,13 @@ msgstr "パッケージマネージャーが認識するパッケージ ID で�
 msgid "The idempotency store is not available."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+msgid "The identity is linked. The person can now sign in with the identity provider."
+msgstr ""
+
+#, fuzzy
+msgid "The identity is unlinked."
+msgstr "アーカイブを展開できませんでした。"
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -17557,6 +17742,12 @@ msgstr "ID プロバイダーがサインインを拒否しました（%s）"
 #, php-format
 msgid "The identity provider returned no ID token (%s)"
 msgstr "ID プロバイダーから ID トークンが返されませんでした（%s）"
+
+msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
+msgstr ""
+
+msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
+msgstr ""
 
 msgid "The identity provider sent an unreadable response"
 msgstr "ID プロバイダーから読み取り可能な応答が返されませんでした"
@@ -17759,6 +17950,9 @@ msgstr "発行者は完全な URL で指定してください"
 msgid "The item already exists"
 msgstr "このプリンター名は既に存在します"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
@@ -17805,7 +17999,15 @@ msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<windo
 msgstr ""
 
 #, fuzzy
+msgid "The link could not be removed. Load the page again."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
 msgid "The link could not be saved."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The link could not be stored"
 msgstr "%s を削除できませんでした。"
 
 msgid "The list could not be refreshed. FOG tries again."
@@ -18165,6 +18367,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The password is not correct for this FOG account"
+msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
 msgstr ""
@@ -18250,10 +18456,6 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -18426,8 +18628,16 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "インポートに失敗しました！"
 
 #, fuzzy
+msgid "The request is dismissed."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "The request is too large"
 msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The request or the link no longer exists. Load the page again."
+msgstr "ホストは既に存在しません"
 
 #, fuzzy
 msgid "The request was refused"
@@ -18747,6 +18957,9 @@ msgstr "インデックス %d のファイルにファイル名が設定され�
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
@@ -19171,6 +19384,13 @@ msgstr ""
 msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
+#, fuzzy
+msgid "These identities can sign in to this FOG account."
+msgstr "この ID は複数の FOG アカウントに関連付けられています"
+
+msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -19211,6 +19431,9 @@ msgstr "このアカウントには「%s」という名前のトークンが既�
 
 msgid "This account is for API access only and cannot sign in."
 msgstr "このアカウントは API アクセス専用のため、サインインできません。"
+
+msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
+msgstr ""
 
 #, fuzzy
 msgid "This action is not known."
@@ -19390,6 +19613,9 @@ msgstr ""
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "このホストではパッケージマネージャーがインストールされていないと報告されています。ソフトウェアを管理するには、先にホストへ Chocolatey をインストールしてください。"
 
+msgid "This identity can no longer sign in to this account. A session that is open now stays open."
+msgstr ""
+
 msgid "This identity is linked to a different FOG account"
 msgstr "この ID は別の FOG アカウントに関連付けられています"
 
@@ -19560,6 +19786,10 @@ msgstr "これは PXE メニューから登録した後、MokManager の「View 
 
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr "これはホストがインストール済みとして報告したソフトウェア（エージェントの報告値）であり、FOG がインストールするよう設定しているソフトウェアではありません。"
+
+#, fuzzy
+msgid "This links the identity to the account."
+msgstr "このノードはこのグループのマスターではありません"
 
 #, fuzzy
 msgid "This location does not exist."
@@ -19890,6 +20120,9 @@ msgstr "この操作を行うと、FOG を管理できるアカウントがな�
 msgid "This would leave no account able to sign in and administer FOG."
 msgstr "この操作を行うと、サインインして FOG を管理できるアカウントがなくなります。"
 
+msgid "This would leave no administrator who can sign in to FOG. Make sure that another administrator can sign in first."
+msgstr ""
+
 msgid "Those images should be activated with the associated"
 msgstr "これらのイメージは、関連付けられた対象とともに有効化する必要があります"
 
@@ -19933,6 +20166,9 @@ msgstr ""
 
 msgid "To get started please select an item from the menu."
 msgstr "開始するにはメニューから項目を選択してください。"
+
+msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
+msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
 msgstr "独自の CA で FOG の Web 証明書を発行するには、インストーラーを再実行して CA 証明書と秘密鍵をインポートしてください。これにより、Web サーバー証明書とストレージノード証明書に署名する CA だけが置き換わります。fog-client がピン留めするルート証明書は変更されないため、クライアントの再登録は不要です。"
@@ -20135,9 +20371,6 @@ msgstr "アップロードしたファイルの移動中に SSH へ接続でき�
 
 msgid "Unable to create association"
 msgstr "関連付けを作成できません"
-
-msgid "Unable to delete file data"
-msgstr "ファイルデータを削除できません"
 
 msgid "Unable to determine the suspected true host"
 msgstr "実際のホストと推定される対象を特定できません"
@@ -20437,6 +20670,10 @@ msgstr "オンライン"
 #, fuzzy
 msgid "Unlink Fail"
 msgstr "ログインに失敗しました"
+
+#, fuzzy
+msgid "Unlink Identity"
+msgstr "識別情報"
 
 #, fuzzy
 msgid "Unlink Success"
@@ -21144,6 +21381,10 @@ msgstr "エージェントが特定のリビジョンで 1 つの機能に対し
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "ブラウザーに提示される証明書です。ACME による更新が設定されている場合は、その更新時に置き換えられます。"
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "ID プロバイダーに接続できませんでした"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "このサーバー自身が信頼する証明書です。FOG のルート CA と、以下でインポートしたルート CA が含まれます。"
 
@@ -21433,8 +21674,15 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
@@ -21442,6 +21690,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "この項目にアクセスする権限がありません。"
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
@@ -25042,6 +25293,10 @@ msgstr[0] "数値ではありません"
 #~ msgstr "エージェントがこのホストの構成を目標状態に合わせる際の、ソフトウェアの適用順序です。"
 
 #, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "ID プロバイダーに接続できませんでした"
+
+#, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
 #~ msgstr "このサーバーには attr がインストールされていません"
 
@@ -25165,6 +25420,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "指定された IP アドレス、ユーザー名、またはパスワードでは接続できません！"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "ファイルデータを削除できません"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "基本情報が見つかりません！"

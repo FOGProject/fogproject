@@ -215,6 +215,10 @@ msgstr ""
 msgid "%1$s on %2$s: %3$s"
 msgstr "Impressora já existe"
 
+#, php-format
+msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "Impressora já existe"
@@ -954,6 +958,9 @@ msgid "A bundle name cannot be longer than 250 characters."
 msgstr ""
 
 msgid "A capture is queued or running"
+msgstr ""
+
+msgid "A capture of a protected image also answers 400. Nothing was created."
 msgstr ""
 
 #, fuzzy
@@ -2410,6 +2417,12 @@ msgstr "Já está registado como"
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
+msgstr ""
+
 msgid "Also deletes its deliveries and attempts."
 msgstr ""
 
@@ -2433,6 +2446,10 @@ msgstr ""
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
+
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "Sem conexão com o banco de dados"
 
 msgid "Always `no-store`."
 msgstr ""
@@ -2629,7 +2646,7 @@ msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 #, fuzzy
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr "Não foi possível ler arquivo temporário"
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
@@ -2781,6 +2798,10 @@ msgstr "Anfitriões pendentes"
 
 #, fuzzy
 msgid "Approve Pending Hosts"
+msgstr "Anfitriões pendentes"
+
+#, fuzzy
+msgid "Approve Sign-in Link"
 msgstr "Anfitriões pendentes"
 
 #, fuzzy
@@ -4143,6 +4164,10 @@ msgid "City or locality (L)"
 msgstr ""
 
 #, fuzzy
+msgid "Claimed Name"
+msgstr "Nome do módulo"
+
+#, fuzzy
 msgid "Class"
 msgstr "tarefas"
 
@@ -4451,6 +4476,10 @@ msgstr "Erro: falha ao baixar do kernel"
 #, fuzzy
 msgid "Confirm you would like to download a new kernel"
 msgstr "Erro: falha ao baixar do kernel"
+
+#, fuzzy
+msgid "Confirm your FOG account"
+msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
 #, fuzzy
 msgid "Confirmed"
@@ -5736,6 +5765,9 @@ msgstr ""
 msgid "Disks with an issue"
 msgstr ""
 
+msgid "Dismiss"
+msgstr ""
+
 #, fuzzy
 msgid "Display Name Attribute"
 msgstr "Nome de usuário"
@@ -6608,6 +6640,10 @@ msgid "FOG Version Information"
 msgstr "FOG Informação da versão"
 
 #, fuzzy
+msgid "FOG account"
+msgstr "Todos os controles de acesso"
+
+#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "Não há snapins neste servidor."
 
@@ -6665,6 +6701,10 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
+
+#, fuzzy
+msgid "FOG password"
+msgstr "Gerenciamento de senha"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -7369,6 +7409,9 @@ msgstr ""
 msgid "From address"
 msgstr "Endereço de IP"
 
+msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
+msgstr ""
+
 msgid "Full"
 msgstr ""
 
@@ -7380,7 +7423,7 @@ msgstr "História de login"
 msgid "Full access"
 msgstr "Acesso"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -8462,6 +8505,18 @@ msgstr "Shell servidor"
 msgid "Identity Provider"
 msgstr ""
 
+#, fuzzy
+msgid "Identity Provider Link"
+msgstr "A imagem não está habilitado"
+
+#, fuzzy
+msgid "Identity Provider Link Fail"
+msgstr "A imagem não está habilitado"
+
+#, fuzzy
+msgid "Identity Provider Links"
+msgstr "A imagem não está habilitado"
+
 msgid "Identity mismatch, conflict or unresolved live identity. host_id is 0."
 msgstr ""
 
@@ -8479,6 +8534,9 @@ msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+msgstr ""
+
+msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
 #, php-format
@@ -10172,6 +10230,10 @@ msgid "Link Slack Account Success"
 msgstr "Link Conta Slack"
 
 #, fuzzy
+msgid "Link and sign in"
+msgstr "Versão CPU"
+
+#, fuzzy
 msgid "Link ntfy Topic"
 msgstr "Link Conta Slack"
 
@@ -10189,6 +10251,13 @@ msgstr "Listar todos os minutoss"
 
 #, fuzzy
 msgid "Link speed"
+msgstr "Listar todos os minutoss"
+
+msgid "Linked Identities"
+msgstr ""
+
+#, fuzzy
+msgid "Linked On"
 msgstr "Listar todos os minutoss"
 
 msgid "Linux"
@@ -11414,6 +11483,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "Sem Imagem do especificado"
 
@@ -12262,6 +12334,14 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
@@ -12527,6 +12607,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Nothing was selected"
+msgstr "Hotéis em Task"
+
 msgid "Null for a task that has no host."
 msgstr ""
 
@@ -12791,6 +12875,12 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgstr ""
+
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -12809,10 +12899,39 @@ msgstr ""
 msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
 msgstr ""
 
+msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to an identity provider."
+msgstr "Falha ao criar Snapin Job"
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change these addresses."
+msgstr "Falha ao criar Snapin Job"
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
 msgid "Only a user with full access can import a database."
+msgstr ""
+
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -13016,6 +13135,10 @@ msgstr "Outros Tag # 1"
 
 msgid "Other Tag #2"
 msgstr "Outros Tag # 2"
+
+#, php-format
+msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
+msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -13619,7 +13742,7 @@ msgstr ""
 msgid "Plugins"
 msgstr "Plugar"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 #, fuzzy
@@ -13996,6 +14119,10 @@ msgid "Provider Groups"
 msgstr "Grupo primário"
 
 #, fuzzy
+msgid "Provider Subject"
+msgstr "Grupo primário"
+
+#, fuzzy
 msgid "Provider added!"
 msgstr "Nome da impressora"
 
@@ -14010,6 +14137,10 @@ msgstr "atualização do utilizador falhou"
 #, fuzzy
 msgid "Provider group updated!"
 msgstr "usuário atualizada"
+
+#, fuzzy, php-format
+msgid "Provider subject: %s"
+msgstr "Grupo primário"
 
 #, fuzzy
 msgid "Provider update failed!"
@@ -14363,6 +14494,10 @@ msgstr "Falha ao criar Snapin Job"
 
 #, fuzzy
 msgid "Refused: tried to delete the catch-all site"
+msgstr "Falha ao criar Snapin Job"
+
+#, fuzzy
+msgid "Refused: tried to delete the last site"
 msgstr "Falha ao criar Snapin Job"
 
 #, fuzzy
@@ -16304,6 +16439,9 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
+msgid "Sign-in Link Requests"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "Carga falhou: %s"
@@ -16828,6 +16966,9 @@ msgid "Some hosts would slow the multicast down"
 msgstr ""
 
 msgid "Some nice description, should be short."
+msgstr ""
+
+msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
 msgstr ""
 
 msgid "Source"
@@ -17486,6 +17627,9 @@ msgstr "sistema de Produto"
 msgid "System version"
 msgstr "Versão do sistema"
 
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
+
 msgid "TCP/IP Port Printer"
 msgstr "Impressora TCP / IP"
 
@@ -18060,12 +18204,19 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
+msgid "The FOG account changed during the sign-in; please start again"
+msgstr ""
+
 #, fuzzy
-msgid "The FOG account could not be created"
+msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "The FOG account for this identity no longer exists"
+msgstr " não existe mais"
+
+#, fuzzy
+msgid "The FOG account no longer exists"
 msgstr " não existe mais"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
@@ -18249,8 +18400,16 @@ msgstr "A imagem não está habilitado"
 msgid "The access token."
 msgstr "token de acesso"
 
+#, php-format
+msgid "The account also keeps its sign-in through %s."
+msgstr ""
+
 #, fuzzy
 msgid "The account could not be read."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "The account could not be updated"
 msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -18312,6 +18471,9 @@ msgstr ""
 #, fuzzy
 msgid "The approval could not be saved."
 msgstr "Não foi possível ler arquivo temporário"
+
+msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
+msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr ""
@@ -18456,7 +18618,10 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "Não há snapins neste servidor."
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18560,6 +18725,10 @@ msgid "The created object."
 msgstr ""
 
 #, fuzzy
+msgid "The credentials of the account could not be removed"
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
 msgid "The current user is invalid."
 msgstr "tipo de tarefa não é válido"
 
@@ -18570,6 +18739,10 @@ msgstr "Nenhuma tarefa ativa encontrada para o Host"
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
+msgid "The database could not be read"
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -18823,6 +18996,9 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
+msgid "The form was out of date; please try again"
+msgstr ""
+
 #, fuzzy
 msgid "The free space on the storage node could not be read"
 msgstr "Não foi possível ler arquivo temporário"
@@ -18923,6 +19099,13 @@ msgstr ""
 msgid "The idempotency store is not available."
 msgstr "Não existem grupos neste servidor."
 
+msgid "The identity is linked. The person can now sign in with the identity provider."
+msgstr ""
+
+#, fuzzy
+msgid "The identity is unlinked."
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -18936,6 +19119,12 @@ msgstr ""
 
 #, php-format
 msgid "The identity provider returned no ID token (%s)"
+msgstr ""
+
+msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
+msgstr ""
+
+msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The identity provider sent an unreadable response"
@@ -19140,6 +19329,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "Impressora já existe"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
@@ -19186,7 +19378,15 @@ msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<windo
 msgstr ""
 
 #, fuzzy
+msgid "The link could not be removed. Load the page again."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
 msgid "The link could not be saved."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+msgid "The link could not be stored"
 msgstr "foi atualizado com sucesso"
 
 msgid "The list could not be refreshed. FOG tries again."
@@ -19541,6 +19741,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The password is not correct for this FOG account"
+msgstr "Sem FOGPage classe encontrada para este nó"
+
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
 msgstr ""
@@ -19626,10 +19830,6 @@ msgstr "não foi capaz de salvar"
 
 msgid "The payload bytes."
 msgstr ""
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19808,8 +20008,16 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "imagem atualizada"
 
 #, fuzzy
+msgid "The request is dismissed."
+msgstr "tipo de tarefa não é válido"
+
+#, fuzzy
 msgid "The request is too large"
 msgstr "tipo de tarefa não é válido"
+
+#, fuzzy
+msgid "The request or the link no longer exists. Load the page again."
+msgstr " não existe mais"
 
 #, fuzzy
 msgid "The request was refused"
@@ -20134,6 +20342,9 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
@@ -20566,6 +20777,12 @@ msgstr ""
 msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
+msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -20605,6 +20822,9 @@ msgid "This account already has a token called \"%s\". Pick a different name."
 msgstr ""
 
 msgid "This account is for API access only and cannot sign in."
+msgstr ""
+
+msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
 msgstr ""
 
 #, fuzzy
@@ -20783,6 +21003,9 @@ msgstr ""
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr ""
 
+msgid "This identity can no longer sign in to this account. A session that is open now stays open."
+msgstr ""
+
 msgid "This identity is linked to a different FOG account"
 msgstr ""
 
@@ -20950,6 +21173,10 @@ msgstr ""
 
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
+
+#, fuzzy
+msgid "This links the identity to the account."
+msgstr " | Este não é o grupo primário"
 
 #, fuzzy
 msgid "This location does not exist."
@@ -21278,6 +21505,9 @@ msgstr ""
 msgid "This would leave no account able to sign in and administer FOG."
 msgstr ""
 
+msgid "This would leave no administrator who can sign in to FOG. Make sure that another administrator can sign in first."
+msgstr ""
+
 #, fuzzy
 msgid "Those images should be activated with the associated"
 msgstr "Não há snapins associados a este alojamento"
@@ -21322,6 +21552,9 @@ msgid "To change the name, password, type or API fields of another account, the 
 msgstr ""
 
 msgid "To get started please select an item from the menu."
+msgstr ""
+
+msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
@@ -21541,10 +21774,6 @@ msgstr "Falhou ao conectar"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Falha ao criar sessão"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "Falha ao excluir arquivo"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -21867,6 +22096,10 @@ msgstr ""
 #, fuzzy
 msgid "Unlink Fail"
 msgstr "Carga falhou: %s"
+
+#, fuzzy
+msgid "Unlink Identity"
+msgstr "Shell servidor"
 
 #, fuzzy
 msgid "Unlink Success"
@@ -22638,6 +22871,10 @@ msgstr ""
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr ""
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr ""
 
@@ -22939,8 +23176,15 @@ msgstr ""
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "Sem conexão com o banco de dados"
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
@@ -22948,6 +23192,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Sem conexão com o banco de dados"
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
@@ -25542,6 +25789,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "Não existem grupos neste servidor."
 
 #, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
 #~ msgstr "Não há snapins neste servidor."
 
@@ -25585,6 +25836,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Total Rows"
 #~ msgstr "total de linhas"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "Falha ao excluir arquivo"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"
