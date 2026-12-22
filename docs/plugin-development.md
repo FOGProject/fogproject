@@ -621,7 +621,7 @@ A page is a page because it is in `src/Pages/`; core lists that directory —
 buckets. Anything else you ship is simply autoloaded when something names it.
 
 Bare spellings still work wherever **core** does the resolving:
-`FOGController::getManager()`, `FOGPage::$childClass`, `Route::_newEntity()`,
+`FOGController::getManager()`, `FOGPage::$childClass`, `RouteRead::_newEntity()`,
 `Authorization`'s object-scope lookup and a variable handed to `getClass()` all
 take a short name. Core builds that map from the file *paths* now rather than
 by reading every plugin file, so you never spell the namespace out anywhere
@@ -687,7 +687,7 @@ instance.
 ### The one place a bare name still bites
 
 Core resolves a bare name wherever *it* does the resolving: `getClass()` with a
-variable, `getManager()`, discovery, `$childClass`, `Route::_newEntity()`,
+variable, `getManager()`, discovery, `$childClass`, `RouteRead::_newEntity()`,
 `Authorization`. A class name **your own code** holds in a plain string is
 resolved exactly as written, with no such mapping behind it — so a raw
 `new $someString` or `is_subclass_of($x, 'SomeClass')` naming a bare plugin
@@ -944,6 +944,10 @@ a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
 FOG Settings and in the REST API. Your own page must check before it calls
 `setSetting()`, which does not ask.
 
+If only full access may add a row of your model, declare
+`protected $restoreNeedsAll = true;` on the model. A restore from Recently
+Deleted then needs full access too.
+
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
 has to downgrade them next time. That needs an answer to "which of this user's
@@ -1110,6 +1114,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | `PERMISSION_REGISTRY_DATA` | register the node and its actions — **required**, see §4.5 |
 | `API_VALID_CLASSES` | expose the node over the REST API (name classes after your permission node — see §4.5) |
 | `API_CLASS_POLICY` | declare a REST class you added as admin-only (`adminOnly`) and/or without create, update, join or import routes (`readDeleteOnly`, those answer 405). Add `$arguments['policies'][$class] = ['adminOnly' => true, 'readDeleteOnly' => true]`. A class that declares nothing and matches no permission node stays admin-only and logs a warning on every request. A core class cannot be redeclared. An older core never fires the event and ignores the declaration |
+| `API_CLASS_POLICY`, for `/api/v2` | name your class and its fields in v2. The default path is `/ext/` and the kebab-case plural of the class name: `LocationAssociation` is `/ext/location-associations`. If that reads badly, add `'v2Path' => 'locations'` to the entry of the class. It must be kebab-case and no other class may have it, else core logs it and uses the default. A field follows the casing rules of v2 (`hostID` is `hostId`). For a run-together key add `'v2Fields' => ['isdefault' => 'isDefault']`: the same letters, with the word breaks. A name that changes a letter is logged and not used |
 | `API_SENSITIVE_FIELDS` | keep credential columns out of API and boot-endpoint output — see §8 |
 | `OBJECT_SCOPE_CHECK` | deny **one** object the acting user would otherwise reach — see §8a |
 | `API_SCOPE_WHERE` / `API_SCOPE_IDS` | bound a **list** to the objects the acting user may see — see §8a |

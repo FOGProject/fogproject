@@ -19,6 +19,8 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\StoredSecret;
+use FOG\Util\WebLogo;
 
 /**
  * The global settings class.
@@ -58,6 +60,25 @@ class Setting extends FOGController
         'name'
     ];
     /**
+     * Is this key a sealed field (#3156)?
+     *
+     * Only the value of a setting named in StoredSecret::SETTINGS is sealed,
+     * so get('value') opens it and save() seals it, by the row's own name.
+     *
+     * @param string $key the friendly name, already normalized by key()
+     *
+     * @return bool
+     */
+    protected function _isSealedField($key)
+    {
+        if ('value' !== $key) {
+            return false;
+        }
+        // The raw data first: load() calls this while it fills the row.
+        $name = $this->data['name'] ?? $this->get('name');
+        return StoredSecret::isSecretSetting(trim((string)$name));
+    }
+    /**
      * Saves the setting. The FOG_DEBUG_SSH_KEYS value is validated before the
      * write. The audit runs after a successful write, and it covers a rename
      * onto or away from that name, and a create that lands on the key row.
@@ -78,6 +99,11 @@ class Setting extends FOGController
         // new name and value. A rename changes which row is the key setting,
         // so the name before matters as well as the value.
         $stored = $id > 0 ? new self($id) : null;
+        if (strcasecmp(trim((string)$this->get('name')), WebLogo::SETTING) === 0
+            || ($stored !== null && strcasecmp((string)$stored->get('name'), WebLogo::SETTING) === 0)
+        ) {
+            throw new \InvalidArgumentException(_('Manage the organization logo in FOG Configuration.'), 400);
+        }
         // The password pattern (#2513): FOG Settings checks it, and so does
         // this, the writer for the REST create and edit routes. Only a new
         // value is checked, so a value stored before the check does not
@@ -92,6 +118,18 @@ class Setting extends FOGController
                     // 400, like DebugSshKeys: the caller sent a bad value.
                     throw new \InvalidArgumentException($error, 400);
                 }
+            }
+        }
+        // FOG_API_TOKEN is stored as its hash (#3169). The REST create and
+        // edit routes save through here, so a value they send is hashed
+        // too. A value that already has the prefix is the stored hash (the
+        // FOG Settings page hashes before it writes), so it is not hashed
+        // twice. Storing a hash string as sent is safe: the check hashes
+        // the presented token, so the hash itself never authenticates.
+        if ('FOG_API_TOKEN' === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if (0 !== strpos($value, 'sha256:')) {
+                $this->set('value', self::apiTokenHash($value));
             }
         }
         // The firmware approval mode (#2457, phase 3): FOG Settings checks

@@ -49,6 +49,7 @@ function v1GoldenOverrides()
             'imageEnabled' => '1',
             'imageReplicate' => '0',
             'imageProtect' => '0',
+            'imageEngine' => 'partclone',
         ],
         'snapin' => [
             'sCreateDate' => '2026-10-05 22:00:00',
@@ -83,6 +84,7 @@ function v1GoldenOverrides()
             'uCreateDate' => '2026-08-01 12:30:00',
             'uAllowAPI' => '1',
             'uAPIOnly' => '0',
+            'uDisabled' => '0',
         ],
         'setting' => [
             'settingValue' => 'plain',

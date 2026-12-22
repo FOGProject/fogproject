@@ -37,6 +37,7 @@
 
 namespace {
     use FOG\Items\HostFirmware;
+    use FOG\Items\Image;
     use FOG\Items\Task;
     use FOG\Items\TaskState;
     use FOG\Items\TaskType;
@@ -340,7 +341,7 @@ namespace {
         $Task = new FfdTask();
         $Task->fields = ['id' => 50, 'typeID' => $type, 'stateID' => $state, 'firmwareFirst' => $flag];
         $tq = (new \ReflectionClass(FfdQueue::class))->newInstanceWithoutConstructor();
-        foreach (['Task' => $Task, 'imagingTask' => $imaging] as $name => $value) {
+        foreach (['Task' => $Task, 'imagingTask' => $imaging, 'Image' => new Image()] as $name => $value) {
             $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
             $p->setAccessible(true);
             $p->setValue($tq, $value);

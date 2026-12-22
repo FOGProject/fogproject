@@ -24,6 +24,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('node-views-rebuild-paths');
 
@@ -78,7 +79,7 @@ if (!preg_match('#function installdb\(\).*?\(bool\)\$manager->install\(\).*?Node
     $fails[] = 'Plugin::installdb() does not rebuild the views after a legacy install()';
 }
 foreach (['Router/Route.php'] as $file) {
-    if (false !== strpos($read($file), 'NodeReadSchema')) {
+    if (false !== strpos(fogRouteSource(), 'NodeReadSchema')) {
         $fails[] = "$file rebuilds the views itself; installdb() does it";
     }
 }
@@ -94,7 +95,10 @@ if (substr_count($mgmt, 'NodeReadSchema::rebuildQuietly') !== 1
 // Every caller of installdb() is one that installdb() covers.
 $callers = 0;
 foreach (['Pages/PluginManagement.php', 'Router/Route.php'] as $file) {
-    $callers += substr_count($read($file), '->installdb()');
+    $callers += substr_count(
+        'Router/Route.php' === $file ? fogRouteSource() : $read($file),
+        '->installdb()'
+    );
 }
 if ($callers < 3) {
     $fails[] = 'fewer than three installdb() callers: the list of schema paths changed, check this test';

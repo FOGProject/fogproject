@@ -575,9 +575,9 @@ function oac_judge(array $doc, array $op, $status, $body)
 /**
  * The two auth headers. Each value is sent exactly as given.
  *
- * Route::_testToken() and Route::_testAuth() base64_decode() the header, so
- * the value is the base64 form the FOG UI displays. The caller supplies that
- * form; nothing here encodes or decodes it.
+ * RouteAuth::_testToken() and RouteAuth::_testAuth() base64_decode() the
+ * header, so the value is the base64 form the FOG UI displays. The caller
+ * supplies that form; nothing here encodes or decodes it.
  *
  * @param string $apiToken  The fog-api-token header value.
  * @param string $userToken The fog-user-token header value.

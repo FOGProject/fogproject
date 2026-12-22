@@ -96,6 +96,9 @@ class ProblemCode extends FOGBase
                 // 0055, D3). A session, basic auth or the legacy pair
                 // cannot name the token that minted the grant.
                 'auth.bearer_required' => [401, _('This route needs a Bearer API token')],
+                // FOG_API_REFUSE_LEGACY_AUTH is on (#3216): Basic auth and
+                // the fog-api-token/fog-user-token pair are refused.
+                'auth.legacy_refused' => [401, _('Basic auth and the legacy token headers are turned off')],
                 'auth.forbidden' => [403, _('Forbidden')],
                 'auth.csrf_invalid' => [403, _('The CSRF token is not valid')],
                 'auth.out_of_scope' => [403, _('The object is outside your scope')],
@@ -136,7 +139,8 @@ class ProblemCode extends FOGBase
     {
         return '' !== $class
             && (in_array($class, (array)Route::$validClasses, true)
-                || in_array($class, self::EXTRA_ENTITIES, true));
+                || in_array($class, self::EXTRA_ENTITIES, true)
+                || isset(V2Routes::SERVICES[$class]));
     }
     /**
      * Whether $code is an entity not-found code, `<class>.not_found`.

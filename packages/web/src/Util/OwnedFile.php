@@ -21,7 +21,7 @@ namespace FOG\Util;
  * a file reads it through here. The owner is checked on the OPEN handle, so
  * the file that is checked is the file that is read: a separate is_file(),
  * fileowner() and file_get_contents() are three lookups, and a path can change
- * between them.
+ * between them. write() is the other half: it makes a file that read() trusts.
  *
  * @category OwnedFile
  * @package  FOGProject
@@ -42,7 +42,10 @@ class OwnedFile
      */
     public static function read(string $file): ?string
     {
-        if (!function_exists('posix_geteuid') || is_link($file)) {
+        clearstatcache(true, $file);
+        // is_file() before the open: to open a planted FIFO waits for a
+        // writer, with no limit.
+        if (!function_exists('posix_geteuid') || is_link($file) || !is_file($file)) {
             return null;
         }
         $handle = @fopen($file, 'rb');
@@ -68,5 +71,34 @@ class OwnedFile
         }
         fclose($handle);
         return false === $raw ? null : $raw;
+    }
+    /**
+     * Writes a file that only the effective user can read.
+     *
+     * It writes a new file under a random name, then renames it. The rename
+     * replaces a planted symlink and does not follow it, and a reader sees the
+     * old content or the new one, never half of it.
+     *
+     * @param string $file    the file
+     * @param string $content the content
+     *
+     * @return bool false when it was not written, for example because the
+     *              file is of another user in a sticky directory
+     */
+    public static function write(string $file, string $content): bool
+    {
+        $temporary = $file . '.' . bin2hex(random_bytes(8));
+        // 'x' never opens a file that exists.
+        $handle = @fopen($temporary, 'xb');
+        if (false === $handle) {
+            return false;
+        }
+        $written = @chmod($temporary, 0600) && strlen($content) === @fwrite($handle, $content);
+        fclose($handle);
+        if (!$written || !@rename($temporary, $file)) {
+            @unlink($temporary);
+            return false;
+        }
+        return true;
     }
 }

@@ -28,7 +28,10 @@ use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
+use FOG\Items\RecyclePolicy;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
+use FOG\Webhook\EntityEvents;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -74,6 +77,14 @@ abstract class FOGController extends FOGBase
      * @var array
      */
     protected $databaseFields = [];
+    /**
+     * The fields that hold a sealed credential (#3156): friendly names, each
+     * a key of $databaseFields. get($key) opens one, save() seals one, and
+     * StoredSecret::sweep() seals the rows that are already stored.
+     *
+     * @var array
+     */
+    protected $sealedFields = [];
     /**
      * The required DB fields.
      *
@@ -370,16 +381,67 @@ abstract class FOGController extends FOGBase
         }
 
         $retVal = isset($this->data[$key]) ? $this->data[$key] : '';
+        // A sealed field (#3156) reads back plain, whatever the row holds.
+        // $this->data keeps the stored form, so a whole-row get() stays
+        // sealed and a field nobody set is not rewritten by save().
+        $sealed = $this->_isSealedField($key);
+        if ($sealed) {
+            $retVal = StoredSecret::open($retVal);
+        }
         $msg = sprintf(
             '%s: %s, %s: %s',
             _('Returning value of key'),
             $key,
             _('Value'),
-            print_r($retVal, 1)
+            $sealed ? '[sealed]' : print_r($retVal, 1)
         );
         self::info($msg);
 
         return $retVal;
+    }
+    /**
+     * Does a field hold a sealed value that this server cannot open (#3156)?
+     *
+     * get() reads such a value as '', the same as a field nobody set. A
+     * caller that treats '' as "not set yet, so create or accept" must ask
+     * this first and refuse.
+     *
+     * @param string $key the friendly name
+     *
+     * @return bool
+     */
+    public function isSealedUnreadable($key)
+    {
+        $key = $this->key($key);
+        if (!$key || !$this->_testFields($key)) {
+            return false;
+        }
+        if (!$this->isLoaded($key)) {
+            $this->loadItem($key);
+        }
+        $raw = isset($this->data[$key]) ? $this->data[$key] : '';
+
+        return StoredSecret::isSealed($raw)
+            && '' === StoredSecret::open($raw);
+    }
+    /**
+     * Is this key one of the model's sealed fields (#3156)?
+     *
+     * @param string $key the friendly name, already normalized by key()
+     *
+     * @return bool
+     */
+    protected function _isSealedField($key)
+    {
+        if (count($this->sealedFields) < 1) {
+            return false;
+        }
+        foreach ($this->sealedFields as $field) {
+            if ($this->key($field) === $key) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Set value to key.
@@ -669,6 +731,24 @@ abstract class FOGController extends FOGBase
         // This state is now the state of record. Without it a second save in
         // the same request re-reports the first save's changes.
         $this->original = $this->data;
+        $this->_openSealedOriginal();
+    }
+    /**
+     * Opens the sealed fields of the snapshot (#3156).
+     *
+     * The snapshot is what save() compares against, and what an edit page's
+     * baseline hash was made from. Both see the plain value, as get() does,
+     * so a sealed value does not read as a change on every write.
+     *
+     * @return void
+     */
+    protected function _openSealedOriginal()
+    {
+        foreach (array_keys($this->original) as $key) {
+            if ($this->_isSealedField($key)) {
+                $this->original[$key] = StoredSecret::open($this->original[$key]);
+            }
+        }
     }
     /**
      * Is this model one of the tables that RECORDS what happened?
@@ -727,7 +807,7 @@ abstract class FOGController extends FOGBase
      *
      * @return string
      */
-    private function _historyText($outcome, $error = '')
+    protected function _historyText($outcome, $error = '')
     {
         $msg = sprintf(
             '%s ID: %s',
@@ -1379,6 +1459,22 @@ abstract class FOGController extends FOGBase
             $isExisting = !$isNew
                 && $this->found
                 && isset($this->databaseFields['id']);
+            // #3216: the properties the caller marked, read before the
+            // save clears the marks. Only a host, an image or a snapin
+            // sends a webhook event, and only an object with an id it did
+            // not load needs this list (the others report what they wrote).
+            $eventDirty = [];
+            if (!$isNew
+                && !$isExisting
+                && null !== EntityEvents::keyOf($this)
+            ) {
+                $eventDirty = array_values(
+                    array_intersect(
+                        array_keys($this->dirty),
+                        $this->_columnKeys()
+                    )
+                );
+            }
             // Columns written, dirty and different, on an existing row.
             $changed = [];
             // #2693: columns the user changed that another writer changed
@@ -1439,6 +1535,7 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                $sealedKey = $this->_isSealedField($key);
                 $bound = $this->_bindValue(
                     $key,
                     $column,
@@ -1450,6 +1547,17 @@ abstract class FOGController extends FOGBase
                     continue; // omit id column entirely
                 }
                 list($val, $writeNull) = $bound;
+                // A sealed field (#3156): get() above opened the value. A
+                // caller that holds sealed text (a copied row) binds that
+                // text, not the '' an unopenable value opens to, so seal()
+                // below can refuse another server's key instead of
+                // overwriting it with ''.
+                if ($sealedKey && is_string($val)) {
+                    $held = trim((string)($this->data[$key] ?? ''));
+                    if (StoredSecret::isSealed($held)) {
+                        $val = $held;
+                    }
+                }
                 // #2760: a caller that set() NULL on a nullable column asked
                 // for NULL. get() above read it as '' and _bindValue() mapped
                 // that to '' for a string column, so NULL was stored as ''.
@@ -1531,6 +1639,22 @@ abstract class FOGController extends FOGBase
                     ) {
                         continue;
                     }
+                    // A sealed field (#3156): the plain value that equals
+                    // the opened stored one is no change either, since a
+                    // new seal would differ on every write. seal() throws
+                    // for a sealed value this key does not open; the catch
+                    // below makes that a failed save.
+                    if ($sealedKey && is_string($val) && '' !== $val) {
+                        if (array_key_exists($key, $this->original)
+                            && !self::_boundDiffers(
+                                $val,
+                                StoredSecret::open($this->original[$key])
+                            )
+                        ) {
+                            continue;
+                        }
+                        $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
+                    }
                     $changed[$key] = true;
                     $writtenBound[$key] = $val;
                     $setParts[] = sprintf('%s=%s', $eColumn, $paramSet);
@@ -1538,6 +1662,10 @@ abstract class FOGController extends FOGBase
                     continue;
                 }
 
+                // A new row stores a sealed field sealed (#3156).
+                if ($sealedKey && is_string($val) && '' !== $val) {
+                    $val = StoredSecret::sealFor($this->databaseTable, $column, $val);
+                }
                 $insertKeys[] = $eColumn;
                 $insertValKeys[] = $paramInsert;
                 $insertValues[] = $val;
@@ -1817,6 +1945,15 @@ abstract class FOGController extends FOGBase
                 }
             }
             $this->_savedClean();
+            // #3216: the row is stored. A host, an image or a snapin tells
+            // the webhook outbox. Best effort: it never throws.
+            if (null !== EntityEvents::keyOf($this)) {
+                EntityEvents::saved(
+                    $this,
+                    $isNew,
+                    $isExisting ? array_keys($changed) : $eventDirty
+                );
+            }
         } catch (\Exception $e) {
             // #2693: an edit conflict is the caller's to answer, not a
             // failed write to log.
@@ -2029,6 +2166,7 @@ abstract class FOGController extends FOGBase
             }
             if (count($this->original) < 1 || (!$pending && $this->found)) {
                 $this->original = $this->data;
+                $this->_openSealedOriginal();
             }
         } catch (\Exception $e) {
             $str = sprintf(
@@ -2216,6 +2354,33 @@ abstract class FOGController extends FOGBase
      */
     public function destroy($key = 'id')
     {
+        // ADR 0021 Decision 7: a delete writes a header carrying
+        // subjectType/subjectID/subjectLabel and NO auditChange rows. The
+        // header is the only record a delete leaves, so without this it says
+        // that somebody exercised host.delete and not which host -- and the
+        // row is gone, so nothing can recover it afterward. Identified here,
+        // before either path below deletes the row, while the label is in
+        // hand; it reads the same two fields the history line in
+        // _logDestroyed() does, so the two cannot disagree. A delete that is
+        // then refused or fails keeps the subject, and Audit revises the
+        // header's outcome at the response.
+        if (!$this->_isLogTable()) {
+            Audit::identify(
+                strtolower(self::shortName($this)),
+                (int)$this->get('id'),
+                (string)$this->get('name')
+            );
+        }
+        // #3158: a deletable type deletes by id through Route::deletemass(),
+        // the one path that runs the delete guards, the cascade map and
+        // DELETEMASS_API. Any other key keeps the direct DELETE below.
+        $short = strtolower(self::shortName($this));
+        $funnelKey = $key ?: 'id';
+        if ('id' === $this->key($funnelKey)
+            && self::destroysThroughDeleteMass($short)
+        ) {
+            return $this->_destroyThroughDeleteMass($short);
+        }
         // Set when this call holds the last-administrator guard lock.
         $adminLocked = false;
         try {
@@ -2249,15 +2414,10 @@ abstract class FOGController extends FOGBase
             // arbitrary keys to ids here would cost a query on every
             // destroy() in the system.
             if ('id' === $key) {
-                // #3351: the guard and the DELETE below run under one named
-                // lock, as in Route::deletemass(), so two deletes of the
-                // last two administrators cannot each see the other one.
-                // Released in the finally below.
-                if (in_array(
-                    strtolower(self::shortName($this)),
-                    Authorization::ADMIN_GUARD_CLASSES,
-                    true
-                )) {
+                // #3346: the guard and the DELETE below run under the same
+                // named lock as Route::deletemass(), released in the
+                // finally.
+                if (in_array($short, Authorization::ADMIN_GUARD_CLASSES, true)) {
                     Authorization::lockAdminGuard();
                     $adminLocked = true;
                 }
@@ -2287,6 +2447,14 @@ abstract class FOGController extends FOGBase
                 (array) $paramKey,
                 (array) $val
             );
+            // #3216: who could see the object, decided while it exists.
+            $eventKey = EntityEvents::keyOf($this);
+            $eventAudience = null === $eventKey
+                ? []
+                : EntityEvents::audienceBefore(
+                    $eventKey,
+                    [(int)$this->get('id')]
+                );
             self::$DB->query($query, [], $queryArray);
             // Same reason as save()'s, above: a rejected DELETE is swallowed
             // by PDODB, so destroy() reported success for a row still there.
@@ -2310,75 +2478,20 @@ abstract class FOGController extends FOGBase
                     $explained ?? (string) self::$DB->error
                 );
             }
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText('has been successfully destroyed');
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-                // ADR 0021 Decision 7: a delete writes a header carrying
-                // subjectType/subjectID/subjectLabel and NO auditChange rows.
-                // The header is the only record a delete leaves, so without
-                // this it says that somebody exercised host.delete and not
-                // which host -- and the row is gone, so nothing can recover
-                // it afterward. Identified here rather than at the gate
-                // because this is where the label is still in hand, and it
-                // reads the same two fields the history line above does so
-                // the two cannot disagree.
-                Audit::identify(
-                    strtolower(self::shortName($this)),
-                    (int)$this->get('id'),
-                    (string)$this->get('name')
+            // #3216: read before any other query replaces the count, so a
+            // DELETE that removed nothing announces nothing.
+            $removed = (int) self::$DB->affectedRows();
+            $this->_logDestroyed();
+            // #3216: the row is gone. Best effort: it never throws.
+            if (null !== $eventKey && $removed > 0) {
+                EntityEvents::deleted(
+                    $eventKey,
+                    [(int)$this->get('id')],
+                    $eventAudience
                 );
             }
         } catch (\Exception $e) {
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText(
-                    'has failed to destroy',
-                    $e->getMessage()
-                );
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-            }
-            $msg = sprintf(
-                '%s: %s: %s, %s: %s, %s: %s, %s: %s',
-                _('Destroy failed'),
-                _('Class'),
-                self::shortName($this),
-                _('Table'),
-                $this->databaseTable,
-                _('ID'),
-                $this->get('id'),
-                _('Error'),
-                $e->getMessage()
-            );
-            self::debug($msg);
-            // Same sink as save()'s, for the same reason.
-            self::logFault($msg);
+            $this->_logDestroyFailed($e->getMessage());
 
             return false;
         } finally {
@@ -2388,6 +2501,175 @@ abstract class FOGController extends FOGBase
         }
 
         return $this;
+    }
+    /**
+     * The classes whose destroy() by id goes through Route::deletemass()
+     * (#3158). Host, printer and the iPXE menu item override destroy() to
+     * do the same.
+     *
+     * @var string[]
+     */
+    const DESTROY_THROUGH_DELETEMASS = [
+        'bundle',
+        'group',
+        'hardwaremanufacturer',
+        'hardwaremodel',
+        'image',
+        'module',
+        'regprofile',
+        'role',
+        'site',
+        'snapin',
+        'software',
+        'storagegroup',
+        'storagenode',
+        'syncpath',
+        'user',
+        'usergroup'
+    ];
+    /**
+     * Whether destroy() by id deletes this class through Route::deletemass()
+     * (#3158): a core class in DESTROY_THROUGH_DELETEMASS, or a plugin class
+     * that Recently Deleted keeps (RecyclePolicy::registry()).
+     *
+     * A plugin reads it to leave the cleanup of its rows to its
+     * DELETEMASS_API listener. That listener then runs inside the delete,
+     * so Recently Deleted copies the rows before they go. A core without
+     * this method deletes a plugin row directly, and the plugin keeps its
+     * own cleanup.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @return bool
+     */
+    public static function destroysThroughDeleteMass($short)
+    {
+        $short = strtolower((string)$short);
+        if (in_array($short, self::DESTROY_THROUGH_DELETEMASS, true)) {
+            return true;
+        }
+        // Only a plugin class reads the registry: a core class not in the
+        // list above keeps the direct DELETE without the cost of a lookup.
+        if (!isset(\Initiator::pluginShortMap()[$short])) {
+            return false;
+        }
+        $entry = RecyclePolicy::registry()[$short] ?? null;
+        return null !== $entry && '' !== $entry['plugin'];
+    }
+    /**
+     * Deletes this object through Route::deletemass(), at depth 0 when the
+     * caller is not itself in a delete.
+     *
+     * deletemass() deletes the row, its cascade and its plugin rows, and
+     * sends the webhook event. A refusal (a guard, a foreign key) throws
+     * with its status and sentence, as a guard in destroy() always did. A
+     * fault in the database answers false, as the direct DELETE did.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @throws \InvalidArgumentException When the delete is refused.
+     *
+     * @return bool|object false when the delete failed, $this otherwise
+     */
+    private function _destroyThroughDeleteMass($short)
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            $this->_logDestroyFailed(_('Operation field not set') . ': id');
+            return false;
+        }
+        try {
+            // asValue(): a failure throws here rather than ending the
+            // request, so this method decides what the caller gets.
+            Route::asValue(static function () use ($short, $id) {
+                Route::deletemass($short, ['id' => [$id]]);
+            });
+        } catch (\Exception $e) {
+            // The body deletemass() would have answered. A server fault
+            // carries a `server.*` code (Problem::internalBody()).
+            $body = json_decode($e->getMessage(), true);
+            $text = is_array($body) && is_string($body['error'] ?? null)
+                ? $body['error']
+                : $e->getMessage();
+            $this->_logDestroyFailed($text);
+            if (is_array($body)
+                && 0 === strpos((string)($body['code'] ?? ''), 'server.')
+            ) {
+                return false;
+            }
+            // A refusal of the request, with the status deletemass() would
+            // have answered: the class the guards and the page handlers
+            // already treat as a client error.
+            throw new \InvalidArgumentException($text, (int)$e->getCode(), $e);
+        }
+        $this->_logDestroyed();
+
+        return $this;
+    }
+    /**
+     * Writes the History row and the audit subject of a delete that landed.
+     *
+     * @return void
+     */
+    private function _logDestroyed()
+    {
+        if ($this->_isLogTable()) {
+            return;
+        }
+        $msg = $this->_historyText('has been successfully destroyed');
+        // ADR 0020 phase 3: the frame beside the prose. The subject is this
+        // object -- its class, its id and its name -- and it is read here
+        // rather than at the writer because this is where all three are in
+        // hand. Same two fields the sentence above uses, so the row and its
+        // prose cannot disagree.
+        self::logHistory(
+            $msg,
+            [
+                'type' => History::TYPE_DELETE,
+                'subjectType' => strtolower(self::shortName($this)),
+                'subjectID' => (int)$this->get('id'),
+                'subjectLabel' => (string)$this->get('name')
+            ]
+        );
+    }
+    /**
+     * Writes the History row and the fault log of a delete that failed.
+     *
+     * @param string $error What went wrong.
+     *
+     * @return void
+     */
+    private function _logDestroyFailed($error)
+    {
+        if (!$this->_isLogTable()) {
+            $msg = $this->_historyText('has failed to destroy', $error);
+            // ADR 0020 phase 3: the frame beside the prose, as in
+            // _logDestroyed().
+            self::logHistory(
+                $msg,
+                [
+                    'type' => History::TYPE_DELETE_FAILED,
+                    'subjectType' => strtolower(self::shortName($this)),
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ]
+            );
+        }
+        $msg = sprintf(
+            '%s: %s: %s, %s: %s, %s: %s, %s: %s',
+            _('Destroy failed'),
+            _('Class'),
+            self::shortName($this),
+            _('Table'),
+            $this->databaseTable,
+            _('ID'),
+            $this->get('id'),
+            _('Error'),
+            $error
+        );
+        self::debug($msg);
+        // Same sink as save()'s, for the same reason.
+        self::logFault($msg);
     }
     /**
      * Get's the relevant common key if available.

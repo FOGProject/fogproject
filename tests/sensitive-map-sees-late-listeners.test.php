@@ -75,8 +75,8 @@ class LatePluginHook extends Hook
 
 $hooks = new HookManager();
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
-FogTestHarness::setStatic('Route', '_sensitiveMap', null);
-FogTestHarness::setStatic('Route', '_serverOwnedMap', null);
+FogTestHarness::setStatic('RouteFieldPolicy', '_sensitiveMap', null);
+FogTestHarness::setStatic('RouteFieldPolicy', '_serverOwnedMap', null);
 Redaction::resetCache();
 
 // Boot: the maps are built while no plugin hook is registered yet.

@@ -89,7 +89,10 @@ class User extends FOGController
         'authsource' => 'uAuthSource',
         // '1' = this account may hold API credentials but may not sign in.
         // See isAPIOnly() and schema step 360.
-        'apionly' => 'uAPIOnly'
+        'apionly' => 'uAPIOnly',
+        // '1' = the account is turned off: no way in accepts it. See
+        // isDisabled() and schema step gh3158-user-disabled.
+        'disabled' => 'uDisabled'
     ];
     /**
      * The required fields
@@ -190,15 +193,21 @@ class User extends FOGController
      * account resolved: an id here would assert that the attempt named a
      * real account, which is the same disclosure.
      *
+     * The one exception is a disabled account (#3158 U5a), which records
+     * $reason. An administrator turned the account off, so the row says that
+     * a turned-off account was tried. The caller still gets the answer a
+     * wrong password gets, so nothing reaches the person signing in.
+     *
      * @param string $username the name that was attempted
      * @param object $tmpUser  the account it resolved to, if any
+     * @param string $reason   the text for the row, '' for none
      *
      * @return void
      */
-    private static function _auditLoginFailure($username, $tmpUser = null)
+    private static function _auditLoginFailure($username, $tmpUser = null, $reason = '')
     {
         // No name presented is not a failed attempt, it is no attempt.
-        // Route::_testAuth() calls passwordValidate() with whatever basic
+        // RouteAuth::_testAuth() calls passwordValidate() with whatever basic
         // auth produced, which is a pair of empty strings on every API
         // request that carries no Authorization header at all -- and those
         // are ordinary traffic, not credential guesses. Recording them would
@@ -220,8 +229,78 @@ class User extends FOGController
                 'authSource' => $tmpUser instanceof User
                     ? (string)$tmpUser->get('authsource')
                     : '',
+                'text' => (string)$reason,
                 'renderable' => 1
             ]
+        );
+    }
+    /**
+     * The audit text of every refusal of a disabled account.
+     *
+     * One string, so a search of the audit log for disabled accounts finds
+     * every way in that refused one.
+     */
+    const DISABLED_REASON = 'account disabled';
+    /**
+     * Whether this account is turned off (#3158 U5a).
+     *
+     * A disabled account keeps its row, its roles and its tokens, and no way
+     * in accepts it: passwordValidate() (the form, the iPXE menu, FOS, Basic),
+     * establishSession() (OIDC, LDAP Kerberos), sessionPermittedHere() (an
+     * existing session, the remember-me replay), APIToken::refusal(), the
+     * legacy fog-user-token, the OAuth token endpoint, impersonation and a
+     * boot PIN. Enabling it again gives all of them back.
+     *
+     * Reads this object's own row. Every caller tests an object it loaded
+     * on this request, so the answer is the stored one. Anything that is not
+     * a non-zero number reads as enabled: a NULL, and the absent column of a
+     * database that has not yet run gh3158-user-disabled. An upgrade must not
+     * lock everybody out before its schema step runs. A row that cannot be
+     * read at all leaves the account not valid, and every caller refuses an
+     * account that is not valid first.
+     *
+     * A new way in that holds an object it did not load itself (a hook's or
+     * a provider's) asks storedDisabled() instead.
+     *
+     * @return bool
+     */
+    public function isDisabled()
+    {
+        return 0 !== (int)$this->get('disabled');
+    }
+    /**
+     * Whether the stored account with this id is disabled.
+     *
+     * For a caller holding an object it did not load: passwordValidate()
+     * may get its account from a USER_LOGGING_IN listener, and
+     * establishSession() is handed whatever its provider built. A fresh
+     * read is the stored answer. An account that cannot be read is refused.
+     *
+     * @param int $id the account
+     *
+     * @return bool
+     */
+    public static function storedDisabled($id)
+    {
+        $account = new self((int)$id);
+        return !$account->isValid() || $account->isDisabled();
+    }
+    /**
+     * Records that a session of this disabled account was refused.
+     *
+     * For the two session gates, which refuse without a password check of
+     * their own: LoadGlobals dropping an existing session, and
+     * _isLoggedIn() refusing a remember-me replay. The same denied row as
+     * every other refusal of a disabled account.
+     *
+     * @return void
+     */
+    public function auditDisabledSession()
+    {
+        self::_auditLoginFailure(
+            (string)$this->get('name'),
+            $this,
+            self::DISABLED_REASON
         );
     }
     /**
@@ -361,14 +440,17 @@ class User extends FOGController
      *
      * The one test both session gates run: LoadGlobals for an existing
      * session and _isLoggedIn() for a remember-me replay. One method so the
-     * two can never disagree. False for an API-only account, and for an
-     * account whose roles restrict it to networks this request is not from.
+     * two can never disagree. False for a disabled account, for an API-only
+     * account, and for an account whose roles restrict it to networks this
+     * request is not from. A disabled account's session ends on its next
+     * request, because both callers test an object loaded on this request.
      *
      * @return bool
      */
     public function sessionPermittedHere()
     {
-        return !$this->isAPIOnly()
+        return !$this->isDisabled()
+            && !$this->isAPIOnly()
             && $this->networkAllows(self::requestAddress());
     }
     /**
@@ -489,6 +571,18 @@ class User extends FOGController
          */
         if ($tmpUser->isValid() && $tmpUser->isAPIOnly()) {
             self::_auditLoginFailure($username, $tmpUser);
+            return false;
+        }
+        /*
+         * A disabled account has no way in, whoever vouches for it (#3158
+         * U5a). Here, before the password compare and before the remember-me
+         * cookie, for the reasons the API-only refusal above gives. Read
+         * from the stored row: a USER_LOGGING_IN listener may have handed
+         * over an object it built itself. The caller gets false, which is
+         * what a wrong password gets.
+         */
+        if ($tmpUser->isValid() && self::storedDisabled($tmpUser->get('id'))) {
+            self::_auditLoginFailure($username, $tmpUser, self::DISABLED_REASON);
             return false;
         }
         if (!$isExternal
@@ -760,6 +854,24 @@ class User extends FOGController
                 ->set('type', $type);
         }
         /*
+         * A disabled account gets no session (#3158 U5a). After the rebind
+         * above, for the reason Gate A below gives: the id stamped into the
+         * session is the account to test. A provider that proves an identity
+         * itself (OIDC, LDAP Kerberos) reaches here without
+         * passwordValidate(). Read from the stored row, because a provider
+         * hands over an object it built. The message is the one a wrong
+         * password shows (ProcessLogin::loginPost()), so the refusal does not
+         * say the account exists.
+         */
+        if (self::storedDisabled($this->get('id'))) {
+            self::_auditLoginFailure(
+                (string)$this->get('name'),
+                $this,
+                self::DISABLED_REASON
+            );
+            throw new \Exception(_('Invalid Login'));
+        }
+        /*
          * Gate A of the role network restriction (see networkAllows()).
          * AFTER the block above, deliberately: that block can replace this
          * object's id with self::$FOGUser's, and the id written into the
@@ -914,6 +1026,15 @@ class User extends FOGController
         ) {
             $value = self::generateHash($value);
         }
+        // The API token is stored as its hash (#3169). Loading a row writes
+        // $this->data directly, not through set(), so a stored hash is never
+        // hashed twice. The token lookup sets the presented token here too,
+        // so it finds the row by the same hash.
+        if ($this->key($key) == 'token'
+            && !$override
+        ) {
+            $value = self::apiTokenHash($value);
+        }
         return parent::set($key, $value);
     }
     /**
@@ -954,14 +1075,18 @@ class User extends FOGController
             return false;
         }
         /*
-         * The API-only refusal and Gate B of the role network restriction,
-         * for a session this request did not create: a remember-me cookie
+         * The disabled and API-only refusals and Gate B of the role network
+         * restriction, for a session this request did not create: a
+         * remember-me cookie
          * that ProcessLogin::processMainLogin() replays without ever calling
          * establishSession(), minted before the flag was set or from another
          * address. ProcessLogin acts on this return; LoadGlobals runs the
          * same test for an existing session.
          */
         if (!$this->sessionPermittedHere()) {
+            if ($this->isDisabled()) {
+                $this->auditDisabledSession();
+            }
             return false;
         }
         $keys = [
@@ -1325,6 +1450,7 @@ class User extends FOGController
     {
         $this->_assertAuthSourceKeepsBreakGlass();
         $this->_assertApiOnlyKeepsInteractiveLogin();
+        $this->_assertDisableAllowed();
         // Before the row is written, so a refusal leaves no half-made user.
         $this->assertAssignable();
         // Captured before the save, because that is what stamps the id on.
@@ -1445,6 +1571,29 @@ class User extends FOGController
         );
     }
     /**
+     * Refuses a disable that locks someone out (#3158 U5a).
+     *
+     * On save() for the reason the two guards above are: users.uDisabled is
+     * an ordinary field, so the edit page, a REST PUT /fog/user/{id}, the CSV
+     * import and a plugin all reach it here. Authorization::assertMayDisable()
+     * refuses a user turning off their own account, and turning off the last
+     * enabled administrator.
+     *
+     * A new account cannot lock anybody out, so it may be created disabled.
+     * Enabling only ever gives a way in back.
+     *
+     * @throws \Exception when the disable is refused
+     * @return void
+     */
+    private function _assertDisableAllowed()
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1 || !$this->isDirty('disabled') || !$this->isDisabled()) {
+            return;
+        }
+        Authorization::assertMayDisable($id);
+    }
+    /**
      * Adds roles to the user.
      *
      * @param array $addArray the roles to add
@@ -1535,22 +1684,5 @@ class User extends FOGController
                 'usergroupID'
             )
         );
-    }
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel through the cascade authority so user-keyed associations
-        // (native roleUserAssoc, site plugin siteUserAssoc)
-        // are cleared via DELETEMASS_API on every delete path. deletemass also
-        // deletes the user row; the trailing parent::destroy() is a harmless
-        // no-op that preserves the audit-log/history entry.
-        Route::deletemass('user', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

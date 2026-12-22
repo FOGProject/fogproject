@@ -42,6 +42,18 @@
 
     $('.slider').slider();
 
+    // A WIM image (#3029) has no image type, partition, Image Manager or
+    // compression, and cannot be offered for remote pull. Its engine cannot
+    // change, so the rows stay hidden. Hidden fields still post their values.
+    if ('wim' === $('#engine').data('engine')) {
+        $.each(
+            ['imagetype', 'imagepartitiontype', 'imagemanage', 'compression', 'allowRemotePull'],
+            function(i, field) {
+                $('label[for="' + field + '"]').closest('.row').addClass('d-none');
+            }
+        );
+    }
+
     // ASSOCIATIONS
     // ---------------------------------------------------------------
     // HOST TAB

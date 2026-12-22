@@ -24,6 +24,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImagingEngine;
 
 /**
  * Handles the session in db.
@@ -115,6 +116,21 @@ class MulticastSession extends FOGController
     public function getImage()
     {
         return new Image($this->get('image'));
+    }
+
+    /**
+     * Validate the image before creating or retargeting a session.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if ((int)$this->get('image') > 0
+            && ((int)$this->get('id') < 1 || isset($this->dirty['image']))
+        ) {
+            ImagingEngine::assertAllowed($this->getImage(), true);
+        }
+        return parent::save();
     }
     /**
      * Get's the session's task state.
@@ -436,6 +452,7 @@ class MulticastSession extends FOGController
         $port,
         $predictedSecs = null
     ) {
+        ImagingEngine::assertAllowed($Image, true);
         $hostIDs = array_values($hostIDs);
         $hostCount = count($hostIDs);
         if ($hostCount < 1) {
@@ -588,6 +605,9 @@ class MulticastSession extends FOGController
     public function isJoinable()
     {
         if (!$this->isValid()) {
+            return false;
+        }
+        if ((int)$this->get('image') > 0 && '' !== ImagingEngine::refusal($this->getImage(), true)) {
             return false;
         }
         // No sender yet, so nothing has been transmitted.
@@ -995,7 +1015,9 @@ class MulticastSession extends FOGController
         $nodeID = (int)$node->get('id');
         // Past the parent's window no host moves: its sender goes without
         // stragglers, and so would the child.
-        if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()) {
+        if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()
+            || '' !== ImagingEngine::refusal($parent->getImage(), true)
+        ) {
             return null;
         }
         try {
@@ -1425,6 +1447,7 @@ class MulticastSession extends FOGController
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
+        ImagingEngine::assertAllowed($this->getImage(), true);
         // Two messages, one predicate: isWaiting() is what the button reads,
         // so this refusal can never disagree with it.
         if (!self::isWaiting($this->get('stateID'), $this->get('transferstart'))) {
@@ -1858,6 +1881,7 @@ class MulticastSession extends FOGController
         string $username,
         ?string $expectMode = null
     ): array {
+        ImagingEngine::assertAllowed($this->getImage(), true);
         $plan = $this->retryPlan($hostIDs);
         if (null !== $expectMode && $plan['mode'] !== $expectMode) {
             throw new \Exception(
