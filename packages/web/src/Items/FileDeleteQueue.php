@@ -191,17 +191,15 @@ class FileDeleteQueue extends FOGController
      * @param int    $storagegroupID the storage group to delete it from
      * @param int    $doID           the deletedObjects id that holds it
      *
-     * @throws \PDOException when the row cannot be written: nothing is deleted
+     * @throws \Exception    when the path would leave the storage folder
+     * @throws \PDOException when the row cannot be written. Nothing is deleted
+     *                       in either case
      *
-     * @return bool false for a path the queue refuses: the file is kept
+     * @return void
      */
     public static function queueHeld($pathtype, $path, $storagegroupID, $doID)
     {
-        try {
-            $path = (new self())->normalizeQueuePath($path);
-        } catch (\Exception $e) {
-            return false;
-        }
+        $path = (new self())->normalizeQueuePath($path);
         $result = self::$DB->query(
             'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
             . ' `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`)'
@@ -220,6 +218,5 @@ class FileDeleteQueue extends FOGController
         if (false !== $result->error) {
             throw new \PDOException('Unable to queue the held file delete');
         }
-        return true;
     }
 }

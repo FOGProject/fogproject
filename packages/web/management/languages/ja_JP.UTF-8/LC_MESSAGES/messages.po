@@ -1037,6 +1037,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 msgid "A capture is queued or running"
 msgstr ""
 
+msgid "A capture of a protected image also answers 400. Nothing was created."
+msgstr ""
+
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
@@ -2515,6 +2518,12 @@ msgid "Already reserved"
 msgstr "既に作成されています"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
+
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
 msgstr ""
 
 #, fuzzy
@@ -12319,11 +12328,11 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
 
 #, php-format
-msgid "Not deleting image folder %1$s on %2$s: could not check whether an image names it: %3$s"
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
 msgstr ""
 
 #, php-format
-msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still names it."
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
 msgstr ""
 
 #, php-format
@@ -18650,7 +18659,7 @@ msgstr "各機能に属する項目の実データです。スナップインの
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
 msgstr ""
 
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."

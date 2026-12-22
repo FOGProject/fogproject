@@ -137,6 +137,74 @@ list($got) = $delete('rest', 'Image', [1]);
 $pdo->exec('ALTER TABLE `images` CHANGE `gone` `imageProtect` MEDIUMINT NOT NULL DEFAULT 0');
 $t->check("a flag that cannot be read refuses, got $got", 406 === $got && '1,2,3' === $list($left['Image']));
 
+// A delete that fails queues no file: the item still needs it.
+$real = FogTestHarness::getStatic('FOGBase', 'DB');
+$stuck = new class extends \FOG\Db\PDODB {
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        $sql = preg_replace('/^(\s*DELETE\s.*?FROM\s+)`(images|snapins)`/is', '$1`nosuch`', (string)$sql, 1, $hit);
+        $GLOBALS['deletesFailed'] += $hit;
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+foreach ($left as $class => $sql) {
+    foreach (['ui-single', 'ui-mass'] as $path) {
+        $seed();
+        $GLOBALS['deletesFailed'] = 0;
+        FogTestHarness::setStatic('FOGBase', 'DB', $stuck);
+        list($status) = $delete($path, $class, [1]);
+        FogTestHarness::setStatic('FOGBase', 'DB', $real);
+        $t->check(
+            "$class, $path: a failed delete queues no file, got $status, {$GLOBALS['deletesFailed']} deletes, left {$list($sql)}, queue {$list($queue)}",
+            0 < $GLOBALS['deletesFailed'] && '1,2,3' === $list($sql) && '' === $list($queue)
+        );
+    }
+}
+
+// What "and file" queues: the path and the storage group of each file.
+$pdo->exec("INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$rows = "SELECT CONCAT(`fdqPathName`, '@', `fdqStorageGroupID`) FROM `fileDeleteQueue` ORDER BY 1";
+foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID'],
+    'Snapin' => ['snapins', 'sFilePath', 'sID', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID']
+] as $class => list($table, $path, $key, $assoc, $item, $group)) {
+    foreach (['ui-single' => [1], 'ui-mass' => [1, 3]] as $how => $ids) {
+        $rest = 'ui-mass' === $how ? 'p3@1' : '';
+        $gone = 'ui-mass' === $how ? '2' : '2,3';
+        foreach (
+            [
+                'a slash in front is dropped' => ["UPDATE `$table` SET `$path` = '/p1' WHERE `$key` = 1", $gone, "p1@1,$rest"],
+                'no path, no file' => ["UPDATE `$table` SET `$path` = '' WHERE `$key` = 3", $gone, 'p1@1'],
+                'no group row means the lowest group' => ["DELETE FROM `$assoc`", $gone, "p1@1,$rest"],
+                'a path outside the storage folder refuses first' => ["UPDATE `$table` SET `$path` = '../p1' WHERE `$key` = 1", '1,2,3', ''],
+            ] as $label => list($change, $left2, $want)
+        ) {
+            $seed();
+            $pdo->exec($change);
+            list($status, $text) = $delete($how, $class, $ids);
+            $t->check(
+                "$class, $how: $label, got $status $text, left {$list($left[$class])}, queue {$list($rows)}",
+                $left2 === $list($left[$class]) && trim($want, ',') === $list($rows)
+                && ('1,2,3' === $left2 ? 400 : 200) === $status
+            );
+        }
+        // A queue that cannot be written: the delete rolls back (#3158).
+        $seed();
+        $pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');
+        list($status, $text) = $delete($how, $class, $ids);
+        $pdo->exec('RENAME TABLE `fdqAway` TO `fileDeleteQueue`');
+        $t->check(
+            "$class, $how: a queue that fails refuses the delete, got $status $text",
+            200 !== $status && '1,2,3' === $list($left[$class])
+        );
+    }
+    // Two items with one path, on two groups: both copies go.
+    $seed();
+    $pdo->exec("UPDATE `$table` SET `$path` = 'p1' WHERE `$key` = 3");
+    $pdo->exec("UPDATE `$assoc` SET `$group` = 2 WHERE `$item` = 3");
+    $delete('ui-mass', $class, [1, 3]);
+    $t->check("$class: one path on two groups queues both, got {$list($rows)}", 'p1@1,p1@2' === $list($rows));
+}
+
 // Internal paths, with no user. Every delete runs the check (#3158).
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
 foreach ($left as $class => $sql) {

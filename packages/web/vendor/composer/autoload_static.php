@@ -147,6 +147,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Exception\\DeployRefused' => __DIR__ . '/../..' . '/src/Exception/DeployRefused.php',
         'FOG\\Exception\\DuplicateKey' => __DIR__ . '/../..' . '/src/Exception/DuplicateKey.php',
         'FOG\\Exception\\EditConflict' => __DIR__ . '/../..' . '/src/Exception/EditConflict.php',
+        'FOG\\Exception\\ImageProtected' => __DIR__ . '/../..' . '/src/Exception/ImageProtected.php',
         'FOG\\Exception\\MulticastSpeedSplitSuggested' => __DIR__ . '/../..' . '/src/Exception/MulticastSpeedSplitSuggested.php',
         'FOG\\Exception\\MulticastSplitRequired' => __DIR__ . '/../..' . '/src/Exception/MulticastSplitRequired.php',
         'FOG\\Exception\\ServerFault' => __DIR__ . '/../..' . '/src/Exception/ServerFault.php',

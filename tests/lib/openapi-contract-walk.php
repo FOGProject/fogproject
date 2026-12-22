@@ -706,6 +706,12 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         // A setting keeps its name.
         $edit['name'] = 'setting' === $class ? $names[0] : $names[1];
     }
+    // The fixture image is protected, so the edit may not make the task a
+    // capture (2) of it: 400. A deploy (1) is allowed.
+    if ('task' === $class) {
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", ['typeID' => 2] + $edit);
+        $edit['typeID'] = 1;
+    }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];
     if ('setting' === $class) {
