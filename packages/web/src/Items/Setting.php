@@ -34,6 +34,18 @@ use FOG\Util\WebLogo;
 class Setting extends FOGController
 {
     /**
+     * The boot exit types, BIOS and EFI.
+     */
+    const EXIT_TYPES = [
+        'sanboot',
+        'grub',
+        'grub_first_hdd',
+        'grub_first_cdrom',
+        'grub_first_found_windows',
+        'refind_efi',
+        'exit',
+    ];
+    /**
      * The setting table name.
      *
      * @var string
@@ -320,15 +332,7 @@ class Setting extends FOGController
         $id = '',
         $extra = ''
     ) {
-        $types = [
-            'sanboot',
-            'grub',
-            'grub_first_hdd',
-            'grub_first_cdrom',
-            'grub_first_found_windows',
-            'refind_efi',
-            'exit',
-        ];
+        $types = self::EXIT_TYPES;
         if ($nullField) {
             array_unshift(
                 $types,

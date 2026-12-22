@@ -29,6 +29,10 @@ use FOG\Router\Route;
 class Printer extends FOGController
 {
     /**
+     * The printer types buildPrinterTypeSelector() offers.
+     */
+    const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
+    /**
      * The printer table
      *
      * @var string

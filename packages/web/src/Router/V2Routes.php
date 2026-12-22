@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Webhook\Endpoints;
 
 /**
  * Every operation of v2, in one table (ADR 0050).
@@ -288,6 +289,11 @@ final class V2Routes extends FOGBase
      * a <Kind>FilterOperators for each, and no class may take those names.
      */
     const FILTER_KINDS = ['Text', 'Integer', 'Boolean', 'Date'];
+    /**
+     * The names of the webhook events in the document, besides the two of
+     * each event (eventName()). No class may take them.
+     */
+    const EVENT_SCHEMAS = ['Event', 'WebhookEventType', 'WebhookSubscription'];
     /**
      * The method of each operation on a class, and whether its path has an id.
      */
@@ -612,6 +618,18 @@ final class V2Routes extends FOGBase
         return isset(self::$_schemaNames[$name]);
     }
     /**
+     * The schema of a webhook event body: host.created is EventHostCreated.
+     * Its `data` is the same name and Data.
+     *
+     * @param string $wire The wire name.
+     *
+     * @return string
+     */
+    public static function eventName($wire)
+    {
+        return 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
+    }
+    /**
      * Gives each routed class a noun that no other class has, nor a schema
      * name that another noun takes.
      *
@@ -636,6 +654,13 @@ final class V2Routes extends FOGBase
         self::$_nouns = self::$_schemaNames = [];
         foreach (self::FILTER_KINDS as $kind) {
             self::$_schemaNames[$kind . 'Filter'] = self::$_schemaNames[$kind . 'FilterOperators'] = true;
+        }
+        foreach (self::EVENT_SCHEMAS as $name) {
+            self::$_schemaNames[$name] = true;
+        }
+        foreach (array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE]) as $wire) {
+            $name = self::eventName($wire);
+            self::$_schemaNames[$name] = self::$_schemaNames[$name . 'Data'] = true;
         }
         foreach ($paths + $plugins as $class => $path) {
             $prefix = 0 === strpos($path, self::PLUGIN_PREFIX) ? 'Ext' : '';

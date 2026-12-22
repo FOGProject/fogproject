@@ -105,7 +105,7 @@ class HostManagement extends FOGPage
      *
      * @var string[]
      */
-    private const SB_ENROLL_VIA = [
+    const SB_ENROLL_VIA = [
         'db',
         'trusted',
         'mok',

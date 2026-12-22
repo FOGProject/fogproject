@@ -42,12 +42,36 @@ function v2fSeed(\PDO $pdo)
     $nodes = $pdo->query('SELECT `ngmID` FROM `nfsGroupMembers` ORDER BY `ngmID` LIMIT 4')->fetchAll(\PDO::FETCH_COLUMN);
     foreach ($nodes as $k => $id) {
         $failures = 3 === $k
-            ? "'" . json_encode(['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'hash']]]) . "'"
+            ? "'" . json_encode(['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'checksum']]]) . "'"
             : 'NULL';
         $pdo->exec('INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`, `ivLastAttempt`, `ivReadAt`, `ivFailures`)'
             . " VALUES (1, $id, " . (0 === $k ? 4 : 5) . ", '" . (3 === $k ? 'failed' : 'verified') . "', '2026-12-01 12:00:00', '2026-12-01 12:00:00', $failures)");
     }
     $pdo->exec("UPDATE `webhookDeliveries` SET `wdlState` = 'dead', `wdlAttempts` = 6 WHERE `wdlID` = 1");
+    // The contract fixture makes up the text of each column. The v2 document
+    // names the values of these, so give each one a value FOG writes.
+    foreach (
+        [
+            'taskLog' => "`logType` = 'state'",
+            'scheduledTasks' => "`stType` = 'S'",
+            'hosts' => "`hostPrinterLevel` = '1', `hostPingMethod` = 'tcp', `hostSbState` = 'setup',"
+                . " `hostSbEnrollVia` = 'db', `hostExitBios` = 'exit', `hostExitEfi` = 'exit',"
+                . " `hostAgentUpdateState` = 'ok', `hostAuthFailCode` = 'ist', `hostSoftwareLevel` = 'exclusive'",
+            'hostDirectory' => "`hdKind` = 'ad'",
+            'hostSpooler' => "`hspSubsystem` = 'cups'",
+            'hostUserSession' => "`husEndReason` = 'logout'",
+            'agentWake' => "`awStatus` = 'sent'",
+            'snapins' => "`sOS` = 'linux'",
+            'snapinTasks' => "`stStatus` = 'success'",
+            'software' => "`swDetectType` = ''",
+            'softwareStatus' => "`sstStatus` = 'installed'",
+            'userTracking' => "`utAction` = '1'",
+            'history' => "`hType` = 'update'",
+            'webhookEvents' => "`wevWireName` = 'task.completed'",
+        ] as $table => $set
+    ) {
+        $pdo->exec("UPDATE `$table` SET $set");
+    }
 }
 
 /**

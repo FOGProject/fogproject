@@ -660,7 +660,7 @@ $t->check('and an edit keeps it: ' . $r['status'], 200 === $r['status'] && [] ==
 // The computed state of a verification, and its tag.
 $states = array_column((array)$call('GET', '/image-verifications')['json']['data'], null, 'id');
 $t->check('a copy checked before the last capture is stale', 'stale' === $states[1]['state']);
-$t->check('a failed file is an object: ' . json_encode($states[4]['failures']), ['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'hash']]] === $states[4]['failures']);
+$t->check('a failed file is an object: ' . json_encode($states[4]['failures']), ['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'checksum']]] === $states[4]['failures']);
 $tag = $call('GET', '/image-verifications/2')['headers']['etag'] ?? '';
 $pdo->exec('UPDATE `images` SET `imageGeneration` = 6 WHERE `imageID` = 1');
 $r = $call('GET', '/image-verifications/2', null, ['HTTP_IF_NONE_MATCH' => $tag]);
