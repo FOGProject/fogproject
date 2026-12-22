@@ -14,3 +14,14 @@
 Ship each slice with tests that fail before its production change and pass with it. Record the unchanged prerequisite revision for each baseline. Keep entry points inactive until the relevant delivery slice. Run the required LAB cases before each delivery merge and coordinate the maintainer's physical PXE qualification. Draft status and disabled Auto-merge are the default. Ready for review requires operator approval.
 
 Use the [guard matrix](TEST-PLAN.md#guard-matrix) and keep [TASKS.md](TASKS.md) current with exact heads, dependencies, successful and skipped checks, and outstanding LAB results.
+
+## PR A review follow-ups
+
+| Requirement | Slice | Acceptance |
+|---|---|---|
+| Reconcile stale owners | B | Mark a Preparing or Ready source terminal when its task or multicast session ends or disappears. Abort an active child and remove staging and published paths when safe. Confirm that the archive hold is released. |
+| Fail closed after a cascade | A, B, C–E | A refuses image and storage-node delete with a 409 naming the open owner. B requires a bound Ready row and an unchanged root. C–E apply the guard at every delivery handoff. Recently Deleted restores archives without source rows. |
+| Lock order | A, B, C–E | Lock the archive before its source rows. Delivery callers acquire the archive before any other lock that deletion takes after it. Race admission against both generation and parent deletion. |
+| Settings sentinels | B, C–E | Interpret compression `-1` and format and OS `0` as absent values. Preserve compression `0` and recorded non-sentinel settings. Delivery passes decoded settings through the native defaults. |
+
+[PR A review](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7945608870) · [Delete decision](https://github.com/FOGProject/fogproject/pull/3187#issuecomment-7945630408)
