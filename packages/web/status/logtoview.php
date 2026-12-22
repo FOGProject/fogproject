@@ -229,9 +229,11 @@ if ($ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')) {
 $url = sprintf(
     '%s://%s/fog/status/logtoview.php',
     FOGCore::$httpproto,
-    // An IPv6 address as the node row has it, because the request is signed
-    // only when the two match (#3303). Bracketed: URL host part.
-    FOGCore::urlHost(false === strpos($address, ':') ? $ip : $address)
+    // An IPv6 address is sent as it was typed: the request is signed only
+    // when the URL host matches the stored address of the node (#3303). Test
+    // $ip, never $address: $ip has a colon only when $address is an IPv6
+    // literal, and any other text must not reach the URL.
+    FOGCore::urlHost(false === strpos($ip, ':') ? $ip : $address)
 );
 $process = [
     'ip' => base64_encode($ip),

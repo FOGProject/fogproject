@@ -57,14 +57,25 @@ if (false === $v6) {
 
 // The log viewer asks another node for its log by URL.
 $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/status/logtoview.php');
-$t->check(
-    'the log viewer asks for an IPv6 node by its stored address, in brackets',
-    1 === preg_match(
-        '#logtoview\.php\',\s*FOGCore::\$httpproto,\s*(?://[^\n]*\s*)*'
-        . 'FOGCore::urlHost\(false === strpos\(\$address, \':\'\) \? \$ip : \$address\)#',
-        $source
-    )
+preg_match('#logtoview\.php\',\s*FOGCore::\$httpproto,\s*(?://[^\n]*\s*)*(FOGCore::urlHost\([^\n]*\))\n\);#', $source, $m);
+$t->check('the log viewer builds the URL host with urlHost()', isset($m[1]));
+$viewerHost = eval(
+    'return function ($address, $ip) { return '
+    . str_replace('FOGCore::', '\FOG\Base\FOGCore::', $m[1] ?? "''") . '; };'
 );
+// The typed address, what resolveHostname() gives, and the host of the URL.
+// A name can hold a colon and still resolve, so only an IPv6 literal may be
+// used as it was typed.
+foreach ([
+    ['fd00:0::5', 'fd00::5', '[fd00:0::5]'],
+    ['[fd00:0::5]', 'fd00::5', '[fd00:0::5]'],
+    ['10.0.0.5', '10.0.0.5', '10.0.0.5'],
+    ['node1', '10.0.0.5', '10.0.0.5'],
+    ['node1:22/fog/a.php?x.localhost', '127.0.0.1', '127.0.0.1'],
+    ['[fd00::5]:8080/x.localhost', '127.0.0.1', '127.0.0.1'],
+] as list($address, $ip, $want)) {
+    $t->check("the log viewer sends '$address' to $want", $want === $viewerHost($address, $ip));
+}
 
 // A stored address is an own host in the form that its URL has (#3303).
 $own = \FOG\Net\FOGURLRequests::ownHosts(
