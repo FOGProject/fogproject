@@ -11519,6 +11519,10 @@ class Route extends FOGBase
             $class->set($key, $vars->$key);
             unset($key);
         }
+        // The bulk edit reaches this before its transaction opens too.
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
+        }
     }
     /**
      * Applies the association changes an edit's body asks for.
@@ -14304,6 +14308,9 @@ class Route extends FOGBase
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
+            if ('filedeletequeue' === $classname) {
+                $class->assertObjectDeletable();
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {
@@ -15151,6 +15158,7 @@ class Route extends FOGBase
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
+            self::assertNoneProtected($classname, $whereItems);
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -18438,6 +18446,34 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuses the delete when an item is protected (an image or a snapin).
+     *
+     * FOGPage::deletemulti() and delete() call it. Not deletemass(), which a
+     * cascade, a rollback and a service with no user reach.
+     *
+     * @param string $class      the class of the items
+     * @param array  $whereItems the filter that the delete itself uses
+     *
+     * @throws \Exception code 409 when one is protected, or cannot be read
+     *
+     * @return void
+     */
+    public static function assertNoneProtected($class, $whereItems)
+    {
+        $classVars = self::_classVars($class);
+        if (!isset($classVars['databaseFields']['protected'])) {
+            return;
+        }
+        $protected = self::getIds($class, $whereItems, 'protected');
+        // getIds() answers [] for a failed read, so ask the database too.
+        if (self::$DB->error || count(array_filter((array)$protected)) > 0) {
+            throw new \Exception(
+                _('Unable to remove protected items'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
      * Delete items in mass.
      *
      * Four phases, in order: announce what is going, work out what else has
@@ -18465,8 +18501,11 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
-        // Set when this call holds the last-administrator guard lock.
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
         $adminLocked = false;
+        $adminClass = in_array(strtolower($class), Authorization::ADMIN_GUARD_CLASSES, true);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -18480,9 +18519,10 @@ class Route extends FOGBase
             // #3351: the lockout guard and the DELETE it judges run under one
             // named lock, so two deletes of the last two administrators
             // cannot each see the other one. Taken before the ids are read;
-            // released in the finally below.
-            if (self::$_deleteDepth < 1
-                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || ($adminClass && self::$_deleteDepth < 1)
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;
@@ -18500,7 +18540,7 @@ class Route extends FOGBase
             // row is not an error and keeps its result. ->error, not the
             // rows: query() sets it, and fetch() only ever adds to it, so a
             // fetch that answers [] for a failed statement cannot hide it.
-            if ($adminLocked && self::$DB->error) {
+            if ($adminLocked && $adminClass && self::$DB->error) {
                 Authorization::refuseGuardUnreadable($classVars['databaseTable']);
             }
             // Lockout guard. Only at the outermost call: the cascade below
@@ -18567,6 +18607,11 @@ class Route extends FOGBase
                             $orderby
                         )
                     );
+                }
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
                 }
                 if ('hardwaremanufacturer' === $classname) {
                     // A rule that still names the manufacturer refuses the

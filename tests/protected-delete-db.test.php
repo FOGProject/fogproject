@@ -1,0 +1,165 @@
+<?php
+/**
+ * A protected image or snapin is not deleted by a request that names it.
+ *
+ * Three paths, through the real page or the real router: the UI single
+ * delete (FOGPage::delete()), the UI mass delete (FOGPage::deletemulti()),
+ * both with "and file", and REST DELETE /{class}/{id} (Route::delete()). A
+ * mass delete with one protected item is refused whole. A refusal deletes
+ * nothing and queues no file. The model and Route::deletemass() are internal
+ * paths (a rollback, a cascade, a service), and are not refused.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * It makes its own scratch database, fog_editfield_protdel_<pid>.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/protected-delete-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+use FOG\Items\Image;
+use FOG\Items\Snapin;
+use FOG\Items\User;
+use FOG\Router\Route;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP protected delete: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/filter-input-fixture.php';
+require_once __DIR__ . '/lib/base-filter-input-array-fixture.php';
+$pdo = efdBoot('protdel');
+$t = new FogChecks();
+
+class PdlImage extends \FOG\Pages\ImageManagement
+{
+    use EfdPageStub;
+}
+class PdlSnapin extends \FOG\Pages\SnapinManagement
+{
+    use EfdPageStub;
+}
+
+// A router refusal comes back as an exception, not a terminal response.
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_SESSION['_csrf_token'] = 'pdl-token';
+$_SERVER['HTTP_X_CSRF_TOKEN'] = 'pdl-token';
+$pdo->exec("SET SESSION sql_mode = ''");
+// The page loads the image with its type, partition type and OS.
+$pdo->exec("INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'type', 'n')");
+$pdo->exec(
+    'INSERT IGNORE INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`)'
+    . " VALUES (1, 'part', 'all')"
+);
+$pdo->exec("INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (1, 'os')");
+
+// Items 1 and 3 are free, item 2 is protected.
+$seed = static function () use ($pdo) {
+    foreach (['images', 'imageGroupAssoc', 'snapins', 'snapinGroupAssoc', 'fileDeleteQueue'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`,'
+        . " `imageOSID`, `imageProtect`) VALUES (1, 'i1', 'p1', 1, 1, 1, 0), (2, 'i2', 'p2', 1, 1, 1, 1), (3, 'i3', 'p3', 1, 1, 1, 0)"
+    );
+    $pdo->exec(
+        'INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `snapinProtect`)'
+        . " VALUES (1, 's1', 'p1', 0), (2, 's2', 'p2', 1), (3, 's3', 'p3', 0)"
+    );
+    $pdo->exec(
+        'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 1, 1), (2, 1, 1), (3, 1, 1)'
+    );
+    $pdo->exec(
+        'INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (1, 1, 1), (2, 1, 1), (3, 1, 1)'
+    );
+};
+$list = static function ($sql) use ($pdo) {
+    return implode(',', $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN));
+};
+$delete = static function ($path, $class, array $ids) {
+    $node = strtolower($class);
+    try {
+        if ('rest' === $path) {
+            Route::delete($node, $ids[0]);
+        } elseif ('deletemass' === $path) {
+            Route::deletemass($node, ['id' => $ids]);
+        } elseif ('model' === $path) {
+            'Image' === $class ? (new Image($ids[0]))->destroy() : (new Snapin($ids[0]))->destroy();
+        } else {
+            efdRequest($node, '', []);
+            $GLOBALS['sub'] = 'delete';
+            $GLOBALS['id'] = $ids[0];
+            $GLOBALS['filter_input_array_fixture'] = ['remitems' => $ids];
+            $_POST = ['remitems' => $ids, 'andFile' => 1];
+            $page = 'Image' === $class ? new PdlImage() : new PdlSnapin();
+            'ui-single' === $path ? $page->delete() : $page->deletemulti();
+        }
+    } catch (EfdSent $sent) {
+        return [(int)$sent->status, (string)json_encode($sent->body)];
+    } catch (\Exception $e) {
+        return [(int)$e->getCode(), $e->getMessage()];
+    }
+    return [200, ''];
+};
+
+$left = [
+    'Image' => 'SELECT `imageID` FROM `images` ORDER BY `imageID`',
+    'Snapin' => 'SELECT `sID` FROM `snapins` ORDER BY `sID`',
+];
+$queue = 'SELECT `fdqPathName` FROM `fileDeleteQueue` ORDER BY `fdqID`';
+// The UI answers 400 for a refusal that is not a 403 (FOGPagePost::failureCode()).
+$refused = ['ui-single' => 400, 'ui-mass' => 400, 'rest' => 409];
+foreach ($left as $class => $sql) {
+    foreach ($refused as $path => $want) {
+        $seed();
+        list($status, $text) = $delete($path, $class, 'ui-mass' === $path ? [1, 2] : [2]);
+        $t->check(
+            "$class, $path: a protected item is refused with $want, got $status $text",
+            $want === $status && false !== strpos($text, 'Unable to remove protected items')
+        );
+        $t->check("$class, $path: a refusal deletes nothing and queues no file", '1,2,3' === $list($sql) && '' === $list($queue));
+        $seed();
+        list($status, $text) = $delete($path, $class, 'ui-mass' === $path ? [1, 3] : [1]);
+        $t->check(
+            "$class, $path: items that are not protected are deleted, got $status $text",
+            200 === $status && ('ui-mass' === $path ? '2' : '2,3') === $list($sql)
+            && ['ui-single' => 'p1', 'ui-mass' => 'p1,p3', 'rest' => ''][$path] === $list($queue)
+        );
+    }
+}
+
+// A protected flag that cannot be read refuses.
+$real = FogTestHarness::getStatic('FOGBase', 'DB');
+$failing = new class extends \FOG\Db\PDODB {
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        if (preg_match('/^SELECT.*`imageProtect`.*FROM/s', (string)$sql)) {
+            $sql = 'SELECT `nosuch` FROM `images`';
+        }
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+$seed();
+FogTestHarness::setStatic('FOGBase', 'DB', $failing);
+$got = 0;
+try {
+    Route::assertNoneProtected('image', ['id' => [1]]);
+} catch (\Exception $e) {
+    $got = (int)$e->getCode();
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $real);
+$t->check("a flag that cannot be read refuses, got $got", 409 === $got);
+
+// Internal paths, with no user.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
+foreach ($left as $class => $sql) {
+    foreach (['model', 'deletemass'] as $path) {
+        $seed();
+        list($status, $text) = $delete($path, $class, [2]);
+        $t->check("$class, $path: an internal delete of a protected item works, got $status $text", 200 === $status && '1,3' === $list($sql));
+    }
+}
+
+$t->finish();

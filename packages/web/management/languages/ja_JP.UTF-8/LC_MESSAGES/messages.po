@@ -2282,6 +2282,10 @@ msgstr "/list および /all からもアクセスできます。?filter= また
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "この項目にアクセスする権限がありません。"
+
 msgid "Always `no-store`."
 msgstr ""
 
@@ -2475,7 +2479,7 @@ msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 #, fuzzy
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr "レコードを書き込めませんでした。"
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
@@ -6885,7 +6889,7 @@ msgstr "全履歴"
 msgid "Full access"
 msgstr "アクセス"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -11841,6 +11845,12 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgstr ""
+
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11860,10 +11870,35 @@ msgstr ""
 msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
 msgstr ""
 
+msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr ""
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change these addresses."
+msgstr "キャッチオールサイトを作成できませんでした"
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
 msgid "Only a user with full access can import a database."
+msgstr ""
+
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -12596,7 +12631,7 @@ msgstr "プラグインのアップロードが無効になっています。FOG
 msgid "Plugins"
 msgstr "プラグイン"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"
@@ -13288,6 +13323,10 @@ msgstr "キャッチオールサイトを作成できませんでした"
 
 #, fuzzy
 msgid "Refused: tried to delete the catch-all site"
+msgstr "キャッチオールサイトを作成できませんでした"
+
+#, fuzzy
+msgid "Refused: tried to delete the last site"
 msgstr "キャッチオールサイトを作成できませんでした"
 
 #, fuzzy
@@ -16165,6 +16204,9 @@ msgstr "システム製品"
 msgid "System version"
 msgstr "システムバージョン"
 
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
+
 msgid "TCP/IP Port Printer"
 msgstr "TCP/IP ポートプリンター"
 
@@ -17081,7 +17123,10 @@ msgstr "各機能に属する項目の実データです。スナップインの
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18252,10 +18297,6 @@ msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
 
 #, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "ID プロバイダーに接続できませんでした"
-
-#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
@@ -18747,6 +18788,9 @@ msgstr "インデックス %d のファイルにファイル名が設定され�
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
@@ -21144,6 +21188,10 @@ msgstr "エージェントが特定のリビジョンで 1 つの機能に対し
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "ブラウザーに提示される証明書です。ACME による更新が設定されている場合は、その更新時に置き換えられます。"
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "ID プロバイダーに接続できませんでした"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "このサーバー自身が信頼する証明書です。FOG のルート CA と、以下でインポートしたルート CA が含まれます。"
 
@@ -21433,8 +21481,15 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
@@ -21442,6 +21497,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "この項目にアクセスする権限がありません。"
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
@@ -25040,6 +25098,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "The order software is applied in when the agent reconciles this host."
 #~ msgstr "エージェントがこのホストの構成を目標状態に合わせる際の、ソフトウェアの適用順序です。"
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
