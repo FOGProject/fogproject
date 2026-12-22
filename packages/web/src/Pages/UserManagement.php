@@ -2104,7 +2104,7 @@ class UserManagement extends FOGPage
         );
         // The gate runs only on a real change of another user's token. An
         // empty post, or the stored value posted back by an old cached page,
-        // changes nothing, so a toggle of apienabled alone is never refused.
+        // changes nothing here. User::save() judges a change of apienabled.
         // Every check is before any set(), so a refusal changes nothing.
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');

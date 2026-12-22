@@ -1061,6 +1061,20 @@ abstract class FOGController extends FOGBase
         return false !== $hash && hash_equals((string)$base, $hash);
     }
     /**
+     * Does this key still hold what the edit page showed? save() does not
+     * write such a column.
+     *
+     * @param string $key the friendly key
+     *
+     * @return bool
+     */
+    protected function editUntouched($key)
+    {
+        return $this->found
+            && array_key_exists($key, $this->editBaseline)
+            && self::_editSame($this->get($key), $this->editBaseline[$key]);
+    }
+    /**
      * One conflicting column, for EditConflict (resolvable conflicts).
      *
      * The two hashes let the page resolve it: Keep mine sends theirsHash

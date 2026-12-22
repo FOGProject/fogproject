@@ -12821,13 +12821,25 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
 
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
 msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr ""
+
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
 
 msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
 msgstr ""
 
 msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
@@ -18280,6 +18292,10 @@ msgstr "Image is not enabled"
 msgid "The access token."
 msgstr "Access Token"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Could not read temp file"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
@@ -21255,6 +21271,9 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -21342,6 +21361,9 @@ msgid "To PXE boot with Secure Boot on"
 msgstr ""
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
+
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -22974,6 +22996,9 @@ msgstr ""
 #, fuzzy
 msgid "You cannot assign a role that grants a site you do not belong to."
 msgstr "No connection to the database"
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"

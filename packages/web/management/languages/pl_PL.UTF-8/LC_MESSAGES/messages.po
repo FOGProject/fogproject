@@ -11811,9 +11811,18 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Anulować można tylko zadanie oczekujące lub w toku. Próba anulowania zadania zakończonego, anulowanego albo nieudanego zwraca 409, zamiast fałszywie zgłaszać sukces. Powodzenie zwraca 200 bez obiektu ani komunikatu."
 
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
 #, fuzzy
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -11821,17 +11830,17 @@ msgstr ""
 msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
 msgstr ""
 
-#, fuzzy
+msgid "Only a user with full access can import a database."
+msgstr ""
+
 msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
-msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+msgstr ""
 
-#, fuzzy
 msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
-msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+msgstr ""
 
-#, fuzzy
 msgid "Only a user with full access can set the token of another user"
-msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+msgstr ""
 
 msgid "Only a user with full access can upload a plugin."
 msgstr ""
@@ -16804,6 +16813,10 @@ msgstr "Obraz nie jest włączony."
 msgid "The access token."
 msgstr "Token dostępu"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Nie udało się utworzyć konta FOG"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
 
@@ -19760,6 +19773,9 @@ msgstr "Ten moduł nie ma ustawień do skonfigurowania."
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Nakazuje klientowi wymuszać restart po zmianie nazwy komputera i dołączeniu do AD."
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -19847,6 +19863,9 @@ msgid "To PXE boot with Secure Boot on"
 msgstr "Aby uruchamiać PXE z Secure Boot"
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
+
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -21355,6 +21374,9 @@ msgstr ""
 #, fuzzy
 msgid "You cannot assign a role that grants a site you do not belong to."
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
