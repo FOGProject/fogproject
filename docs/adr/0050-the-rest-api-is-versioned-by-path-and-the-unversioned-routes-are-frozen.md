@@ -81,7 +81,7 @@ route that is not in it.
 |---|---|
 | `/system/export` | A dump of the database, credentials included. It streams to the client |
 | `/agent/v1/*`, `/fos/v1/*` | They carry their own version and their own sign-in |
-| `/imagetransfer`, `/peerversioninformation`, the agent peer approval | Two servers pair on v1 (ADR 0055) |
+| `/imagetransfer`, `/peerversioninformation`, `/imagetransfer/settings`, the agent peer approval | Two servers pair on v1 (ADR 0055) |
 | `/system/metrics` | A scrape format with its own token rule (ADR 0067) |
 | `POST /webhook`, `POST /webhook/{id}/rotate` | They answer the signing secret of a webhook. A second path to a secret is the maintainer's decision, and it is additive later. v2 reads and edits a webhook that v1 made |
 | `/oauth/token` | v2 takes the tokens it issues. A second endpoint is a new way to get a credential |

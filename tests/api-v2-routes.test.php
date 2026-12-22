@@ -64,7 +64,7 @@ const V2R_DECISIONS = [
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
         'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'multicastsessionpin', 'imagepin', 'bootpinrevoke',
-        'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'agentpeerapproval',
+        'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
         'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
         'logfiles', 'classexport', 'classimport',
