@@ -513,21 +513,35 @@ class FOGURLRequests extends FOGBase
          * applied on an install that had none.
          */
         return [
-            'hosts' => array_values(
-                array_unique(
-                    array_filter(
-                        array_map(
-                            function ($host) {
-                                return strtolower(trim((string)$host));
-                            },
-                            $IPs
-                        ),
-                        'strlen'
-                    )
-                )
-            ),
+            'hosts' => self::ownHosts($IPs),
             'options' => $options,
         ];
+    }
+    /**
+     * The stored addresses in the form isFogHost() compares.
+     *
+     * An IPv6 address can be saved with brackets, and isFogHost() removes
+     * them from the URL, so they are removed here too (#3303). Brackets
+     * around anything else stay, and the rest of the text is not changed.
+     *
+     * @param array $addresses the addresses as stored
+     *
+     * @return array lowercase, no empty value, no duplicate
+     */
+    public static function ownHosts(array $addresses)
+    {
+        $hosts = [];
+        foreach ($addresses as $address) {
+            $host = strtolower(trim((string)$address));
+            $bare = trim($host, '[]');
+            if ("[$bare]" === $host && self::isIPv6($bare)) {
+                $host = $bare;
+            }
+            if ('' !== $host) {
+                $hosts[] = $host;
+            }
+        }
+        return array_values(array_unique($hosts));
     }
     /**
      * Whether a URL addresses a host this FOG install owns.
@@ -541,7 +555,7 @@ class FOGURLRequests extends FOGBase
      * database, and the cases that matter are the ones that must NOT match.
      *
      * @param string $url   the URL about to be requested
-     * @param array  $hosts the hosts this install owns, already lowercased
+     * @param array  $hosts the hosts this install owns, from ownHosts()
      *
      * @return bool
      */
@@ -551,8 +565,8 @@ class FOGURLRequests extends FOGBase
         if (!is_string($host) || '' === $host) {
             return false;
         }
-        // parse_url keeps the brackets on an IPv6 literal; the stored value
-        // has none.
+        // parse_url keeps the brackets on an IPv6 literal; ownHosts() has
+        // removed them from the stored value.
         $host = strtolower(trim($host, '[]'));
 
         return in_array($host, $hosts, true);
