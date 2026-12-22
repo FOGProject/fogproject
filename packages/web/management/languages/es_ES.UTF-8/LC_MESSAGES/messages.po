@@ -344,6 +344,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Una imagen ya existe con este nombre!"
+msgstr[1] "Una imagen ya existe con este nombre!"
+
+#, fuzzy, php-format
 msgid "%d host outside your sites uses this image."
 msgid_plural "%d hosts outside your sites use this image."
 msgstr[0] "Una imagen ya existe con este nombre!"

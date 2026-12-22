@@ -331,6 +331,11 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 
 #, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
 msgid "%d host outside your sites uses this image."
 msgid_plural "%d hosts outside your sites use this image."
 msgstr[0] "このモジュールには設定可能な項目がありません。"
