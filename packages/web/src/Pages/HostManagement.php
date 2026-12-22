@@ -11048,6 +11048,27 @@ class HostManagement extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
+     * Read the Web form's explicit archived selection.
+     *
+     * @param mixed $choice Submitted form value.
+     * @param bool $instantUnicast Whether this task can select an archive.
+     * @return int|null The generation, or null for Current.
+     */
+    public static function archiveGenerationFor($choice, bool $instantUnicast): ?int
+    {
+        if ('' === $choice || 'current' === $choice) {
+            return null;
+        }
+        if ($instantUnicast && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
+            $generation = filter_var($match[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
+            if (false !== $generation) {
+                return $generation;
+            }
+        }
+        throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
+    }
+
+    /**
      * Actually creates the tasking.
      *
      * @return void
@@ -11163,20 +11184,10 @@ class HostManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
-            $archiveGeneration = null;
-            $generationChoice = self::requestParam('archiveGeneration', 'current');
-            if ('' !== $generationChoice && 'current' !== $generationChoice) {
-                $archiveGeneration = filter_var(
-                    is_string($generationChoice) && 0 === strpos($generationChoice, 'archive:')
-                        ? substr($generationChoice, 8)
-                        : false,
-                    FILTER_VALIDATE_INT,
-                    ['options' => ['min_range' => 0, 'max_range' => 2147483647]]
-                );
-                if (false === $archiveGeneration || !$TaskType->isDeploy || $TaskType->isMulticast || 'instant' !== $scheduleType) {
-                    throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
-                }
-            }
+            $archiveGeneration = self::archiveGenerationFor(
+                self::requestParam('archiveGeneration', 'current'),
+                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType
+            );
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
                     _('Choosing the target disk at the client needs an instant task')

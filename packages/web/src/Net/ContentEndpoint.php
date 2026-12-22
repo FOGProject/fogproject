@@ -1143,12 +1143,6 @@ class ContentEndpoint extends FOGBase
         }
         $folder = $target['folder'];
         $abs = rtrim($archiveRoot ?? ContentSender::root(), '/') . '/' . $folder . '/' . $path;
-        if (null !== $archiveRoot) {
-            $root = realpath($archiveRoot);
-            if (false === $root || realpath($abs) !== $root . '/' . $folder . '/' . $path) {
-                return self::_text(503, 'unavailable');
-            }
-        }
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
         if (!file_exists($abs)) {
@@ -1160,6 +1154,12 @@ class ContentEndpoint extends FOGBase
                 )
             );
             return self::_text(404, 'not found');
+        }
+        if (null !== $archiveRoot) {
+            $root = realpath($archiveRoot);
+            if (false === $root || realpath($abs) !== $root . '/' . $folder . '/' . $path) {
+                return self::_text(503, 'unavailable');
+            }
         }
         // The file is there, so a refusal is the web server's (a directory,
         // an unreadable file, a symlink that leaves the store).

@@ -246,17 +246,7 @@ try {
             }
         }
         $osid = $Image->get('osID');
-        $img = $Image
-            ->get('path');
-        if (null !== $archive) {
-            // An archived task reads its snapshot, not the current image, so
-            // a post download script sees the path and OS the kernel line
-            // sends. A recorded null OS is osid=0, the native default.
-            $img = $archive['path'];
-            if (array_key_exists('osID', $archive['settings'])) {
-                $osid = (int)$archive['settings']['osID'];
-            }
-        }
+        $img = $Image->get('path');
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.
@@ -453,6 +443,12 @@ try {
             'Host'=>&FOGCore::$Host
         ]
     );
+    if (null !== $archive) {
+        // Post-download scripts read these fields alongside the FOS variables.
+        $repFields['imagepath'] = $archive['path'];
+        $repFields['imageosid'] = array_key_exists('osID', $archive['settings'])
+            ? (int)$archive['settings']['osID'] : $osid;
+    }
     // A listener on the hook must not send a task variable that the kernel
     // line leaves out: FOS lets a reply value override the kernel line.
     foreach (BootMenuBase::TASK_KEYS as $taskKey) {
