@@ -12614,6 +12614,10 @@ msgid "No such linked image."
 msgstr "图片"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "不复存在"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "开始多播会话"
 

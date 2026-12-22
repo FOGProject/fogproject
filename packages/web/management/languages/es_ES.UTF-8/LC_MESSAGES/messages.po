@@ -12688,6 +12688,10 @@ msgid "No such linked image."
 msgstr "Imagen"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Impresora ya existe"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Iniciar la sesión de multidifusión"
 

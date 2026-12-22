@@ -133,12 +133,6 @@ final class RouteImages extends FOGBase
         // cannot see (site scope); a plugin scope listener is consulted here.
         Authorization::assertApiObjectScope('multicastsession', (int)$id);
         try {
-            // Every host in it decides, as for its edit and its cancel. A
-            // session that has no host yet is one the PIN is there to fill.
-            RouteEntityWrite::_assertReferencesInScope(
-                'host',
-                RouteTasking::_sessionHostIDs((int)$id, [])
-            );
             $issued = BootPin::issueForSession(
                 (int)$id,
                 (int)self::$FOGUser->get('id'),

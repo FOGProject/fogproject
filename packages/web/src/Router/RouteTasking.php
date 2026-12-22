@@ -542,12 +542,11 @@ final class RouteTasking extends FOGBase
      * explains. A session with no task host, or a read that fails, names
      * UNPROVABLE_HOST.
      *
-     * @param int   $sessionID the multicast session
-     * @param int[] $none      what a session with no task host answers
+     * @param int $sessionID the multicast session
      *
      * @return int[] host ids
      */
-    public static function _sessionHostIDs($sessionID, array $none = [Route::UNPROVABLE_HOST])
+    public static function _sessionHostIDs($sessionID)
     {
         $res = self::$DB->query(
             'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
@@ -565,7 +564,7 @@ final class RouteTasking extends FOGBase
                 $hosts[] = (int)$row['hid'];
             }
         }
-        return count($hosts) > 0 ? $hosts : $none;
+        return count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST];
     }
     /**
      * Cancels a task element.
