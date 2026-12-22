@@ -70,6 +70,14 @@ final class V2Routes
             'powermanagement' => 'power-management-entries',
             'agentwake' => 'agent-wakes',
         ],
+        'images' => [
+            'image' => 'images',
+            'imageassociation' => 'image-associations',
+            'imagepartitiontype' => 'image-partition-types',
+            'imagetype' => 'image-types',
+            'os' => 'operating-systems',
+            'architecture' => 'architectures',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
