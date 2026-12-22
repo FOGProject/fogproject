@@ -606,9 +606,6 @@ class BootPin extends FOGController
      * edit and its cancel over the API. A session with no host yet passes: a
      * PIN is how hosts join it. A read that fails refuses.
      *
-     * The hosts are read with plain SQL. A scoped read would leave out
-     * another site's task, and then nothing would refuse.
-     *
      * @param int $sessionID The session.
      *
      * @throws \Exception 404, the same for a session that does not exist.
@@ -619,24 +616,11 @@ class BootPin extends FOGController
     {
         $sessionID = (int)$sessionID;
         $allowed = self::sessionInScope($sessionID);
-        if ($allowed && null !== Authorization::scopedObjectIDs('host')) {
-            $res = self::$DB->query(
-                'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
-                . 'WHERE `taskMulticastSessionID` = :ms OR `taskID` IN ('
-                . 'SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msID` = :ms2)',
-                [],
-                ['ms' => $sessionID, 'ms2' => $sessionID]
-            );
-            $rows = false === $res->error
-                ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
-                : false;
-            $allowed = is_array($rows);
-            foreach ($allowed ? $rows : [] as $row) {
-                $host = (int)$row['hid'];
-                if ($host > 0 && !Authorization::objectInScope('host', $host)) {
-                    $allowed = false;
-                    break;
-                }
+        if ($allowed) {
+            $hosts = MulticastSession::taskHostIDs($sessionID);
+            $allowed = null !== $hosts;
+            foreach ($hosts ?: [] as $host) {
+                $allowed = $allowed && Authorization::objectInScope('host', $host);
             }
         }
         if (!$allowed) {
@@ -780,8 +764,8 @@ class BootPin extends FOGController
             'task.task',
             _('You do not have permission to request a PIN.')
         );
-        // A session this caller cannot see (site scope) is not one they can
-        // open a PIN for. The one place for it: the UI and the REST route
+        // A session with a host outside this caller's sites is not one they
+        // can open a PIN for. The one place for it: the UI and the REST route
         // both come through here.
         self::requireSession((int)$sessionID);
         Authorization::assertTaskType(

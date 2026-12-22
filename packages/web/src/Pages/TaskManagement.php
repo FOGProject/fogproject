@@ -1060,8 +1060,8 @@ class TaskManagement extends FOGPage
             // "sessionid", not "id": on node=task the constructor reads id
             // as a Task id and 404s before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
-            // Site scope: a session this user cannot see is one that does
-            // not exist, the same answer a PIN request gives.
+            // Site scope: every host of the session must be in the user's
+            // sites, the same rule as for a PIN request.
             BootPin::requireSession($id);
             Authorization::assertTaskType(
                 TaskType::MULTICAST,
@@ -1401,8 +1401,8 @@ class TaskManagement extends FOGPage
             // "sessionid", not "id": on node=task the constructor reads id
             // as a Task id and 404s before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
-            // Site scope: a session this user cannot see is one that does
-            // not exist, the same answer Start Now gives.
+            // Site scope: every host of the session must be in the user's
+            // sites, the same rule as for Start Now.
             BootPin::requireSession($id);
             $selected = filter_input(
                 INPUT_POST,

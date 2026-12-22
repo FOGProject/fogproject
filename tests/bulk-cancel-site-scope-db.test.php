@@ -232,6 +232,17 @@ if (false !== getenv('BCS_CHILD_DB')) {
     efdBind($conn, (string)getenv('BCS_CHILD_DB'));
     $spec = json_decode((string)getenv('BCS_CASE'), true);
     bcsSignIn((int)$spec['user']);
+    // A listener that denies one host, as a plugin that scopes hosts does.
+    if (isset($spec['denyhost'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function ($arguments) use ($spec) {
+                if ('host' === $arguments['node'] && (int)$spec['denyhost'] === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     $result = ['status' => 0, 'error' => ''];
     if (0 === strpos($spec['kind'], 'rest')) {
@@ -681,7 +692,7 @@ foreach ($actions as $method => $post) {
         $t->check(
             "$method: $what " . ($refused ? 'is not found' : 'passes the site check') . " ($status) ["
                 . trim(substr($run['out'], 0, 200)) . ']',
-            null !== $status && $refused === (404 === $status)
+            $refused ? 404 === $status : !in_array($status, [null, 404], true)
         );
         if ($refused) {
             $t->check(
@@ -693,6 +704,18 @@ foreach ($actions as $method => $post) {
             );
         }
     }
+}
+
+// A plugin can deny a host with no site in use.
+foreach ([1 => true, 2 => false] as $deny => $refused) {
+    bcsSeed($pdo);
+    $pdo->exec('DELETE FROM `sites`');
+    $run = bcsRun(
+        $database,
+        ['denyhost' => $deny] + bcsPage(2, 'task', 'requestpinPost', ['sessionid' => 1], [])
+    );
+    $got = $run['result']['status'] ?? null;
+    $t->check("a plugin denies host $deny, the session holds host 1: " . json_encode($run['result']), null !== $got && $refused === (404 === $got));
 }
 
 $t->finish();

@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DuplicateKey;
@@ -123,6 +124,72 @@ class MulticastSession extends FOGController
     public function getTaskState()
     {
         return new TaskState($this->get('stateID'));
+    }
+    /**
+     * The host of every task a session ever had.
+     *
+     * Read with plain SQL. A scoped read would leave out another site's
+     * task, and the callers decide by the hosts they are given.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return int[]|null The host ids, or null when the read failed.
+     */
+    public static function taskHostIDs(int $sessionID): ?array
+    {
+        $res = self::$DB->query(
+            'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
+            . 'WHERE `taskMulticastSessionID` = :ms OR `taskID` IN ('
+            . 'SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msID` = :ms2)',
+            [],
+            ['ms' => $sessionID, 'ms2' => $sessionID]
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        return array_values(array_filter(array_map('intval', array_column($rows, 'hid'))));
+    }
+    /**
+     * The sessions a host may join without being asked to.
+     *
+     * A multicast task joins a waiting session of its image by itself
+     * (Host::reuseSessionFilter()). A user who is limited to sites manages a
+     * session only when every host in it is in their sites
+     * (BootPin::requireSession()). So a host of another site would take the
+     * session away from the users who started it, whoever added the host.
+     *
+     * When sites are in use, every host of the session must be in the same
+     * sites as this one. The hosts decide, not the acting user: the scheduler
+     * has none. A session with no host was made to be joined by name or by
+     * PIN, and nothing says whose it is, so no host joins it by itself.
+     *
+     * @param array $sessions The sessions, as Route::getList() answers them.
+     * @param int   $hostID   The host that needs one.
+     *
+     * @return array
+     */
+    public static function joinableBySite(array $sessions, int $hostID): array
+    {
+        $sessions = array_filter($sessions);
+        if (!$sessions || !SiteScope::sitesInUse()) {
+            return $sessions;
+        }
+        return array_filter(
+            $sessions,
+            static function ($session) use ($hostID) {
+                $hosts = self::taskHostIDs((int)$session->id);
+                // No host, or a read that failed: not joined. A session of
+                // its own is always correct.
+                $sites = $hosts
+                    ? SiteScope::sitesOfHosts(array_merge($hosts, [$hostID]))
+                    : null;
+                return null !== $sites
+                    && 1 === count(array_unique(array_map('json_encode', $sites)));
+            }
+        );
     }
     /**
      * The states in which a session is considered to be occupying capacity.
@@ -1621,8 +1688,8 @@ class MulticastSession extends FOGController
      * The acting user's change of Shutdown after deploy for a session.
      *
      * The checks of startnowPost(), kept with the work so a test can drive
-     * them: a session outside the user's site scope is not found, and the
-     * user must be allowed to start multicast tasks (#2286).
+     * them: a session with a host outside the user's sites is not found,
+     * and the user must be allowed to start multicast tasks (#2286).
      *
      * @param int  $sessionID The session.
      * @param bool $shutdown  Shut the hosts down after the deploy.
