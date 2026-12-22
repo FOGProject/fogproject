@@ -1770,7 +1770,9 @@ class Host extends FOGController
                 _('Could not find any'),
                 _('nodes containing this image')
             );
-            throw new \Exception($msg);
+            // An archived deploy reports this as a refusal (400), like the
+            // storage group checks above, not as a server fault.
+            throw null === $archiveGeneration ? new \Exception($msg) : new DeployRefused($msg);
         }
         return ['group' => $StorageGroup, 'node' => $StorageNode];
     }
