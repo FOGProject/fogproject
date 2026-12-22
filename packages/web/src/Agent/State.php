@@ -323,6 +323,11 @@ class State extends FOGBase
             if (!Seat::isWindows($Host)) {
                 return null;
             }
+            // A task in progress has been checked in, so a disk may be half
+            // written or a capture half sent. The agent must not run it again.
+            if ((int)$Task->get('stateID') === (int)self::getProgressState()) {
+                return null;
+            }
             $TaskType = $Task->getTaskType();
             $Image = $Task->getImage();
             if (ImagingEngine::WIM !== $Image->get('engine')) {

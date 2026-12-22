@@ -216,6 +216,12 @@ $pdo->exec('UPDATE winpeMedia SET wpmWimImaging = 0');
 $t->check('no flagged media: no winpe key, the task block stays', $bare($desired()));
 $pdo->exec('UPDATE winpeMedia SET wpmWimImaging = 1');
 
+// --- a task that already checked in ----------------------------------------------
+$task(TaskType::DEPLOY, 1, ['taskStateID' => TaskState::getProgressState()]);
+$t->check('a task in progress: no winpe key, the task block stays', $bare($desired()));
+$task(TaskType::DEPLOY, 1);
+$t->check('the same task queued: the winpe key', $block($stored) === ($desired()['task']['winpe'] ?? null));
+
 // --- no node the transport check admits ------------------------------------------
 // Each case changes every node, or every copy, and puts it back.
 $refused = static function (string $label, int $type, string $change, string $restore) use (
