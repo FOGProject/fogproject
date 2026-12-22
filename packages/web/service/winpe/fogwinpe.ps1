@@ -1304,7 +1304,7 @@ function Invoke-FogCheckIn {
             # server also looks like no task. A PXE boot keeps waiting.
             if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
             if ('local' -ceq $script:FogBoot -and $gone -ge 2) {
-                Stop-FogTask 'The server has no task for this machine any more; nothing was written to a disk.'
+                Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
             }
         } catch {
             Write-FogLog "Check-in: $($_.Exception.Message)"
