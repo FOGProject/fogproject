@@ -675,4 +675,7 @@ return [
     // deletes the files then. NULL is "not held", so there is no sentinel.
     // The column is new, so there is nothing to sweep.
     ['child' => 'fileDeleteQueue', 'column' => 'fdqHoldDoID', 'parent' => 'deletedObjects', 'pcolumn' => 'doID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 26],
+    // Archive deployments keep their source until cleanup or archive pruning.
+    ['child' => 'imageDeploySources', 'column' => 'idsArchiveID', 'parent' => 'imageArchive', 'pcolumn' => 'iaID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 27],
+    ['child' => 'imageDeploySources', 'column' => 'idsOwnerID', 'parent' => '(tasks|multicastSessions)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 ];
