@@ -70,6 +70,7 @@ if (!function_exists('_')) {
  */
 function holdsAddress($ip)
 {
+    $GLOBALS['heldChecked'][] = $ip;
     return '10.0.0.1' === $ip;
 }
 
@@ -179,6 +180,7 @@ function runPlan(array $pools, $mode, $ip = '10.0.0.1')
     global $plan;
     StoragePaths::$pools = $pools;
     StoragePaths::$asserted = [];
+    $GLOBALS['heldChecked'] = [];
     ob_start();
     $error = null;
     try {
@@ -217,6 +219,7 @@ StoragePaths::$mounted = [
 // Auto mode.
 [$out, $err] = runPlan([poolRow(7, $good)], 'auto');
 check('auto: a valid local pool is listed with its id', null === $err && "7\t$good\n" === $out);
+check('auto: the address check receives the configured address', ['10.0.0.1'] === $GLOBALS['heldChecked']);
 check(
     'auto: the UUID of the root and of dev are both checked',
     [$good, "$good/dev"] === StoragePaths::$asserted

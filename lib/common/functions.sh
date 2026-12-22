@@ -8895,12 +8895,19 @@ suspendManagedStoragePoolExports() {
     return 0
 }
 
+# True when suspendManagedStoragePoolExports set the previous pool exports file
+# aside: the set-aside copy is installer-written and the live file is gone.
+_storagePoolExportsWithdrawn() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 1
+    [[ ! -e $exports && ! -L $exports ]] && _installerOwnsPoolExports "$exports.inactive"
+}
+
 configureAdditionalStoragePools() {
     local plan id path paths='' mode=auto
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
-        if [[ $mode == auto ]]; then
-            # The previous pool exports file was set aside before NFS restarted.
+        if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
             printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
             return 0
@@ -8921,7 +8928,11 @@ configureAdditionalStoragePools() {
         return 0
     fi
     if ! configureStoragePools "$plan"; then
-        printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
+        else
+            printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+        fi
     fi
     return 0
 }

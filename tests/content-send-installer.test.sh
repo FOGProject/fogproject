@@ -329,14 +329,50 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
 ) && ok 'a UUID mismatch preserves legacy exports and installer continuation' || bad 'a UUID mismatch did not isolate the additional pools'
 (
     STORAGE_rebuild_nfs_exports=yes
-    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    nfsfogexports="$WORK/withdrawn.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/withdrawn-pools.exports"
     error_log="$WORK/plan-failure.log"
     : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
         $output == *'/images export is unaffected'* && $output == *'run the installer again'* &&
         $output == *'simulated plan failure'* ]] &&
         grep -q 'exports were withdrawn' "$error_log" && grep -q 'run the installer again' "$error_log"
-) && ok 'an auto-mode plan failure says the pool exports were withdrawn' || bad 'the auto-mode plan failure warning is wrong'
+) && ok 'an auto-mode plan failure after a set-aside says the pool exports were withdrawn' || bad 'the auto-mode plan failure warning is wrong'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/fresh.exports"
+    error_log="$WORK/plan-failure-fresh.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'not local'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]] &&
+        ! grep -q 'withdrawn' "$error_log"
+) && ok 'an auto-mode plan failure with no earlier pool file keeps the skipped warning' || bad 'a fresh auto-mode plan failure claims a withdrawal'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/admin.exports"
+    printf '%s\n' '# administrator managed' > "$WORK/admin-pools.exports"
+    error_log="$WORK/plan-failure-admin.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'an admin-owned pool file is not moved and no withdrawal is claimed' || bad 'an admin-owned pool file produced a withdrawal claim'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/mvfail.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/mvfail-pools.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/mvfail-pools.exports.inactive"
+    mv() { return 1; }
+    error_log="$WORK/plan-failure-mvfail.log"
+    : > "$error_log"
+    setaside=$(suspendManagedStoragePoolExports)
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $setaside == *'could not set aside'* &&
+        $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'a failed set-aside keeps its warning and claims no withdrawal' || bad 'a failed set-aside claimed a withdrawal'
 (
     STORAGE_rebuild_nfs_exports=no
     _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
@@ -350,6 +386,18 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     configureStoragePools() { return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* ]]
 ) && ok 'a pool apply failure is reported and returns success to the installer' || bad 'a pool failure stopped installer continuation'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/applyfail.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/applyfail-pools.exports"
+    error_log="$WORK/apply-failure.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { printf '42\t/new-pool\n'; }
+    configureStoragePools() { return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
+        $output == *'/images export is unaffected'* && $output == *"See $error_log"* ]]
+) && ok 'a pool apply failure after a set-aside says the pool exports were withdrawn' || bad 'the apply failure warning does not say withdrawn'
 (
     STORAGE_rebuild_nfs_exports=no
     nfsfogexports="$WORK/manual.exports"
