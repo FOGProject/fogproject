@@ -45,7 +45,7 @@ The numbers match the original review. Design is recorded for all twelve. The im
 |---|---|---|
 | A | [Merged #3320](https://github.com/FOGProject/fogproject/pull/3320) | Maintainer-approved head `4c53670201c0f99c443e33a33d22695a5e8042aa` merged into `working-1.9` as `36eb5cf90ac3c2e0c104e04e0f9cfa8562b0235f`. |
 | B | [Merged #3325](https://github.com/FOGProject/fogproject/pull/3325) | Qualified and approved head `2d16816d644222e3270c9eda137ae964e4d24a15` merged into `working-1.9` as `78e548c3ab420da59a991bb58b8f47b72673cf15`. |
-| C | [Draft #3332](https://github.com/FOGProject/fogproject/pull/3332) | Head `99d1367eb16fe2b285edc80f2c6eb2b932d4b3b9` includes B through `working-1.9` at `bd281a7307d4b8904aaf4f2f044ff74667c3f087`. The immediate single-host Web Unicast slice includes the review follow-up. Bulk Web Unicast and physical LAB execution are pending. Auto-merge is off. |
+| C | [Draft #3332](https://github.com/FOGProject/fogproject/pull/3332) | Head `43594037109f4ccc63926d24a1e3ea22183487aa` includes the maintainer's `ab3461e692` and `working-1.9` at `eb6ebf9b39adf512f895a9c29edb881d2df821ed`. Auto-merge is off. |
 | D | Pending | Depends on B and shared C wiring. |
 | E | Pending | Depends on C. |
 | F | Pending | Depends on the delivery PRs. |
@@ -95,7 +95,7 @@ For B, the unchanged A base failed four assertions for signed result handling an
 - The operator authorized Ready for review on the qualified B head. GitHub confirmed the status change with Auto-merge disabled. The maintainer approved the same head and merged B into `working-1.9`. [B approval](https://github.com/FOGProject/fogproject/pull/3325#pullrequestreview-6459293729)
 - B CI passed change detection, PHPStan, upgrade from stable, PHP 7.4 tests, upgrade rehearsal, schema plan, MariaDB 10.5 and the aggregate schema gate. [B CI](https://github.com/FOGProject/fogproject/actions/runs/51048394885)
 - B CI skipped regenerate, release pin resolution and vendor lock comparison. The MariaDB 11.8 and MySQL 8.0.13 legs did not run for the B-only diff. Auto-merge was skipped. [B CI](https://github.com/FOGProject/fogproject/actions/runs/51048394885) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51048394317)
-- C was initially stacked on B. The synchronized head includes the upstream StoragePaths and API v2 changes. C uses the installed send configuration for the resolved archive pool and keeps the archive binding internal. The C diff contains only the Unicast slice. [C-only changes](https://github.com/placix/fogproject/compare/bd281a7307d4b8904aaf4f2f044ff74667c3f087...99d1367eb16fe2b285edc80f2c6eb2b932d4b3b9)
+- C was initially stacked on B. C uses the installed send configuration for the resolved archive pool and keeps the archive binding internal. The current comparison starts at the merged upstream revision. [C-only changes](https://github.com/placix/fogproject/compare/eb6ebf9b39adf512f895a9c29edb881d2df821ed...43594037109f4ccc63926d24a1e3ea22183487aa)
 - The maintainer's `bbcbfa78c0` fix applies the native `osid=0` when the archive snapshot contains a null OS. On the synchronized head, the archived source and kernel regression passes 13 checks. The unversioned and v1 OpenAPI walks passed 39 and 45 local checks. The API v2 naming check passed 1,705 checks and confirms the binding is hidden. Prepush, content sender and content endpoint checks passed locally. [C review](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7950420843)
 - Earlier C runs exposed a missing classmap entry and API contract fixture regressions. The synchronized branch corrects those cases. [Previous API fixture run](https://github.com/FOGProject/fogproject/actions/runs/51053226856)
 - Open LAB evidence covers seven runs: Current NFS, archived NFS, Current HTTPS, archived HTTPS, cancel and cleanup, missing or invalid generation, and insufficient space. Record the Core commit, FOS build, serving role, generation, client result and unchanged Current evidence per run. Maintainer LAB qualification is tracked separately.
@@ -104,14 +104,21 @@ For B, the unchanged A base failed four assertions for signed result handling an
 
 | Task | Status | Evidence |
 |---|---|---|
-| U1 Synchronize | Complete | `99d1367eb1` is based on `bd281a7307` after B and the API follow-up merged and retains `bbcbfa78c0` and its kernel regression. The diff contains the C slice. |
+| U1 Synchronize | Complete | `4359403710` merges `ab3461e692` and upstream `eb6ebf9b39`. It retains the full maintainer history, including `bbcbfa78c0` and its kernel regression. |
 | U2 Guard regression tests | Complete locally | Both isolated DB suites passed on `99d1367eb1`, with 34 checks in the C suite and 35 in the maintainer suite. They cover archived HTTPS, generation parsing, node eligibility, Preparing at check-in, token rotation, manifest confinement and separation from Current. |
 | U3 Host-info and HTTP behavior | Complete locally | Post-download metadata uses the pinned archived path and historical OS. An absent manifest file returns HTTP 404. Missing Ready state and a file outside the archive source still refuse delivery. |
-| U4 Site-aware node selection | Decision recorded | Tom approved the host's normal location node when it holds the generation, with the least-loaded eligible node in the image group as fallback. The pinned node wins over the second boot settings hook. The maintainer announced the implementation. |
-| U5 Automated qualification | Complete | Local prepush, application and test PHPStan, and targeted regressions passed. All executed GitHub CI jobs passed on `99d1367eb1`. Physical NFS and HTTPS runs are deferred. |
+| U4 Site-aware node selection | Implemented and tested | An eligible host-location node holding the generation is preferred. The native fallback chooses an eligible holder in the image group. The pinned node wins at boot. At zero client slots new admission is refused and an active HTTPS task continues with its existing token. |
+| U5 Automated qualification | In progress | The synchronized head passed local prepush and the targeted regressions, including 34 source and 45 maintainer guard checks. GitHub CI is tracked below. |
 | U6 Tracker and review draft | Complete for this update | #3332 stays draft and Auto-merge is disabled. API task start under T05, bulk Web Unicast and phases D–F remain open. |
 
 - The new missing-file check failed with the earlier HTTPS endpoint and the complete 34-check suite passed with the correction. The maintainer added a second guard suite on `99d1367eb1`. [Maintainer follow-up](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7951266444)
-- The later upstream change #3337 updates Pending Hosts delete text. A merge-tree check found no conflict with C. It is outside the current maintainer head's base. [Upstream #3337](https://github.com/FOGProject/fogproject/pull/3337)
-- Tom's approved site-node rule and the maintainer's implementation plan are recorded in the PR discussion. [Site-node decision](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7950585029)
+- Tom's approved site-node rule and the admission-only client-slot check are implemented. The merge retains upstream WIM task validation for Current tasks and the upstream Current image-folder confinement. Archived files keep their stricter pinned canonical path check. [Site-node implementation](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7952019982) · [Admission fix](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7952489469)
 - The previous CI run was superseded by the maintainer's branch update. All 11 executed jobs passed on `99d1367eb1`, including PHPStan, PHP 7.4, both upgrade jobs and the MariaDB 10.5, MariaDB 11.8 and MySQL 8.0.13 legs. Regenerate, release pin resolution and the separate Auto-merge workflow were skipped. [Current CI](https://github.com/FOGProject/fogproject/actions/runs/51060098913) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51060097826)
+- CI for `4359403710` is running. The separate Auto-merge workflow was skipped. [Merge-head CI](https://github.com/FOGProject/fogproject/actions/runs/51103235984) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51103235318)
+
+### Open delivery work
+
+- T05 API task creation through `RouteTasking`.
+- Bulk Web Unicast.
+- Physical NFS deployment tests.
+- Physical HTTPS deployment tests.
