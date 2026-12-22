@@ -18498,9 +18498,10 @@ class Route extends FOGBase
             // #3351: the lockout guard and the DELETE it judges run under one
             // named lock, so two deletes of the last two administrators
             // cannot each see the other one. Taken before the ids are read;
-            // released in the finally below.
-            if (self::$_deleteDepth < 1
-                && ($adminClass || 'site' === $classname)
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || ($adminClass && self::$_deleteDepth < 1)
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;

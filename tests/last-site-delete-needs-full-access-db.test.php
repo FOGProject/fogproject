@@ -154,6 +154,36 @@ $t->check(
     "a failed count of the sites left refuses, got $got",
     403 === $got && 1 === $failing->failed && '1,2,3' === $left() && 1 === $denied()
 );
+// A cascade (a plugin's DELETEMASS_API listener can add 'site') holds the
+// guard lock too. A second connection asks for it during the count.
+$watching = new class extends \FOG\Db\PDODB {
+    public $other;
+    public $free = [];
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        if (false !== strpos((string)$sql, '`siteID` NOT IN')) {
+            $this->free[] = (int)$this->other->query(
+                "SELECT IS_FREE_LOCK(CONCAT('fog_admin_guard_', MD5(DATABASE())))"
+            )->fetchColumn();
+        }
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+$watching->other = wsafePdo($db);
+foreach ([0, 1] as $depth) {
+    $reset([2, 3]);
+    $watching->free = [];
+    FogTestHarness::setStatic('FOGBase', 'DB', $watching);
+    FogTestHarness::setStatic('Route', '_deleteDepth', $depth);
+    $got = $mass([3]);
+    FogTestHarness::setStatic('Route', '_deleteDepth', 0);
+    FogTestHarness::setStatic('FOGBase', 'DB', $real);
+    $after = (int)$pdo->query("SELECT IS_FREE_LOCK(CONCAT('fog_admin_guard_', MD5(DATABASE())))")->fetchColumn();
+    $t->check(
+        "a site delete at depth $depth counts under the guard lock and frees it, got $got",
+        0 === $got && [0] === $watching->free && 1 === $after && '1,2' === $left()
+    );
+}
 $as('*');
 $reset([2, 3]);
 $got = $mass([2, 3]);
