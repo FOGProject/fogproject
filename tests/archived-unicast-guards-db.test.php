@@ -180,7 +180,7 @@ $model = new class (['id' => 20, 'storagenodeID' => 1, 'imageID' => 10, 'typeID'
     }
 };
 $pin = base64_encode(hash('sha256', 'node key', true));
-$offer = static function () use ($model, $io, $pin): array {
+$offer = static function () use ($model, $io): array {
     $task = clone $model;
     $node = new StorageNode(1);
     $type = new class {
@@ -238,11 +238,10 @@ class ArchiveGenerationProbe extends \FOG\Base\FOGBase
     public static function run(string $block, $TaskType, string $scheduleType): array
     {
         try {
-            eval($block);
+            return eval($block . "\nreturn [\$archiveGeneration, ''];");
         } catch (\Exception $error) {
             return [null, $error->getMessage()];
         }
-        return [$archiveGeneration, ''];
     }
 }
 $kind = static function (bool $deploy, bool $multicast) {
