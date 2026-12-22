@@ -130,6 +130,7 @@ function runHostinfoBlock($block, $recorded, array $type, array $task)
     $TaskType = new HostinfoPolicyThing($type);
     $StorageGroup = new HostinfoPolicyThing(['id' => 4]);
     $StorageNode = null;
+    $archived = false;
     $RecordedNode = $recorded;
     HostinfoPolicyThing::$asked = [];
     try {

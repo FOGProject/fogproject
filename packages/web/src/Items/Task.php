@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Boot\UbootTftpSync;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Router\Route;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
@@ -107,7 +108,8 @@ class Task extends TaskType
         // raw atomic SQL.
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
-        'secretsServed' => 'taskSecretsServed'
+        'secretsServed' => 'taskSecretsServed',
+        'archiveGeneration' => 'taskArchiveGeneration'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -128,7 +130,8 @@ class Task extends TaskType
         'uploadTokenHash',
         'bootIP',
         'bootTime',
-        'secretsServed'
+        'secretsServed',
+        'archiveGeneration'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
@@ -716,7 +719,9 @@ class Task extends TaskType
             || isset($this->dirty['tokenHash'])
         ) {
             $type = new TaskType($this->get('typeID'));
-            if ($type->isImagingTask() || $type->isMulticast()) {
+            if (ArchiveUnicast::selected($this)) {
+                ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
+            } elseif ($type->isImagingTask() || $type->isMulticast()) {
                 $hostID = (int)$this->get('hostID');
                 $Host = $hostID > 0 ? new Host($hostID) : null;
                 $imageID = (int)$this->get('imageID');

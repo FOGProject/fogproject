@@ -351,4 +351,10 @@ $t->check(
     [] === array_intersect($ownKeys, $taskKeys)
 );
 
+$hook = strpos($source, "'HOST_INFO_EXPOSE'");
+$metadata = strpos($source, 'ArchiveUnicast::scriptMetadata($archive, (int)$osid)');
+$t->check('archive-only script metadata follows the host-info hook',
+    false !== $hook && false !== $metadata && $metadata > $hook
+    && 1 === preg_match('/if \(null !== \$archive\) \{[^}]+ArchiveUnicast::scriptMetadata/s', $source));
+
 $t->finish();

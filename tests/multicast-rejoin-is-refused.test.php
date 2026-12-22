@@ -635,6 +635,7 @@ require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 // FirmwareApproval whether a deploy carries the firmware first flag.
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareApproval.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 

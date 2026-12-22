@@ -256,6 +256,7 @@ $t->check(
     'the names are the pinned ones: ' . implode('; ', array_slice(array_merge(array_diff($lines, $pinned), array_diff($pinned, $lines)), 0, 6)),
     $lines === $pinned
 );
+$t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
 
 // ---- the readers of the v1 flag.
 $readers = [];
