@@ -11084,6 +11084,10 @@ msgid "No such linked image."
 msgstr "該当するユーザーが存在しません。"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "マルチキャストセッション"
 

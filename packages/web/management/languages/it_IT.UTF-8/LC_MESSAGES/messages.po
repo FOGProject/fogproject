@@ -11836,6 +11836,10 @@ msgid "No such linked image."
 msgstr "Non sincronizzare l'immagine"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "non è più in esecuzione"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Sessione multicast non valida"
 
