@@ -5215,6 +5215,44 @@ $.fn.initSnapinCommandUI = function(opts) {
   return this;
 };
 /**
+ * Image create-form UI, shared by the image add page and the image list
+ * page's create modal.
+ *
+ * A WIM image (#3029) has no image type, partition, Image Manager or
+ * compression, and cannot be offered for remote pull, so the form hides those
+ * rows while WIM is chosen. WIM Compression (#3384) shows only then. Hidden
+ * fields still post their values. Matched on [name] inside the root, as
+ * initPrinterFormUI() does.
+ *
+ * @return {jQuery} this
+ */
+$.fn.initImageFormUI = function() {
+  var root = this,
+    engine = root.find('[name="engine"]');
+
+  function showEngineFields() {
+    var wim = 'wim' === engine.val();
+    $.each(
+      ['imagetype', 'imagepartitiontype', 'imagemanage', 'compression', 'allowRemotePull'],
+      function(i, field) {
+        root.find('[name="' + field + '"]').closest('.row').toggleClass('d-none', wim);
+      }
+    );
+    root.find('[name="wimCompress"]').closest('.row').toggleClass('d-none', !wim);
+    if (wim) {
+      root.find('[name="allowRemotePull"]').prop('checked', false);
+    }
+  }
+  engine.on('change', showEngineFields);
+  // The create modal resets its form each time it opens. A reset fires no
+  // change event, and it fires before the fields take their old values.
+  root.on('reset', function() {
+    setTimeout(showEngineFields, 0);
+  });
+  showEngineFields();
+  return this;
+};
+/**
  * Printer create-form UI, shared by the printer add page, the printer list
  * page's create modal, and the create-and-associate modal on association tabs.
  *

@@ -272,8 +272,8 @@ class OpenAPI extends FOGBase
         return self::_to31($doc);
     }
     /**
-     * The webhooks of the v1 document for the v2 one: an event body is the
-     * same for both versions (ADR 0051).
+     * The webhooks of the v1 document for the v2 one, which gives the bodies
+     * the names of FOG\Webhook\EventBody (ADR 0051).
      *
      * @return array Wire name => [the Path Item, the schema of the body].
      */
@@ -3403,6 +3403,17 @@ class OpenAPI extends FOGBase
                         . 'with no target-disk menu and no firmware-first '
                         . 'step; any other task for it is refused with a '
                         . '400. A wim image cannot allow remote pull.'
+                ],
+                // The same plain varchar (#3384).
+                'wimcompress' => [
+                    'enum' => ImagingEngine::WIM_COMPRESS_LEVELS,
+                    'default' => ImagingEngine::WIM_COMPRESS_DEFAULT,
+                    'description' => 'The compression level of a WIM '
+                        . 'capture: none, fast (XPRESS) or max (LZX). Any '
+                        . 'other value is refused with a 400. An image '
+                        . 'created without it uses max. The next capture '
+                        . 'uses a changed value. A partclone image ignores '
+                        . 'it.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain

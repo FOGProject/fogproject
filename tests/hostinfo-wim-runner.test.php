@@ -62,12 +62,13 @@ $winpe = ['engine' => 'wim', 'winpever' => '1'];
  * @param mixed $engine the image engine; null leaves it out
  * @param array $post   the POST body of the hostinfo.php request
  * @param array $get    query keys added to report=1, content=1, contentup=1
+ * @param array $extra  more image fields
  *
  * @return array [fields or null, refusal or null, hashes]
  */
-function wimHostinfo(array $type, $engine, array $post, array $get = [])
+function wimHostinfo(array $type, $engine, array $post, array $get = [], array $extra = [])
 {
-    $image = null === $engine ? parityImage() : parityImage(['engine' => $engine]);
+    $image = parityImage($extra + (null === $engine ? [] : ['engine' => $engine]));
     $old = str_repeat('e', 64);
     $scenario = parityScenario(
         $type,
@@ -217,6 +218,23 @@ $t->check(
     is_array($withFields) && is_array($fields = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe)[0])
     && ($withFields['fogreporttoken'] ?? 'a') !== ($fields['fogreporttoken'] ?? 'a')
 );
+
+// ----- the WIM compression level (#3384)
+
+foreach (['none', 'fast', 'max'] as $level) {
+    list($fields) = wimHostinfo(PARITY_CAPTURE, 'wim', $winpe, [], ['wimCompress' => $level]);
+    $t->check(
+        "a WIM capture of an image set to $level sends wimcompress=$level",
+        $level === ($fields['wimcompress'] ?? null)
+    );
+}
+foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+    list($fields) = wimHostinfo($type, 'partclone', [], [], ['wimCompress' => 'fast']);
+    $t->check(
+        "a Partclone $name sends no wimcompress",
+        is_array($fields) && !array_key_exists('wimcompress', $fields)
+    );
+}
 
 // ----- the token mint is engine-blind: admission is the only gate
 

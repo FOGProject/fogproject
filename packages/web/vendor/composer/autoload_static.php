@@ -682,6 +682,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\WinpeTransport' => __DIR__ . '/../..' . '/src/Util/WinpeTransport.php',
         'FOG\\Webhook\\Endpoints' => __DIR__ . '/../..' . '/src/Webhook/Endpoints.php',
         'FOG\\Webhook\\EntityEvents' => __DIR__ . '/../..' . '/src/Webhook/EntityEvents.php',
+        'FOG\\Webhook\\EventBody' => __DIR__ . '/../..' . '/src/Webhook/EventBody.php',
         'FOG\\Webhook\\Matcher' => __DIR__ . '/../..' . '/src/Webhook/Matcher.php',
         'FOG\\Webhook\\Outbox' => __DIR__ . '/../..' . '/src/Webhook/Outbox.php',
         'FOG\\Webhook\\RetrySchedule' => __DIR__ . '/../..' . '/src/Webhook/RetrySchedule.php',

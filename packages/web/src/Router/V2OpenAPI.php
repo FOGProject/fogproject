@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Util\ImageIntegrity;
+use FOG\Webhook\EventBody;
 
 /**
  * Generates the v2 document from V2Routes and V2Entity (ADR 0050).
@@ -66,8 +67,8 @@ final class V2OpenAPI extends FOGBase
      */
     const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
     /**
-     * What a field of V2Entity::NAMED says, where v1 describes the stored
-     * text. The v1 text is in OpenAPI, by the same field name: change both.
+     * What a field says in v2. For a field of V2Entity::NAMED, v1 describes
+     * the stored text in OpenAPI, by the same field name: change both.
      */
     const TEXTS = [
         'hardwaremodel' => [
@@ -79,7 +80,17 @@ final class V2OpenAPI extends FOGBase
                 . 'firmware.approve permission as well as hardwaremodel.edit (or .create); without it '
                 . 'the answer is a 403.',
         ],
+        'webhookendpoint' => [
+            'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
+                . 'of this document. `v1` is the bodies that the version 1 document describes, and '
+                . 'what a new webhook has. A change applies from the next pass of the webhook sender.',
+        ],
     ];
+    /**
+     * What each event body says about the webhooks that get another one.
+     */
+    const V1_BODY = ' This is the body for a webhook with `apiVersion: v2`. A webhook with '
+        . '`apiVersion: v1` gets the body that the version 1 document describes.';
     /**
      * A value for the MAC pattern (V2Entity::MAC_PATTERN).
      */
@@ -783,18 +794,18 @@ final class V2OpenAPI extends FOGBase
     private static function _fieldSchema($class, $name, array $def)
     {
         $schema = OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
-        if (!$def['flag'] && null === $def['names']) {
-            return $schema;
-        }
-        $own = ['type' => $def['flag'] ? 'boolean' : 'string'];
-        if (isset($schema['default'])) {
-            $own['default'] = V2Entity::shown($def, $schema['default']);
+        if ($def['flag'] || null !== $def['names']) {
+            $own = ['type' => $def['flag'] ? 'boolean' : 'string'];
+            if (isset($schema['default'])) {
+                $own['default'] = V2Entity::shown($def, $schema['default']);
+            }
+            $schema = $own;
         }
         if (isset(self::TEXTS[$class][$name])) {
-            $own['description'] = self::TEXTS[$class][$name];
+            $schema['description'] = self::TEXTS[$class][$name];
         }
 
-        return $own;
+        return $schema;
     }
     /**
      * An enum of values the server writes, as a component a client must not
@@ -821,9 +832,10 @@ final class V2OpenAPI extends FOGBase
         );
     }
     /**
-     * The webhooks of the document: the requests FOG sends. They are the ones
-     * of v1 (OpenAPI::webhookParts()), since an event body does not depend on
-     * the API version, with the names v2 gives its components and paths.
+     * The webhooks of the document: the requests FOG sends to a webhook with
+     * apiVersion v2. They are the ones of v1 (OpenAPI::webhookParts()) with
+     * the body EventBody makes and the names v2 gives its components and
+     * paths.
      *
      * @param array $schemas The components, which gain the event schemas.
      *
@@ -836,25 +848,51 @@ final class V2OpenAPI extends FOGBase
         $paths = [
             'PUT /webhook/{id}' => 'PATCH /webhooks/{id}',
             'POST /webhook/{id}/test' => 'POST /webhooks/{id}/actions/test',
+            '`data.stateID`' => '`data.stateId`',
+            '`data.endpoint` is the endpoint id' => '`data.webhookId` is the webhook id',
+            '`data.endpoint`' => '`data.webhookId`',
+        ];
+        $texts = [
+            'endpoint' => 'The id of the webhook the test is for.',
+            'fields' => 'The names version 2 has for the properties that changed, sorted. Never their '
+                . 'values. A property that version 2 does not have is left out, so the list can be '
+                . 'empty. The properties that the server writes itself (for example a ping or a '
+                . 'check-in time) are not listed, and a change to only those sends no event.',
         ];
         $webhooks = [];
         foreach ($parts as $wire => list($item, $body)) {
             $name = V2Routes::eventName($wire);
             $data = $body['properties']['data'];
-            $data['description'] = trim(
-                strtr($data['description'] ?? '', $paths)
-                . ' The names are the ones version 1 uses, as the event is sent.'
-            );
+            $properties = [];
+            foreach ($data['properties'] as $key => $property) {
+                if (isset($texts[$key])) {
+                    $property['description'] = $texts[$key];
+                }
+                $properties[EventBody::name($key)] = $property;
+            }
+            $data['properties'] = $properties;
+            $data['required'] = array_map([EventBody::class, 'name'], $data['required']);
             // A later release can add a member to the event or to its data.
             unset($data['unevaluatedProperties'], $body['unevaluatedProperties']);
             $schemas[$name . 'Data'] = $data;
-            $body['properties']['type'] = ['type' => 'string', 'const' => $wire];
-            $body['properties']['data'] = ['$ref' => '#/components/schemas/' . $name . 'Data'];
+            $body['description'] .= self::V1_BODY;
+            $body['required'] = ['id', 'type', 'apiVersion', 'occurredAt', 'data'];
+            $body['properties'] = [
+                'id' => $body['properties']['id'],
+                'type' => ['type' => 'string', 'const' => $wire],
+                'apiVersion' => [
+                    'type' => 'string',
+                    'const' => EventBody::VERSION,
+                    'description' => 'The version of this body.',
+                ],
+                'occurredAt' => $body['properties']['occurredAt'],
+                'data' => ['$ref' => '#/components/schemas/' . $name . 'Data'],
+            ];
             $schemas[$name] = $body;
             $envelope = $body;
             $post = $item['post'];
             $post['tags'] = ['webhooks'];
-            $post['description'] = strtr($post['description'], $paths);
+            $post['description'] = strtr($post['description'], $paths) . self::V1_BODY;
             $post['responses']['default']['description'] = strtr($post['responses']['default']['description'], $paths);
             foreach ($post['parameters'] as $i => $parameter) {
                 if (isset($parameter['schema']['enum'])) {
@@ -870,7 +908,7 @@ final class V2OpenAPI extends FOGBase
         }
         $envelope['description'] = 'The body of any delivery. `type` names the event, and `data` '
             . 'is the schema of that event (Event<Name>Data). A consumer must ignore a member it '
-            . 'does not know.';
+            . 'does not know.' . self::V1_BODY;
         $envelope['properties']['type'] = $type;
         $envelope['properties']['data'] = ['type' => 'object'];
         $schemas['Event'] = $envelope;

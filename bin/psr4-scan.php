@@ -735,6 +735,8 @@ const TABLE = [
     // The host, image and snapin events (#3216). Static, extends FOGBase for
     // the database handle and the fault log, like Outbox.
     'EntityEvents' => 'Webhook',
+    // The body of a delivery by API version (ADR 0051). Static, no parent.
+    'EventBody' => 'Webhook',
     'WebhookProblem' => 'Exception',
 ];
 

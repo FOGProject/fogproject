@@ -42,6 +42,7 @@
       url: $.trim($('#' + prefix + '-url').val() || ''),
       name: $.trim($('#' + prefix + '-name').val() || ''),
       enabled: $('#' + prefix + '-enabled').prop('checked') ? 1 : 0,
+      apiVersion: $('#' + prefix + '-api-version').val(),
       eventsSent: 1
     };
     var events = readEvents(prefix);
@@ -55,6 +56,7 @@
     $('#' + prefix + '-url').val(row.url);
     $('#' + prefix + '-name').val(row.name);
     $('#' + prefix + '-enabled').prop('checked', row.enabled > 0);
+    $('#' + prefix + '-api-version').val(row.apiVersion);
     $('#' + prefix + '-events .webhook-event').each(function() {
       $(this).prop('checked', list.indexOf(this.value) !== -1);
     });
@@ -110,17 +112,20 @@
       $.escapedColumn('events'),
       {data: 'enabled'},
       {data: 'paused'},
-      {data: 'deadCount'}
+      {data: 'deadCount'},
+      $.escapedColumn('apiVersion')
     ],
     columnDefs: [
       // Responsive folds the column with the highest responsivePriority
       // first, and a column with no value gets 10000. Every column sets one,
       // as Active Tasks does (forum 18357). The URL is the longest text and
-      // folds first. Kept order: Name, Enabled, Paused, Dead, Events, URL.
+      // folds first. Kept order: Name, Enabled, Paused, Dead, Events, Data
+      // format, URL.
       {responsivePriority: 2, targets: 0},
       {responsivePriority: 10, targets: 1},
       {responsivePriority: 6, targets: 2},
       {responsivePriority: 5, targets: 5},
+      {responsivePriority: 7, targets: 6},
       {
         // Enabled: the check and cross pair of the user list.
         responsivePriority: 3,
@@ -159,7 +164,7 @@
   // Create. The secret comes back in this answer only.
   createBtn.on('click', function(e) {
     e.preventDefault();
-    fillForm('webhook-create', {url: '', name: '', enabled: 1, eventList: []});
+    fillForm('webhook-create', {url: '', name: '', enabled: 1, eventList: [], apiVersion: 'v1'});
     createModal.modal('show');
   });
   $('#confirmWebhookCreate').on('click', function(e) {

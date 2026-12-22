@@ -596,6 +596,32 @@ foreach (['paused' => true, 'events' => ['no.such'], 'url' => 'http://127.0.0.1/
     $r = $call('PATCH', '/webhooks/1', [$field => $value], $mayEdit);
     $t->check("$field is refused by name: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
 }
+// The version of the body it gets (ADR 0051). The fixture filled the column.
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepApiVersion` = DEFAULT WHERE `wepID` = 1');
+$r = $call('GET', '/webhooks/1', null, $mayEdit);
+$t->check('a webhook with the default is v1: ' . $r['body'], 'v1' === ($r['json']['apiVersion'] ?? null));
+$whole = $r['json'];
+$r = $call('PATCH', '/webhooks/1', ['apiVersion' => 'v2'], $mayEdit);
+$t->check('a PATCH sets v2: ' . $r['body'], 200 === $r['status'] && 'v2' === ($r['json']['apiVersion'] ?? null) && 'v2' === $one('SELECT `wepApiVersion` FROM `webhookEndpoints` WHERE `wepID` = 1'));
+$t->check('a PATCH of another field keeps it', 'v2' === ($call('PATCH', '/webhooks/1', ['name' => 'v2 hook 2'], $mayEdit)['json']['apiVersion'] ?? null));
+$t->check('and a list shows it', ['v2'] === array_column((array)($call('GET', '/webhooks?filter[apiVersion]=v2', null, $mayEdit)['json']['data'] ?? []), 'apiVersion'));
+foreach (['PATCH' => [], 'PUT' => $whole] as $method => $rest) {
+    foreach (['v3', '', null, 2] as $value) {
+        $r = $call($method, '/webhooks/1', ['apiVersion' => $value] + $rest, $mayEdit);
+        $t->check(
+            "$method apiVersion " . json_encode($value) . ' is a 422 on the field: ' . $r['body'],
+            422 === $r['status'] && [['apiVersion', 'validation.invalid']] === array_map(static function ($e) {
+                return [$e['field'], $e['code']];
+            }, (array)($r['json']['errors'] ?? []))
+        );
+    }
+}
+$r = $call('PUT', '/webhooks/1', array_diff_key($whole, ['apiVersion' => 1]), $mayEdit);
+$t->check('a PUT without it is a 422, as for any other field: ' . $r['body'], 422 === $r['status'] && [['apiVersion', 'validation.required']] === array_map(static function ($e) {
+    return [$e['field'], $e['code']];
+}, (array)($r['json']['errors'] ?? [])));
+$r = $call('PUT', '/webhooks/1', $whole, $mayEdit);
+$t->check('a PUT sets v1: ' . $r['body'], 200 === $r['status'] && 'v1' === ($r['json']['apiVersion'] ?? null));
 $pdo->exec('UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 5 WHERE `wepID` = 1');
 $r = $call('PATCH', '/webhooks/1', ['paused' => false], $mayEdit);
 $t->check('a paused webhook starts again', 200 === $r['status'] && false === $r['json']['paused'] && 0 === $r['json']['deadCount']);

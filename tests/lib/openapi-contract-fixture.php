@@ -420,6 +420,9 @@ function cfxOverrides($table)
             'imageEngine' => static function ($k) {
                 return 'partclone';
             },
+            'imageWimCompress' => static function ($k) {
+                return 'max';
+            },
         ],
         'hosts' => [
             'hostName' => static function ($k) {
@@ -569,6 +572,11 @@ function cfxOverrides($table)
             },
             'aeIdentity' => static function ($k) {
                 return '{}';
+            },
+        ],
+        'webhookEndpoints' => [
+            'wepApiVersion' => static function ($k) {
+                return 0 === $k % 2 ? 'v1' : 'v2';
             },
         ],
         'webhookDeliveries' => [

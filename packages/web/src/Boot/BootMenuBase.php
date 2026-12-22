@@ -71,7 +71,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst', 'captureautorepair',
+        'diskselect', 'fwfirst', 'captureautorepair', 'wimcompress',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1175,6 +1175,11 @@ abstract class BootMenuBase extends FOGBase
                         'taskinfo=1',
                     ];
                 }
+                // The DISM /Compress level, for the WinPE script only
+                // (#3384). FOS never gets it: its kernel line is unchanged.
+                if (ImagingEngine::WIM === $Image->get('engine')) {
+                    $wimcompress = (string)$Image->get('wimCompress');
+                }
             } else {
                 // These setup so postinit scripts can operate.
                 if ($StorageNode instanceof StorageNode
@@ -1289,6 +1294,10 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => "PIGZ_COMP=-". (isset($PIGZ_COMP) ? $PIGZ_COMP : '0'),
                 'active' => $imagingTaskActive,
+            ],
+            [
+                'value' => 'wimcompress=' . (isset($wimcompress) ? $wimcompress : ''),
+                'active' => isset($wimcompress) && '' !== $wimcompress,
             ],
             [
                 'value' => 'shutdown=1',

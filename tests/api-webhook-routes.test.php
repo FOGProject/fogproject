@@ -307,6 +307,24 @@ foreach (['PATCH', 'PUT'] as $verb) {
 $r = $req('PATCH', '/fog/webhook/' . $id1, ['enabled' => true, 'events' => []]);
 $t->check('an unversioned edit is 200 and an empty list is all events', 200 === $r['status'] && [] === ($json($r)['events'] ?? null) && 1 === $json($r)['enabled']);
 $t->check('an empty edit changes nothing and is 200', 200 === $req('PATCH', "/fog/api/v1/webhook/$id1", new \stdClass())['status']);
+// The body version (ADR 0051) is a field of v2 and of the page. These two
+// APIs make a v1 webhook, and neither show the field, nor take it, nor
+// change it.
+$version = static function () use ($row, $id1) {
+    return $row("SELECT `wepApiVersion` FROM `webhookEndpoints` WHERE `wepID` = $id1")['wepApiVersion'];
+};
+$t->check('a webhook made here is v1', 'v1' === $version());
+$pdo->exec("UPDATE `webhookEndpoints` SET `wepApiVersion` = 'v2' WHERE `wepID` = $id1");
+foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $status) {
+    foreach (['POST' => 'webhook', 'PUT' => "webhook/$id1", 'PATCH' => "webhook/$id1"] as $verb => $path) {
+        $r = $req($verb, $prefix . $path, ['url' => $endpointUrl, 'apiVersion' => 'v1']);
+        $b = $json($r);
+        $t->check("{$prefix} $verb with apiVersion is $status validation.unknown_field (got {$r['status']} {$r['body']})", $status === $r['status'] && 'validation.unknown_field' === ($b['code'] ?? '') && 'apiVersion' === ($b['errors'][0]['field'] ?? ''));
+    }
+    $r = $req('PUT', $prefix . "webhook/$id1", ['name' => 'kept']);
+    $t->check("{$prefix} PUT keeps the version and does not show it", 200 === $r['status'] && 'v2' === $version() && false === strpos($r['body'], 'apiVersion'));
+    $t->check("{$prefix} no GET shows it", false === strpos($req('GET', $prefix . "webhook/$id1")['body'] . $req('GET', $prefix . 'webhook')['body'], 'apiVersion'));
+}
 $pdo->exec("UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 50 WHERE `wepID` = $id1");
 $r = $req('PATCH', "/fog/api/v1/webhook/$id1", ['paused' => true]);
 $t->check('paused true is refused: only the sender pauses', 422 === $r['status'] && 'paused' === ($json($r)['errors'][0]['field'] ?? ''));
