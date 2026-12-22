@@ -70,6 +70,7 @@ $cases = [
     ['the name of an administrator', 10, ['name' => 'other'], $held, false],
     ['the API switch of an administrator', 10, ['api' => '0'], $held, false],
     ['the API-only switch of an administrator', 10, ['apionly' => '1'], $held, false],
+    ['the type of an administrator', 10, ['type' => 1], $held, false],
     ['the display name of an administrator', 10, ['display' => 'The Boss'], $held, true],
     ['the name of an administrator, sent back in capitals', 10, ['name' => 'BOSS', 'display' => 'x'], $held, true],
     ['the password of a user the caller covers', 11, ['password' => $new], $held, true],
@@ -119,6 +120,14 @@ foreach (['' => 201, 'ldap' => 403] as $source => $want) {
     );
 }
 
+$before = $row(10);
+$r = wsafeRequest(__FILE__, $db, 'POST', '/fog/user', json_encode(['name' => 'boss', 'password' => $new]), ['SNAP_PERMS' => $held]);
+$t->check('POST user with the name of an administrator changes nothing, got ' . $r['status'], $r['status'] >= 400 && $before === $row(10));
+// One refusal in a bulk edit writes no row at all.
+$before = $row(11);
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/join', json_encode(['ids' => [11, 10], 'password' => $new]), ['SNAP_PERMS' => $held]);
+$t->check('a bulk edit with one refused user writes neither, got ' . $r['status'], 403 === $r['status'] && $before === $row(11));
+
 // --- a token with a scope list -----------------------------------------------
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)')
     ->execute(['narrow', hash('sha256', 'fog_signin_narrow'), '["user.*","host.view"]']);
@@ -161,7 +170,28 @@ $save = static function ($id, $key, $value) {
 $as($held);
 $t->check('User::save() refuses the password of an administrator', 403 === $save(10, 'password', $new));
 $t->check('User::save() stores the caller\'s own password', 0 === $save(1, 'password', $new));
-$t->check('User::save() stores the caller\'s own name', 0 === $save(1, 'name', 'me'));
+$t->check('User::save() stores the caller\'s own name', 0 === $save(1, 'name', 'me') && 'me' === $row(1)['uName']);
+$t->check('and the password is the new one', password_verify($new, $row(1)['uPass']));
+$t->check('a save without an id does not take over a name', 403 === $save(0, 'name', 'boss'));
+// The page of the administrator was open while another one renamed it.
+$open = (new User(10))->editBaselineData();
+$pdo->exec("UPDATE `users` SET `uName` = 'boss-new' WHERE `uId` = 10");
+$page = (new User(10))->setEditBaseline($open['fields'] ?? $open);
+$page->set('name', 'boss')->set('display', 'late');
+$code = 0;
+try {
+    $page->save();
+} catch (\Exception $e) {
+    $code = (int)$e->getCode();
+}
+$t->check("an old page saves the display name, got $code", 0 === $code && 'late' === $row(10)['uDisplay'] && 'boss-new' === $row(10)['uName']);
+$pdo->exec("UPDATE `users` SET `uName` = 'boss' WHERE `uId` = 10");
+// A failed read of the account's permissions is not "holds nothing".
+$pdo->exec('RENAME TABLE `roleUserAssoc` TO `roleUserAssocAway`');
+$as($held);
+$t->check('a permission read that fails refuses', 403 === $save(10, 'password', $new));
+$pdo->exec('RENAME TABLE `roleUserAssocAway` TO `roleUserAssoc`');
+$as($held);
 $t->check('User::save() leaves a save with no sign-in change free', 0 === $save(10, 'display', 'again'));
 
 // An old MD5 password is hashed again at sign-in, while another account is

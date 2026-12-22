@@ -958,6 +958,12 @@ class Authorization extends FOGBase
      */
     private static $_permCache = [];
     /**
+     * Users whose permissions could not be read, as keys.
+     *
+     * @var array
+     */
+    private static $_unreadablePerms = [];
+    /**
      * True while a directory sign-in stores roles; see asSignIn().
      *
      * @var bool
@@ -1712,14 +1718,22 @@ class Authorization extends FOGBase
             . 'JOIN `roleUserGroupAssoc` ON `rugGroupID` = `ugmGroupID` '
             . 'LEFT JOIN `rolePermissions` ON `rpRoleID` = `rugRoleID` '
             . 'WHERE `ugmUserID` = :usergroupid';
-        $rows = self::$DB
-            ->query(
-                $sql,
-                [],
-                ['userid' => $userID, 'usergroupid' => $userID]
-            )
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $res = self::$DB->query(
+            $sql,
+            [],
+            ['userid' => $userID, 'usergroupid' => $userID]
+        );
+        $rows = empty($res->error)
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : [];
+        // A failed read grants nothing, but it is not "holds nothing". The
+        // answer is not cached: the next read may succeed. A failed fetch
+        // sets the error too.
+        if (!empty($res->error)) {
+            self::$_unreadablePerms[$userID] = true;
+            return [];
+        }
+        unset(self::$_unreadablePerms[$userID]);
         if (!is_array($rows) || count($rows) < 1) {
             // Zero role assignments, direct or group-sourced, grants
             // nothing. This used to mean "implicit administrator" so that
@@ -4814,6 +4828,20 @@ class Authorization extends FOGBase
             && self::covers($held, $perm . '.*'));
     }
     /**
+     * Did the last permission read for this user fail?
+     *
+     * A check that asks whether a user holds MORE than another must refuse
+     * then, because the empty list fits inside every other list.
+     *
+     * @param int $userID the user id
+     *
+     * @return bool
+     */
+    public static function permissionsUnreadable($userID)
+    {
+        return isset(self::$_unreadablePerms[(int)$userID]);
+    }
+    /**
      * Runs work that a sign-in does, not the signed-in user.
      *
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
@@ -4956,6 +4984,9 @@ class Authorization extends FOGBase
             );
             $missing = (string)reset($lost);
             $why = count($lost) ? 'the token does not cover the account: ' . $missing : '';
+            if (self::permissionsUnreadable($userID)) {
+                $why = 'the permissions of the account could not be read';
+            }
             $text = _('This token cannot change how its account signs in, because the account holds more than the token.');
         } else {
             $why = Identity::subsetRefusal($callerID, $userID);
@@ -5000,6 +5031,7 @@ class Authorization extends FOGBase
     public static function resetCache()
     {
         self::$_permCache = [];
+        self::$_unreadablePerms = [];
         // The allowed-networks union is per-request state of the same kind.
         User::resetNetworkCache();
         self::$_registry = null;

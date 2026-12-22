@@ -4631,11 +4631,13 @@ class FOGConfigurationPage extends FOGPage
                 'btn btn-primary float-end'
             );
         }
-        $buttons .= self::makeButton(
-            'importdb',
-            _('Import'),
-            'btn btn-warning float-start'
-        );
+        if (Authorization::can('*')) {
+            $buttons .= self::makeButton(
+                'importdb',
+                _('Import'),
+                'btn btn-warning float-start'
+            );
+        }
 
         self::$HookManager->processEvent(
             'IMPORT_DB_FIELDS',

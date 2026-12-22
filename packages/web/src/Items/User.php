@@ -1247,13 +1247,21 @@ class User extends FOGController
             $this->assocAdded('UserGroupMember', 'usergroup', true)
         );
         $id = (int)$this->get('id');
+        if ($id < 1 && !$this->plainInsertCreate) {
+            // Without plainInsert() a taken name overwrites that account.
+            $id = (int)(new self())->set('name', $this->get('name'))->load('name')->get('id');
+        }
         $stored = new self($id);
         $differs = function ($key) use ($stored) {
             // Off is stored as '0', '' or null. Names compare without case,
             // as the column does.
             $was = trim((string)$stored->get($key)) ?: '';
             $now = trim((string)$this->get($key)) ?: '';
-            return 'name' === $key ? 0 !== strcasecmp($was, $now) : $was !== $now;
+            if ('name' === $key) {
+                // An old edit page posts back the old name, unchanged.
+                return 0 !== strcasecmp($was, $now) && !$this->editUntouched('name');
+            }
+            return $was !== $now;
         };
         // A sign-in plugin finds its account by name and source, so these
         // decide which person in the directory gets this account.

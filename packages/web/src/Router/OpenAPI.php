@@ -5308,6 +5308,7 @@ class OpenAPI extends FOGBase
             return ' ' . _('To change the name, password, type or API fields of another account, '
                 . 'the caller must hold every permission and site of that account. '
                 . 'The sign-in source, and the name of an account that has one, need full access. '
+                . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
                 . 'Otherwise the answer is 403 and nothing is written.');
         }
         if ('setting' === $class) {
