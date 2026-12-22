@@ -15,8 +15,7 @@
  *  - imagetype by `type`, the reported case: 409, the stored row is
  *    byte-identical, the row count is unchanged, the body names the field and
  *    never the value, and `error` equals `detail` (the legacy key, ADR 0049).
- *  - a unique key that is not the name (module short_name), with an
- *    association in the body: nothing is written to the association table.
+ *  - a unique key that is not the name (module short_name).
  *  - a composite key names every column; a legacy `_2` index resolves to the
  *    same field.
  *  - the name check keeps its own answer (409 request.conflict, F6).
