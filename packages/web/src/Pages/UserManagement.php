@@ -15,7 +15,6 @@ namespace FOG\Pages;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\Identity;
 use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
@@ -860,6 +859,9 @@ class UserManagement extends FOGPage
         $tokenPlaceholder = '' !== (string)$this->obj->get('token')
             ? _('Unchanged - use Reset Token to replace')
             : _('User API Token');
+        if (!$this->_mayHandToken()) {
+            $tokenPlaceholder = _('Only a user with full access can set the token of another user');
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -2110,7 +2112,7 @@ class UserManagement extends FOGPage
             && $apitoken !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
-            $this->_assertMayHandToken($callerID, $targetID);
+            $this->_assertMayHandToken();
         }
         $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
@@ -2128,54 +2130,31 @@ class UserManagement extends FOGPage
     /**
      * Refuses (403) unless the caller may set another user's legacy token.
      *
-     * A legacy token is a working credential for that user. So the caller
-     * needs apitoken.create, and the target's permissions and sites must be
-     * inside the caller's (TokenIssueForm::subsetDenial(), the two subset
-     * checks of the impersonation gate). Authorization::refuses() writes its
-     * own DENIED row; the subset refusal writes one, with the reason.
-     *
-     * @param int $callerID the acting user
-     * @param int $targetID the user whose token would change
+     * A legacy token is a working credential for that user. It has no scope
+     * list, so it cannot keep to what the caller holds when that user gains
+     * more. assertPermission() writes the DENIED row.
      *
      * @throws \Exception 403 on a refusal.
      *
      * @return void
      */
-    private function _assertMayHandToken($callerID, $targetID)
+    private function _assertMayHandToken()
     {
-        if (Authorization::refuses('apitoken.create')) {
-            throw new \Exception(
-                TokenIssueForm::permissionMessage(),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
-        $message = TokenIssueForm::subsetDenial(
-            $callerID,
-            $targetID,
-            Audit::USER_TOKEN,
-            (string)$this->obj->get('name')
+        Authorization::assertPermission(
+            '*',
+            _('Only a user with full access can set the User API Token of another user. Issue a fog_ token instead.')
         );
-        if ('' !== $message) {
-            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
-        }
     }
     /**
-     * Whether Reset Token is offered for this user: the caller is the
-     * user, or the same checks as _assertMayHandToken() would pass. Writes
-     * no audit row.
+     * Whether Reset Token is offered for this user: the caller is the user,
+     * or _assertMayHandToken() would pass. Writes no audit row.
      *
      * @return bool
      */
     private function _mayHandToken()
     {
-        $callerID = (int)self::$FOGUser->get('id');
-        $targetID = (int)$this->obj->get('id');
-        if ($callerID === $targetID) {
-            return true;
-        }
-
-        return Authorization::can('apitoken.create')
-            && '' === Identity::subsetRefusal($callerID, $targetID);
+        return (int)self::$FOGUser->get('id') === (int)$this->obj->get('id')
+            || Authorization::can('*');
     }
     /**
      * Issues one API token and returns its plaintext, once.

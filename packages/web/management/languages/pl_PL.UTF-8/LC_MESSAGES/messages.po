@@ -11821,6 +11821,14 @@ msgstr ""
 msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
+#, fuzzy
+msgid "Only a user with full access can set the token of another user"
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
 msgid "Only a user with full access can upload a plugin."
 msgstr ""
 

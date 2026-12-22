@@ -12889,6 +12889,12 @@ msgstr ""
 msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
 msgstr ""
 
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
 msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
