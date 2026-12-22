@@ -1065,10 +1065,17 @@ class TaskQueue extends TaskingElement
                         ->set('state', 'pending')
                         ->set('pendingPath', $pendingRel)
                         ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
-                    $settings = (new ImageArchiveManager())->capturedSettings(
-                        (int)$this->Image->get('id'),
-                        $archiveGen
-                    );
+                    // The snapshot is optional: NULL is a legacy archive.
+                    // A failed read must not cost the archive, so it falls
+                    // back to NULL instead of to the delete below.
+                    try {
+                        $settings = (new ImageArchiveManager())->capturedSettings(
+                            (int)$this->Image->get('id'),
+                            $archiveGen
+                        );
+                    } catch (\Throwable $e) {
+                        $settings = null;
+                    }
                     if (null !== $settings) {
                         $archive->set('captureSettings', $settings);
                     }

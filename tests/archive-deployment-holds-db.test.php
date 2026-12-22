@@ -96,6 +96,18 @@ if (method_exists($archives, 'holdForDeployment')) {
     $t->check('admission binds the recorded settings instead of the legacy fallback', $settings === $pdo->query(
         'SELECT `idsSettings` FROM `imageDeploySources` WHERE `idsID` = ' . $bound
     )->fetchColumn());
+    // An archive from before the snapshot has NULL settings. Its source
+    // binds the current image settings the caller passes.
+    $pdo->exec(
+        "INSERT INTO `imageArchive` (`iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`)"
+        . " VALUES (15, 3, 4, 7, 'archived')"
+    );
+    $pdo->beginTransaction();
+    $legacy = $archives->holdForDeployment(3, 4, 7, 'task', 6, '/images', ['format' => 6]);
+    $pdo->commit();
+    $t->check('a legacy archive binds the current image settings', '{"format":6}' === $pdo->query(
+        'SELECT `idsSettings` FROM `imageDeploySources` WHERE `idsID` = ' . $legacy
+    )->fetchColumn());
     $pdo->beginTransaction();
     try {
         $archives->holdForDeployment(3, 3, 8, 'task', 5, '/images', ['format' => 6]);

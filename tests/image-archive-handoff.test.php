@@ -75,7 +75,9 @@ eval(
     . '}'
     . 'class ImageArchiveManager {'
     . '  public static $captured = [];'
+    . '  public static $throwSettings = false;'
     . '  public function capturedSettings(int $imageID, int $generation): ?string {'
+    . '    if (self::$throwSettings) { throw new \\RuntimeException("settings read failed"); }'
     . '    return 7 === $imageID && 2 === $generation ? "{\"format\":4}" : null;'
     . '  }'
     . '  public function recordCaptureSettings($image): void {'
@@ -268,6 +270,18 @@ $t->check(
     '{"format":4}' === (\FOGTest\ImageArchive::$rows[0]['captureSettings'] ?? null)
     && [[3, 0]] === \FOGTest\ImageArchiveManager::$captured
 );
+// A failed settings read keeps the archive. The row has no snapshot,
+// which is a legacy archive, and the previous copy is not deleted.
+\FOGTest\ImageArchiveManager::$throwSettings = true;
+$t->check(
+    'a failed settings read still archives the previous copy, with no snapshot',
+    '' === runArchive(2)
+        && isset(\FOGTest\Ssh::$paths[$pending])
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+        && !isset(\FOGTest\ImageArchive::$rows[0]['captureSettings'])
+        && [] === \FOGTest\Audit::$outcomes
+);
+\FOGTest\ImageArchiveManager::$throwSettings = false;
 
 // 1. Setting absent, and 0: today's behavior.
 foreach ([null, 0] as $setting) {
