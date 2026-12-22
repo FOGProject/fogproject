@@ -54,13 +54,40 @@ $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`) VALUES (901, 'one
 $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = `taskID` - 8108 WHERE `taskID` IN (9009, 9010)');
 $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`) VALUES '
     . "(9011, 'c', 901, 1, 1)");
+// 904 holds tasks of both hosts.
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`) VALUES (904, 'both')");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9020, 'd', 902, 1, 1, 904)");
+// Two hosts of the site and an image a multicast can send.
+$pdo->exec("INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (1, 'one')");
+$pdo->exec("INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single', 'n')");
+$pdo->exec("INSERT IGNORE INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) VALUES (1, 'All', 'all')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) VALUES (950, 'im', 'im', 1, 1, 1, '1')");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (960, 'g')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
+    . "VALUES (961, 'n', '1', 960, '127.0.0.1', '1', 10, '/images', '/images', 'fog', 'x', 'lo')"
+);
+$pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (950, 960, '1')");
+$pdo->exec("INSERT IGNORE INTO `taskStates` (`tsID`, `tsName`, `tsOrder`) VALUES (1, 'Queued', 1), (2, 'Checked In', 2), (3, 'In-Progress', 3), (4, 'Complete', 4), (5, 'Cancelled', 5)");
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`, `ttType`, `ttIsAccess`) VALUES (8, 'Multi-Cast', 'share-alt', 'type=down mc=yes', 'fog', 'both')");
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (2, 'Capture', 'x', 'fog'), (12, 'Snapins', 'x', 'fog'), (13, 'Snapin', 'x', 'fog'), (14, 'Wake', 'x', 'fog')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (911, 'own-a', 950), (912, 'own-b', 950)");
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 911), (901, 912)');
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1'), (912, '00:11:22:33:44:02', '1')");
+$pdo->exec(
+    'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
+    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960)"
+);
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9030, 'e', 902, 8, 1, 920), (9031, 'f', 901, 8, 1, 921)");
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
 $pdo->exec(
     "INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
     . "(90002, 'FOG_API_ETAG_KEY', '', 'made-here', 'API System')"
 );
 
-$scoped = ['SNAP_PERMS' => 'host.view,tasktype.1,task.view,task.create,task.edit,snapin.view,image.view'];
+$scoped = ['SNAP_PERMS' => 'host.view,host.task,tasktype.1,tasktype.8,task.view,task.create,task.edit,snapin.view,image.view'];
 $hops = [
     'snapintask' => ['jobID', ['snapinID' => 901, 'stateID' => 1], 'snapinTasks', 'stJobID', 'stID'],
     'multicastsessionassociation' => ['taskID', ['msID' => 901], 'multicastSessionsAssoc', 'tID', 'msaID'],
@@ -133,6 +160,36 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $prefix => $invalid) {
     );
     $r = $call('PUT', "/multicastsessionassociation/$row", ['msID' => 902]);
     $t->check("$prefix an administrator can: " . $r['status'], 902 === (int)$one("SELECT `msID` FROM `multicastSessionsAssoc` WHERE `msaID` = $row"));
+
+    // Another task in a session the caller does not hold alone.
+    $pdo->exec('DELETE FROM `multicastSessionsAssoc`');
+    $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = 904 WHERE `taskID` = 9009');
+    $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (904, 904, 9009)');
+    $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = NULL WHERE `taskID` = 9011');
+    $r = $call('PUT', '/multicastsessionassociation/904', ['taskID' => 9011], $scoped);
+    $t->check(
+        "$prefix another task in a mixed session: " . $r['status'],
+        404 === $r['status'] && 9009 === (int)$one('SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msaID` = 904')
+    );
+    $r = $call('PUT', '/task/9009', ['multicastSessionID' => 0], $scoped);
+    $t->check("$prefix 0 takes a task out: " . $r['status'], 200 === $r['status'] && !(int)$one('SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = 9009'));
+    $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = 901 WHERE `taskID` = 9009');
+    $pdo->exec('DELETE FROM `multicastSessionsAssoc`');
+
+    // A join by name.
+    $join = static function ($name, array $env) use ($call, $pdo, $one) {
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $body = ['taskTypeID' => 8, 'wol' => 0, 'taskName' => $name, 'sessionjoin' => true];
+        $status = $call('POST', '/host/911/task', $body, $env)['status'];
+
+        return [$status, (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911')];
+    };
+    $created = 400 === $invalid ? 200 : 201;
+    foreach ([['theirs', $scoped, 404, 0], ['ours', $scoped, $created, 921], ['theirs', [], $created, 920]] as $case) {
+        $got = $join($case[0], $case[1]);
+        $t->check("$prefix a join of '{$case[0]}': " . json_encode($got), [$case[2], $case[3]] === $got);
+    }
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
 
     foreach ($hops as $class => $spec) {
         list($field, $rest, $table, $column, $idColumn) = $spec;

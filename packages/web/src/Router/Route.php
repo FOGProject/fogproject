@@ -12910,7 +12910,8 @@ class Route extends FOGBase
      *
      * For the SESSION_FIELDS, on a create and on an edit that changes the
      * field. A session with no task host is refused too, as its own edit and
-     * delete are. A caller with no bound passes.
+     * delete are. 0 names no session: it takes a task out of one. A caller
+     * with no bound passes.
      *
      * @param mixed $id the session id the body names
      *
@@ -12925,7 +12926,56 @@ class Route extends FOGBase
             return;
         }
         self::_assertWholeId($id);
-        self::_assertReferencesInScope('host', self::_sessionHostIDs((int)$id));
+        if ((int)$id > 0) {
+            self::_assertReferencesInScope('host', self::_sessionHostIDs((int)$id));
+        }
+    }
+    /**
+     * Refuses a multicast task that joins a session by name, when the session
+     * has a host outside the caller's scope.
+     *
+     * The sessions are the ones Host::createImagePackage() would pick from:
+     * this name, not finished, in the storage group the host is served from.
+     * Another site can use the same name in its own group. A group task never
+     * joins by name.
+     *
+     * @param Host     $Host     the host the task is for
+     * @param TaskType $TaskType the task type
+     * @param object   $task     the decoded request body
+     *
+     * @throws \Exception 404 when a host of the session is out of scope
+     *
+     * @return void
+     */
+    private static function _assertNamedSessionInScope($Host, $TaskType, $task)
+    {
+        if (empty($task->sessionjoin)
+            || !$TaskType->isMulticast
+            || null === Authorization::scopedObjectIDs('host')
+        ) {
+            return;
+        }
+        try {
+            $target = $Host->resolveStorageTarget($Host->getImage(), $TaskType, true);
+        } catch (\Exception $e) {
+            // createImagePackage() refuses it for the same reason, and joins
+            // nothing.
+            return;
+        }
+        $sessions = self::getList(
+            'multicastsession',
+            [
+                'name' => $task->taskName ?? '',
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+                'storagegroupID' => $target['node']->get('storagegroupID')
+            ]
+        );
+        foreach (array_filter($sessions) as $session) {
+            self::_assertSessionInScope((int)$session->id);
+        }
     }
     /**
      * Refuses a value that is not a whole number. A check casts to int and
@@ -13002,21 +13052,22 @@ class Route extends FOGBase
             // group is left out here, so a rename still passes.
             $hosts = self::_rowHosts($classname, $classVars, $class, false);
             // The one a changed hop field would move the row to counts too.
+            $changes = static function ($field) use ($class, $vars) {
+                return null !== $field
+                    && isset($vars->$field)
+                    && !(is_scalar($vars->$field)
+                    && (string)$vars->$field === (string)$class->get($field));
+            };
             $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop
-                && isset($vars->$hop)
-                && !(is_scalar($vars->$hop)
-                && (string)$vars->$hop === (string)$class->get($hop))
-            ) {
+            if ($changes($hop)) {
                 self::_assertHopInScope($classname, $vars->$hop);
             }
+            // Another task in the same session joins it too.
             $session = self::SESSION_FIELDS[$classname] ?? null;
-            if (null !== $session
-                && isset($vars->$session)
-                && !(is_scalar($vars->$session)
-                && (string)$vars->$session === (string)$class->get($session))
-            ) {
+            if ($changes($session)) {
                 self::_assertSessionInScope($vars->$session);
+            } elseif (null !== $session && $changes($hop)) {
+                self::_assertSessionInScope($class->get($session));
             }
             self::_assertReferencesInScope('host', $hosts);
             return;
@@ -13277,6 +13328,9 @@ class Route extends FOGBase
                     $classname,
                     $id
                 );
+            }
+            if ($class instanceof Host) {
+                self::_assertNamedSessionInScope($class, $TaskType, $task);
             }
         } catch (\Exception $e) {
             self::_sendCaught($e);
