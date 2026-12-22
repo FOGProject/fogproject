@@ -7,7 +7,8 @@
 // IF NOT EXISTS on every server FOG supports, so the step looks first.
 return [
     'id' => 'gh3327-owner-lookup-indexes',
-    'requires' => ['gh3129-deployment-sources'],
+    // Both tables come from the frozen positional steps.
+    'requires' => [],
     'run' => function (): array {
         // This file loads inside Schema, so self::$DB is the application's
         // handle, as in schema-named.php.
