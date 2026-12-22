@@ -83,6 +83,21 @@ if (method_exists($archives, 'holdForDeployment')) {
         && 4 === (json_decode($settings, true)['format'] ?? null)
         && 2 === (json_decode($settings, true)['compress'] ?? null));
     $t->check('older generations are not given the current captured settings', null === $archives->capturedSettings(3, 2));
+    $zero = new Image(3);
+    $zero->set('format', 0);
+    $zero->set('compress', 0);
+    $zero->set('osID', 0);
+    $zeroSettings = ImageArchiveManager::captureSettings($zero);
+    $t->check('format 0 (Partclone Gzip) is stored as 0, not null',
+        0 === $zeroSettings['format'] && 0 === $zeroSettings['compress'] && 0 === $zeroSettings['osID']);
+    $unset = new Image(3);
+    foreach (['format', 'compress', 'osID'] as $field) {
+        $unset->set($field, null);
+    }
+    $unsetSettings = ImageArchiveManager::captureSettings($unset);
+    $t->check('a NULL format, compression and OS are stored as JSON null',
+        null === $unsetSettings['format'] && null === $unsetSettings['compress'] && null === $unsetSettings['osID']
+        && false !== strpos((string)json_encode($unsetSettings), '"format":null'));
     $pdo->exec(
         "INSERT INTO `imageArchive` (`iaID`, `iaImageID`, `iaGeneration`, `iaNodeID`, `iaState`)"
         . " VALUES (14, 3, 3, 7, 'archived')"

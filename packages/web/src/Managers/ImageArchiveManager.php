@@ -83,17 +83,22 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param Image $image The image at capture or legacy deployment selection.
      *
-     * @return array<string, int|string>
+     * A NULL compress, format or osID is stored as JSON null. Format 0 is
+     * Partclone Gzip, so 0 is a real value and stays 0.
+     *
+     * @return array<string, int|string|null>
      */
     public static function captureSettings($image): array
     {
-        $compression = $image->get('compress');
+        $nullable = static function ($value): ?int {
+            return is_numeric($value) ? (int)$value : null;
+        };
         return [
             'imageTypeID' => (int)$image->get('imageTypeID'),
             'imagePartitionTypeID' => (int)$image->get('imagePartitionTypeID'),
-            'format' => (int)$image->get('format'),
-            'compress' => is_numeric($compression) ? (int)$compression : -1,
-            'osID' => (int)$image->get('osID'),
+            'format' => $nullable($image->get('format')),
+            'compress' => $nullable($image->get('compress')),
+            'osID' => $nullable($image->get('osID')),
             'engine' => (string)$image->get('engine'),
         ];
     }

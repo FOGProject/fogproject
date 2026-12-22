@@ -305,6 +305,25 @@ foreach (['image' => 901, 'storagenode' => 8201] as $entity => $id) {
 }
 $t->check('refused delete leaves the task active and queues no files',
     1 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001') && [] === $queue('u4img'));
+// The page paths too: the list delete (deletemass() with the ids) and the
+// image's own page (destroy()), both with "remove files". Only these queue
+// files, so only these prove the refusal queues none.
+foreach (['mass', 'single'] as $mode) {
+    $r = $pageDelete('image', 901, $mode);
+    $t->check(
+        'image 901: the ' . $mode . ' page delete refuses an open deployment (' . $r['status'] . ' '
+        . substr($r['body'], 0, 200) . '); no entry, nothing queued, the task stays queued',
+        200 !== $r['status'] && false !== strpos($r['body'], '7001') && 0 === $entry('image', 901)
+        && [] === $queue('u4img') && 1 === $count('SELECT COUNT(*) FROM images WHERE imageID=901')
+        && 1 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001')
+    );
+}
+// A multicast session owner is named as a session, not as a task.
+$pdo->exec("UPDATE imageDeploySources SET idsOwnerType='session', idsOwnerID=6101 WHERE idsOwnerID=7001");
+$r = $api('image', 901);
+$status('image: delete refuses a session deployment', 409, $r);
+$t->check('image: the conflict names the multicast session', false !== strpos($r['body'], 'Multicast session 6101'));
+$pdo->exec("UPDATE imageDeploySources SET idsOwnerType='task', idsOwnerID=7001 WHERE idsOwnerID=6101");
 $pdo->exec("UPDATE imageDeploySources SET idsState='done' WHERE idsOwnerID=7001");
 $pdo->exec('RENAME TABLE imageArchive TO imageArchive_test_unavailable');
 try {
