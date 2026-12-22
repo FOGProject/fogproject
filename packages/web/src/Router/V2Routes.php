@@ -48,13 +48,11 @@ final class V2Routes extends FOGBase
             'tasktype' => 'task-types',
             'scheduledtask' => 'scheduled-tasks',
             'multicastsession' => 'multicast-sessions',
-            'multicastsessionassociation' => 'multicast-session-associations',
             'filedeletequeue' => 'file-deletions',
             'nodefailure' => 'node-failures',
         ],
         'groups' => [
             'group' => 'groups',
-            'groupassociation' => 'group-associations',
         ],
         'hosts' => [
             'host' => 'hosts',
@@ -120,11 +118,8 @@ final class V2Routes extends FOGBase
         'users' => [
             'user' => 'users',
             'usergroup' => 'user-groups',
-            'usergroupmember' => 'user-group-members',
             'role' => 'roles',
             'rolepermission' => 'role-permissions',
-            'roleuserassociation' => 'role-user-associations',
-            'roleusergroupassociation' => 'role-user-group-associations',
             'site' => 'sites',
             'usertracking' => 'user-tracking-entries',
         ],
@@ -142,6 +137,29 @@ final class V2Routes extends FOGBase
             'history' => 'history-entries',
             'oui' => 'ouis',
         ],
+    ];
+    /**
+     * The join tables that are no resource: a row holds only its two ids, so
+     * a list on a parent says all of it. Class => the class and the list.
+     */
+    const LIST_ONLY = [
+        'groupassociation' => ['group', 'hostIds'],
+        'usergroupmember' => ['usergroup', 'userIds'],
+        'roleusergroupassociation' => ['usergroup', 'roleIds'],
+        'roleuserassociation' => ['role', 'userIds'],
+        'multicastsessionassociation' => ['multicastsession', 'taskIds'],
+    ];
+    /**
+     * The join tables whose rows hold data of their own, but whose link a
+     * list on a parent writes. The resource changes only that data, so it has
+     * no create and no delete, and its two ids are read-only.
+     */
+    const LINKED_BY_LIST = [
+        'macaddressassociation',
+        'snapinassociation',
+        'printerassociation',
+        'imageassociation',
+        'snapingroupassociation',
     ];
     /**
      * The group of a class a plugin adds.
@@ -268,13 +286,13 @@ final class V2Routes extends FOGBase
                 $routes[] = self::_entry('GET', $base, 'list', $class, 'list', $group);
                 $routes[] = self::_entry('GET', $one, 'indiv', $class, 'get', $group);
                 if (in_array($class, $create, true)) {
-                    if (!in_array($class, self::NOT_CREATED, true)) {
+                    if (!in_array($class, self::NOT_CREATED, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
                         $routes[] = self::_entry('POST', $base, 'create', $class, 'create', $group);
                     }
                     $routes[] = self::_entry('PUT', $one, 'update', $class, 'replace', $group);
                     $routes[] = self::_entry('PATCH', $one, 'update', $class, 'patch', $group);
                 }
-                if (in_array($class, $write, true)) {
+                if (in_array($class, $write, true) && !in_array($class, self::LINKED_BY_LIST, true)) {
                     $routes[] = self::_entry('DELETE', $one, 'delete', $class, 'delete', $group);
                 }
                 if ('host' === $class || 'group' === $class) {

@@ -117,9 +117,6 @@ multicastsession.family family
 multicastsession.predictedSecs predictedSecs
 multicastsession.nodeID nodeId
 multicastsession.parentID parentId
-multicastsessionassociation.id id
-multicastsessionassociation.msID msId
-multicastsessionassociation.taskID taskId
 filedeletequeue.id id
 filedeletequeue.path path
 filedeletequeue.storagegroupID storageGroupId
@@ -147,9 +144,6 @@ group.kernelArgs kernelArgs
 group.kernelDevice kernelDevice
 group.init init
 group.autoSpeedSplit autoSpeedSplit
-groupassociation.id id
-groupassociation.hostID hostId
-groupassociation.groupID groupId
 host.id id
 host.name name
 host.description description
@@ -607,10 +601,6 @@ usergroup.name name
 usergroup.description description
 usergroup.createdBy createdBy
 usergroup.createdTime createdTime
-usergroupmember.id id
-usergroupmember.name name
-usergroupmember.usergroupID userGroupId
-usergroupmember.userID userId
 role.id id
 role.name name
 role.description description
@@ -620,14 +610,6 @@ role.allowednetworks allowedNetworks
 rolepermission.id id
 rolepermission.roleID roleId
 rolepermission.name name
-roleuserassociation.id id
-roleuserassociation.name name
-roleuserassociation.roleID roleId
-roleuserassociation.userID userId
-roleusergroupassociation.id id
-roleusergroupassociation.name name
-roleusergroupassociation.usergroupID userGroupId
-roleusergroupassociation.roleID roleId
 site.id id
 site.name name
 site.description description

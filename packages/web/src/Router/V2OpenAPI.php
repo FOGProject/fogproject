@@ -417,6 +417,12 @@ final class V2OpenAPI extends FOGBase
                     ? 'Every MAC address of the host. The first one is the primary.'
                     : 'The whole list. A write replaces it.',
             ];
+            if (V2Entity::READ_ONLY === ($relation['mode'] ?? '')) {
+                $list['description'] = 'Read-only. ' . V2Entity::READ_ONLY_LISTS[$class][$field];
+                $read[$field] = ['readOnly' => true] + $list;
+                $update[$field] = $list;
+                continue;
+            }
             $read[$field] = $create[$field] = $update[$field] = $list;
             $replaced[] = $field;
         }
@@ -436,7 +442,7 @@ final class V2OpenAPI extends FOGBase
         }
         $schemas[$name . 'Replace'] = self::_object($update, $replaced);
         $schemas[$name . 'Patch'] = self::_object($update, []);
-        if (!in_array($class, V2Routes::NOT_CREATED, true)) {
+        if (!in_array($class, V2Routes::NOT_CREATED, true) && !in_array($class, V2Routes::LINKED_BY_LIST, true)) {
             $required = array_keys(
                 array_filter(
                     V2Entity::fields($class),

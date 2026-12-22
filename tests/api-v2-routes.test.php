@@ -59,11 +59,41 @@ foreach (V2Routes::CLASSES as $classes) {
     $routed = array_merge($routed, array_keys($classes));
 }
 $valid = array_map('strtolower', Route::$validClasses);
-$missing = array_values(array_diff($valid, $routed, V2R_PENDING));
+$listOnly = array_keys(V2Routes::LIST_ONLY);
+$missing = array_values(array_diff($valid, $routed, $listOnly, V2R_PENDING));
 $t->check('every core class is in a resource group: missing ' . implode(',', $missing), !$missing);
 $t->check('no group names a class v1 does not route', !array_diff($routed, $valid));
 $t->check('no class is in two groups', count($routed) === count(array_unique($routed)));
 $t->check('no pending class has a route', !array_intersect($routed, V2R_PENDING));
+
+// ---- one writer for each relation.
+$t->check('a join row of two ids has no route', !array_intersect($routed, $listOnly) && !array_diff($listOnly, $valid));
+$written = [];
+foreach ($routed as $class) {
+    foreach (V2Entity::relations($class) as $name => $relation) {
+        $readOnly = V2Entity::READ_ONLY === ($relation['mode'] ?? '');
+        $t->check("$class.$name says who writes it", $readOnly === isset(V2Entity::READ_ONLY_LISTS[$class][$name]));
+        if (!$readOnly) {
+            $written[$relation['class']][] = "$class.$name";
+        }
+    }
+}
+foreach ($written as $join => $lists) {
+    $t->check("one list writes $join: " . implode(', ', $lists), 1 === count($lists));
+    $t->check(
+        "$join has no second writer",
+        in_array($join, $listOnly, true) xor in_array($join, V2Routes::LINKED_BY_LIST, true)
+    );
+}
+$t->check('every linked join has its list', !array_diff(V2Routes::LINKED_BY_LIST, array_keys($written)));
+foreach (V2Routes::LIST_ONLY as $join => list($parent, $name)) {
+    $t->check("$parent.$name shows $join", $join === (V2Entity::relations($parent)[$name]['class'] ?? ''));
+    // A join table that gains a column of its own has to become a resource.
+    $keys = array_keys((array)\FOG\Base\FOGCore::getClass($join, '', true)['databaseFields']);
+    $relation = V2Entity::relations($parent)[$name];
+    $own = array_diff($keys, ['id', 'name', $relation['owner'], $relation['value']]);
+    $t->check("$join holds no data of its own: " . implode(',', $own), !$own);
+}
 
 $seen = [];
 $verbs = [];
@@ -82,6 +112,14 @@ foreach (array_keys(V2Routes::ACTIONS) as $path) {
 }
 foreach (Route::$readOnlyClasses as $class) {
     $t->check("$class is read-only", isset($verbs[$class]) && ['GET'] === array_values(array_unique($verbs[$class])));
+}
+foreach (V2Routes::LINKED_BY_LIST as $class) {
+    $t->check("$class changes and is not made or deleted", ['GET', 'PATCH', 'PUT'] === (static function (array $v) {
+        $v = array_values(array_unique($v));
+        sort($v);
+
+        return $v;
+    })($verbs[$class]));
 }
 foreach (V2Routes::NOT_CREATED as $class) {
     $t->check("$class has no create", !isset($seen['POST ' . V2Routes::pathOf($class)]));

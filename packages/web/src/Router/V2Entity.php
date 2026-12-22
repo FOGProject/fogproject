@@ -59,25 +59,31 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
+        'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY],
+        'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],
+        'printerassociation' => ['hostID' => self::READ_ONLY, 'printerID' => self::READ_ONLY],
+        'imageassociation' => ['imageID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
+        'snapingroupassociation' => ['snapinID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
     ];
     /**
      * The lists of related values an object carries: v2 name => where they
      * are. `class` is the association class, `owner` its field for this
      * object, `value` its field for the related one, `where` an extra filter,
      * `body` the key the write services read, `node` the class to check
-     * against the caller's sites.
+     * against the caller's sites. `mode` is READ_ONLY for a list that another
+     * path writes. `rows` is true for a list whose members V2Members writes
+     * through the v1 services of the join rows, with their permissions.
      *
-     * A list is here when the object owns it. The other side reads the
-     * association resource, for example
-     * /snapin-associations?filter[snapinId]=3.
+     * Each relation has one writer (ADR 0050).
      */
     const RELATIONS = [
         'host' => [
             'macs' => ['class' => 'macaddressassociation', 'owner' => 'hostID', 'value' => 'mac', 'body' => 'macs'],
             'snapinIds' => ['class' => 'snapinassociation', 'owner' => 'hostID', 'value' => 'snapinID', 'body' => 'snapins'],
             'printerIds' => ['class' => 'printerassociation', 'owner' => 'hostID', 'value' => 'printerID', 'body' => 'printers'],
-            'moduleIds' => ['class' => 'moduleassociation', 'owner' => 'hostID', 'value' => 'moduleID', 'body' => 'modules', 'where' => ['state' => 1]],
-            'groupIds' => ['class' => 'groupassociation', 'owner' => 'hostID', 'value' => 'groupID', 'body' => 'groups', 'node' => 'group'],
+            'moduleIds' => ['class' => 'moduleassociation', 'owner' => 'hostID', 'value' => 'moduleID', 'body' => 'modules', 'where' => ['state' => 1], 'mode' => self::READ_ONLY],
+            'groupIds' => ['class' => 'groupassociation', 'owner' => 'hostID', 'value' => 'groupID', 'body' => 'groups', 'node' => 'group', 'mode' => self::READ_ONLY],
         ],
         'group' => [
             'hostIds' => ['class' => 'groupassociation', 'owner' => 'groupID', 'value' => 'hostID', 'body' => 'hosts', 'node' => 'host'],
@@ -88,6 +94,27 @@ final class V2Entity extends FOGBase
         'snapin' => [
             'storageGroupIds' => ['class' => 'snapingroupassociation', 'owner' => 'snapinID', 'value' => 'storagegroupID', 'body' => 'storagegroups'],
         ],
+        'usergroup' => [
+            'userIds' => ['class' => 'usergroupmember', 'owner' => 'usergroupID', 'value' => 'userID', 'body' => 'users', 'node' => 'user', 'rows' => true],
+            'roleIds' => ['class' => 'roleusergroupassociation', 'owner' => 'usergroupID', 'value' => 'roleID', 'body' => 'roles', 'rows' => true],
+        ],
+        'role' => [
+            'userIds' => ['class' => 'roleuserassociation', 'owner' => 'roleID', 'value' => 'userID', 'body' => 'users', 'node' => 'user', 'rows' => true],
+        ],
+        'multicastsession' => [
+            'taskIds' => ['class' => 'multicastsessionassociation', 'owner' => 'msID', 'value' => 'taskID', 'body' => 'tasks', 'node' => 'task', 'mode' => self::READ_ONLY],
+        ],
+    ];
+    /**
+     * Where each read-only list is written: class => list => the sentence of
+     * the document.
+     */
+    const READ_ONLY_LISTS = [
+        'host' => [
+            'moduleIds' => 'The modules a /module-associations row turns on for this host.',
+            'groupIds' => 'The groups of the host. `hostIds` of a group writes them.',
+        ],
+        'multicastsession' => ['taskIds' => 'The tasks in the session. A task start adds them.'],
     ];
     /**
      * Body keys of the write services that no field table holds.
@@ -581,6 +608,10 @@ final class V2Entity extends FOGBase
             if (array_key_exists($name, $stored) && $stored[$name] === $value) {
                 continue;
             }
+            if (self::READ_ONLY === ($relations[$name]['mode'] ?? '')) {
+                $errors[] = self::fieldError($name, 'validation.invalid', _('Another path writes this list. It cannot be changed here.'));
+                continue;
+            }
             if (isset($relations[$name])) {
                 $problem = self::_listProblem($relations[$name], $value, null === $entity);
                 if ('' !== $problem) {
@@ -634,7 +665,7 @@ final class V2Entity extends FOGBase
         if ($replace) {
             foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {
                 if (!array_key_exists($name, $given)
-                    && (isset($relations[$name]) || self::WRITABLE === $fields[$name]['mode'])
+                    && self::WRITABLE === ($relations[$name]['mode'] ?? $fields[$name]['mode'] ?? self::WRITABLE)
                 ) {
                     $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
                 }

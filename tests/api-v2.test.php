@@ -151,7 +151,7 @@ foreach (
     $refused($case[0] . ' ' . $case[1] . ' on another site', $call($case[0], $case[1], $case[2], $scoped), 404, 'host.not_found');
 }
 $row = (int)$one('SELECT `saID` FROM `snapinAssoc` WHERE `saHostID` = 2 LIMIT 1');
-foreach ([['GET', null], ['PATCH', ['snapinId' => 1]], ['DELETE', null]] as $case) {
+foreach ([['GET', null], ['PATCH', ['sequence' => 1]]] as $case) {
     $r = $call($case[0], '/snapin-associations/' . $row, $case[1], $scoped);
     $t->check($case[0] . ' of a row on another site\'s host is 404, got ' . $r['status'], 404 === $r['status']);
 }
@@ -183,25 +183,14 @@ $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) V
 $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
     . "(9001, 'a', 1, 1, 1, 9001), (9002, 'b', 2, 1, 1, 9002), (9004, 'd', 1, 1, 1, NULL)");
 foreach ([9002, 9003] as $session) {
-    $r = $call('POST', '/multicast-session-associations', ['msId' => $session, 'taskId' => 9004], $scoped);
-    $refused("session $session for a caller of one site", $r, 422, 'validation.invalid');
     $r = $call('PATCH', '/tasks/9004', ['multicastSessionId' => $session], $scoped);
     $refused("session $session through the task", $r, 422, 'validation.invalid');
 }
-$t->check('and joins none', 0 === (int)$one('SELECT COUNT(*) FROM `multicastSessionsAssoc` WHERE `tID` = 9004'));
-$r = $call('POST', '/multicast-session-associations', ['msId' => 9001, 'taskId' => 9004], $scoped);
-$t->check('a session of the site is accepted: ' . $r['status'], 201 === $r['status']);
-$r = $call('POST', '/multicast-session-associations', ['msId' => 9003, 'taskId' => 9002]);
-$t->check('an administrator can use an empty one: ' . $r['status'], 201 === $r['status']);
-
-// Another task in an old row, 0, and a join by name.
-$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9050, 9002, 9001)');
-$r = $call('PATCH', '/multicast-session-associations/9050', ['taskId' => 9004], $scoped);
-$t->check(
-    'a row in a session of another site takes no other task: ' . $r['status'],
-    in_array($r['status'], [404, 422], true)
-    && 9001 === (int)$one('SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msaID` = 9050')
-);
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9050, 9001, 9001), (9051, 9001, 9002)');
+$r = $call('GET', '/multicast-sessions/9001', null, $scoped);
+$t->check('a session shows only the tasks the caller may see: ' . $r['body'], [9001] === ($r['json']['taskIds'] ?? null));
+$t->check('an administrator sees all of them', [9001, 9002] === ($call('GET', '/multicast-sessions/9001')['json']['taskIds'] ?? null));
+$refused('a write of the tasks', $call('PATCH', '/multicast-sessions/9001', ['taskIds' => []]), 422, 'validation.invalid');
 $tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
 $r = $call('PATCH', '/tasks/9001', ['multicastSessionId' => null], $tasker);
 $t->check(
@@ -367,11 +356,14 @@ $t->check('a task log shows the stored address', '198.51.100.7' === $call('GET',
 
 foreach (
     [
-        ['POST', '/snapin-associations', ['hostId' => 99999, 'snapinId' => 1], 'hostId'],
+        ['POST', '/software-associations', ['hostId' => 99999, 'softwareId' => 1], 'hostId'],
         ['PATCH', '/hosts/1', ['imageId' => 99999], 'imageId'],
         ['PATCH', '/hosts/1', ['snapinIds' => [1, 99999]], 'snapinIds'],
-        ['POST', '/snapin-associations', ['hostId' => 0, 'snapinId' => 1], 'hostId'],
+        ['POST', '/software-associations', ['hostId' => 0, 'softwareId' => 1], 'hostId'],
         ['PATCH', '/snapin-associations/1', ['hostId' => 0], 'hostId'],
+        ['PATCH', '/hosts/1', ['groupIds' => [99999]], 'groupIds'],
+        ['PATCH', '/hosts/1', ['moduleIds' => [99999]], 'moduleIds'],
+        ['PATCH', '/roles/2', ['userIds' => [99999]], 'userIds'],
         ['PATCH', '/hosts/1', ['imageId' => 0], 'imageId'],
         ['PATCH', '/bundle-items/1', ['itemId' => 99999], 'itemId'],
         ['PATCH', '/scheduled-tasks/1', ['hostId' => 99999], 'hostId'],
@@ -384,7 +376,8 @@ foreach (
     $refused($case[0] . ' ' . $case[1] . ' with a value that names nothing', $r, 422, 'validation.invalid');
     $t->check('names ' . $case[3], $case[3] === ($r['json']['errors'][0]['field'] ?? ''));
 }
-$absent = $call('POST', '/snapin-associations', ['hostId' => 99999, 'snapinId' => 1], $scoped);
+$granter = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',software.create'];
+$absent = $call('POST', '/software-associations', ['hostId' => 99999, 'softwareId' => 1], $granter);
 foreach ([['/images/2', 'osId', null], ['/storage-nodes/1', 'path', ''], ['/hosts/1', 'name', '']] as $case) {
     $r = $call('PATCH', $case[0], [$case[1] => $case[2]]);
     $t->check(
@@ -396,10 +389,10 @@ $name = (string)$one('SELECT `settingKey` FROM `globalSettings` WHERE `settingID
 $r = $call('PATCH', '/settings/1', ['name' => 'OTHER']);
 $refused('a new name for a setting', $r, 422, 'validation.invalid');
 $t->check('leaves the setting', $name === (string)$one('SELECT `settingKey` FROM `globalSettings` WHERE `settingID` = 1'));
-$hidden = $call('POST', '/snapin-associations', ['hostId' => 2, 'snapinId' => 1], $scoped);
+$hidden = $call('POST', '/software-associations', ['hostId' => 2, 'softwareId' => 1], $granter);
 $t->check(
     'a host of another site reads like one that does not exist: ' . $hidden['status'],
-    $hidden['status'] === $absent['status']
+    422 === $hidden['status'] && $hidden['status'] === $absent['status']
     && str_replace('99999', '2', (string)$absent['json']['errors'][0]['message']) === ($hidden['json']['errors'][0]['message'] ?? '')
 );
 
@@ -446,6 +439,59 @@ $refused('a changed list changes the tag', $call('PATCH', $host, ['description' 
 $taken = (string)$one('SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = 1 LIMIT 1');
 $r = $call('PATCH', $host, ['macs' => ['00:00:5e:00:53:03', $taken]]);
 $t->check('a MAC of another host is a 409 on macs', 409 === $r['status'] && 'macs' === ($r['json']['errors'][0]['field'] ?? ''));
+
+// ---- the member lists: the permissions and the guards of the v1 join rows.
+$members = static function ($sql) use ($pdo) {
+    return array_map('intval', $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN));
+};
+$ofRole = 'SELECT `ruaUserID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2 ORDER BY `ruaUserID`';
+$pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaRoleID` = 2');
+// A caller with no `*` sees the users of its site.
+$pdo->exec('INSERT IGNORE INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 3), (901, 4)');
+$perms = static function ($list) {
+    return ['SNAP_PERMS' => $list];
+};
+$roles = 'role.view,role.edit,user.view';
+$refused('role.edit adds no user', $call('PATCH', '/roles/2', ['userIds' => [3], 'description' => 'half'], $perms($roles)), 403, 'auth.forbidden');
+$t->check('and writes nothing', [] === $members($ofRole) && 'half' !== $one('SELECT `rDesc` FROM `roles` WHERE `rID` = 2'));
+$r = $call('PATCH', '/roles/2', ['userIds' => [3, 4, 3]], $perms($roles . ',role.create'));
+$t->check('role.create adds: ' . $r['body'], 200 === $r['status'] && [3, 4] === $r['json']['userIds'] && [3, 4] === $members($ofRole));
+$refused('role.create removes no user', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
+$t->check('and keeps both', [3, 4] === $members($ofRole));
+$kept = (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2 AND `ruaUserID` = 3');
+$r = $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.delete'));
+$t->check('role.delete removes', 200 === $r['status'] && [3] === $r['json']['userIds'] && [3] === $members($ofRole));
+$t->check('and leaves the row that stays', $kept === (int)$one('SELECT `ruaID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 2'));
+$t->check('v1 still refuses users on a role', 422 === wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/role/2', '{"users":[4]}', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false)['status']);
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (2, 6)');
+$r = $call('PATCH', '/roles/2', ['userIds' => []], $perms($roles . ',role.delete'));
+$t->check('a user of another site is not shown, and stays: ' . $r['status'], 200 === $r['status'] && [] === $r['json']['userIds'] && [6] === $members($ofRole));
+$refused('a permission is not a list of a role', $call('PATCH', '/roles/2', ['permissions' => ['*']]), 422, 'validation.unknown_field');
+
+// The last administrator. One can replace another, and none is refused whole.
+$admin = 'SELECT `ruaUserID` FROM `roleUserAssoc` WHERE `ruaRoleID` = 1 ORDER BY `ruaUserID`';
+$start = $members($admin);
+$r = $call('PATCH', '/roles/1', ['userIds' => [], 'description' => 'none left']);
+$t->check('the last administrator stays: ' . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && $start === $members($admin));
+$t->check('and the rest of the write is undone', 'none left' !== $one('SELECT `rDesc` FROM `roles` WHERE `rID` = 1'));
+$t->check('the refusal is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'guard.lastadmin'"));
+// The fixture disables user 4 and not user 5.
+$refused('a disabled account is no administrator', $call('PATCH', '/roles/1', ['userIds' => [4]]), 422, 'request.refused');
+$t->check('and the first one is still there', $start === $members($admin));
+$r = $call('PATCH', '/roles/1', ['userIds' => [5]]);
+$t->check('one administrator replaces another: ' . $r['status'], 200 === $r['status'] && [5] === $members($admin));
+$r = $call('PATCH', '/roles/1', ['userIds' => $start]);
+$t->check('and back', 200 === $r['status'] && $start === $members($admin));
+
+// A user group has two lists. A create writes them, and a site hides members.
+$r = $call('POST', '/user-groups', ['name' => 'v2 team', 'userIds' => [3], 'roleIds' => [2]]);
+$t->check('a create writes both lists: ' . $r['body'], 201 === $r['status'] && [3] === $r['json']['userIds'] && [2] === $r['json']['roleIds']);
+$team = '/user-groups/' . (int)($r['json']['id'] ?? 0);
+$t->check('a read gives the same', $r['json'] === $call('GET', $team)['json']);
+$mine = $call('GET', $team)['headers']['etag'] ?? '';
+$call('PATCH', $team, ['roleIds' => [3]]);
+$refused('a changed member list changes the tag', $call('PATCH', $team, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
+$refused('a create with members needs create', $call('POST', '/user-groups', ['name' => 'v2 no', 'userIds' => [3]], $perms('usergroup.view,user.view')), 403, 'auth.forbidden');
 
 // ---- Idempotency-Key.
 $key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-key-1'];

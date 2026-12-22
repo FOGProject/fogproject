@@ -97,8 +97,7 @@ final class V2Handler extends FOGBase
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'create':
-                RouteRequest::useBody(V2Entity::body($class, RouteRequest::_requestObject()));
-                $newId = RouteEntityWrite::create($class);
+                $newId = self::_create($class, V2Entity::body($class, RouteRequest::_requestObject()));
 
                 return [
                     HTTPResponseCodes::HTTP_CREATED,
@@ -123,6 +122,30 @@ final class V2Handler extends FOGBase
         }
 
         throw new \LogicException('no v2 operation ' . $route['op']);
+    }
+    /**
+     * Makes an object, with its member lists.
+     *
+     * @param string $class The lowercased class.
+     * @param object $body  What V2Entity::body() answered.
+     *
+     * @return int The new id.
+     */
+    private static function _create($class, $body)
+    {
+        $lists = V2Members::take($class, $body);
+        RouteRequest::useBody($body);
+        if (!count($lists)) {
+            return RouteEntityWrite::create($class);
+        }
+        V2Members::authorize($class, 0, $lists);
+
+        return self::$DB->transaction(static function () use ($class, $lists) {
+            $id = RouteEntityWrite::create($class);
+            V2Members::write($class, $id, $lists);
+
+            return $id;
+        });
     }
     /**
      * Loads an object the caller may see, or refuses with 404.
@@ -291,7 +314,18 @@ final class V2Handler extends FOGBase
     private static function _write(ReadScope $scope, $class, $id, $before, $body)
     {
         $oldPrimary = isset($body->primac) ? (string)$before->get('mac') : '';
-        RouteRequest::useBody($body);
+        $edit = clone $body;
+        $lists = V2Members::take($class, $edit);
+        RouteRequest::useBody($edit);
+        if (count($lists)) {
+            V2Members::authorize($class, $id, $lists);
+            self::$DB->transaction(static function () use ($scope, $class, $id, $lists) {
+                RouteEntityWrite::edit($scope, $class, $id);
+                V2Members::write($class, $id, $lists);
+            });
+
+            return;
+        }
         RouteEntityWrite::edit($scope, $class, $id);
         // The edit service adds the old primary MAC back as an extra one,
         // whatever the list says. The v2 list is the whole set.

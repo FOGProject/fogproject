@@ -585,6 +585,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Router\\V1Shape' => __DIR__ . '/../..' . '/src/Router/V1Shape.php',
         'FOG\\Router\\V2Entity' => __DIR__ . '/../..' . '/src/Router/V2Entity.php',
         'FOG\\Router\\V2Handler' => __DIR__ . '/../..' . '/src/Router/V2Handler.php',
+        'FOG\\Router\\V2Members' => __DIR__ . '/../..' . '/src/Router/V2Members.php',
         'FOG\\Router\\V2Name' => __DIR__ . '/../..' . '/src/Router/V2Name.php',
         'FOG\\Router\\V2OpenAPI' => __DIR__ . '/../..' . '/src/Router/V2OpenAPI.php',
         'FOG\\Router\\V2Router' => __DIR__ . '/../..' . '/src/Router/V2Router.php',
