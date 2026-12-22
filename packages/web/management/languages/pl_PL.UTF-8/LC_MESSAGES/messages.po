@@ -2818,6 +2818,10 @@ msgstr "Nie można już dołączyć do tej sesji multicast."
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr "Inny obiekt ma już tę nazwę. Klasy, w których nazwy nie muszą być unikatowe, nie zwracają tego błędu."
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "nie istnieje i nie można utworzyć"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Inny rekord nadal odwołuje się do tego obiektu i baza odmówiła usunięcia. Komunikat wskazuje zależność; ponów po jej usunięciu lub zmianie."
 
@@ -15798,6 +15802,10 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+#, fuzzy
+msgid "Send one or more files in this multipart field."
+msgstr "Prześlij co najmniej jeden plik w polu formularza wieloczęściowego „snapinfiles[]”"
+
 msgid "Send test email"
 msgstr "Wyślij testową wiadomość e-mail"
 
@@ -21036,6 +21044,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a list of ids."
 msgstr "Wartość miesiąca jest nieprawidłowa"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "Pole klucza musi być łańcuchem znaków"
 
 msgid "This field takes a number."
 msgstr ""

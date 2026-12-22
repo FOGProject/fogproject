@@ -2913,6 +2913,10 @@ msgstr "non è più in esecuzione"
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "L'immagine è protetta e non può essere cancellato"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
 
@@ -16809,6 +16813,9 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one or more files in this multipart field."
+msgstr ""
+
 msgid "Send test email"
 msgstr ""
 
@@ -22242,6 +22249,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a list of ids."
 msgstr "valore del mese non è valido"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "Campo chiave deve essere una stringa"
 
 msgid "This field takes a number."
 msgstr ""

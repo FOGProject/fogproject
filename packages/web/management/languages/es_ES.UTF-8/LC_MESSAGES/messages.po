@@ -2945,6 +2945,10 @@ msgstr "Impresora ya existe"
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "está protegido, no se permite la eliminación"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
 
@@ -17088,6 +17092,9 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one or more files in this multipart field."
+msgstr ""
+
 msgid "Send test email"
 msgstr ""
 
@@ -22593,6 +22600,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a list of ids."
 msgstr "tipo de tarea no es válida"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "Evento debe ser una cadena"
 
 msgid "This field takes a number."
 msgstr ""

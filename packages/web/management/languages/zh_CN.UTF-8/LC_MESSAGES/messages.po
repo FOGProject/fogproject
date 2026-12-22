@@ -2937,6 +2937,10 @@ msgstr "不复存在"
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "图像被保护，不能被删除"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr ""
 
@@ -17006,6 +17010,9 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one or more files in this multipart field."
+msgstr ""
+
 msgid "Send test email"
 msgstr ""
 
@@ -22496,6 +22503,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a list of ids."
 msgstr "一个月值无效"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "事件必须是字符串"
 
 msgid "This field takes a number."
 msgstr ""

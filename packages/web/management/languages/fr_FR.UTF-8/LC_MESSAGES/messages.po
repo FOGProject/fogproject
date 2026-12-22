@@ -2804,6 +2804,10 @@ msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr "Un autre objet porte déjà ce nom. Les classes dont le nom n'a pas besoin d'être unique ne répondent jamais à cette question."
 
+#, fuzzy
+msgid "Another path writes this list. It cannot be changed here."
+msgstr "n'existe pas et ne peut être créé"
+
 msgid "Another record still refers to this one and the database refused the delete. The message names what is holding it; retry once that is reassigned or removed."
 msgstr "Un autre enregistrement fait toujours référence à celui-ci et la base de données a refusé la suppression. Le message indique l'élément qui le bloque ; veuillez réessayer une fois qu'il aura été réattribué ou supprimé."
 
@@ -15861,6 +15865,10 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+#, fuzzy
+msgid "Send one or more files in this multipart field."
+msgstr "Un ou plusieurs fichiers doivent être téléversés via le champ multipart « snapinfiles[] »."
+
 msgid "Send test email"
 msgstr ""
 
@@ -21110,6 +21118,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a list of ids."
 msgstr "La valeur du mois est invalide"
+
+#, fuzzy
+msgid "This field takes a list."
+msgstr "Le champ clé doit être une chaîne de caractères."
 
 msgid "This field takes a number."
 msgstr ""
