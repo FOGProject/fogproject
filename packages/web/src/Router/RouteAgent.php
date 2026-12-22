@@ -44,7 +44,7 @@ final class RouteAgent extends FOGBase
      * written against (its docs/design/protocol-v1.md): 200 issued, 202
      * pending, 403 denied, 426 wrong protocol.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentEnroll()
     {
@@ -57,26 +57,23 @@ final class RouteAgent extends FOGBase
             // A refusal the handler throws: 400, 403 or 409 as thrown.
             $thrown = (int)$e->getCode();
             $status = in_array($thrown, [400, 403, 409], true) ? $thrown : HTTPResponseCodes::HTTP_BAD_REQUEST;
-            HTTPResponseCodes::breakHead(
+            return [
                 $status,
-                json_encode(['status' => 'error', 'reason' => self::_agentMessage($e, $status)])
-            );
-            return;
+                ['status' => 'error', 'reason' => self::_agentMessage($e, $status)]
+            ];
         }
-        HTTPResponseCodes::breakHead($code, json_encode($payload));
+        return [$code, $payload];
     }
     /**
      * The directory features this server's enroll route understands.
      *
      * Public and read-only, so an agent can probe before it enrolls.
      *
-     * @return void
+     * @return string[]
      */
     public static function agentFeatures()
     {
-        $features = [\FOG\Agent\MachineIdentity::FEATURE, \FOG\Agent\DirectoryOperation::FEATURE];
-        header('X-FOG-Agent-Features: ' . implode(', ', $features));
-        HTTPResponseCodes::breakHead(200, json_encode(['status' => 'ok', 'features' => $features]));
+        return [\FOG\Agent\MachineIdentity::FEATURE, \FOG\Agent\DirectoryOperation::FEATURE];
     }
     /**
      * fog-agent's claim of one planned directory operation.
@@ -84,29 +81,29 @@ final class RouteAgent extends FOGBase
      * Returns the join credential only after the claim commits, so one
      * plan releases it once.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentRejoinStart()
     {
         try {
             $answer = \FOG\Agent\DirectoryRejoin::start(Route::$agentHost, RouteRequest::_jsonBody());
-            HTTPResponseCodes::breakHead(200, json_encode($answer));
+            return [200, $answer];
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
+            return [self::_agentErrorCode($e), ['status' => 'blocked', 'reason' => self::_agentMessage($e)]];
         }
     }
     /**
      * fog-agent's check that its live identity still resolves to its host.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentIdentityCheck()
     {
         try {
             $answer = \FOG\Agent\MachineIdentity::check(Route::$agentHost, RouteRequest::_jsonBody());
-            HTTPResponseCodes::breakHead('ok' === $answer['status'] ? 200 : 409, json_encode($answer));
+            return ['ok' === $answer['status'] ? 200 : 409, $answer];
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
+            return [self::_agentErrorCode($e), ['status' => 'blocked', 'reason' => self::_agentMessage($e)]];
         }
     }
     /**
@@ -123,7 +120,7 @@ final class RouteAgent extends FOGBase
      * task is not an imaging task, or its image is not valid) or 422
      * validation.failed (a bad field, named in the detail).
      *
-     * @return void
+     * @return array
      */
     public static function fosTaskProgress()
     {
@@ -134,37 +131,33 @@ final class RouteAgent extends FOGBase
         }
         $body = RouteRequest::_jsonBody();
         $refuse = function (int $status, string $code, string $reason) {
-            RouteResponse::sendResponse($status, json_encode(['error' => $reason, 'code' => $code]));
+            return RouteProblem::coded($status, $code, $reason);
         };
         $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
         $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
         try {
             self::getHostItem(false, false, false, false, false, $mac);
         } catch (\Exception $e) {
-            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
-            return;
+            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
         }
         $reason = ReportToken::refusal(self::$Host, $token);
         if ('' !== $reason) {
-            $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
-            return;
+            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
         }
         $Task = self::$Host->get('task');
         if (!($Task->isDeploy() || $Task->isCapture())) {
-            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
-            return;
+            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
         }
         if (!$Task->getImage()->isValid()) {
-            $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
-            return;
+            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
         }
         $report = FosProgress::parse($body);
         if (is_string($report)) {
-            $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
-            return;
+            throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
         }
         FosProgress::apply($Task, $report);
-        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_SUCCESS, json_encode(['status' => 'ok']));
+
+        return ['status' => 'ok'];
     }
     /**
      * fog-agent's poll: "I am here, this version; anything for me?"
@@ -176,7 +169,7 @@ final class RouteAgent extends FOGBase
      * Host::save() because a save re-writes the MAC association on every
      * call, and this is called every few minutes by every host.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentPoll()
     {
@@ -185,8 +178,7 @@ final class RouteAgent extends FOGBase
         try {
             \FOG\Agent\DirectoryRejoin::beforePoll($Host, $body);
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(self::_agentErrorCode($e), json_encode(['status' => 'blocked', 'reason' => self::_agentMessage($e)]));
-            return;
+            return [self::_agentErrorCode($e), ['status' => 'blocked', 'reason' => self::_agentMessage($e)]];
         }
         // Canonical form on the way in: the agent stamps itself from the
         // release tag and so reports `v0.1.6`, while every version the
@@ -305,18 +297,17 @@ final class RouteAgent extends FOGBase
                 }
             }
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(
+            return [
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
-            );
-            return;
+                ['status' => 'error', 'error' => self::_agentMessage($e)]
+            ];
         }
-        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_OK, json_encode($answer));
+        return [HTTPResponseCodes::HTTP_OK, $answer];
     }
     /**
      * fog-agent's report of what it did with one capability.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentResult()
     {
@@ -324,11 +315,10 @@ final class RouteAgent extends FOGBase
         try {
             $outcome = \FOG\Agent\State::result(Route::$agentHost, (array)$body);
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(
+            return [
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
-            );
-            return;
+                ['status' => 'error', 'error' => self::_agentMessage($e)]
+            ];
         }
         // An item report is answered with the server's reading of the
         // exit code against the return-code table; the agent acts on it.
@@ -336,7 +326,7 @@ final class RouteAgent extends FOGBase
         if (null !== $outcome) {
             $answer['outcome'] = $outcome;
         }
-        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_OK, json_encode($answer));
+        return [HTTPResponseCodes::HTTP_OK, $answer];
     }
     /**
      * fog-agent's payload: the bytes behind one thing under a capability,
@@ -347,7 +337,8 @@ final class RouteAgent extends FOGBase
      * @param string $capability the capability
      * @param int    $id         the row under it
      *
-     * @return void
+     * @return array|null [int $httpStatus, array $body], or null when the
+     *                    payload class streamed the answer.
      */
     public static function agentPayload($capability, $id)
     {
@@ -357,11 +348,13 @@ final class RouteAgent extends FOGBase
                 throw new \RuntimeException('capability has no payloads', 404);
             }
             $class::payload(Route::$agentHost, (int)$id);
+
+            return null;
         } catch (\RuntimeException $e) {
-            HTTPResponseCodes::breakHead(
+            return [
                 self::_agentErrorCode($e),
-                json_encode(['status' => 'error', 'error' => self::_agentMessage($e)])
-            );
+                ['status' => 'error', 'error' => self::_agentMessage($e)]
+            ];
         }
     }
     /**
@@ -422,7 +415,7 @@ final class RouteAgent extends FOGBase
      * are JSON with the reason: 400 for a request that is not for the bound
      * key, 503 when the signing helper is not available.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function agentRenew()
     {
@@ -433,25 +426,22 @@ final class RouteAgent extends FOGBase
         } catch (\RuntimeException $e) {
             $code = (int)$e->getCode();
             $code = $code >= 400 && $code <= 599 ? $code : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            HTTPResponseCodes::breakHead(
+            return [
                 $code,
-                json_encode(['status' => 'error', 'error' => self::_agentMessage($e, $code)])
-            );
-            return;
+                ['status' => 'error', 'error' => self::_agentMessage($e, $code)]
+            ];
         }
         // Re-read: renew() wrote the new expiry through the manager.
         $Host = new Host((int)$Host->get('id'));
-        HTTPResponseCodes::breakHead(
+        return [
             HTTPResponseCodes::HTTP_OK,
-            json_encode(
-                [
-                    'status' => 'issued',
-                    'host_id' => (int)$Host->get('id'),
-                    'certificate_pem' => $cert,
-                    'not_after' => (string)$Host->get('agentNotAfter')
-                ]
-            )
-        );
+            [
+                'status' => 'issued',
+                'host_id' => (int)$Host->get('id'),
+                'certificate_pem' => $cert,
+                'not_after' => (string)$Host->get('agentNotAfter')
+            ]
+        ];
     }
     /**
      * The pending fog-agent enrollments, for the admin's list.
@@ -460,7 +450,7 @@ final class RouteAgent extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
-     * @return void
+     * @return array
      */
     public static function agentEnrollments()
     {
@@ -484,7 +474,7 @@ final class RouteAgent extends FOGBase
                 'updated' => (string)($row['updated'] ?? '')
             ];
         }
-        Route::$data = ['data' => $rows, 'msg' => _('success')];
+        return ['data' => $rows, 'msg' => _('success')];
     }
     /**
      * The other hosts an identity-conflict request names by MAC (forum
@@ -521,7 +511,7 @@ final class RouteAgent extends FOGBase
      * @param int    $id     the enrollment row
      * @param string $action approve or deny
      *
-     * @return void
+     * @return array
      */
     public static function agentEnrollmentDecide($id, $action)
     {
@@ -534,8 +524,7 @@ final class RouteAgent extends FOGBase
                 RouteTasking::rowHostIDs('agentenrollment', [$id])
             );
         } catch (\Exception $e) {
-            RouteResponse::_sendCaughtFor($e, 'agentenrollment');
-            return;
+            throw RouteProblem::caughtFor($e, 'agentenrollment');
         }
         try {
             switch ((string)$action) {
@@ -546,17 +535,15 @@ final class RouteAgent extends FOGBase
                     $Row = \FOG\Agent\Enrollment::deny((int)$id, $by);
                     break;
                 default:
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_NOT_FOUND,
                         json_encode(['error' => _('unknown action')])
                     );
-                    return;
             }
         } catch (\RuntimeException $e) {
-            RouteResponse::_sendRuntime($e);
-            return;
+            throw RouteProblem::runtime($e);
         }
-        Route::$data = [
+        return [
             'id' => (int)$Row->get('id'),
             'hostID' => (int)$Row->get('hostID'),
             'state' => (string)$Row->get('state'),
@@ -569,7 +556,7 @@ final class RouteAgent extends FOGBase
      *
      * @param int $id the host
      *
-     * @return void
+     * @return array
      */
     public static function agentSeatRemove($id)
     {
@@ -577,22 +564,20 @@ final class RouteAgent extends FOGBase
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key or a non-string is refused.
         if (!isset($body['os']) || !is_string($body['os'])) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => _('os is required, as a string')])
             );
-            return;
         }
         // The host must be one this caller can see (site scope).
         if (!count(Route::getIds('host', ['id' => (int)$id], 'id'))) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('host')
             );
-            return;
         }
         // Plugin OBJECT_SCOPE_CHECK listeners are consulted here.
-        Authorization::requireApiObjectScope('host', (int)$id);
+        Authorization::assertApiObjectScope('host', (int)$id);
         try {
             \FOG\Agent\Seat::remove(
                 (int)$id,
@@ -600,25 +585,24 @@ final class RouteAgent extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            RouteResponse::_sendRuntime($e);
-            return;
+            throw RouteProblem::runtime($e);
         }
-        Route::$data = ['hostID' => (int)$id, 'msg' => _('success')];
+        return ['hostID' => (int)$id, 'msg' => _('success')];
     }
     /**
      * The enrollment tokens, for the admin's list. Never the hash.
      *
-     * @return void
+     * @return array
      */
     public static function agentTokens()
     {
-        Route::$data = ['data' => \FOG\Agent\Token::rows(), 'msg' => _('success')];
+        return ['data' => \FOG\Agent\Token::rows(), 'msg' => _('success')];
     }
     /**
      * Mints an enrollment token. The token is in this answer and nowhere
      * else, ever: only its hash is stored.
      *
-     * @return void
+     * @return array
      */
     public static function agentTokenMint()
     {
@@ -631,10 +615,9 @@ final class RouteAgent extends FOGBase
                 (string)self::$FOGUser->get('name')
             );
         } catch (\RuntimeException $e) {
-            RouteResponse::_sendRuntime($e);
-            return;
+            throw RouteProblem::runtime($e);
         }
-        Route::$data = [
+        return [
             'id' => (int)$minted['row']->get('id'),
             'name' => (string)$minted['row']->get('name'),
             'token' => $minted['token'],
@@ -647,14 +630,14 @@ final class RouteAgent extends FOGBase
      *
      * @param int $id the token row
      *
-     * @return void
+     * @return array
      */
     public static function agentTokenRevoke($id)
     {
         try {
             \FOG\Agent\Token::revoke((int)$id, (string)self::$FOGUser->get('name'));
         } catch (\RuntimeException $e) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 json_encode(
                     [
@@ -665,26 +648,20 @@ final class RouteAgent extends FOGBase
                     ]
                 )
             );
-            return;
         }
-        Route::$data = ['id' => (int)$id, 'msg' => _('success')];
+        return ['id' => (int)$id, 'msg' => _('success')];
     }
     /**
      * Read-only version inventory for the existing server pairing credential.
      *
-     * @return void
+     * @return array
      */
     public static function peerVersionInformation()
     {
-        if (RouteImages::_imageTransferRefused('peerversioninformation')) {
-            return;
-        }
+        RouteImages::_requireImageTransfer('peerversioninformation');
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
-        header('Cache-Control: no-store');
-        RouteResponse::sendResponse(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(UpdateInformation::localVersions($directory), JSON_INVALID_UTF8_SUBSTITUTE)
-        );
+
+        return UpdateInformation::localVersions($directory);
     }
     /**
      * Read-only firmware export for a server paired with HTTPS and a Bearer.
@@ -736,24 +713,18 @@ final class RouteAgent extends FOGBase
     /**
      * Read-only approval evidence for an explicitly paired scoped Bearer.
      *
-     * @return void
+     * @return array
      */
     public static function agentPeerApproval()
     {
-        if (RouteImages::_imageTransferRefused('agentpeerapproval')) {
-            return;
-        }
+        RouteImages::_requireImageTransfer('agentpeerapproval');
         $request = RouteRequest::_jsonBody();
         $match = \FOG\Agent\PeerApproval::lookup(RouteAuth::bearerTokenID(), $request);
         if ($match === null) {
-            RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
-            return;
+            throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('agentpeerapproval'));
         }
         \FOG\Agent\PeerApproval::auditAnswer($match);
-        header('Cache-Control: no-store');
-        RouteResponse::sendResponse(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(['approved' => true, 'nonce' => $request['nonce'], 'key' => $request['key'], 'os' => $request['os']])
-        );
+
+        return ['approved' => true, 'nonce' => $request['nonce'], 'key' => $request['key'], 'os' => $request['os']];
     }
 }

@@ -14,11 +14,13 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\StoragePaths;
 
 /**
  * Storage node handler class.
@@ -226,6 +228,60 @@ class StorageNode extends FOGController
             $this->databaseFieldsRequired = $required;
         }
     }
+    /**
+     * Keep an existing legacy-backed default in sync with the stored node
+     * paths. Lock the node before reading either path, as a default switch does.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $nodeID = (int)$this->get('id');
+        if ($nodeID < 1 || (!$this->isDirty('path') && !$this->isDirty('ftppath'))
+            || !DatabaseManager::tableColumns('storageNodePaths')
+        ) {
+            return parent::save();
+        }
+
+        // A pool update can fail after the controller marks the object clean.
+        // Preserve the pending edit so the caller can retry after rollback.
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        $saved = null;
+        try {
+            return self::$DB->transaction(function () use ($nodeID, &$saved) {
+                $paths = self::$DB->link()->prepare(
+                    'SELECT ngmRootPath, ngmFTPPath FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
+                );
+                $paths->execute([$nodeID]);
+                $before = $paths->fetch(\PDO::FETCH_ASSOC);
+                $paths->closeCursor();
+                $saved = parent::save();
+                if (!$saved) {
+                    throw new \RuntimeException(_('The storage node could not be saved'));
+                }
+                if ($before) {
+                    $paths->execute([$nodeID]);
+                    $after = $paths->fetch(\PDO::FETCH_ASSOC);
+                    $paths->closeCursor();
+                    if ($after) {
+                        StoragePaths::syncLegacyDefault($nodeID, $before, $after);
+                    }
+                }
+                return $saved;
+            });
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            if ($e instanceof \PDOException) {
+                self::logFault($e->getMessage());
+                return false;
+            }
+            if (false === $saved) {
+                return false;
+            }
+            throw $e;
+        }
+    }
+
     /**
      * Gets an item from the key sent, if no key all object data is returned.
      *

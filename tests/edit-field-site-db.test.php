@@ -56,15 +56,16 @@ if (false !== getenv('EFT_UI_CHILD')) {
  * stays 0, as in a real request.
  *
  * At that depth Route::sendResponse() ends the request itself, inside
- * Site::destroy() -> Route::deletemass() -> _sendCaught() -> breakHead()
+ * Site::destroy() -> Route::deletemass() -> RouteProblem::caught() -> breakHead()
  * (echo, exit). FOGPage::delete()'s own catch never runs for a router
  * refusal, so what the browser reads is the router's problem document, and
  * the status is the router's. This child captures exactly that: stdout is the
  * body, and a shutdown function (which runs after that exit) prints the status
  * the CLI recorded.
  *
- * Environment: EFT_UI_CHILD the scratch database, EFT_UI_PATH ui-single or
- * ui-mass, EFT_UI_IDS the site ids (comma list), EFT_UI_PERMS the caller's
+ * Environment: EFT_UI_CHILD the scratch database, EFT_UI_PATH ui-single,
+ * ui-mass, os-cascade or os-hook-refusal (a DELETE /os/7 with a
+ * DELETEMASS_API listener; see the branch below), EFT_UI_IDS the site ids (comma list), EFT_UI_PERMS the caller's
  * permissions (comma list, '*' is unrestricted).
  *
  * @return void
@@ -111,6 +112,41 @@ function eftUiChild()
     register_shutdown_function(static function () {
         echo "\nEFT-STATUS=" . (int)http_response_code() . "\n";
     });
+    if (in_array(getenv('EFT_UI_PATH'), ['os-cascade', 'os-hook-refusal'], true)) {
+        // DELETE /os/7 at production depth, with a DELETEMASS_API listener.
+        // os-cascade: the listener adds the catch-all site to the cascade,
+        // and the site gate refuses inside the delete's transaction.
+        // os-hook-refusal: the listener refuses the delete itself, as a
+        // plugin may: it writes the inline DENIED row and ends the request
+        // with a 403 (exit) inside the transaction.
+        $hookManager = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
+        if (PHP_VERSION_ID < 80100) {
+            $hookManager->setAccessible(true);
+        }
+        $refuse = 'os-hook-refusal' === getenv('EFT_UI_PATH');
+        $hookManager->getValue()->register(
+            'DELETEMASS_API',
+            static function ($arguments) use ($refuse) {
+                if ('os' !== $arguments['classname']) {
+                    return;
+                }
+                if (!$refuse) {
+                    $arguments['removeItems']['site'] = ['id' => [1]];
+                } elseif (\FOG\Auth\Authorization::refuses('eftplugin.delete')) {
+                    \FOG\Router\Route::setErrorMessage(
+                        'A plugin refused the delete',
+                        \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+                    );
+                }
+            }
+        );
+        // The router's gate row, written before the transaction opens.
+        $gate = \FOG\Audit\Audit::record(['type' => 'eft.gate', 'permission' => 'os.delete', 'outcome' => 'allowed']);
+        echo "\nEFT-GATE=" . ($gate ? (int)$gate->get('id') : 0) . "\n";
+        \FOG\Router\Route::deletemass('os', ['id' => [7]]);
+        echo "\nEFT-RETURNED\n";
+        return;
+    }
     // The session and CSRF gate is not under test; the router is.
     $page = new class extends \FOG\Pages\SiteManagement {
         public static function checkAuthAndCSRF()
@@ -465,7 +501,7 @@ if (PHP_VERSION_ID < 80100) {
     $applyCreate->setAccessible(true);
 }
 $classVars = function () {
-    $m = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
+    $m = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
     if (PHP_VERSION_ID < 80100) {
         $m->setAccessible(true);
     }
@@ -743,6 +779,10 @@ foreach ([['site.delete', 403], ['*', 200]] as $case) {
     $pdo->exec("INSERT INTO `os` (`osID`, `osName`, `osDescription`) VALUES (7, 'efos', 'd')");
     eftClearAudit($pdo);
     eftAs([$case[0]]);
+    // The router's gate row, written before the delete opens its
+    // transaction, as the router writes it.
+    $gate = \FOG\Audit\Audit::record(['type' => 'eft.gate', 'permission' => 'os.delete', 'outcome' => 'allowed']);
+    $gateID = $gate ? (int)$gate->get('id') : 0;
     $status = 200;
     $text = '';
     try {
@@ -751,8 +791,16 @@ foreach ([['site.delete', 403], ['*', 200]] as $case) {
         $status = $e->getCode();
         $text = $e->getMessage();
     }
+    $gateOutcome = $pdo->query("SELECT `alOutcome` FROM `auditLog` WHERE `alID` = $gateID")->fetchColumn();
+    FogTestHarness::setStatic('Audit', '_current', null);
     $label = '*' === $case[0] ? 'unrestricted' : 'restricted';
     $t->check("cascade depth ($label): a site added to the cascade answers {$case[1]} [$status $text]", $case[1] === $status);
+    // The refusal marks the gate row denied inside the rolled-back
+    // transaction, and sendResponse() skips markOutcome() for a 403.
+    $t->check(
+        "cascade depth ($label): the gate row reads " . (403 === $case[1] ? 'denied' : 'allowed') . " [$gateOutcome]",
+        (403 === $case[1] ? 'denied' : 'allowed') === $gateOutcome
+    );
     if (403 === $case[1]) {
         $t->check("cascade depth ($label): the catch-all survives [" . json_encode(eftSiteIDs($pdo)) . ']', [1, 2] === eftSiteIDs($pdo));
         $t->check(
@@ -769,6 +817,56 @@ foreach ([['site.delete', 403], ['*', 200]] as $case) {
 }
 FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
 eftAs(['*']);
+
+// A header written inside the transaction, then marked denied: the rollback
+// takes the row itself, and the denial puts it back.
+$txDB = FogTestHarness::getStatic('FOGBase', 'DB');
+eftClearAudit($pdo);
+$gate = null;
+try {
+    $txDB->transaction(static function () use (&$gate) {
+        $gate = \FOG\Audit\Audit::record(['type' => 'eft.gate', 'permission' => 'os.delete', 'outcome' => 'allowed']);
+        \FOG\Audit\Audit::markOutcome('denied', 'refused inside the transaction');
+        throw new \RuntimeException('refused', 403);
+    });
+} catch (\RuntimeException $e) {
+}
+$gateID = $gate ? (int)$gate->get('id') : 0;
+$row = $pdo->query("SELECT `alOutcome`, `alText` FROM `auditLog` WHERE `alID` = $gateID")->fetch(\PDO::FETCH_NUM);
+$t->check(
+    'a header written and marked denied inside a rolled-back transaction is back, denied [' . json_encode($row) . ']',
+    ['denied', 'refused inside the transaction'] === $row
+);
+$t->check('and it is written once', 1 === (int)$pdo->query('SELECT COUNT(*) FROM `auditLog`')->fetchColumn());
+FogTestHarness::setStatic('Audit', '_current', null);
+
+// A DENIED header written inside the transaction is written again as a new
+// row. The request's current header follows it, so nothing later writes to
+// the id the rollback took.
+eftClearAudit($pdo);
+$gate = null;
+try {
+    $txDB->transaction(static function () use (&$gate) {
+        $gate = \FOG\Audit\Audit::record(['type' => 'eft.gate', 'permission' => 'os.delete', 'outcome' => 'denied']);
+        throw new \RuntimeException('refused', 403);
+    });
+} catch (\RuntimeException $e) {
+}
+$current = \FOG\Audit\Audit::current();
+$ids = array_map('intval', $pdo->query("SELECT `alID` FROM `auditLog` WHERE `alType` = 'eft.gate'")->fetchAll(\PDO::FETCH_COLUMN));
+$t->check(
+    'after the replay the current header is the row that exists [' . json_encode($ids) . ' current '
+    . ($current ? (int)$current->get('id') : 0) . ']',
+    $current instanceof \FOG\Items\AuditLog && $current !== $gate && [(int)$current->get('id')] === $ids
+);
+\FOG\Audit\Audit::identify('os', 7, 'efos');
+$t->check(
+    'and a later identify() names that row, and writes no second one ['
+    . json_encode($pdo->query("SELECT `alID`, `alSubjectID` FROM `auditLog` WHERE `alType` = 'eft.gate'")->fetchAll(\PDO::FETCH_NUM)) . ']',
+    1 === (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'eft.gate' AND `alSubjectID` = 7")->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'eft.gate'")->fetchColumn()
+);
+FogTestHarness::setStatic('Audit', '_current', null);
 
 // ---------------------------------------------------------------------------
 // The real router, end to end (the model is api-duplicate-create-409-db). One
@@ -912,39 +1010,64 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
 // The UI delete at production depth (Route::$_rethrowDepth 0). The router ends
 // the request itself, so the answer is captured from a CLI child (eftUiChild()).
 // ---------------------------------------------------------------------------
+/**
+ * Runs one eftUiChild() request and returns what it printed.
+ *
+ * @param string $rdb   the scratch database
+ * @param string $path  EFT_UI_PATH
+ * @param string $ids   EFT_UI_IDS
+ * @param string $perms EFT_UI_PERMS
+ *
+ * @return string the child's stdout
+ */
+function eftRunChild($rdb, $path, $ids, $perms)
+{
+    $env = [
+        'EFT_UI_CHILD' => $rdb,
+        'EFT_UI_PATH' => $path,
+        'EFT_UI_IDS' => $ids,
+        'EFT_UI_PERMS' => $perms,
+        'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
+        'PATH' => (string)getenv('PATH')
+    ];
+    foreach (['FOG_TEST_USER', 'FOG_TEST_PASS'] as $key) {
+        if (false !== getenv($key)) {
+            $env[$key] = (string)getenv($key);
+        }
+    }
+    // stderr goes to a file, not a second pipe: a child that fills the
+    // stderr pipe while this reads stdout would block both forever.
+    $errFile = tempnam(sys_get_temp_dir(), 'eft-ui-err');
+    $pipes = [];
+    $proc = proc_open([PHP_BINARY, __FILE__], [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes, null, $env);
+    $out = (string)stream_get_contents($pipes[1]);
+    proc_close($proc);
+    unlink($errFile);
+    return $out;
+}
+
 foreach (['ui-single' => '1', 'ui-mass' => '1,2'] as $path => $ids) {
     foreach ([['site.delete', 403], ['*', 200]] as $case) {
         $rseed(true);
-        $env = [
-            'EFT_UI_CHILD' => $rdb,
-            'EFT_UI_PATH' => $path,
-            'EFT_UI_IDS' => $ids,
-            'EFT_UI_PERMS' => $case[0],
-            'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
-            'PATH' => (string)getenv('PATH')
-        ];
-        foreach (['FOG_TEST_USER', 'FOG_TEST_PASS'] as $key) {
-            if (false !== getenv($key)) {
-                $env[$key] = (string)getenv($key);
-            }
-        }
-        // stderr goes to a file, not a second pipe: a child that fills the
-        // stderr pipe while this reads stdout would block both forever.
-        $errFile = tempnam(sys_get_temp_dir(), 'eft-ui-err');
-        $pipes = [];
-        $proc = proc_open([PHP_BINARY, __FILE__], [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes, null, $env);
-        $out = stream_get_contents($pipes[1]);
-        proc_close($proc);
-        unlink($errFile);
+        $out = eftRunChild($rdb, $path, $ids, $case[0]);
         $status = 1 === preg_match('/EFT-STATUS=(\d+)/', $out, $m) ? (int)$m[1] : 0;
         $who = '*' === $case[0] ? 'unrestricted' : 'restricted';
         $t->check("UI production depth ($path, $who): the emitted status is {$case[1]} [$status]", $case[1] === $status);
         if (403 === $case[1]) {
             $json = json_decode(trim(preg_replace('/\nEFT-STATUS=\d+\s*$/', '', $out)), true);
+            // The single delete reaches the router through destroy(), which
+            // hands the refusal back to the page (#3158): the page's body,
+            // with the router's status and sentence. The mass delete calls
+            // the router itself, which ends the request.
             $t->check(
-                "UI production depth ($path): the emitted body is the problem document [" . trim($out) . ']',
-                is_array($json) && 'auth.forbidden' === ($json['code'] ?? '')
-                && false !== strpos((string)($json['detail'] ?? ''), EFT_DELETE_REFUSAL)
+                "UI production depth ($path): the emitted body carries the refusal [" . trim($out) . ']',
+                is_array($json) && (
+                    'ui-single' === $path
+                    ? 'Delete Fail' === ($json['title'] ?? '')
+                        && false !== strpos((string)($json['error'] ?? ''), EFT_DELETE_REFUSAL)
+                    : 'auth.forbidden' === ($json['code'] ?? '')
+                        && false !== strpos((string)($json['detail'] ?? ''), EFT_DELETE_REFUSAL)
+                )
             );
             $t->check("UI production depth ($path): nothing was deleted [" . json_encode($rIDs()) . ']', [1, 2] === $rIDs());
             $t->check(
@@ -954,6 +1077,51 @@ foreach (['ui-single' => '1', 'ui-mass' => '1,2'] as $path => $ids) {
         } else {
             $t->check("UI production depth ($path): the catch-all is deleted [" . json_encode($rIDs()) . ']', !in_array(1, $rIDs(), true));
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A top-level refusal inside a transaction. DELETE /os/7 at production depth,
+// with a DELETEMASS_API listener. os-cascade: the listener adds the catch-all
+// site to the cascade, and the site gate writes its DENIED row and marks the
+// gate row denied inside the delete's transaction. os-hook-refusal: the
+// listener writes the inline DENIED row and ends the request with a 403 (exit)
+// inside the transaction; sendResponse() rolls it back through
+// PDODB::rollBackOpen(). The router writes no row of its own for a 403, so
+// each refusal must survive the rollback.
+// ---------------------------------------------------------------------------
+foreach (['os-cascade', 'os-hook-refusal'] as $path) {
+    $rseed(true);
+    $rpdo->exec('DELETE FROM `os`');
+    $rpdo->exec("INSERT INTO `os` (`osID`, `osName`, `osDescription`) VALUES (7, 'efos', 'd')");
+    $out = eftRunChild($rdb, $path, '7', 'os.delete,site.delete');
+    // The CLI records no status for this path, so read the problem body's.
+    $status = 1 === preg_match('/"status":(\d+)/', $out, $m) ? (int)$m[1] : 0;
+    $gateID = 1 === preg_match('/EFT-GATE=(\d+)/', $out, $m) ? (int)$m[1] : 0;
+    $osLeft = (int)$rpdo->query('SELECT COUNT(*) FROM `os` WHERE `osID` = 7')->fetchColumn();
+    $t->check("top-level $path: a restricted delete answers 403 [$status " . trim($out) . ']', 403 === $status);
+    $t->check(
+        "top-level $path: nothing was deleted [" . json_encode($rIDs()) . " os $osLeft]",
+        [1, 2] === $rIDs() && 1 === $osLeft
+    );
+    if ('os-cascade' === $path) {
+        $t->check(
+            "top-level $path: the DENIED site.catchall row survives the rollback [" . json_encode($rHeaders()) . ']',
+            [['denied', 1, 'efsite', 'site.delete', 'Refused: tried to delete the catch-all site']] === $rHeaders()
+        );
+    } else {
+        $inline = $rpdo->query(
+            "SELECT `alOutcome`, `alPermission` FROM `auditLog` WHERE `alPermission` = 'eftplugin.delete'"
+        )->fetchAll(\PDO::FETCH_NUM);
+        $t->check(
+            "top-level $path: the refusal's one DENIED row survives the rollback [" . json_encode($inline) . ']',
+            [['denied', 'eftplugin.delete']] === $inline
+        );
+    }
+    $gateOutcome = $rpdo->query("SELECT `alOutcome` FROM `auditLog` WHERE `alID` = $gateID")->fetchColumn();
+    $t->check("top-level $path: the gate row is still there [$gateID $gateOutcome]", $gateID > 0 && false !== $gateOutcome);
+    if ('os-cascade' === $path) {
+        $t->check("top-level $path: the gate row reads denied [$gateOutcome]", 'denied' === $gateOutcome);
     }
 }
 

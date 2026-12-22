@@ -369,6 +369,10 @@ $expected = [
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
     'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
@@ -493,6 +497,9 @@ $expected = [
     'hardwareModelBundleAssoc.hmbaModelID',
     'hardwareModelBundleAssoc.hmbaBundleID',
     'hardwareModelBundleAssoc.hmbaOSID',
+    // A file delete that Recently Deleted holds (named step
+    // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
+    'fileDeleteQueue.fdqHoldDoID',
     'hosts.hostSiteScopeID',
     // The storage group a site scope takes its nodes from (#2960). SET NULL.
     'networkScopes.nsStorageGroupID',

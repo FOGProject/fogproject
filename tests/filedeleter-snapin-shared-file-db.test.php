@@ -179,23 +179,17 @@ $t->check(
 );
 $t->check('(d) an image item logs no snapin refusal', false === strpos($text, 'Not deleting'));
 
-// (e) the real delete flow: deleteFile() queues the snapin's own file, then
-// destroy() removes its row, as FOGPage::deletePost() does. The deleter
-// must then delete the file: the deleted snapin is not "another" snapin.
+// (e) the real delete flow: the delete queues the snapin's own file and
+// removes its row; a purge from Recently Deleted then releases the queue
+// row (#3158), which leaves it unheld, as written here. The deleter must
+// then delete the file: the deleted snapin is not "another" snapin.
 fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DELETE FROM `fileDeleteQueue`');
-// deleteFile() names the queuing user; the deleter needs the real one back.
-$priorUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
-FogTestHarness::setStatic('FOGBase', 'FOGUser', new class {
-    public function get($key)
-    {
-        return 'tester';
-    }
-});
-$own = new \FOG\Items\Snapin(7);
-$own->deleteFile();
-$own->destroy();
-FogTestHarness::setStatic('FOGBase', 'FOGUser', $priorUser);
+$pdo->exec(
+    'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+    . " `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`) VALUES ('f.exe', 2, NOW(), 'tester', 1, 'Snapin', NULL)"
+);
+(new \FOG\Items\Snapin(7))->destroy();
 // The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
 $t->check(

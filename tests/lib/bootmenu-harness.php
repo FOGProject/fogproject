@@ -197,6 +197,12 @@ class StubTask extends StubModel
      */
     public static $saves = 0;
     /**
+     * What save() returns: a scenario sets false to make a save fail.
+     *
+     * @var bool
+     */
+    public static $saveResult = true;
+    /**
      * Counts the save; there is still no database.
      *
      * @return bool
@@ -204,7 +210,7 @@ class StubTask extends StubModel
     public function save()
     {
         self::$saves++;
-        return true;
+        return self::$saveResult;
     }
     /**
      * Whether this is a snapin-only tasking.
@@ -289,8 +295,10 @@ class TaskType extends StubModel
      * The ids verifyCreds() names, as the real model declares them.
      */
     const DEPLOY = 1;
+    const CAPTURE = 2;
     const DEBUG = 3;
     const MULTICAST = 8;
+    const DEPLOY_NO_SNAPINS = 17;
     const FIRMWARE_INVENTORY = 29;
     const FIRMWARE_UPDATE = 30;
     const DBX_UPDATE = 32;
@@ -695,6 +703,12 @@ class VerifyDb extends \VerifiedSetDb
      */
     public static $firmwareManual = 0;
     /**
+     * Whether ContentToken::nodeOffer()'s verified-copy read throws.
+     *
+     * @var bool
+     */
+    public static $offerThrows = false;
+    /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
      *
@@ -719,6 +733,20 @@ class VerifyDb extends \VerifiedSetDb
         }
         if (false !== strpos((string)$sql, '`firmwareDecision`')) {
             $this->_firmware = self::$firmwareRows;
+            return $this;
+        }
+        // ContentToken::nodeOffer()'s verified-copy read for one node
+        // (#3029 U2): a row when the node is in `$verified`. `$offerThrows`
+        // makes the read fail.
+        if (array_key_exists(':node', (array)$binds)
+            && false !== strpos((string)$sql, '`imageVerifications`')
+        ) {
+            if (self::$offerThrows) {
+                throw new \PDOException('verification read failed');
+            }
+            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', self::$verified), true)
+                ? [['ivID' => 1]]
+                : [];
             return $this;
         }
         $this->_firmware = null;
@@ -1397,6 +1425,20 @@ class Route
  */
 class FOGBase
 {
+    /**
+     * A class name without its namespace, as the real FOGBase::shortName()
+     * gives it: the WIM boot guard logs a failed read with it (#3029 U2).
+     *
+     * @param object|string $class an object or a class name
+     *
+     * @return string
+     */
+    public static function shortName($class)
+    {
+        $name = is_object($class) ? get_class($class) : (string)$class;
+        $pos = strrpos($name, '\\');
+        return false === $pos ? $name : substr($name, $pos + 1);
+    }
     /**
      * The database handle, for the real DeployPolicy (#2429): a VerifyDb.
      *
@@ -2448,6 +2490,24 @@ class PXEMenuOptions extends StubModel
  */
 class WinpeMedia extends StubModel
 {
+    /**
+     * The media a WIM task boots: the lowest id that is complete and
+     * flagged "Use for WIM imaging", none for ARM or 32-bit UEFI.
+     *
+     * @param bool $isArm whether the client is ARM
+     * @param bool $efi32 whether the client is 32-bit UEFI
+     *
+     * @return WinpeMedia|null
+     */
+    public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
+    {
+        if ($isArm || $efi32) {
+            return null;
+        }
+        $media = Route::getList('winpemedia', ['complete' => true, 'wimImaging' => true], 'AND', 'id');
+        return $media ? new self((int)$media[0]->id) : null;
+    }
+
     /**
      * Looks the row up by id.
      *

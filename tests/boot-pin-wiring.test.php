@@ -48,6 +48,8 @@ $schema = $src('commons/schema.php');
 $menuSrc = $src('src/Boot/IpxeBootMenu.php');
 $pinSrc = $src('src/Items/BootPin.php');
 $routeSrc = fogRouteSource();
+// The handlers, which send the status. The services return the data.
+$handlerSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
 // The Boot PINs page moved to its own node; the PIN settings stayed with the
@@ -132,14 +134,14 @@ $t->check(
 $t->check(
     'the request route answers 201',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'multicastSessionPin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'multicastSessionPin')
     )
-    && false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'multicastSessionPin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope',
-    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "requireApiObjectScope('multicastsession'")
+    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "assertApiObjectScope('multicastsession'")
 );
 
 // ---------------------------------------------------------------------------
@@ -592,14 +594,14 @@ $t->check(
 $t->check(
     'the image request route answers 201 through printer(), as the session route does',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'imagePin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'imagePin')
     )
-    && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'imagePin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope, then asks BootPin::issueForImage()',
-    false !== strpos(methodBody($routeSrc, 'imagePin'), "requireApiObjectScope('image'")
+    false !== strpos(methodBody($routeSrc, 'imagePin'), "assertApiObjectScope('image'")
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'BootPin::issueForImage(')
 );
 $t->check(
@@ -711,8 +713,18 @@ $t->check(
 );
 $t->check(
     'every refusal goes through _pinRefused() in the image scope',
-    3 === substr_count($imgBoot, '_pinRefused(')
-    && 3 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+    4 === substr_count($imgBoot, '_pinRefused(')
+    && 4 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+// #3158 U5a: a PIN acts with its requester's authority, so a disabled
+// requester's PIN stops, in both scopes.
+$t->check(
+    'a disabled requester is refused, in the image scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $imgBoot)
+);
+$t->check(
+    'and in the session scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $boot)
 );
 $t->check(
     'the host must be in the requester\'s site scope, before the confirm (#2641)',
@@ -1567,12 +1579,13 @@ $t->check(
     'the Boot PINs page text names an image as well as a multicast session',
     false !== strpos(methodBody($pinPage, 'index'), 'Every PIN requested for a multicast session or an image.')
 );
-// Deleting an image revokes its PINs, in the image case of the shared cascade.
+// Deleting an image revokes its PINs, in the image case of the pre-delete
+// effects (#3158), which run before the cascade map removes the rows.
 $t->check(
-    'the image delete cascade revokes the image PINs before the rows go',
+    'the image delete revokes the image PINs before the rows go',
     1 === preg_match(
-        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
-        methodBody($routeSrc, '_removeItemsFor')
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);/s",
+        methodBody($routeSrc, '_preDeleteEffectsFor')
     )
 );
 

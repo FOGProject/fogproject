@@ -173,6 +173,7 @@ const TABLE = [
     // database handle, so no RULES ancestry rule places it. Util, beside
     // ImageIntegrity, whose capture-state set it reuses.
     'ImageSource' => 'Util',
+    'StoragePaths' => 'Util',
     'ImagingEngine' => 'Util',           // image and task compatibility policy
     // The image deploy policy (#2429): off, warn or require verified. Static,
     // and it extends FOGBase only for the database handle and the settings,
@@ -242,6 +243,7 @@ const TABLE = [
     // code that left Route.php and extends FOGBase as Route does. Router.
     'RouteAuth' => 'Router',
     'RoutePrefixShim' => 'Router',
+    'RouteProblem' => 'Router',
     'RouteRequest' => 'Router',
     'RouteResponse' => 'Router',
     'RouteFieldPolicy' => 'Router',
@@ -250,13 +252,26 @@ const TABLE = [
     'RouteEntityDelete' => 'Router',
     'RouteEntityWrite' => 'Router',
     'RouteTasking' => 'Router',
+    'RouteWebhooks' => 'Router',
     'RouteJoining' => 'Router',
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
+    'RouteRead' => 'Router',
+    // ADR 0066: the state of one API read, passed to the read core as an
+    // argument. A plain object, so no ancestry rule places it. Router.
+    'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
+    // ADR 0067: the metric list and its text format, for one REST route.
+    'Metrics' => 'Router',
+    // Its counts and the file that keeps them, beside the list.
+    'MetricsCounts' => 'Router',
+    'MetricsCache' => 'Router',
+    // ADR 0067 D10: counts the API requests, and where it keeps the counters.
+    'HttpMetrics' => 'Router',
+    'ApcuCounterStore' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
     'HTTPResponseCodes' => 'Router',
@@ -325,6 +340,8 @@ const TABLE = [
     'FOGURLRequests' => 'Net',
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
+    // ADR 0067 D8: asks many nodes at once, with one deadline.
+    'NodeProbe' => 'Net',
     'NetworkServices' => 'Net',
     // Hands an image file to the web server to send (#2504, ADR 0046):
     // static, no parent, so no RULES ancestry rule can place it. Net: it
@@ -488,6 +505,10 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it reads the
     // form body iPXE posts, and only the boot menu and advanced.php call it.
     'IpxeForm' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it is the
+    // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
+    // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
+    'WinpeConfig' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
@@ -500,6 +521,7 @@ const TABLE = [
     'HostSnapshot' => 'Items',        // Recently Deleted host row policy
     'PrinterSnapshot' => 'Items',
     'RowSnapshot' => 'Items',         // Recently Deleted row capture and insertion
+    'RecyclePolicy' => 'Items',       // Recently Deleted type registry and row policy
     // Extends FOGBase directly, like RecycleBin: a static store over
     // hostImagingRates with no ORM row of its own. Items: the checkout
     // writes it, and the host page and the multicast session page read it.

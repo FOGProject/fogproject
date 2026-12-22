@@ -258,7 +258,9 @@ $t->check(
     'LoadGlobals drops a session sessionPermittedHere() refuses',
     false !== $lgCheck
     && (bool)preg_match(
+        // #3158 U5a audits a disabled account's drop first.
         '/if \(\$currentUser->isValid\(\) && !\$currentUser->sessionPermittedHere\(\)\) \{\s*'
+        . '(?:if \(\$currentUser->isDisabled\(\)\) \{[^{}]*\}\s*)?'
         . 'unset\(\$_SESSION\[\'FOG_USER\'\]\);\s*\$currentUser = new User\(0\);/',
         $lgSrc
     )
@@ -337,7 +339,9 @@ $t->check(
 $t->check(
     'Gate B: _isLoggedIn() returns false when sessionPermittedHere() refuses',
     (bool)preg_match(
-        '/if \(!\$this->sessionPermittedHere\(\)\) \{\s*return false;/',
+        // #3158 U5a audits a disabled account's refusal before returning.
+        '/if \(!\$this->sessionPermittedHere\(\)\) \{\s*'
+        . '(?:if \(\$this->isDisabled\(\)\) \{[^{}]*\}\s*)?return false;/',
         $liBody
     )
 );

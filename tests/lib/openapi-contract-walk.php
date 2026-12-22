@@ -61,6 +61,7 @@
 
 require_once __DIR__ . '/openapi-contract-fixture.php';
 require_once __DIR__ . '/openapi-contract.php';
+require_once __DIR__ . '/prometheus-parser.php';
 
 // The caller's $cfg, read by name so the dependency is explicit.
 $cfg = $GLOBALS['cfg'];
@@ -467,7 +468,7 @@ function cfwStart(array $req)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
-    $cmd = [problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'];
+    $cmd = array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions());
     if (getenv('CFW_TRACE')) {
         $cmd[] = '-d';
         $cmd[] = 'auto_prepend_file=' . __DIR__ . '/openapi-contract-trace.php';
@@ -1111,6 +1112,30 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     // child defines (apiRouteRigHook()).
     $r = yield from $walk('GET', '/system/export', '/system/export');
     $probes['system export'] = $r['status'] . ' ' . ($r['headers']['content-type'] ?? '') . ' ' . (false !== strpos($r['body'], 'CREATE TABLE') ? 'CREATE TABLE' : 'no dump');
+    // The metrics (ADR 0067): v1 only, with a token whose own scope list names
+    // the permission. The body is not JSON, so it is parsed here.
+    if (isset($doc['paths']['/system/metrics'])) {
+        $metricsToken = 'fog_cfw_metrics_token';
+        $pdo->prepare(
+            'INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)'
+        )->execute(['cfwmetrics', hash('sha256', $metricsToken), '["system.metrics.view"]']);
+        $canaries[hash('sha256', $metricsToken)] = 'the stored hash of the metrics token';
+        foreach (['text/plain' => false, 'application/openmetrics-text' => true] as $accept => $open) {
+            $r = yield from $walk(
+                'GET',
+                '/system/metrics',
+                '/system/metrics',
+                null,
+                ['HTTP_AUTHORIZATION' => 'Bearer ' . $metricsToken, 'HTTP_ACCEPT' => $accept]
+            );
+            try {
+                $parsed = count(prometheusParse($r['body'], $open)) > 0 ? 'parsed' : 'empty';
+            } catch (\RuntimeException $e) {
+                $parsed = $e->getMessage();
+            }
+            $probes['metrics as ' . $accept] = $r['status'] . ' ' . strtok((string)($r['headers']['content-type'] ?? ''), ';') . ' ' . $parsed;
+        }
+    }
     // The image transfer routes (ADR 0055): v1 only and Bearer only. The list
     // with the walk's Bearer token, the same list on the walk's legacy token
     // pair (401), and a grant for a seeded image. No seeded image has a
@@ -1625,6 +1650,12 @@ $t->check('every class that documents ?expand was read with it (' . count($docum
 // The fixed-file routes, and the session whose image does not exist.
 $t->check('GET /bandwidth/{dev} read the fake interface (' . ($probes['bandwidth'] ?? 'not walked') . ')', 1 === preg_match('/^200 \{"dev":"cfwnet0","rx":[0-9.]+,"tx":[0-9.]+\}$/', (string)($probes['bandwidth'] ?? '')));
 if ($cfg['versioned'] && !count($only)) {
+    foreach (['text/plain', 'application/openmetrics-text'] as $accept) {
+        $t->check(
+            'GET /system/metrics answers 200 with a body that parses as ' . $accept . ' (got ' . ($probes['metrics as ' . $accept] ?? 'not walked') . ')',
+            '200 ' . $accept . ' parsed' === ($probes['metrics as ' . $accept] ?? '')
+        );
+    }
     $t->check(
         'GET /imagetransfer on the legacy token pair answers 401 (got ' . json_encode($probes['imagetransfer without Bearer'] ?? null) . ')',
         401 === ($probes['imagetransfer without Bearer'] ?? null)

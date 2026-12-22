@@ -79,11 +79,14 @@ class UserManagement extends FOGPage
             // API-only with API? off -- a service account reachable only
             // through an issued Bearer token -- and collapsing the two into
             // one cell would make that state unreadable.
-            _('API Only?')
+            _('API Only?'),
+            // Whether the account may be used at all (#3158 U5a).
+            _('Enabled?')
         ];
         $this->attributes = [
             [],
             [],
+            ['width' => 22],
             ['width' => 22],
             ['width' => 22]
         ];
@@ -487,6 +490,43 @@ class UserManagement extends FOGPage
         ];
 
         /*
+         * Whether the account may be used at all (#3158 U5a).
+         *
+         * Shown as Enabled, the state somebody looks for, and stored as
+         * users.uDisabled, so the value is inverted before it is written and
+         * the input opts out of the field match (fogNoField()). Your own
+         * account shows the box ticked and locked: User::save() refuses to
+         * disable it, and userGeneralPost() does not write it for you.
+         */
+        $isSelf = $this->_isSelf();
+        $fields[self::makeLabel(
+            $labelClass,
+            'enabled',
+            _('Enabled')
+            . '<br/>('
+            . (
+                $isSelf
+                ? _('you cannot disable your own account')
+                : _('a disabled account cannot sign in or use the API')
+            )
+            . ')'
+        )] = self::makeInput(
+            'enabled-input',
+            'enabled',
+            '',
+            'checkbox',
+            'enabled',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            ($this->obj->isDisabled() ? '' : ' checked')
+                . ($isSelf ? ' disabled' : '')
+                . self::fogNoField()
+        );
+
+        /*
          * Whether this account may sign in at all.
          *
          * Editable here rather than read-only like the auth source below,
@@ -682,6 +722,16 @@ class UserManagement extends FOGPage
              * paths identically rather than only to this one.
              */
             ->set('apionly', (int)isset($_POST['apionly']));
+        /*
+         * The Enabled box, inverted into users.uDisabled (#3158 U5a). Not
+         * for your own account: its box is locked and posts nothing, so
+         * reading that as "untick" would disable you. User::save() refuses
+         * that anyway, and the last enabled administrator, whatever the
+         * path.
+         */
+        if (!$this->_isSelf()) {
+            $this->obj->set('disabled', isset($_POST['enabled']) ? 0 : 1);
+        }
 
         /*
          * Return the account to FOG's own password, if asked.
@@ -953,6 +1003,18 @@ class UserManagement extends FOGPage
         echo '</form>';
         $this->_userBearerTokens();
         $this->_userOAuthClients();
+    }
+    /**
+     * Whether the account on this page is the one signed in (#3158 U5a).
+     *
+     * The Enabled box's render and its post must agree on this, so both ask
+     * here.
+     *
+     * @return bool
+     */
+    private function _isSelf()
+    {
+        return (int)$this->obj->get('id') === (int)self::$FOGUser->get('id');
     }
     /**
      * The Bearer token card: issue, list, disable and delete APITokens.

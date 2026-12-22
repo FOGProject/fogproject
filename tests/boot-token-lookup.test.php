@@ -27,6 +27,7 @@ use FOG\Items\TaskState;
 use FOG\TaskHandling\BootToken;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 
 const RAW = 'ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12';
@@ -54,7 +55,7 @@ function lookupChild($case, $body)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         // stderr goes to the null device: a child that logs a lot of PHP
         // warnings would fill an unread pipe and block forever.
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],

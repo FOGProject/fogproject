@@ -199,6 +199,11 @@ class OAuthToken extends FOGBase
             self::_refuseClient($identity, $viaBasic, null);
         }
         $user = new User((int)$client->get('userID'));
+        // A disabled user's client is refused as a wrong secret is (#3158
+        // U5a). Only the audit row's text says why.
+        if ($user->isDisabled()) {
+            self::_refuseClient($identity, $viaBasic, $client, User::DISABLED_REASON);
+        }
         // D7: the role's allowed-networks check never runs on an
         // unauthenticated route, so it runs here for the bound user. A
         // refusal is the same invalid_client.
@@ -503,18 +508,22 @@ class OAuthToken extends FOGBase
      * @param bool             $viaBasic Whether an Authorization: Basic
      *                                   header was used.
      * @param OAuthClient|null $client   The client when the secret was right
-     *                                   but the network refused.
+     *                                   but the network refused, or its
+     *                                   user is disabled.
+     * @param string           $note     More audit text, '' for none. The
+     *                                   answer does not change.
      *
      * @return void
      */
-    private static function _refuseClient($identity, $viaBasic, $client)
+    private static function _refuseClient($identity, $viaBasic, $client, $note = '')
     {
         RateLimit::authFailed($identity);
         self::_fail(
             self::INVALID_CLIENT,
             _('Client authentication failed.'),
             $client,
-            $viaBasic
+            $viaBasic,
+            $note
         );
     }
 
@@ -530,16 +539,17 @@ class OAuthToken extends FOGBase
      * @param OAuthClient|null $client   The client, when the request got that far.
      * @param bool             $viaBasic Whether an Authorization: Basic
      *                                   header was used.
+     * @param string           $note     More audit text, '' for none.
      *
      * @return void
      */
-    private static function _fail($code, $text, $client, $viaBasic = false)
+    private static function _fail($code, $text, $client, $viaBasic = false, $note = '')
     {
         self::_audit(
             Audit::OAUTH_TOKEN_REFUSED,
             Audit::DENIED,
             $client,
-            'error=' . $code
+            'error=' . $code . ('' !== $note ? ' ' . $note : '')
         );
         $status = HTTPResponseCodes::HTTP_BAD_REQUEST;
         header('Cache-Control: no-store');

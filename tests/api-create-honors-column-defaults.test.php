@@ -77,7 +77,7 @@ $t->check('imageEnabled set to 0: written', false !== strpos(insertColumns($db),
 // The API path: a user created without "api" keeps the old 0.
 $apply = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyCreateFields');
 $apply->setAccessible(true);
-$classVars = new \ReflectionMethod(Route::class, '_classVars');
+$classVars = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
 $classVars->setAccessible(true);
 $user = new User();
 $apply->invoke(null, $user, 'user', $classVars->invoke(null, 'User'), (object)['name' => 'x']);

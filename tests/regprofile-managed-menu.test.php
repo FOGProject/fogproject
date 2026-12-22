@@ -29,8 +29,23 @@ require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('regprofile-managed-menu');
 $db = FogTestHarness::fakeDb();
+// The menu list prints a label for pxeRegOnly, so a fake row holds a real one.
+$db->pdo->rowFactory = function ($columns, $n) {
+    $row = FogFakePdo::defaultRow($columns, $n);
+    if (isset($row['pxeRegOnly'])) {
+        $row['pxeRegOnly'] = 0;
+    }
+    return $row;
+};
 
 $t = new FogChecks();
+// A warning means the page read a column its row does not have (#3293).
+$warnings = [];
+set_error_handler(static function ($level, $message, $file, $line) use (&$warnings) {
+    $warnings[] = $message . ' in ' . basename($file) . ':' . $line;
+    // Report it normally too.
+    return false;
+}, E_WARNING);
 
 // The two tables. An object, so static analysis does not freeze the values.
 $world = new class {
@@ -106,6 +121,16 @@ $db->responder = function ($sql, $params) use ($db, $world) {
             'rpMenuID' => $p['rpMenuID']
         ]] : [];
     }
+    // Route::deletemass() resolves the ids first (#3158): getIds().
+    if (0 === strpos($sql, 'SELECT `rpID` FROM `regProfiles` WHERE `rpID` IN')) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = ['rpID' => $p['rpID']];
+            }
+        }
+        return $rows;
+    }
     // The REST cascade: Route::getIds('regprofile', ..., 'menuID').
     if (0 === strpos($sql, 'SELECT `rpMenuID` FROM `regProfiles` WHERE `rpID` IN')) {
         $rows = [];
@@ -121,6 +146,17 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         foreach ($world->profiles as $p) {
             if (in_array((int) $p['rpMenuID'], array_map('intval', $params), true)) {
                 $rows[] = ['rpMenuID' => $p['rpMenuID'], 'rpName' => $p['rpName']];
+            }
+        }
+        return $rows;
+    }
+    // A profile delete goes to Recently Deleted (#3158, unit 3), which locks
+    // the whole rows it copies: SELECT * ... FOR UPDATE, by the ids.
+    if (preg_match('/^\s*SELECT \* FROM `regProfiles`.*FOR UPDATE/s', $sql)) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = $p;
             }
         }
         return $rows;
@@ -190,7 +226,8 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         $db->nextInsertId = $id;
         $row = ['pxeID' => $id, 'pxeDesc' => '', 'pxeParams' => '',
             'pxeRegOnly' => 0, 'pxeArgs' => null, 'pxeDefault' => 0,
-            'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '', 'pxeOrder' => null];
+            'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '', 'pxeOrder' => null,
+            'pxeSubmenu' => 0, 'pxeWinpeID' => null];
         foreach ($params as $key => $value) {
             $col = preg_replace('/^:|_insert$/', '', $key);
             if ('pxeID' !== $col) {
@@ -219,21 +256,26 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         $world->menuWrites[] = 'UPDATE ' . $id;
         return [];
     }
+    // A DELETE binds :pxeID or :rpID from destroy(), or an IN list from
+    // Route::deletemass(), which a profile's destroy() reaches (#3158).
     if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {
-        $id = (int) $params[':pxeID'];
-        unset($world->menu[$id]);
-        // The foreign key: a deleted entry leaves the profile.
-        foreach ($world->profiles as &$p) {
-            if ($world->fk && (int) $p['rpMenuID'] === $id) {
-                $p['rpMenuID'] = null;
+        foreach (array_map('intval', array_values($params)) as $id) {
+            unset($world->menu[$id]);
+            // The foreign key: a deleted entry leaves the profile.
+            foreach ($world->profiles as &$p) {
+                if ($world->fk && (int) $p['rpMenuID'] === $id) {
+                    $p['rpMenuID'] = null;
+                }
             }
+            unset($p);
+            $world->menuWrites[] = 'DELETE ' . $id;
         }
-        unset($p);
-        $world->menuWrites[] = 'DELETE ' . $id;
         return [];
     }
     if (0 === strpos($sql, 'DELETE FROM `regProfiles`')) {
-        unset($world->profiles[(int) $params[':rpID']]);
+        foreach (array_map('intval', array_values($params)) as $id) {
+            unset($world->profiles[$id]);
+        }
         return [];
     }
     if (false !== strpos($sql, 'COUNT(')) {
@@ -593,13 +635,13 @@ $world->profiles[3] = [
     'rpManageMenu' => 1, 'rpMenuID' => 20,
     'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
 ];
-$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_cascadeMapFor', ['regprofile', [3]]);
 $t->check(
     'the REST delete cascade removes the owned menu row by id',
     ['pxemenuoptions' => ['id' => [20]]] === $cascade
 );
 $world->profiles[3]['rpMenuID'] = null;
-$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_removeItemsFor', ['regprofile', [3]]);
+$cascade = FogTestHarness::callStatic('RouteEntityDelete', '_cascadeMapFor', ['regprofile', [3]]);
 $t->check('the cascade names no table when no profile owns a row', [] === $cascade);
 
 // --- a new entry goes in beside Quick Registration (#3052) -----------------
@@ -630,6 +672,11 @@ $profile($base)->save();
 $t->check(
     'with two fog.reg rows, the new row has no parent',
     null === ($world->menu[20]['pxeParentID'] ?? null)
+);
+
+$t->check(
+    'no page or save raised a warning: ' . implode('; ', array_unique($warnings)),
+    [] === $warnings
 );
 
 $t->finish();

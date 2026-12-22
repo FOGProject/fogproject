@@ -48,6 +48,7 @@ use FOG\Items\Software;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/fake-table-filter.php';
 
 const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
@@ -111,6 +112,16 @@ function worldWith(array $over = [])
                     'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
+            // Snapin 6, unprotected: Snapin::destroy() deletes through
+            // Route::deletemass(), which reads the row first (#3158).
+            'snapins' => [
+                ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
+            ],
+            // Software 5: its delete goes to Recently Deleted, which locks
+            // and copies the row first (#3158, unit 2).
+            'software' => [
+                ['swID' => 5, 'swName' => 'five', 'swPackage' => 'five']
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],
@@ -218,6 +229,9 @@ function installResponder($db, array &$world, array &$calls)
                 }
             }
             $ids = $ids ?: [9];
+            // A group delete goes to Recently Deleted (#3158, unit 3). Its
+            // locking read wants a list of rows, even for one id.
+            $locking = false !== strpos($sql, 'FOR UPDATE');
             $out = [];
             foreach ($ids as $id) {
                 $out[] = [
@@ -230,7 +244,7 @@ function installResponder($db, array &$world, array &$calls)
                     'groupPrimaryDisk' => ''
                 ];
             }
-            return count($out) > 1 ? $out : $out[0];
+            return count($out) > 1 || $locking ? $out : $out[0];
         }
         // A table of the fixture: the rows its own WHERE keeps.
         if (0 === strpos(ltrim($sql), 'SELECT')
@@ -344,7 +358,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // pipe-user-pages-soft pressure a new pipe holds only 4 KB.
     $errFile = tempnam(sys_get_temp_dir(), 'bgs-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -1439,8 +1453,8 @@ $t->check(
     404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
 
-// Software::destroy() and Snapin::destroy() delete bundle items at depth 0,
-// after other rows. Bundle 4 is shared with a mixed group; the caller's own
+// A software or snapin destroy() deletes bundle items through the cascade
+// map of its deletemass(). Bundle 4 is shared with a mixed group; the caller's own
 // delete permission governs, so every row must still go (no partial delete).
 perms(['software.view', 'software.delete', 'snapin.view', 'snapin.delete']);
 $mark = count($calls);
@@ -1451,7 +1465,7 @@ list($msg) = modelCall(
     'bundleItems'
 );
 $t->check(
-    'Software::destroy of an item in a shared bundle deletes fully',
+    'Software::destroy of an item in a shared bundle deletes fully (' . $msg . ')',
     '' === $msg
     && 1 <= statementCount($mark, 'DELETE FROM `softwareAssoc`')
     && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
@@ -1835,7 +1849,7 @@ $t->check(
 );
 list($line, $writes) = restCall('delete', 'group', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant',
+    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'groupBundleAssoc')
     && 1 <= deletesFrom($writes, 'groups')

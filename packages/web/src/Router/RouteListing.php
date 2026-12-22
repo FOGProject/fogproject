@@ -89,14 +89,15 @@ final class RouteListing extends FOGBase
      * allowed to use, which is a behavior decision and not part of moving
      * this block behind a name.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param array|null $pageVars The parsed page request, or null.
      *
      * @return array|null The same, clamped where it applies.
      */
-    public static function _clampExpandPage($pageVars)
+    public static function _clampExpandPage(ReadScope $scope, $pageVars)
     {
-        if (Route::currentGetterDepth() !== 0
-            || !Route::expandRequested()
+        if ($scope->getterDepth !== 0
+            || !$scope->expandRequested()
             || null === $pageVars
         ) {
             return $pageVars;
@@ -123,20 +124,22 @@ final class RouteListing extends FOGBase
      * apply (e.g. prevUrl on the first page). recordsTotal/recordsFiltered
      * keep their existing full-count meaning — the DataTables UI depends on it.
      *
+     * @param ReadScope $scope The scope of the read.
+     * @param mixed $data  The list payload.
      * @param array $pass_vars The resolved pagination request (start/length).
      *
-     * @return void
+     * @return mixed The payload, with the page members.
      */
-    public static function paginate($pass_vars)
+    public static function paginate(ReadScope $scope, $data, $pass_vars)
     {
-        if (!isset(Route::$data['data']) || !is_array(Route::$data['data'])) {
-            return;
+        if (!isset($data['data']) || !is_array($data['data'])) {
+            return $data;
         }
-        Route::$data['recordsReturned'] = count(Route::$data['data']);
+        $data['recordsReturned'] = count($data['data']);
         $length = isset($pass_vars['length']) ? (int)$pass_vars['length'] : 0;
         $start = isset($pass_vars['start']) ? (int)$pass_vars['start'] : 0;
-        $filtered = isset(Route::$data['recordsFiltered'])
-            ? (int)Route::$data['recordsFiltered']
+        $filtered = isset($data['recordsFiltered'])
+            ? (int)$data['recordsFiltered']
             : 0;
         // An unpaginated caller no longer gets the whole table -- limit() caps
         // it at MAX_ROWS so a million-row log cannot exhaust PHP mid-fetch. It
@@ -144,34 +147,35 @@ final class RouteListing extends FOGBase
         // it needs the URLs to walk the rest; without them the cap is a wall
         // and the rows behind it are unreachable by that client. The cap is the
         // page size it was served at.
-        if ($length <= 0 && !empty(Route::$data['truncated'])) {
+        if ($length <= 0 && !empty($data['truncated'])) {
             $length = FOGManagerController::MAX_ROWS;
         }
         // For the v1 `page` block: where this page starts, and its size when
         // one applies (an unpaginated, uncapped list has none).
-        Route::$_v1Page = [
+        $scope->v1Page = [
             'start' => max(0, $start),
             'length' => $length > 0 ? $length : null
         ];
         if ($length <= 0 || $filtered <= 0) {
-            Route::$data['firstUrl'] = null;
-            Route::$data['prevUrl'] = null;
-            Route::$data['nextUrl'] = null;
-            Route::$data['lastUrl'] = null;
-            return;
+            $data['firstUrl'] = null;
+            $data['prevUrl'] = null;
+            $data['nextUrl'] = null;
+            $data['lastUrl'] = null;
+            return $data;
         }
         if ($start < 0) {
             $start = 0;
         }
         $lastStart = intdiv(max(0, $filtered - 1), $length) * $length;
-        Route::$data['firstUrl'] = self::pageUrl(0, $length);
-        Route::$data['prevUrl'] = $start > 0
+        $data['firstUrl'] = self::pageUrl(0, $length);
+        $data['prevUrl'] = $start > 0
             ? self::pageUrl(max(0, $start - $length), $length)
             : null;
-        Route::$data['nextUrl'] = ($start + $length) < $filtered
+        $data['nextUrl'] = ($start + $length) < $filtered
             ? self::pageUrl($start + $length, $length)
             : null;
-        Route::$data['lastUrl'] = self::pageUrl($lastStart, $length);
+        $data['lastUrl'] = self::pageUrl($lastStart, $length);
+        return $data;
     }
     /**
      * Builds a request-relative URL for a given pagination window, preserving
@@ -223,10 +227,7 @@ final class RouteListing extends FOGBase
     /**
      * Returns the count of matching records directly as an int.
      *
-     * Wraps the count()/getData() pair callers repeat throughout the
-     * codebase: count() stashes ['total' => N] in self::$data, getData()
-     * JSON-encodes it, and the caller decodes and plucks ->total.
-     *
+     * @param ReadScope $scope      The scope of the read.
      * @param string $class         The class to work with.
      * @param mixed  $whereItems    Any special things to search for.
      * @param bool   $inputoverride Ignored. An internal count never reads
@@ -238,6 +239,7 @@ final class RouteListing extends FOGBase
      * @return int
      */
     public static function getCount(
+        ReadScope $scope,
         $class,
         $whereItems = false,
         $inputoverride = false,
@@ -246,121 +248,117 @@ final class RouteListing extends FOGBase
     ) {
         // true, as getList() does: an internal count gets exactly the
         // filter it asked for, never one from the request body. GH-2203.
-        Route::count($class, $whereItems, true, $operator, $orderby);
-        $result = json_decode(RouteResponse::getData());
-        return (int)($result->total ?? 0);
+        $result = RouteRead::count($scope, $class, $whereItems, true, $operator, $orderby);
+        return (int)($result['total'] ?? 0);
     }
     /**
      * Presents the equivalent of a universal search.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string   $item  The "search" term.
      * @param bool|int $limit Limit the results?
      *
-     * @return void
+     * @return array The matches, by class
      */
-    public static function unisearch($item = null, $limit = 0)
+    public static function unisearch(ReadScope $scope, $item = null, $limit = 0)
     {
-        try {
+        if (null === $item) {
+            // The query form. queryParam() rather than filter_input():
+            // on a routed path the latter sees nothing (see queryParam).
+            // The POST body is the fallback because the sidebar box
+            // sends its fields there.
+            $item = RouteRequest::queryParam('q');
             if (null === $item) {
-                // The query form. queryParam() rather than filter_input():
-                // on a routed path the latter sees nothing (see queryParam).
-                // The POST body is the fallback because the sidebar box
-                // sends its fields there.
-                $item = RouteRequest::queryParam('q');
-                if (null === $item) {
-                    $item = filter_input(INPUT_POST, 'q');
-                }
-                $item = (string)$item;
-                $limit = RouteRequest::queryParam('limit');
-                if (null === $limit) {
-                    $limit = filter_input(INPUT_POST, 'limit');
-                }
-                $limit = (int)$limit;
+                $item = filter_input(INPUT_POST, 'q');
             }
-            if (empty(trim($limit))) {
-                $limit = 0;
+            $item = (string)$item;
+            $limit = RouteRequest::queryParam('limit');
+            if (null === $limit) {
+                $limit = filter_input(INPUT_POST, 'limit');
             }
-            $item = trim($item);
-
-            $data = [];
-            $data['_query'] = $item;
-            $data['_lang']['AllResults'] = _('See all results');
-            // Heading for the sidebar-page matches that the search box adds
-            // client-side (setupUniversalSearch()). Only the label is sent:
-            // the pages come from the menu the browser already rendered.
-            $data['_lang']['Pages'] = _('Pages');
-            // Scorecard row 13: bucket => the class it queried, so /api/v1
-            // types the rows of each bucket by that class's columns.
-            $queried = [];
-            self::$HookManager->processEvent(
-                'SEARCH_PAGES',
-                ['searchPages' => &self::$searchPages]
-            );
-            foreach (self::$searchPages as &$search) {
-                if (in_array($search, Route::UNSEARCHABLE, true)) {
-                    continue;
-                }
-                // Skip entities the acting user may not view; unknown
-                // (plugin-added) entries resolve to null = allowed.
-                if (!Authorization::can(
-                    Authorization::resolveApiPermission('list', $search)
-                )
-                ) {
-                    continue;
-                }
-                // The search BOX labels a bucket `ipxe` and fills it from
-                // pxeMenu, which is what that box has always linked to.
-                // The remap stays here rather than moving into
-                // _searchRows(), because it is a property of this bucket
-                // and not of the class: Route::search('ipxe') asking for
-                // ipxeTable rows and being handed pxeMenu ids is exactly
-                // the GH-1290 defect, and search() no longer reads these
-                // buckets at all.
-                $searchfor = $search;
-                if ($search === 'ipxe') {
-                    $searchfor = 'pxemenuoptions';
-                }
-                $rows = self::_searchRows($searchfor, $item, $limit);
-                // null = the entity has no name to search. Skipped BEFORE
-                // the _lang stamp, so it does not leave a heading behind
-                // for results it will never contribute.
-                if (null === $rows) {
-                    continue;
-                }
-                $data['_lang'][$search] = (
-                    $search != 'setting' ?
-                    _($search) :
-                    _('settings')
-                );
-                foreach ($rows as $row) {
-                    if (!self::$ajax) {
-                        $api = stripos($row['name'], '_api');
-                        if (false !== $api) {
-                            continue;
-                        }
-                    }
-                    $data[$search][] = $row;
-                }
-                if (array_key_exists($search, $data)) {
-                    $data['_results'][$search] = count(isset($data[$search]) ? $data[$search] : []);
-                    $queried[$search] = $searchfor;
-                }
-                unset($search);
-            }
-            self::$HookManager->processEvent(
-                'API_UNISEARCH_RESULTS',
-                ['data' => &$data]
-            );
-            Route::$data = $data;
-            // /api/v1 types the ids and names (scorecard row 13). The LAST
-            // statement, so it wins over a hook listener. Only for the
-            // dispatched route: FOGPage::unisearch() calls this in process.
-            if ('unisearch' === (string)(Route::$matches['name'] ?? '')) {
-                RoutePrefixShim::_armV1('unisearch', '', $queried);
-            }
-        } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            $limit = (int)$limit;
         }
+        if (empty(trim($limit))) {
+            $limit = 0;
+        }
+        $item = trim($item);
+
+        $data = [];
+        $data['_query'] = $item;
+        $data['_lang']['AllResults'] = _('See all results');
+        // Heading for the sidebar-page matches that the search box adds
+        // client-side (setupUniversalSearch()). Only the label is sent:
+        // the pages come from the menu the browser already rendered.
+        $data['_lang']['Pages'] = _('Pages');
+        // Scorecard row 13: bucket => the class it queried, so /api/v1
+        // types the rows of each bucket by that class's columns.
+        $queried = [];
+        self::$HookManager->processEvent(
+            'SEARCH_PAGES',
+            ['searchPages' => &self::$searchPages]
+        );
+        foreach (self::$searchPages as &$search) {
+            if (in_array($search, Route::UNSEARCHABLE, true)) {
+                continue;
+            }
+            // Skip entities the acting user may not view; unknown
+            // (plugin-added) entries resolve to null = allowed.
+            if (!Authorization::can(
+                Authorization::resolveApiPermission('list', $search)
+            )
+            ) {
+                continue;
+            }
+            // The search BOX labels a bucket `ipxe` and fills it from
+            // pxeMenu, which is what that box has always linked to.
+            // The remap stays here rather than moving into
+            // _searchRows(), because it is a property of this bucket
+            // and not of the class: Route::search('ipxe') asking for
+            // ipxeTable rows and being handed pxeMenu ids is exactly
+            // the GH-1290 defect, and search() no longer reads these
+            // buckets at all.
+            $searchfor = $search;
+            if ($search === 'ipxe') {
+                $searchfor = 'pxemenuoptions';
+            }
+            $rows = self::_searchRows($searchfor, $item, $limit);
+            // null = the entity has no name to search. Skipped BEFORE
+            // the _lang stamp, so it does not leave a heading behind
+            // for results it will never contribute.
+            if (null === $rows) {
+                continue;
+            }
+            $data['_lang'][$search] = (
+                $search != 'setting' ?
+                _($search) :
+                _('settings')
+            );
+            foreach ($rows as $row) {
+                if (!self::$ajax) {
+                    $api = stripos($row['name'], '_api');
+                    if (false !== $api) {
+                        continue;
+                    }
+                }
+                $data[$search][] = $row;
+            }
+            if (array_key_exists($search, $data)) {
+                $data['_results'][$search] = count(isset($data[$search]) ? $data[$search] : []);
+                $queried[$search] = $searchfor;
+            }
+            unset($search);
+        }
+        self::$HookManager->processEvent(
+            'API_UNISEARCH_RESULTS',
+            ['data' => &$data]
+        );
+        // /api/v1 types the ids and names (scorecard row 13). The LAST
+        // statement, so it wins over a hook listener. Only for the
+        // dispatched route: FOGPage::unisearch() calls this in process.
+        if ('unisearch' === (string)(Route::$matches['name'] ?? '')) {
+            RoutePrefixShim::_armV1($scope, 'unisearch', '', $queried);
+        }
+        return $data;
     }
     /**
      * The id/name rows of ONE class whose id or name matches a term.
@@ -408,7 +406,7 @@ final class RouteListing extends FOGBase
      */
     private static function _searchRows($class, $item, $limit = 0)
     {
-        $classVars = Route::_classVars($class);
+        $classVars = RouteRead::_classVars($class);
         // An entity with no `name` field has nothing to match on or to
         // label a result with. Not ours alone to enumerate, either:
         // SEARCH_PAGES hands $searchPages to plugins BY REFERENCE and they
@@ -570,67 +568,63 @@ final class RouteListing extends FOGBase
     /**
      * Presents the equivalent of a page's search.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class to work with.
      * @param string $item  The "search".
      *
-     * @return void
+     * @return mixed The list payload
      */
-    public static function search($class, $item)
+    public static function search(ReadScope $scope, $class, $item)
     {
-        try {
-            $classname = strtolower($class);
-            $classman = $classname . 'manager';
-            Route::$data = [];
-            // GH-1290: searches THIS class, rather than running the
-            // universal search and reading a bucket out of its result.
-            //
-            // The old shape could only ever answer for a class that
-            // unisearch() happened to have populated a bucket for -- and
-            // unisearch() iterates $searchPages (16), not $validClasses
-            // (51), and skips `task` outright. For the other 17 named
-            // classes $ids came back empty, listem() matched nothing, and
-            // this route answered 200 with recordsFiltered 0. Nothing
-            // errored and nothing was logged, so from the caller's side it
-            // was indistinguishable from "no matches exist" -- which is
-            // how a client ends up shipping code against a route that has
-            // never worked. It also fed `ipxe` searches a set of pxeMenu
-            // ids to look up in ipxeTable, returning real rows that were
-            // not the ones asked for.
-            //
-            // A null answer means the class has no name field to search
-            // on. That is left as an empty result rather than an error:
-            // the route is generic over every class, OpenAPI stopped
-            // ADVERTISING it for those classes in GH-1285, and turning a
-            // documented-as-absent operation into a new error response is
-            // a separate decision from making the working ones work.
-            $rows = (array)self::_searchRows($classname, $item);
-            $ids = [];
-            foreach ($rows as $row) {
-                // Dropped unconditionally here, unlike unisearch(), which
-                // only drops them for a non-XHR request. Preserved as it
-                // was rather than unified -- see _searchRows().
-                if (false != stripos($row['name'], '_api')) {
-                    continue;
-                }
-                $ids[] = $row['id'];
+        $classname = strtolower($class);
+        $classman = $classname . 'manager';
+        // GH-1290: searches THIS class, rather than running the
+        // universal search and reading a bucket out of its result.
+        //
+        // The old shape could only ever answer for a class that
+        // unisearch() happened to have populated a bucket for -- and
+        // unisearch() iterates $searchPages (16), not $validClasses
+        // (51), and skips `task` outright. For the other 17 named
+        // classes $ids came back empty, listem() matched nothing, and
+        // this route answered 200 with recordsFiltered 0. Nothing
+        // errored and nothing was logged, so from the caller's side it
+        // was indistinguishable from "no matches exist" -- which is
+        // how a client ends up shipping code against a route that has
+        // never worked. It also fed `ipxe` searches a set of pxeMenu
+        // ids to look up in ipxeTable, returning real rows that were
+        // not the ones asked for.
+        //
+        // A null answer means the class has no name field to search
+        // on. That is left as an empty result rather than an error:
+        // the route is generic over every class, OpenAPI stopped
+        // ADVERTISING it for those classes in GH-1285, and turning a
+        // documented-as-absent operation into a new error response is
+        // a separate decision from making the working ones work.
+        $rows = (array)self::_searchRows($classname, $item);
+        $ids = [];
+        foreach ($rows as $row) {
+            // Dropped unconditionally here, unlike unisearch(), which
+            // only drops them for a non-XHR request. Preserved as it
+            // was rather than unified -- see _searchRows().
+            if (false != stripos($row['name'], '_api')) {
+                continue;
             }
-            // An empty id list is NOT an unbounded query: filter() turns an
-            // empty array into `id = ''`, which matches no row. Worth
-            // knowing, because the alternative reading of an empty IN list
-            // is "return the whole table".
-            Route::listem($classname, ['id' => $ids]);
-            self::$HookManager->processEvent(
-                'API_MASSDATA_MAPPING',
-                [
-                    'data' => &Route::$data,
-                    'classname' => &$classname,
-                    'classman' => &$classman
-                ]
-            );
-            RouteQuery::_applySiteScope($classname);
-        } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            $ids[] = $row['id'];
         }
+        // An empty id list is NOT an unbounded query: filter() turns an
+        // empty array into `id = ''`, which matches no row. Worth
+        // knowing, because the alternative reading of an empty IN list
+        // is "return the whole table".
+        $data = RouteRead::listem($scope, $classname, ['id' => $ids]);
+        self::$HookManager->processEvent(
+            'API_MASSDATA_MAPPING',
+            [
+                'data' => &$data,
+                'classname' => &$classname,
+                'classman' => &$classman
+            ]
+        );
+        return RouteQuery::_applySiteScope($classname, $data);
     }
     /**
      * Gets the json body and sets our vars.
@@ -643,10 +637,10 @@ final class RouteListing extends FOGBase
     {
         try {
             $vars = RouteRequest::_requestBody();
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             $find = [];
             $classname = $class;
-            $class = Route::_newEntity($class);
+            $class = RouteRead::_newEntity($class);
             foreach ($classVars['databaseFields'] as &$key) {
                 $key = $class->key($key);
                 if (isset($vars->$key)) {
@@ -667,41 +661,38 @@ final class RouteListing extends FOGBase
             // caught internally-built filters -- see expandSearchWildcards).
             return RouteQuery::expandSearchWildcards($find);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
     /**
      * Gets current/active tasks.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class to use.
      *
-     * @return void
+     * @return mixed The list payload
      */
-    public static function active($class)
+    public static function active(ReadScope $scope, $class)
     {
-        try {
-            $classname = strtolower($class);
-            $states = self::getQueuedStates();
-            $states[] = self::getProgressState();
-            switch ($classname) {
-                case 'scheduledtask':
-                    $find = ['isActive' => 1];
-                    break;
-                case 'powermanagement':
-                    $find = [
-                        'action' => 'wol',
-                        'onDemand' => [0, '']
-                    ];
-                    break;
-                case 'filedeletequeue':
-                    $find = ['stateID' => $states];
-                    break;
-                default:
-                    $find = ['stateID' => $states];
-            }
-            Route::listem($class, $find);
-        } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+        $classname = strtolower($class);
+        $states = self::getQueuedStates();
+        $states[] = self::getProgressState();
+        switch ($classname) {
+            case 'scheduledtask':
+                $find = ['isActive' => 1];
+                break;
+            case 'powermanagement':
+                $find = [
+                    'action' => 'wol',
+                    'onDemand' => [0, '']
+                ];
+                break;
+            case 'filedeletequeue':
+                $find = ['stateID' => $states];
+                break;
+            default:
+                $find = ['stateID' => $states];
         }
+        return RouteRead::listem($scope, $class, $find);
     }
 }

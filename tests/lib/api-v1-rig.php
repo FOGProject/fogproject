@@ -84,6 +84,7 @@ function v1GoldenOverrides()
             'uCreateDate' => '2026-08-01 12:30:00',
             'uAllowAPI' => '1',
             'uAPIOnly' => '0',
+            'uDisabled' => '0',
         ],
         'setting' => [
             'settingValue' => 'plain',

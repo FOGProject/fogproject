@@ -1,0 +1,231 @@
+<?php
+/**
+ * service/hostinfo.php admits a WIM task only for the WinPE runner, and then
+ * mints the same tokens FOS gets (#3029 phase 2, U3; Tom approved T3 on
+ * 2026-12-21).
+ *
+ * The caller has already spent the host token; this is what the reply does
+ * with the task. The runner is WinPE only for a POST engine=wim with a
+ * supported winpever. This runs the script's own admission, node and merge
+ * blocks through tests/lib/hostinfo-parity.php and checks that:
+ *
+ *  - who asks: FOS (no engine) asking for a WIM task is refused, and no
+ *    token hash is written or cleared; WinPE asking for a WIM deploy or a
+ *    WIM capture gets the reply, with a report token whose sha256 is the
+ *    task's stored hash; WinPE asking for a Partclone task is refused; a
+ *    declared WinPE with an unknown or missing protocol is refused;
+ *  - one call and not the next: with the engine the reply comes, without it
+ *    the same task is refused;
+ *  - two at once: two admitted calls mint two different tokens, and each
+ *    stores its own hash over the last one (the single-use host token and
+ *    the hash replacement are pinned in hostinfo-token-single-use.test.php
+ *    and report-token.test.php);
+ *  - edge input: engine=WIM, an empty engine, an unknown engine, an array,
+ *    engine=wim in the query string only, a WIM multicast;
+ *  - FOS is unchanged: a Partclone task with no engine gets its reply.
+ *
+ * The read and upload tokens: an admitted WinPE call reaches
+ * ContentToken::forTask() and UploadToken::forTask() with content=1 and
+ * contentup=1. This harness has no HTTPS node, so each clears the hash an
+ * earlier boot left, which is what proves the call was made; a refused call
+ * leaves the hashes as they were. Their mint conditions are engine-blind and
+ * are pinned by hostinfo-content-token.test.php (which mints a read token
+ * for a WIM image) and upload-token.test.php (UploadToken takes no image);
+ * this file checks that the three minting classes do not read the engine.
+ *
+ * Needs no database.
+ *
+ * Usage: php tests/hostinfo-wim-runner.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/hostinfo-parity.php';
+
+$t = new FogChecks();
+
+$old = str_repeat('e', 64);
+$winpe = ['engine' => 'wim', 'winpever' => '1'];
+
+/**
+ * One hostinfo.php reply for a task of one type and engine.
+ *
+ * @param array $type   the task type
+ * @param mixed $engine the image engine; null leaves it out
+ * @param array $post   the POST body of the hostinfo.php request
+ * @param array $get    query keys added to report=1, content=1, contentup=1
+ *
+ * @return array [fields or null, refusal or null, hashes]
+ */
+function wimHostinfo(array $type, $engine, array $post, array $get = [])
+{
+    $image = null === $engine ? parityImage() : parityImage(['engine' => $engine]);
+    $old = str_repeat('e', 64);
+    $scenario = parityScenario(
+        $type,
+        [],
+        [
+            'image' => $image,
+            'readTokenHash' => $old,
+            'reportTokenHash' => $old,
+            'uploadTokenHash' => $old,
+        ],
+        ['hostinfoPost' => $post, 'printHostinfoHashes' => true]
+    );
+    $scenario['request'] = array_merge(
+        $scenario['request'],
+        ['report' => '1', 'content' => '1', 'contentup' => '1'],
+        $get
+    );
+    list(, $fields, $out) = renderParity($scenario);
+    $refused = null;
+    if (preg_match('/^#hostinfo-refused (.*)$/m', $out, $m)) {
+        $refused = json_decode($m[1], true);
+    }
+    $hashes = [];
+    if (preg_match('/^#hostinfo-hashes (.*)$/m', $out, $m)) {
+        $hashes = (array)json_decode($m[1], true);
+    }
+    if (null === $fields && null === $refused) {
+        // Neither: the render failed; show why.
+        $refused = 'RENDER: ' . substr($out, -400);
+    }
+    return [$fields, $refused, $hashes];
+}
+
+$untouched = function (array $hashes) use ($old) {
+    return [
+        'readTokenHash' => $old,
+        'reportTokenHash' => $old,
+        'uploadTokenHash' => $old,
+    ] === $hashes;
+};
+$tokenOk = function ($fields, array $hashes) {
+    $token = (string)($fields['fogreporttoken'] ?? '');
+    return is_array($fields)
+        && 1 === preg_match('/\A[0-9a-f]{64}\z/', $token)
+        && hash('sha256', $token) === ($hashes['reportTokenHash'] ?? null);
+};
+
+// ----- FOS is unchanged
+
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'partclone', []);
+$t->check(
+    'FOS: a Partclone deploy gets its reply and a report token (' . json_encode($refused) . ')',
+    null === $refused && $tokenOk($fields, $hashes)
+);
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', []);
+$t->check(
+    'FOS: a WIM deploy is refused (' . json_encode($refused) . ')',
+    null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused
+);
+$t->check('FOS: a refused WIM deploy writes and clears no token hash', $untouched($hashes));
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_CAPTURE, 'wim', []);
+$t->check(
+    'FOS: a WIM capture is refused and no hash moves (' . json_encode($refused) . ')',
+    null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused && $untouched($hashes)
+);
+
+// ----- who asks: the WinPE runner
+
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe);
+$t->check(
+    'WinPE: a WIM deploy gets the reply and a report token whose hash the task stores (' . json_encode($refused) . ')',
+    null === $refused && $tokenOk($fields, $hashes)
+);
+$t->check(
+    'WinPE: the WIM deploy reply carries the read token fields, and the read path ran (it cleared the old hash)',
+    is_array($fields)
+    && array_key_exists('fogcontenttoken', $fields)
+    && array_key_exists('fogcontenturl', $fields)
+    && '' === ($hashes['readTokenHash'] ?? null)
+);
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_CAPTURE, 'wim', $winpe);
+$t->check(
+    'WinPE: a WIM capture gets the reply and a report token whose hash the task stores (' . json_encode($refused) . ')',
+    null === $refused && $tokenOk($fields, $hashes)
+);
+$t->check(
+    'WinPE: the WIM capture reply carries the upload token fields, and the upload path ran (it cleared the old hash)',
+    is_array($fields)
+    && array_key_exists('fogcontentuptoken', $fields)
+    && array_key_exists('fogcontentupurl', $fields)
+    && '' === ($hashes['uploadTokenHash'] ?? null)
+);
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'partclone', $winpe);
+$t->check(
+    'WinPE: a Partclone deploy is refused and no hash moves (' . json_encode($refused) . ')',
+    null === $fields && false !== strpos((string)$refused, 'Partclone') && $untouched($hashes)
+);
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_CAPTURE, null, $winpe);
+$t->check(
+    'WinPE: a legacy image with no engine is refused (' . json_encode($refused) . ')',
+    null === $fields && false !== strpos((string)$refused, 'Partclone') && $untouched($hashes)
+);
+foreach ([
+    'no winpever' => ['engine' => 'wim'],
+    'winpever=0' => ['engine' => 'wim', 'winpever' => '0'],
+    'winpever=999' => ['engine' => 'wim', 'winpever' => '999'],
+] as $label => $post) {
+    list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', $post);
+    $t->check(
+        "WinPE with $label: refused, no hash moves (" . json_encode($refused) . ')',
+        null === $fields && false !== stripos((string)$refused, 'protocol') && $untouched($hashes)
+    );
+}
+
+// ----- edge input: none of these is the WinPE runner
+
+foreach ([
+    'engine=WIM' => [['engine' => 'WIM', 'winpever' => '1'], []],
+    'an empty engine' => [['engine' => '', 'winpever' => '1'], []],
+    'an unknown engine' => [['engine' => 'dism', 'winpever' => '1'], []],
+    'engine[]=wim' => [['engine' => ['wim'], 'winpever' => '1'], []],
+    'engine=wim in the query string only' => [[], $winpe],
+] as $label => [$post, $get]) {
+    list($fields, $refused, $hashes) = wimHostinfo(PARITY_DEPLOY, 'wim', $post, $get);
+    $t->check(
+        "$label: a WIM deploy is refused, no hash moves (" . json_encode($refused) . ')',
+        null === $fields && 'WIM imaging through WinPE is not available yet.' === $refused && $untouched($hashes)
+    );
+}
+list($fields, $refused, $hashes) = wimHostinfo(PARITY_MULTICAST, 'wim', $winpe);
+$t->check(
+    'WinPE: a WIM multicast is refused (' . json_encode($refused) . ')',
+    null === $fields && false !== strpos((string)$refused, 'multicast') && $untouched($hashes)
+);
+
+// ----- one call and not the next; two at once
+
+list($withFields, $withRefused) = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe);
+list($withoutFields, $withoutRefused) = wimHostinfo(PARITY_DEPLOY, 'wim', []);
+$t->check(
+    'engine on one call and not the next: the first gets the reply, the second is refused',
+    is_array($withFields) && null === $withRefused
+    && null === $withoutFields && null !== $withoutRefused
+);
+$t->check(
+    'two admitted calls mint two different report tokens',
+    is_array($withFields) && is_array($fields = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe)[0])
+    && ($withFields['fogreporttoken'] ?? 'a') !== ($fields['fogreporttoken'] ?? 'a')
+);
+
+// ----- the token mint is engine-blind: admission is the only gate
+
+foreach (['ContentToken', 'UploadToken', 'ReportToken'] as $class) {
+    $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Net/' . $class . '.php');
+    $t->check(
+        "$class does not read the engine or the runner",
+        '' !== $src && false === stripos($src, 'engine') && false === stripos($src, 'runner')
+    );
+}
+
+$t->finish();

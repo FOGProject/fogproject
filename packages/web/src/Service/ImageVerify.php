@@ -1610,7 +1610,9 @@ class ImageVerify extends FOGService
      * The sweep runs only when the per-server folder has an archive, store
      * or pending folder, so a node that never archived gets no folder and no
      * child. It keeps the recipe folder of every row of every node row with
-     * this ftppath (enabled or not) but the `deleting` ones, and deletes the
+     * this ftppath (enabled or not) but the `deleting` ones, and of each
+     * image in Recently Deleted (#3158; it does not sweep when those cannot
+     * be read), and deletes the
      * pending folders of completed rows plus every one no pending row names
      * whose ctime is over ImageArchiveStore::ORPHAN_AGE old (rows removed by
      * cascade). It does not run again with the same inputs (see
@@ -1688,6 +1690,21 @@ class ImageVerify extends FOGService
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
         $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
+        // The archives of an image in Recently Deleted stay until its entry
+        // goes (#3158, D5). When they cannot be read, nothing is swept.
+        try {
+            $binned = $archives->binnedKeep($sharing);
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Archive sweep skipped: the archives of images in Recently Deleted cannot be read'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return false;
+        }
+        $named = array_merge($named, $binned['pending']);
         foreach (ImageArchiveStore::pendingEntries($ftppath, $serverDir) as $name => $ctime) {
             $rel = $prefix . $name;
             if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
@@ -1706,7 +1723,8 @@ class ImageVerify extends FOGService
         }
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
-        $keep = $archives->keepList($sharing);
+        $keep = array_values(array_unique(array_merge($archives->keepList($sharing), $binned['keep'])));
+        sort($keep, SORT_STRING);
         // The restores whose folder and result file go (S3): every id there
         // that is not `running` or `placing`, so a failed, a done and a
         // gone restore are all swept.

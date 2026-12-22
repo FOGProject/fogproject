@@ -423,7 +423,7 @@ return [
             ],
         ],
         'fileDeleteQueue' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `fileDeleteQueue` ( `fdqID` int(11) NOT NULL AUTO_INCREMENT, `fdqPathName` varchar(255) NOT NULL, `fdqStorageGroupID` int(11) NOT NULL, `fdqCreateDate` datetime DEFAULT current_timestamp(), `fdqCompletedDate` datetime DEFAULT NULL, `fdqCreateBy` varchar(40) DEFAULT NULL, `fdqState` int(11) NOT NULL DEFAULT 0, `fdqPathType` varchar(255) NOT NULL, PRIMARY KEY (`fdqID`), KEY `idx_fdqCreateDate` (`fdqCreateDate`), KEY `fk_fileDeleteQueue_fdqStorageGroupID` (`fdqStorageGroupID`), KEY `fk_fileDeleteQueue_fdqState` (`fdqState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `fileDeleteQueue` ( `fdqID` int(11) NOT NULL AUTO_INCREMENT, `fdqPathName` varchar(255) NOT NULL, `fdqStorageGroupID` int(11) NOT NULL, `fdqCreateDate` datetime DEFAULT current_timestamp(), `fdqCompletedDate` datetime DEFAULT NULL, `fdqCreateBy` varchar(40) DEFAULT NULL, `fdqState` int(11) NOT NULL DEFAULT 0, `fdqPathType` varchar(255) NOT NULL, `fdqHoldDoID` int(10) unsigned DEFAULT NULL, PRIMARY KEY (`fdqID`), KEY `idx_fdqCreateDate` (`fdqCreateDate`), KEY `fk_fileDeleteQueue_fdqStorageGroupID` (`fdqStorageGroupID`), KEY `fk_fileDeleteQueue_fdqState` (`fdqState`), KEY `fk_fileDeleteQueue_fdqHoldDoID` (`fdqHoldDoID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'fdqID' => 'int(11) NOT NULL',
                 'fdqPathName' => 'varchar(255) NOT NULL',
@@ -433,6 +433,7 @@ return [
                 'fdqCreateBy' => 'varchar(40) DEFAULT NULL',
                 'fdqState' => 'int(11) NOT NULL DEFAULT 0',
                 'fdqPathType' => 'varchar(255) NOT NULL',
+                'fdqHoldDoID' => 'int(10) unsigned DEFAULT NULL',
             ],
         ],
         'fileHashes' => [
@@ -655,7 +656,7 @@ return [
             ],
         ],
         'hostAgents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`), KEY `idx_haCheckin` (`haCheckin`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'haID' => 'int(11) NOT NULL',
                 'haHostID' => 'int(11) NOT NULL',
@@ -1015,6 +1016,15 @@ return [
                 'imfSize' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
                 'imfSha256' => 'char(64) NOT NULL',
                 'imfCreatedAt' => 'datetime NOT NULL',
+            ],
+        ],
+        'imageOnNode' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageOnNode` ( `ionImageID` int(11) NOT NULL, `ionNodeID` int(11) NOT NULL, `ionPathID` int(11) NOT NULL, `ionMoving` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ionImageID`,`ionNodeID`), KEY `fk_imageOnNode_ionNodeID` (`ionNodeID`), KEY `fk_imageOnNode_ionPathID` (`ionPathID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ionImageID' => 'int(11) NOT NULL',
+                'ionNodeID' => 'int(11) NOT NULL',
+                'ionPathID' => 'int(11) NOT NULL',
+                'ionMoving' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'imagePartitionTypes' => [
@@ -1852,7 +1862,7 @@ return [
             ],
         ],
         'snapins' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `snapins` ( `sID` int(11) NOT NULL AUTO_INCREMENT, `sName` varchar(200) NOT NULL, `sDesc` longtext NOT NULL DEFAULT \'\', `sFilePath` longtext NOT NULL, `sArgs` longtext NOT NULL DEFAULT \'\', `sCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `sCreator` varchar(200) NOT NULL DEFAULT \'\', `sReboot` varchar(1) NOT NULL DEFAULT \'\', `sRunWith` varchar(245) NOT NULL DEFAULT \'\', `sRunWithArgs` varchar(200) NOT NULL DEFAULT \'\', `sAnon3` varchar(45) NOT NULL DEFAULT \'\', `snapinProtect` mediumint(9) NOT NULL DEFAULT 0, `sEnabled` tinyint(1) NOT NULL DEFAULT 1, `sReplicate` tinyint(1) NOT NULL DEFAULT 1, `sShutdown` tinyint(1) NOT NULL DEFAULT 0, `sHideLog` tinyint(1) NOT NULL DEFAULT 0, `sTimeout` int(11) NOT NULL DEFAULT 0, `sPackType` tinyint(1) NOT NULL DEFAULT 0, `sHash` varchar(255) NOT NULL DEFAULT \'\', `sSize` bigint(20) NOT NULL DEFAULT 0, `sReturnCodes` text DEFAULT NULL, `sRerunLimit` int(11) NOT NULL DEFAULT 5, `sBeforeSoftware` tinyint(1) NOT NULL DEFAULT 0, `sOS` varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (`sID`), UNIQUE KEY `sName` (`sName`), KEY `new_index` (`sName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `snapins` ( `sID` int(11) NOT NULL AUTO_INCREMENT, `sName` varchar(200) NOT NULL, `sDesc` longtext NOT NULL DEFAULT \'\', `sFilePath` longtext NOT NULL, `sArgs` longtext NOT NULL DEFAULT \'\', `sCreateDate` timestamp NOT NULL DEFAULT current_timestamp(), `sCreator` varchar(200) NOT NULL DEFAULT \'\', `sReboot` varchar(1) NOT NULL DEFAULT \'\', `sRunWith` varchar(245) NOT NULL DEFAULT \'\', `sRunWithArgs` varchar(200) NOT NULL DEFAULT \'\', `sAnon3` varchar(45) NOT NULL DEFAULT \'\', `snapinProtect` mediumint(9) NOT NULL DEFAULT 0, `sEnabled` tinyint(1) NOT NULL DEFAULT 1, `sReplicate` tinyint(1) NOT NULL DEFAULT 1, `sShutdown` tinyint(1) NOT NULL DEFAULT 0, `sHideLog` tinyint(1) NOT NULL DEFAULT 0, `sTimeout` int(11) NOT NULL DEFAULT 0, `sPackType` tinyint(1) NOT NULL DEFAULT 0, `sHash` varchar(255) NOT NULL DEFAULT \'\', `sSize` bigint(20) NOT NULL DEFAULT 0, `sReturnCodes` text DEFAULT NULL, `sRerunLimit` int(11) NOT NULL DEFAULT 5, `sBeforeSoftware` tinyint(1) NOT NULL DEFAULT 0, `sOS` varchar(20) NOT NULL DEFAULT \'\', `sFileMtime` bigint(20) NOT NULL DEFAULT 0, `sFileSource` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`sID`), UNIQUE KEY `sName` (`sName`), KEY `new_index` (`sName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'sID' => 'int(11) NOT NULL',
                 'sName' => 'varchar(200) NOT NULL',
@@ -1878,6 +1888,8 @@ return [
                 'sRerunLimit' => 'int(11) NOT NULL DEFAULT 5',
                 'sBeforeSoftware' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'sOS' => 'varchar(20) NOT NULL DEFAULT \'\'',
+                'sFileMtime' => 'bigint(20) NOT NULL DEFAULT 0',
+                'sFileSource' => 'varchar(255) NOT NULL DEFAULT \'\'',
             ],
         ],
         'snapinTasks' => [
@@ -2039,6 +2051,19 @@ return [
                 'ssMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'storageNodePaths' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `storageNodePaths` ( `snpID` int(11) NOT NULL AUTO_INCREMENT, `snpNodeID` int(11) NOT NULL, `snpPath` longtext NOT NULL, `snpFtpPath` longtext NOT NULL, `snpDefault` tinyint(1) DEFAULT NULL, `snpEnabled` tinyint(1) NOT NULL DEFAULT 1, `snpFilesystemUUID` varchar(128) DEFAULT NULL, `snpMinFree` bigint(20) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`snpID`), UNIQUE KEY `snpNodeDefault` (`snpNodeID`,`snpDefault`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'snpID' => 'int(11) NOT NULL',
+                'snpNodeID' => 'int(11) NOT NULL',
+                'snpPath' => 'longtext NOT NULL',
+                'snpFtpPath' => 'longtext NOT NULL',
+                'snpDefault' => 'tinyint(1) DEFAULT NULL',
+                'snpEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'snpFilesystemUUID' => 'varchar(128) DEFAULT NULL',
+                'snpMinFree' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
+            ],
+        ],
         'taskLog' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `taskLog` ( `id` mediumint(9) NOT NULL AUTO_INCREMENT, `taskID` int(11) NOT NULL, `taskStateID` mediumint(9) NOT NULL, `ip` varchar(45) NOT NULL DEFAULT \'\', `createTime` timestamp NOT NULL DEFAULT current_timestamp(), `createdBy` varchar(30) NOT NULL DEFAULT \'\', `logType` varchar(16) NOT NULL DEFAULT \'state\', `logText` text DEFAULT NULL, `logHostID` int(11) DEFAULT NULL, `logHostName` varchar(16) NOT NULL DEFAULT \'\', `logTaskTypeName` varchar(30) NOT NULL DEFAULT \'\', `logImageName` varchar(40) NOT NULL DEFAULT \'\', `logImageID` int(11) DEFAULT NULL, `logStorageGroupID` int(11) DEFAULT NULL, `logStorageNodeID` int(11) DEFAULT NULL, `logMAC` varchar(17) NOT NULL DEFAULT \'\', `logTaskTypeID` int(11) DEFAULT NULL, PRIMARY KEY (`id`), KEY `taskID` (`taskID`), KEY `idx_taskLogCreateTime` (`createTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -2173,7 +2198,7 @@ return [
             ],
         ],
         'users' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `users` ( `uId` int(11) NOT NULL AUTO_INCREMENT, `uName` varchar(255) DEFAULT NULL, `uPass` longtext NOT NULL, `uCreateDate` datetime NOT NULL DEFAULT current_timestamp(), `uCreateBy` varchar(255) DEFAULT NULL, `uType` int(11) NOT NULL DEFAULT 0, `uDisplay` varchar(255) NOT NULL DEFAULT \'\', `uAllowAPI` tinyint(1) NOT NULL DEFAULT 1, `uAPIToken` varchar(255) NOT NULL DEFAULT \'\', `uAuthSource` varchar(32) NOT NULL DEFAULT \'\', `uAPIOnly` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`uId`), UNIQUE KEY `name` (`uName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `users` ( `uId` int(11) NOT NULL AUTO_INCREMENT, `uName` varchar(255) DEFAULT NULL, `uPass` longtext NOT NULL, `uCreateDate` datetime NOT NULL DEFAULT current_timestamp(), `uCreateBy` varchar(255) DEFAULT NULL, `uType` int(11) NOT NULL DEFAULT 0, `uDisplay` varchar(255) NOT NULL DEFAULT \'\', `uAllowAPI` tinyint(1) NOT NULL DEFAULT 1, `uAPIToken` varchar(255) NOT NULL DEFAULT \'\', `uAuthSource` varchar(32) NOT NULL DEFAULT \'\', `uAPIOnly` tinyint(1) NOT NULL DEFAULT 0, `uDisabled` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`uId`), UNIQUE KEY `name` (`uName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'uId' => 'int(11) NOT NULL',
                 'uName' => 'varchar(255) DEFAULT NULL',
@@ -2186,6 +2211,7 @@ return [
                 'uAPIToken' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'uAuthSource' => 'varchar(32) NOT NULL DEFAULT \'\'',
                 'uAPIOnly' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'uDisabled' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'userTracking' => [
@@ -2261,7 +2287,7 @@ return [
             ],
         ],
         'winpeMedia' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `winpeMedia` ( `wpmID` int(11) NOT NULL AUTO_INCREMENT, `wpmName` varchar(250) NOT NULL, `wpmDescription` longtext NOT NULL DEFAULT \'\', `wpmBcdSHA256` char(64) NOT NULL DEFAULT \'\', `wpmBcdSize` bigint(20) NOT NULL DEFAULT 0, `wpmSdiSHA256` char(64) NOT NULL DEFAULT \'\', `wpmSdiSize` bigint(20) NOT NULL DEFAULT 0, `wpmWimSHA256` char(64) NOT NULL DEFAULT \'\', `wpmWimSize` bigint(20) NOT NULL DEFAULT 0, `wpmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `wpmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`wpmID`), UNIQUE KEY `wpmName` (`wpmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `winpeMedia` ( `wpmID` int(11) NOT NULL AUTO_INCREMENT, `wpmName` varchar(250) NOT NULL, `wpmDescription` longtext NOT NULL DEFAULT \'\', `wpmBcdSHA256` char(64) NOT NULL DEFAULT \'\', `wpmBcdSize` bigint(20) NOT NULL DEFAULT 0, `wpmSdiSHA256` char(64) NOT NULL DEFAULT \'\', `wpmSdiSize` bigint(20) NOT NULL DEFAULT 0, `wpmWimSHA256` char(64) NOT NULL DEFAULT \'\', `wpmWimSize` bigint(20) NOT NULL DEFAULT 0, `wpmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `wpmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `wpmWimImaging` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`wpmID`), UNIQUE KEY `wpmName` (`wpmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wpmID' => 'int(11) NOT NULL',
                 'wpmName' => 'varchar(250) NOT NULL',
@@ -2274,6 +2300,7 @@ return [
                 'wpmWimSize' => 'bigint(20) NOT NULL DEFAULT 0',
                 'wpmCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
                 'wpmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+                'wpmWimImaging' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
     ],

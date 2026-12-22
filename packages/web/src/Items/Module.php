@@ -14,7 +14,6 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
-use FOG\Router\Route;
 
 /**
  * The module class.
@@ -71,22 +70,6 @@ class Module extends FOGController
     {
         return (bool)parent::isValid()
             && $this->get('shortName');
-    }
-    /**
-     * Destroys the object.
-     *
-     * @param string $key the key to match for removal.
-     *
-     * @return bool|mixed
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel cleanup through the single cascade authority (the module case in
-        // Route::deletemass removes moduleassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the module row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('module', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
     /**
      * Loads any hosts this module has

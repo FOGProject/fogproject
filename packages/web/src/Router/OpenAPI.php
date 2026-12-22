@@ -666,10 +666,19 @@ class OpenAPI extends FOGBase
             'snapin' => _('The id of the snapin and the changed property '
                 . 'names. Nothing else is sent.')
         ];
-        $entity = static function ($class, $withFields) use (
+        $createdText = [
+            'host' => _('The id of the host, and `restored` when the host came '
+                . 'back from Recently Deleted. Nothing else is sent.'),
+            'image' => _('The id of the image, and `restored` when the image '
+                . 'came back from Recently Deleted. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin, and `restored` when the snapin '
+                . 'came back from Recently Deleted. Nothing else is sent.')
+        ];
+        $entity = static function ($class, $withFields, $created = false) use (
             $idText,
             $plainText,
-            $fieldsText
+            $fieldsText,
+            $createdText
         ) {
             $properties = [
                 $class . 'ID' => [
@@ -677,6 +686,25 @@ class OpenAPI extends FOGBase
                     'description' => $idText[$class]
                 ]
             ];
+            if ($created) {
+                // #3158, D11: a restore sends `<class>.created` again. The
+                // key is absent for an object that is new.
+                $data = [
+                    'type' => 'object',
+                    'description' => $createdText[$class],
+                    'required' => [$class . 'ID'],
+                    'properties' => $properties + [
+                        'restored' => [
+                            'type' => 'boolean',
+                            'description' => _('True when the object was '
+                                . 'restored from Recently Deleted with its '
+                                . 'original id. Absent for a new object.')
+                        ]
+                    ],
+                    'unevaluatedProperties' => false
+                ];
+                return $data;
+            }
             if ($withFields) {
                 $properties['fields'] = [
                     'type' => 'array',
@@ -707,7 +735,7 @@ class OpenAPI extends FOGBase
                 'host' => [
                     'Host',
                     _('A host was created'),
-                    _('A host was created.'),
+                    _('A host was created, or restored from Recently Deleted.'),
                     _('A host was updated'),
                     _('A host was changed. `data.fields` names what changed.'),
                     _('A host was deleted'),
@@ -718,7 +746,7 @@ class OpenAPI extends FOGBase
                 'image' => [
                     'Image',
                     _('An image was created'),
-                    _('An image was created.'),
+                    _('An image was created, or restored from Recently Deleted.'),
                     _('An image was updated'),
                     _('An image was changed. `data.fields` names what changed.'),
                     _('An image was deleted'),
@@ -729,7 +757,7 @@ class OpenAPI extends FOGBase
                 'snapin' => [
                     'Snapin',
                     _('A snapin was created'),
-                    _('A snapin was created.'),
+                    _('A snapin was created, or restored from Recently Deleted.'),
                     _('A snapin was updated'),
                     _('A snapin was changed. `data.fields` names what changed.'),
                     _('A snapin was deleted'),
@@ -744,7 +772,7 @@ class OpenAPI extends FOGBase
                 $name . 'Created',
                 $cSum,
                 $cDesc,
-                $entity($class, false)
+                $entity($class, false, true)
             ];
             $events[$class . '.updated'] = [
                 $name . 'Updated',
@@ -3225,7 +3253,7 @@ class OpenAPI extends FOGBase
      * The gap is not academic. hostName is varchar(16), so the derived schema
      * says maxLength 16 -- but Host::save() calls isHostnameSafe() first,
      * which is /^[\w!@#$%^()\-\'{}\.~]{1,15}$/, and a 16 character name is
-     * refused. The refusal surfaces as a 406 through _sendCaught(), so a
+     * refused. The refusal surfaces as a 406 through RouteProblem::caught(), so a
      * client generated from the document sends something the document said
      * was fine and gets an error that names no field.
      *
@@ -3622,6 +3650,8 @@ class OpenAPI extends FOGBase
             // answers 404 for /fog/oauth/token, so this document does not
             // list it.
             unset($paths['/oauth/token']);
+            // The metrics are /api/v1 only too (ADR 0067 D1).
+            unset($paths['/system/metrics']);
         }
         $tasking = array_map('strtolower', (array)Route::$validTaskingClasses);
         $active = array_map('strtolower', (array)Route::$validActiveTasks);
@@ -4473,6 +4503,7 @@ class OpenAPI extends FOGBase
             'status' => 'GetInfo',
             'openapi' => 'GetOpenapi',
             'openapiswaggeralias' => 'GetOpenapiAlias',
+            'metrics' => 'GetMetrics',
             'whoami' => 'GetWhoami',
             'bandwidth' => 'GetBandwidth',
             'logfiles' => 'Get',
@@ -8193,6 +8224,58 @@ class OpenAPI extends FOGBase
                             ]
                         ]
                     ]
+                )
+            ],
+            // ADR 0067. /api/v1 only: _paths() drops it from the unversioned
+            // document, where the route answers 404.
+            '/system/metrics' => [
+                'get' => [
+                    // Only a Bearer token, which an OAuth access token is too.
+                    'security' => [
+                        ['bearerAuth' => []],
+                        ['oauth2' => [Metrics::SCOPE]]
+                    ]
+                ] + self::_op(
+                    '',
+                    'metrics',
+                    _('Prometheus metrics'),
+                    _('Counts for the whole server, in the Prometheus text '
+                        . 'format 0.0.4. The answer is OpenMetrics 1.0 when '
+                        . 'the Accept header gives '
+                        . 'application/openmetrics-text a higher q than '
+                        . 'text/plain. The counts are the totals of all sites. '
+                        . 'Send a Bearer token whose own scope list names '
+                        . 'system.metrics.view: `*`, `system.*` and a '
+                        . 'full-access token do not name it and are refused. '
+                        . 'No label holds a host name, an address, a user '
+                        . 'name or a path. The request metrics are absent when '
+                        . 'APCu is off, and fog_http_metrics_available is then '
+                        . '0. On /api/v1 only.'),
+                    [
+                        '200' => [
+                            'description' => _('The metrics.'),
+                            'headers' => [
+                                'Cache-Control' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['no-store']]
+                                ],
+                                'Vary' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['Accept']]
+                                ]
+                            ],
+                            'content' => [
+                                'text/plain' => ['schema' => ['type' => 'string']],
+                                'application/openmetrics-text' => ['schema' => ['type' => 'string']]
+                            ]
+                        ]
+                    ]
+                    + self::_errorResponse('401', _('No valid credential, or not a '
+                        . 'Bearer token: a session, basic auth or the legacy '
+                        . 'token pair answers `auth.bearer_required` with a '
+                        . '`WWW-Authenticate: Bearer` header.'))
+                    + self::_errorResponse('403', _('The token\'s scope list does '
+                        . 'not name system.metrics.view (`WWW-Authenticate` then '
+                        . 'names the scope), or its owner does not hold the '
+                        . 'permission.'))
                 )
             ],
             '/whoami' => [
