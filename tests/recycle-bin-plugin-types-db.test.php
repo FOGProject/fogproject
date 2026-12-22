@@ -286,7 +286,7 @@ $pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (811,'u6-group')");
 // Server 821 has a sealed bind password and two groups, each mapped.
 $sealed = 'fogsealed:v1:' . base64_encode(random_bytes(48));
 $pdo->exec("INSERT INTO LDAPServers (lsID,lsName,lsBindPwd) VALUES (821,'u6-server'," . $pdo->quote($sealed) . "),"
-    . "(822,'u6-server-two','fogsealed:v1:two')");
+    . "(822,'u6-server-two','fogsealed:v1:two'),(823,'u6-server-bare',NULL)");
 $pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName) VALUES (831,821,'u6-admins'),(832,821,'u6-staff'),"
     . "(833,822,'u6-lone'),(834,822,'u6-renamed')");
 $pdo->exec('INSERT INTO ldapGroupRoleAssoc (lgraID,lgraGroupID,lgraRoleID) VALUES (841,831,801),(842,833,802),(843,834,801)');
@@ -358,15 +358,25 @@ $list = json_decode($call('list', ['BIN_GRANTS' => 'ldap.view,ldap.create,ldap.d
 $listed = array_values(array_filter((array)($list['data'] ?? []), static function ($row) {
     return 'u6-server' === ($row['name'] ?? '');
 }));
+// The copy holds role and user group mappings, so its restore needs '*'
+// (Tom 2026-12-22): ldap.create alone would hand out a role.
 $t->check(
-    'server 821: the list shows it to ldap.view, with Restore and Delete on for ldap.create and ldap.delete '
+    'server 821: the list shows it to ldap.view, with Restore off for ldap.create and Delete on for ldap.delete '
         . substr(json_encode($list), 0, 400),
-    1 === count($listed) && true === $listed[0]['restore'] && true === $listed[0]['purge']
+    1 === count($listed) && false === $listed[0]['restore'] && true === $listed[0]['purge']
 );
 
 $r = $call('restore', ['BIN_GRANTS' => 'ldap.view,ldap.create,ldap.delete,role.view,usergroup.view'],
     'remitems[]=' . $entry('ldap', 821));
-$status('server 821: ldap.create restores it', 200, $r);
+$status('server 821: ldap.create cannot restore a copy that holds mappings', 403, $r);
+$t->check(
+    'server 821: the refused restore keeps the entry and writes nothing',
+    $entry('ldap', 821) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPServers WHERE lsID=821')
+    && 0 === $count('SELECT COUNT(*) FROM ldapGroupRoleAssoc WHERE lgraID=841')
+);
+
+$r = $call('restore', [], 'remitems[]=' . $entry('ldap', 821));
+$status('server 821: * restores it', 200, $r);
 $t->check(
     'server 821: back with its id and name, and the entry is gone',
     1 === $count("SELECT COUNT(*) FROM LDAPServers WHERE lsID=821 AND lsName='u6-server'") && 0 === $entry('ldap', 821)
@@ -382,9 +392,29 @@ $t->check(
     && 1 === $count('SELECT COUNT(*) FROM ldapGroupUserGroupAssoc WHERE lgugID=851 AND lgugGroupID=832 AND lgugUserGroupID=811')
 );
 $t->check(
-    'server 821: the delete and the restore are audited once each, the restore under ldap.create',
+    'server 821: the delete and the restore are audited once each, the restore under *',
     1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='ldap.deleted' AND alSubjectID=821")
     && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='ldap.restored' AND alSubjectID=821"
+        . " AND alPermission='*'")
+);
+
+// --- A plugin copy with no mapping restores under <node>.create ------------
+$r = $call('destroy', ['BIN_CLASS' => 'LDAP', 'BIN_ID' => '823']);
+$status('server 823 (no groups): destroy()', 200, $r);
+$list = json_decode($call('list', ['BIN_GRANTS' => 'ldap.view,ldap.create'], 'type=ldap')['body'], true);
+$listed = array_values(array_filter((array)($list['data'] ?? []), static function ($row) {
+    return 'u6-server-bare' === ($row['name'] ?? '');
+}));
+$t->check(
+    'server 823: the list shows Restore on for ldap.create',
+    1 === count($listed) && true === $listed[0]['restore']
+);
+$r = $call('restore', ['BIN_GRANTS' => 'ldap.view,ldap.create'], 'remitems[]=' . $entry('ldap', 823));
+$status('server 823: ldap.create restores a copy with no mapping', 200, $r);
+$t->check(
+    'server 823: back, and audited under ldap.create',
+    1 === $count('SELECT COUNT(*) FROM LDAPServers WHERE lsID=823') && 0 === $entry('ldap', 823)
+    && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='ldap.restored' AND alSubjectID=823"
         . " AND alPermission='ldap.create'")
 );
 
@@ -399,6 +429,13 @@ $t->check(
 );
 // The role the mapping names goes while the group is in the bin.
 $pdo->exec('DELETE FROM roles WHERE rID=802');
+$r = $call('restore', ['BIN_GRANTS' => 'ldapgroup.view,ldapgroup.create,role.view'],
+    'remitems[]=' . $entry('ldapgroup', 833));
+$status('group 833: ldapgroup.create cannot restore a copy that holds a role mapping', 403, $r);
+$t->check(
+    'group 833: the refused restore keeps the entry and writes nothing',
+    $entry('ldapgroup', 833) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=833')
+);
 $r = $call('restore', [], 'remitems[]=' . $entry('ldapgroup', 833));
 $status('group 833: * restores it', 200, $r);
 $t->check(

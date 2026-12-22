@@ -437,16 +437,65 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * The permission a restore of this type needs (D3).
+     * The permission a restore of this type needs (D3). With the copy, a
+     * plugin copy that brings back access needs '*' (_grantsAccess()).
      *
-     * @param string $type the type
-     * @param string $node its permission node
+     * @param string     $type     the type
+     * @param string     $node     its permission node
+     * @param array|null $snapshot the decoded copy, when it is known
      *
      * @return string
      */
-    public static function restorePermission($type, $node)
+    public static function restorePermission($type, $node, $snapshot = null)
     {
-        return in_array($type, self::restoreNeedsAll(), true) ? '*' : $node . '.create';
+        if (in_array($type, self::restoreNeedsAll(), true)
+            || (is_array($snapshot) && self::_grantsAccess($type, $snapshot))
+        ) {
+            return '*';
+        }
+        return $node . '.create';
+    }
+
+    /**
+     * Whether a registered type comes from a plugin.
+     *
+     * @param string $type the type
+     *
+     * @return bool
+     */
+    public static function isPluginType($type)
+    {
+        return '' !== (string)(self::registry()[$type]['plugin'] ?? '');
+    }
+
+    /**
+     * Whether the copy of a plugin type brings back access (#3158, unit 6,
+     * Tom 2026-12-22). Look for rows of a junction table into roles or
+     * userGroups, such as an LDAP group's role mapping. Such a row gives a
+     * role or a user group to the people the plugin signs in. So the
+     * restore needs '*', as D3's types do. The declarations name the
+     * junction tables, so core names no plugin.
+     *
+     * @param string $type     the type
+     * @param array  $snapshot the decoded copy
+     *
+     * @return bool
+     */
+    private static function _grantsAccess($type, array $snapshot)
+    {
+        if (!self::isPluginType($type)) {
+            return false;
+        }
+        $tables = (array)($snapshot['tables'] ?? []);
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && 'junction' === ($relation['class'] ?? null)
+                && in_array($relation['parent'] ?? null, ['roles', 'userGroups'], true)
+                && !empty($tables[$relation['child'] ?? ''])
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

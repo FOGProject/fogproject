@@ -426,7 +426,7 @@ class RecycleBin extends FOGBase
         if (Authorization::refuses($permission)) {
             throw new \RuntimeException(_('Permission denied.'), 403);
         }
-        return self::$DB->transaction(static function () use ($id, $restore, $type, $entry) {
+        return self::$DB->transaction(static function () use ($id, $restore, $type, $entry, $permission) {
             $row = RowSnapshot::rows(
                 'SELECT `doType`,`doObjectID`,`doName`,`doSnapshot`'
                 . ' FROM `deletedObjects` WHERE `doID` = :id FOR UPDATE',
@@ -451,6 +451,18 @@ class RecycleBin extends FOGBase
             if (!RecyclePolicy::archivedInScope($entry, $objectID, $sites)) {
                 throw new \RuntimeException(_('The saved item is outside your scope.'), 403);
             }
+            // A plugin copy with a role or user group mapping needs '*'
+            // (#3158, unit 6). The check reads the copy, so it runs after
+            // the read and before any write.
+            if ($restore) {
+                $permission = RecyclePolicy::restorePermission($type, $entry['node'], $snapshot);
+                if (Authorization::refuses($permission)) {
+                    throw new \RuntimeException(
+                        _('This copy brings back access mappings. Restoring it needs the full administrator permission.'),
+                        403
+                    );
+                }
+            }
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
@@ -474,7 +486,13 @@ class RecycleBin extends FOGBase
                 }
             }
             self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
-            self::_auditGeneric($type, $restore ? 'restored' : 'purged', $objectID, (string)$row['doName']);
+            self::_auditGeneric(
+                $type,
+                $restore ? 'restored' : 'purged',
+                $objectID,
+                (string)$row['doName'],
+                $permission
+            );
             return $report;
         });
     }
@@ -533,21 +551,20 @@ class RecycleBin extends FOGBase
      * Records a generic deletion, restore or purge: the audit row on the
      * transaction connection, and History.
      *
-     * @param string $type  the type
-     * @param string $event deleted, restored or purged
-     * @param int    $id    the original id
-     * @param string $name  the original name
+     * @param string      $type       the type
+     * @param string      $event      deleted, restored or purged
+     * @param int         $id         the original id
+     * @param string      $name       the original name
+     * @param string|null $permission the permission checked. A restore
+     *                                passes it. Null means <node>.delete
      *
      * @return void
      */
-    private static function _auditGeneric($type, $event, $id, $name)
+    private static function _auditGeneric($type, $event, $id, $name, $permission = null)
     {
-        $entry = RecyclePolicy::registry()[$type] ?? null;
-        $permission = '*';
-        if (null !== $entry) {
-            $permission = 'restored' === $event
-                ? RecyclePolicy::restorePermission($type, $entry['node'])
-                : $entry['node'] . '.delete';
+        if (null === $permission) {
+            $entry = RecyclePolicy::registry()[$type] ?? null;
+            $permission = null === $entry ? '*' : $entry['node'] . '.delete';
         }
         // A stored type of a removed plugin is data: keep the audit type plain.
         $subject = strtolower((string)preg_replace('/[^A-Za-z0-9_]/', '', (string)$type));
@@ -786,7 +803,8 @@ class RecycleBin extends FOGBase
     }
 
     /**
-     * Lists only display metadata for the requested authorized type.
+     * Lists only display metadata for the requested authorized type, with
+     * the permission each entry's restore needs (`restorePermission`).
      *
      * @param string $type the object type
      *
@@ -802,9 +820,11 @@ class RecycleBin extends FOGBase
         // snapshot, and every node by the archived object, never by a live
         // row that reuses its id (#3158).
         $sited = null !== SiteScope::membership($entry['node']);
+        // A plugin copy can need '*' to restore (restorePermission()).
+        $plugin = RecyclePolicy::isPluginType($type);
         $rows = self::_rows(
             'SELECT d.`doID`,d.`doType`,d.`doName`,d.`doObjectID`,d.`doDeletedAt`,u.`uName`'
-            . ($sited ? ',d.`doSnapshot`' : '')
+            . ($sited || $plugin ? ',d.`doSnapshot`' : '')
             . ' FROM `deletedObjects` d LEFT JOIN `users` u ON u.`uId` = d.`doDeletedBy`'
             . ' WHERE d.`doType` = :type ORDER BY d.`doDeletedAt` DESC,d.`doID` DESC',
             [':type' => $type]
@@ -819,13 +839,15 @@ class RecycleBin extends FOGBase
             if ($type !== $row['doType']) {
                 continue;
             }
-            $sites = $sited
-                ? RecyclePolicy::membershipSites($entry['node'], (array)json_decode((string)$row['doSnapshot'], true))
-                : [];
+            $snapshot = $sited || $plugin ? (array)json_decode((string)$row['doSnapshot'], true) : [];
+            $sites = $sited ? RecyclePolicy::membershipSites($entry['node'], $snapshot) : [];
             if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
                 continue;
             }
-            $result[] = self::_listRow($row, $entry['label']) + ['objectType' => $type];
+            $result[] = self::_listRow($row, $entry['label']) + [
+                'objectType' => $type,
+                'restorePermission' => RecyclePolicy::restorePermission($type, $entry['node'], $snapshot)
+            ];
         }
         return $result;
     }
