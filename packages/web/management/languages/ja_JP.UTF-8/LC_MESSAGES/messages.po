@@ -11854,6 +11854,12 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "キャンセルできるのは、キュー待ちまたは実行中のタスクだけです。既に完了・キャンセル・失敗したタスクを指定した場合、実行していない操作を成功と報告する代わりに 409 を返します。"
 
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr "プラグインがこのルートの権限を宣言するまでは、管理者のみ使用できます。"
 
