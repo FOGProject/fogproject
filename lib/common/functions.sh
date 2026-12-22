@@ -8690,6 +8690,15 @@ _stripFogExportsFrom() {
     }
     return 0
 }
+# One plan line from create_update_node.php poolPlan: a pool ID and an
+# absolute path with the characters that script accepts. Any other line is
+# refused, so an empty or stray line can never render an export of "/dev".
+_storagePoolPlanLineValid() {
+    local id="$1" path="$2"
+    [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
+    [[ /$path/ != */./* && /$path/ != */../* ]]
+}
 # Render extra pools separately from the legacy export pair. Keep the IDs in
 # the previous managed file and reserve IDs named by the administrator.
 renderStoragePoolExports() {
@@ -8741,6 +8750,10 @@ renderStoragePoolExports() {
     printf '# Written by the FOG installer for additional storage pools.\n'
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
+        if ! _storagePoolPlanLineValid "$id" "$path"; then
+            printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
+            return 1
+        fi
         escaped=${path// /\\040}
         if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
             printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
@@ -8772,6 +8785,7 @@ renderStoragePoolSend() {
     local id path encoded entries=''
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
         encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
         entries+="${entries:+,}$id:$encoded"
         printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
@@ -8818,6 +8832,10 @@ configureStoragePools() {
         for i in "${!files[@]}"; do
             if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
                 installed+=("$i")
+                # As configureNFS does for fog.exports: give the new file the
+                # SELinux label of its neighbors so mountd and the web server
+                # can read it. A no-op where restorecon is absent.
+                command -v restorecon >/dev/null 2>&1 && restorecon -F "${files[i]}" >>"$error_log" 2>&1
             else
                 rc=1
                 break

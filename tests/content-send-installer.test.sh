@@ -276,6 +276,20 @@ if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/escaped-admin.e
 else
     ok 'an escaped admin export prevents duplicate provisioning'
 fi
+# A plan line that is not "<id><TAB><absolute path>" must never render. An
+# empty path would otherwise export "/dev" read-write.
+for badplan in $'7' $'7\t' $'x\t/pool' $'0\t/pool' $'7\trelative' $'7\t/' $'7\t/a/../etc' $'7\t/a/./b' $'7\t/a"b' 'FOG: a stray line'; do
+    if renderStoragePoolExports "$badplan" "$WORK/none.exports" > "$WORK/bad.exports" 2>/dev/null; then
+        bad "a malformed plan line rendered an export: $(printf '%q' "$badplan")"
+    else
+        ok "a malformed plan line is refused: $(printf '%q' "$badplan")"
+    fi
+    if renderStoragePoolSend "$badplan" "$WORK/bad-loc" "$WORK/bad-php" "$WORK/bad-apache"; then
+        bad "a malformed plan line rendered a send entry: $(printf '%q' "$badplan")"
+    else
+        ok "a malformed plan line renders no send entry: $(printf '%q' "$badplan")"
+    fi
+done
 renderStoragePoolSend "$plan" "$WORK/locations" "$WORK/params" "$WORK/apache"
 has "$(cat "$WORK/locations")" 'location ^~ /fog-internal-images-42/' 'nginx pool location'
 is "$(grep -cF 'alias "/second pool/";' "$WORK/locations")" 1 'nginx quoted pool root'
