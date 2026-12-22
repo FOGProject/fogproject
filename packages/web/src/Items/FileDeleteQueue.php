@@ -27,10 +27,6 @@ use FOG\Base\FOGController;
 class FileDeleteQueue extends FOGController
 {
     /**
-     * The path types, as save() stores them.
-     */
-    const PATH_TYPES = ['Image', 'Snapin'];
-    /**
      * The table name.
      *
      * @var string
@@ -61,6 +57,12 @@ class FileDeleteQueue extends FOGController
         'pathtype',
         'storagegroupID'
     ];
+    /**
+     * What a queued path can belong to, in lowercase.
+     *
+     * @var string[]
+     */
+    const PATH_TYPES = ['image', 'snapin'];
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));

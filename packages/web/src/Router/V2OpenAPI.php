@@ -811,7 +811,8 @@ final class V2OpenAPI extends FOGBase
                 ),
             ],
             'bundleitem' => ['type' => BundleItem::TYPES, 'state' => $state],
-            'filedeletequeue' => ['pathType' => FileDeleteQueue::PATH_TYPES],
+            // save() stores the type with a capital.
+            'filedeletequeue' => ['pathType' => array_map('ucfirst', FileDeleteQueue::PATH_TYPES)],
             'groupsoftwareassociation' => ['state' => $state],
             'history' => [
                 'type' => [
