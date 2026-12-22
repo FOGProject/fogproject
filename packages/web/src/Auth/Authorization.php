@@ -1059,12 +1059,16 @@ class Authorization extends FOGBase
         'usergroupmember',
     ];
     /**
-     * The MySQL named lock around the last-administrator guard and the
-     * delete it judges. Without it, two deletes of the last two
-     * administrators' rows each saw the other administrator, and both
-     * landed (#3346).
+     * The SQL expression of the MySQL named lock around the
+     * last-administrator guard and the delete it judges. Without it, two
+     * deletes of the last two administrators' rows each saw the other
+     * administrator, and both landed (#3346).
+     *
+     * A named lock is server-wide, so the name carries the database: two
+     * FOG installs on one server never wait on each other. MD5 keeps it at
+     * 48 characters, inside MySQL's 64-character limit.
      */
-    const ADMIN_GUARD_LOCK = 'fog_admin_guard';
+    const ADMIN_GUARD_LOCK = "CONCAT('fog_admin_guard_', MD5(DATABASE()))";
     /**
      * Seconds GET_LOCK() waits for ADMIN_GUARD_LOCK.
      */
@@ -4573,12 +4577,11 @@ class Authorization extends FOGBase
         }
         $got = null;
         try {
-            $statement = self::$DB->link()->prepare('SELECT GET_LOCK(:name, :wait)');
+            $statement = self::$DB->link()->prepare(
+                'SELECT GET_LOCK(' . self::ADMIN_GUARD_LOCK . ', :wait)'
+            );
             $statement->execute(
-                [
-                    ':name' => self::ADMIN_GUARD_LOCK,
-                    ':wait' => self::ADMIN_GUARD_LOCK_SECONDS
-                ]
+                [':wait' => self::ADMIN_GUARD_LOCK_SECONDS]
             );
             $got = $statement->fetchColumn();
             $statement->closeCursor();
@@ -4617,8 +4620,10 @@ class Authorization extends FOGBase
             return;
         }
         try {
-            $statement = self::$DB->link()->prepare('SELECT RELEASE_LOCK(:name)');
-            $statement->execute([':name' => self::ADMIN_GUARD_LOCK]);
+            $statement = self::$DB->link()->prepare(
+                'SELECT RELEASE_LOCK(' . self::ADMIN_GUARD_LOCK . ')'
+            );
+            $statement->execute();
             $statement->closeCursor();
         } catch (\Throwable $e) {
             Problem::logInternal($e, 'admin guard unlock');
@@ -4946,21 +4951,34 @@ class Authorization extends FOGBase
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         if (!is_array($rows)) {
-            self::_auditRefusal(
-                'guard.lastadmin',
-                'the administrator check could not read ' . $table
-            );
-            throw new \Exception(
-                sprintf(
-                    _(
-                        'The administrator check could not read %s, so this '
-                        . 'change is refused.'
-                    ),
-                    $table
-                )
-            );
+            self::refuseGuardUnreadable($table);
         }
         return $rows;
+    }
+    /**
+     * Refuses a delete whose last-administrator check could not read a
+     * table (#3346): closed, not open.
+     *
+     * @param string $table the table that could not be read
+     *
+     * @throws \Exception always
+     * @return never
+     */
+    public static function refuseGuardUnreadable($table)
+    {
+        self::_auditRefusal(
+            'guard.lastadmin',
+            'the administrator check could not read ' . $table
+        );
+        throw new \Exception(
+            sprintf(
+                _(
+                    'The administrator check could not read %s, so this '
+                    . 'change is refused.'
+                ),
+                $table
+            )
+        );
     }
     /**
      * Refuses a permission grant that would be an escalation.

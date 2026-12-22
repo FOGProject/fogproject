@@ -56,6 +56,17 @@ use FOG\Webhook\EntityEvents;
 final class RouteEntityDelete extends FOGBase
 {
     /**
+     * The membership and permission row classes the last-administrator
+     * guard judges (#3346). Their guard reads the ids with
+     * _adminRowIds(), which refuses a failed query.
+     */
+    const ADMIN_ROW_CLASSES = [
+        'rolepermission',
+        'roleuserassociation',
+        'roleusergroupassociation',
+        'usergroupmember',
+    ];
+    /**
      * Recursion depth of deletemass(), so the lockout guard runs once per
      * operation rather than once per cascaded table.
      *
@@ -991,6 +1002,43 @@ final class RouteEntityDelete extends FOGBase
         );
     }
     /**
+     * The ids a membership or permission row delete removes, for the
+     * last-administrator guard (#3346).
+     *
+     * The same filter as the DELETE in _deleteRows(), with no caller
+     * scope, so the guard judges the rows the DELETE takes. A query that
+     * fails refuses the delete; a query that matches nothing answers [].
+     *
+     * @param array  $classVars  The class's variables.
+     * @param array  $whereItems The filter the DELETE uses.
+     * @param string $operator   The operator for the SQL.
+     *
+     * @throws \Exception When the query fails.
+     *
+     * @return int[]
+     */
+    private static function _adminRowIds($classVars, $whereItems, $operator)
+    {
+        $table = $classVars['databaseTable'];
+        $key = $classVars['databaseFields']['id'];
+        $selection = RouteQuery::_buildSql(
+            'SELECT `' . $key . '` FROM `' . $table . '`',
+            $classVars,
+            $whereItems,
+            false,
+            $operator,
+            'id'
+        );
+        $rows = self::$DB
+            ->query($selection['sql'], [], $selection['params'])
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+        if (!is_array($rows)) {
+            Authorization::refuseGuardUnreadable($table);
+        }
+        return array_map('intval', array_column($rows, $key));
+    }
+    /**
      * The guards that judge the ids a top-level delete removes (#3158).
      *
      * Both arms of deletemass() call this: the plain arm with the ids it
@@ -1243,9 +1291,21 @@ final class RouteEntityDelete extends FOGBase
                 // The archive arm has no ids yet. It runs these guards in its
                 // transaction, on the ids it locks (#3158).
                 if (!$archive) {
+                    $guardIDs = (array)$itemIDs;
+                    // #3346: a membership or permission row class has no
+                    // 404 for a filter that matches nothing, so the guard
+                    // must not read a failed query as "nothing". getIds()
+                    // turns one into []; this read refuses it.
+                    if (in_array($classname, self::ADMIN_ROW_CLASSES, true)) {
+                        $guardIDs = self::_adminRowIds(
+                            $classVars,
+                            $whereItems ?: RouteListing::getsearchbody($classname),
+                            $operator
+                        );
+                    }
                     self::_assertDeleteGuards(
                         $classname,
-                        (array)$itemIDs,
+                        $guardIDs,
                         count($whereItems ?: []) > 0
                     );
                 }

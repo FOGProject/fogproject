@@ -16,17 +16,19 @@
  *    both landed.
  *  - Fails open: the guard read the rows it judged through Route::getIds(),
  *    which turns a rejected query into []. With no owner to judge, the
- *    delete went through.
+ *    delete went through. The same held for the read of the ids the delete
+ *    removes: with no id to judge, the DELETE by the filter still ran.
  *
  * Each class is tried through the REST single delete (Route::delete()) and
  * through deletemass(): the row that holds the last administrator is
  * refused and stays; a row that does not is deleted. A filter that matches
  * no row of these classes still succeeds. Two processes then delete the
  * last two administrators' rows at once, and exactly one succeeds. Last, a
- * failed guard read refuses the delete.
+ * failed guard read, and a failed id read, each refuse the delete.
  *
- * FOG_TEST_SERIAL: two processes race for the server-wide named lock
- * fog_admin_guard; a neighbor that takes it skews the timing.
+ * FOG_TEST_SERIAL: two processes race for the named lock
+ * fog_admin_guard_<md5 of the database>; CPU load from neighbors skews the
+ * timing.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -376,6 +378,30 @@ FogTestHarness::setStatic('FOGBase', 'DB', $realDb);
 $t->check(
     'fails closed: a failed guard read refuses the delete, got ' . $code . ' ' . $body,
     $code >= 400 && 1 === $count('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaID` = 1')
+);
+
+// The read of the ids the delete removes: it names ruaID and no other
+// roleUserAssoc column. A failed read gave the guard no row to judge, and
+// the DELETE by the same filter still ran.
+FogTestHarness::setStatic(
+    'FOGBase',
+    'DB',
+    new AgmFailingDb(
+        $realDb,
+        static function ($sql) {
+            return 0 === stripos(ltrim($sql), 'SELECT')
+                && false !== strpos($sql, 'ruaID')
+                && false === strpos($sql, 'ruaUserID')
+                && false === strpos($sql, 'ruaRoleID');
+        }
+    )
+);
+$reset(false);
+list($code, $body) = $attempt($paths['deletemass']('roleuserassociation', 1));
+FogTestHarness::setStatic('FOGBase', 'DB', $realDb);
+$t->check(
+    'fails closed: a failed id read refuses the delete, got ' . $code . ' ' . $body,
+    $code >= 400 && 2 === $count('SELECT COUNT(*) FROM `roleUserAssoc`')
 );
 
 $t->finish();
