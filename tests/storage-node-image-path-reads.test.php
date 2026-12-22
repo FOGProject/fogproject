@@ -59,14 +59,14 @@ foreach ($files as $file) {
         ? '(?:[a-z0-9_]*(?:node|master)[a-z0-9_]*|sn|this)'
         : '(?:[a-z0-9_]*(?:node|master)[a-z0-9_]*|sn)';
     preg_match_all(
-        "~(?:\\$|->)$receiver\\??->(?:get\\('((?:ftp)?path)'\\)|((?:ftp)?path)(?![a-z0-9_(]))~i",
+        "~(?:\\$|->)$receiver\\??->(?|get\\('((?:ftp)?path)'\\)|((?:ftp)?path)(?![a-z0-9_(]))~i",
         $source,
         $matches,
         PREG_SET_ORDER
     );
     $counts = [];
     foreach ($matches as $match) {
-        $field = strtolower($match[1] ?: $match[2]);
+        $field = strtolower($match[1]);
         $counts[$field] = ($counts[$field] ?? 0) + 1;
     }
     if ($counts) {

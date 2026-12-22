@@ -297,6 +297,26 @@ $probe('storage node row by id', function () {
 $probe('storage node object', function () {
     new \FOG\Items\StorageNode(1);
 });
+$pdo->exec(
+    "INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled)"
+    . " VALUES (101, 2, '/extra-images', '/ftp-extra-images', 1)"
+);
+$pdo->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 2, 101)');
+$t->check('a restricted site node reads its explicit image root and distinct alias',
+    ['path' => '/extra-images', 'ftppath' => '/ftp-extra-images'] === \FOG\Util\StoragePaths::resolve(
+        new \FOG\Items\Image(10),
+        new \FOG\Items\StorageNode(2)
+    ));
+$t->check('the restricted account refuses the legacy pull root only on the assigned node',
+    \FOG\Util\StoragePaths::usesLegacyImageRoot(10, 1)
+    && !\FOG\Util\StoragePaths::usesLegacyImageRoot(10, 2));
+$pdo->exec('UPDATE imageOnNode SET ionMoving = 1 WHERE ionImageID = 10 AND ionNodeID = 2');
+try {
+    \FOG\Util\StoragePaths::resolve(new \FOG\Items\Image(10), new \FOG\Items\StorageNode(2));
+    $t->check('a restricted site node refuses a moving image', false);
+} catch (\RuntimeException $error) {
+    $t->check('a restricted site node refuses a moving image', strpos($error->getMessage(), 'being moved') !== false);
+}
 $probe('storage group', function () {
     \FOG\Router\Route::getList('storagegroup', []);
     $group = new \FOG\Items\StorageGroup(1);
