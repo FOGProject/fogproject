@@ -404,4 +404,17 @@ $boot = new class extends IpxeBootMenu {
 $boot->falseTasking(false, new Image(7));
 $t->check("iPXE hostless deploy of a WIM image is refused by name (got '{$boot->reason}')", $host === $boot->reason);
 
+// 6. BootPin::issueForImage(): a boot PIN deploys with no registered host,
+//    so a PIN for a WIM image is refused before it is stored. The caller
+//    holds every permission, so only the engine rule can refuse it.
+$admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+[$error, $wrote] = wimAttempt(function () {
+    \FOG\Items\BootPin::issueForImage(7, 1, 60);
+});
+$t->check("boot PIN for a WIM image is refused by name (got '$error' " . json_encode($wrote) . ')', $host === $error && !in_array('bootPins', $wrote, true));
+
 $t->finish();
