@@ -2,20 +2,18 @@
 /**
  * Who may set or issue a token for ANOTHER user (#2776, ADR 0027).
  *
- * Two paths hand a working credential to a user, and both now hold the caller
- * to the same rule: the target's permissions AND sites must be inside the
- * caller's (Identity::subsetRefusal(), the two subset checks of the
- * impersonation gate), on top of apitoken.create.
+ * Two paths hand a working credential to a user:
  *
  *  - the legacy token, UserManagement::userAPIPost(), through the real
- *    editPost() and handleEditPost();
+ *    editPost() and handleEditPost(). It has no scope list, so another
+ *    user's needs full access. The user's own needs nothing more;
  *  - the admin pane's issueAPITokenFor, ApiTokenManagement::issueAPITokenForPost().
+ *    The target's permissions AND sites must be inside the caller's
+ *    (Identity::subsetRefusal(), the two subset checks of the impersonation
+ *    gate), on top of apitoken.create.
  *
- * For each: a wider target is refused, an equal or narrower one is allowed, a
- * target that reaches a site the caller does not is refused, and (legacy
- * token only) the user's own token needs no apitoken.create. A refusal is a
- * 403, writes a DENIED audit row, and changes nothing. The gate runs only on a
- * real change: an apienabled toggle, an empty post, or the stored token posted
+ * A refusal is a 403, writes a DENIED audit row, and changes nothing. The
+ * legacy gate runs only on a real change: an apienabled toggle, an empty post, or the stored token posted
  * back is never refused.
  *
  * The permission and site sets are seeded into Authorization's and SiteScope's
@@ -142,6 +140,7 @@ function utgPostToken($target, array $post)
     try {
         $page->editPost();
     } catch (EfdSent $sent) {
+        $GLOBALS['efd_last_body'] = json_encode($sent->body, JSON_UNESCAPED_SLASHES);
         $status = $sent->status;
         $error = (string)($sent->body['error'] ?? '');
     }
@@ -176,7 +175,7 @@ function utgDenied(\PDO $pdo, $type = '')
 }
 
 const UTG_REFUSAL = 'You can only set a token for a user whose permissions and sites are within your own.';
-const UTG_NO_PERM = 'You do not have permission to issue API tokens.';
+const UTG_LEGACY = 'Only a user with full access can set the User API Token of another user. Issue a fog_ token instead.';
 
 // ---------------------------------------------------------------------------
 // The legacy token, userAPIPost().
@@ -185,9 +184,10 @@ $new = base64_encode('utgtoken-new-value');
 $cases = [
     // [label, caller, target, expected status, token stored afterward (null = new)]
     ['wider target (host.delete the caller lacks)', 2, 5, 403, false],
-    ['equal target', 2, 4, 202, true],
-    ['narrower target', 2, 3, 202, true],
-    ['target that reaches a site the caller does not (10 and 11)', 2, 7, 403, false],
+    ['equal target', 2, 4, 403, false],
+    ['narrower target', 2, 3, 403, false],
+    ['full access, another user', 1, 5, 202, true],
+    ['self, with apitoken.create', 2, 2, 202, true],
     ['target wholly outside the caller\'s sites (11)', 2, 8, 403, false],
     ['caller without apitoken.create, another user', 6, 3, 403, false],
     ['self, caller without apitoken.create', 6, 6, 202, true],
@@ -206,26 +206,31 @@ foreach ($cases as $c) {
             : 'sha256:' . hash('sha256', "utgtoken-original-$target") === $stored
     );
     if (403 === $want) {
-        // A missing apitoken.create has its own sentence; the subset one is
-        // only for a subset refusal.
-        $t->check(
-            "legacy token: $label: the message",
-            (6 === $caller ? UTG_NO_PERM : UTG_REFUSAL) === $error
-        );
+        // A target outside the caller's sites is refused by the page first.
+        $t->check("legacy token: $label: the message", 8 === $target || UTG_LEGACY === $error);
         $denied = utgDenied($pdo);
         $t->check('legacy token: ' . $label . ': a DENIED row exists [' . json_encode($denied) . ']', count($denied) >= 1);
     } else {
         $t->check("legacy token: $label: no DENIED row", [] === utgDenied($pdo));
     }
 }
-// The subset refusal writes its own row, type user.token, with the reason.
+// The refusal writes one row that names the missing permission.
 utgSeed($pdo);
 utgSignIn(2);
-utgPostToken(5, ['apienabled' => '1', 'apitoken' => $new]);
-$rows = utgDenied($pdo, 'user.token');
+utgPostToken(3, ['apienabled' => '1', 'apitoken' => $new]);
+$rows = utgDenied($pdo, 'access.inline');
+$t->check('legacy token: a refusal writes one DENIED row for full access', 1 === count($rows) && '*' === $rows[0]['alPermission']);
+// Switching the API on mints a token for an account that has none. The caller
+// never sees its value, so it needs no more than the switch.
+utgSeed($pdo);
+$pdo->exec("UPDATE `users` SET `uAPIToken` = '' WHERE `uId` = 3");
+utgSignIn(2);
+list($status, $error) = utgPostToken(3, ['apienabled' => '1', 'apitoken' => '']);
+$minted = utgToken($pdo, 3);
 $t->check(
-    'legacy token: a subset refusal writes a user.token DENIED row with the reason',
-    1 === count($rows) && 'apitoken.create' === $rows[0]['alPermission'] && false !== strpos($rows[0]['alText'], 'host.delete')
+    "legacy token: a token minted by the switch is stored and is not in the answer [$status $error]",
+    202 === $status && '' !== $minted && '' !== $GLOBALS['efd_last_body'] && false === strpos((string)$GLOBALS['efd_last_body'], $minted)
+    && false === strpos((string)$GLOBALS['efd_last_body'], base64_encode($minted))
 );
 // The gate runs only on a real change.
 utgSeed($pdo);
@@ -237,7 +242,7 @@ $t->check("legacy token: the stored token posted back by an old page is 202, wit
 $t->check('legacy token: those posts keep the stored token', 'sha256:' . hash('sha256', 'utgtoken-original-5') === utgToken($pdo, 5));
 
 // Reset Token is drawn only where the save would pass.
-foreach ([[2, 3, true], [2, 5, false], [2, 7, false], [6, 3, false], [6, 6, true]] as $c) {
+foreach ([[1, 5, true], [2, 3, false], [2, 5, false], [6, 3, false], [6, 6, true]] as $c) {
     list($caller, $target, $shown) = $c;
     utgSeed($pdo);
     utgSignIn($caller);

@@ -628,6 +628,10 @@ final class RouteEntityWrite extends FOGBase
             $class->set($key, $vars->$key);
             unset($key);
         }
+        // The bulk edit reaches this too.
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
+        }
     }
     /**
      * Applies the association changes an edit's body asks for.
@@ -2868,6 +2872,9 @@ final class RouteEntityWrite extends FOGBase
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
+            if ('filedeletequeue' === $classname) {
+                $class->assertObjectDeletable();
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {

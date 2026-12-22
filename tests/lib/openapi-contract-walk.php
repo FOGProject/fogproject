@@ -718,6 +718,12 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => [$target]]);
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => []]);
     }
+    // The fixture image and snapin are protected: 409 until that is cleared.
+    if (!empty($edit['protected'])) {
+        yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
+        $off = ['string' => '0', 'boolean' => false][gettype($edit['protected'])] ?? 0;
+        yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", ['protected' => $off]);
+    }
     yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
     yield from $walk('GET', "$tpl/{id}", "$tpl/$target");
 };

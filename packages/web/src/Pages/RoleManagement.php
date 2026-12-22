@@ -434,6 +434,12 @@ class RoleManagement extends FOGPage
         echo '</tbody>';
         echo '</table>';
         echo '</div>';
+        if (in_array('export', (array)($registry['system'] ?? []), true)) {
+            echo '<p class="text-muted">'
+                . _('System: Export downloads the whole database, with password hashes and tokens. '
+                    . 'Give it only to people you trust with full access.')
+                . '</p>';
+        }
         echo '</div>';
         echo '<div class="card-footer">';
         echo self::makeButton(

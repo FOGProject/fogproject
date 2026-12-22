@@ -29,6 +29,7 @@ use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
@@ -1257,7 +1258,9 @@ final class RouteEntityDelete extends FOGBase
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
         $entered = false;
-        // Set when this call holds the last-administrator guard lock.
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
         $adminLocked = false;
         try {
             if (empty($operator)) {
@@ -1272,9 +1275,12 @@ final class RouteEntityDelete extends FOGBase
             // #3346: the lockout guard and the DELETE it judges run under one
             // named lock, on both arms, so two deletes of the last two
             // administrators cannot each see the other one. Taken before the
-            // ids are read; released in the finally below.
-            if (self::$_deleteDepth < 1
-                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            // ids are read, and before the archive transaction opens;
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || (self::$_deleteDepth < 1
+                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true))
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;
@@ -1327,6 +1333,11 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
+                }
                 // Only a bundle delete is judged here. The row classes
                 // (bundleitem and the two grants) are deleted in the cascade
                 // of a software or snapin delete, which a scoped caller may
