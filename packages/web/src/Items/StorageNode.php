@@ -275,7 +275,7 @@ class StorageNode extends FOGController
             && self::_isProgramPath($this->data['snapinpath'] ?? '')
         ) {
             throw new \Exception(
-                _('The snapin path cannot be the FOG web folder or a FOG program folder, a folder in one, or a folder above one.'),
+                _('The snapin path cannot be the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder. It also cannot be a folder in one or above one.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -318,7 +318,11 @@ class StorageNode extends FOGController
      *
      * A snapin upload writes files to the snapin path, and those folders hold
      * code that the web server or root runs. A folder above the web root can
-     * be the document root.
+     * be the document root. The sessions, cache and PKI folders hold
+     * sign-ins, unpacked plugins and private keys.
+     *
+     * These are the folders of this server. A remote node's own folders are
+     * not known here, so a different layout on that node is not checked.
      *
      * @param string $path the path
      *
@@ -330,7 +334,7 @@ class StorageNode extends FOGController
             return false;
         }
         $path = self::_resolvePath($path) . '/';
-        $roots = [BASEPATH, FOG_PLUGIN_DIR];
+        $roots = [BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
         // What the installer copies under its program folder (lib/common/
         // functions.sh). The snapins and ssl folders are beside these.
         foreach (['service', 'utils', 'lib', 'bin'] as $dir) {

@@ -12623,7 +12623,7 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
-msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a FOG program folder, a folder in one, or a folder above one, is refused for every caller."
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder, a folder in one, or a folder above one, is refused for every caller."
 msgstr ""
 
 msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
@@ -19900,7 +19900,7 @@ msgstr "Impossibile raggiungere il file o il percorso"
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
-msgid "The snapin path cannot be the FOG web folder or a FOG program folder, a folder in one, or a folder above one."
+msgid "The snapin path cannot be the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."

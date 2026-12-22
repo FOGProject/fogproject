@@ -191,7 +191,7 @@ $web = rtrim(BASEPATH, '/');
 foreach ([
     $web, $web . '/', $web . '/management/new', $web . '/../web/management', '/x/..' . $web, $link, $link . '/new',
     FOG_PLUGIN_DIR, FOG_BASE_DIR . '/service', FOG_BASE_DIR . '/utils/x', FOG_BASE_DIR . '//lib/', FOG_BASE_DIR . '/bin',
-    dirname($web), FOG_BASE_DIR, '/', '//'
+    dirname($web), FOG_BASE_DIR, '/', '//', FOG_SESSION_DIR, FOG_CACHE_DIR . '/plugin-staging', FOG_PKI_DIR . '/secrets'
 ] as $path) {
     $reset();
     $got = $snapin($path);
@@ -206,6 +206,23 @@ foreach ([
     $got = $snapin($path);
     $t->check("the snapin path '$path' is stored, got $got", 0 === $got);
 }
+// The import adds nodes through save() too.
+$rowsIn = [['name' => 'in', 'ip' => '192.0.2.60', 'path' => '/a', 'ftppath' => '/a', 'user' => 'u', 'pass' => 'p', 'storagegroupID' => 1]];
+$import = static function () use ($rowsIn) {
+    list(, $body) = \FOG\Router\Route::importExportPage('storagenode', 'import')->importText(
+        json_encode(['format' => 'fog-export', 'version' => 1, 'type' => 'storagenode', 'rows' => $rowsIn]),
+        true
+    );
+    return json_encode($body);
+};
+$reset();
+$before = $rows();
+$as($limited);
+$got = $import();
+$t->check("an import by a limited user adds no node and is audited, got $got", $before === $rows() && 1 === $denied() && false !== strpos($got, 'Only a user with full access'));
+$as('*');
+$got = $import();
+$t->check("an import with full access adds the node, got $got", 3 === count($rows()));
 // A row that already holds such a path still saves its other fields.
 $reset();
 $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmSnapinPath` = ? WHERE `ngmID` = 1')->execute([$web]);
