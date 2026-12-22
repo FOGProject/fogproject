@@ -11998,6 +11998,10 @@ msgid "No such linked image."
 msgstr "imagens"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr " não existe mais"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Iniciar Sessão Multicast"
 
