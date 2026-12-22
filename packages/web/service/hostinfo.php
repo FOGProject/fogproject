@@ -117,6 +117,7 @@ try {
     // FOS. A refusal comes before any token is minted.
     $runner = ImagingEngine::RUNNER_FOS;
     $archived = ArchiveUnicast::selected($Task);
+    $archive = null;
     if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
         $runner = ImagingEngine::runnerFromRequest();
         if ($archived) {
@@ -166,7 +167,7 @@ try {
          */
         $RecordedNode = $Task->getStorageNode();
         if ($archived) {
-            ArchiveUnicast::forTask($Task, $RecordedNode);
+            $archive = ArchiveUnicast::forTask($Task, $RecordedNode);
             $StorageNode = $RecordedNode;
         } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
@@ -247,6 +248,15 @@ try {
         $osid = $Image->get('osID');
         $img = $Image
             ->get('path');
+        if (null !== $archive) {
+            // An archived task reads its snapshot, not the current image, so
+            // a post download script sees the path and OS the kernel line
+            // sends. A recorded null OS is osid=0, the native default.
+            $img = $archive['path'];
+            if (array_key_exists('osID', $archive['settings'])) {
+                $osid = (int)$archive['settings']['osID'];
+            }
+        }
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.

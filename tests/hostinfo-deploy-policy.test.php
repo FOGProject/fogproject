@@ -123,14 +123,14 @@ class HostinfoPolicyThing
  *
  * @return array [the node id FOS gets or 0, the refusal message or '']
  */
-function runHostinfoBlock($block, $recorded, array $type, array $task)
+function runHostinfoBlock($block, $recorded, array $type, array $task, $archive = null)
 {
     $Image = new HostinfoPolicyThing(['id' => 7, 'name' => 'win11', 'osID' => 50, 'path' => 'win11']);
     $Task = new HostinfoPolicyThing($task);
     $TaskType = new HostinfoPolicyThing($type);
     $StorageGroup = new HostinfoPolicyThing(['id' => 4]);
     $StorageNode = null;
-    $archived = false;
+    $archived = null !== $archive;
     $RecordedNode = $recorded;
     HostinfoPolicyThing::$asked = [];
     try {
@@ -139,6 +139,7 @@ function runHostinfoBlock($block, $recorded, array $type, array $task)
             "namespace FOG\\HostinfoPolicyRun;\n"
             . "use FOG\\Util\\DeployPolicy;\n"
             . $block
+            . "\n\$GLOBALS['hostinfoOut'] = [\$osid, \$img];"
             . "\nreturn (int)\$StorageNode->get('id');"
         );
     } catch (\FOG\Exception\DeployRefused $e) {
@@ -186,5 +187,25 @@ foreach (['warn', 'off'] as $mode) {
             && [] === FogTestHarness::getStatic('DeployPolicy', '_warned')
     );
 }
+
+// The reply's imageosid and imagepath: an archived task reports its snapshot,
+// the same source the kernel line's osid and img use (ArchiveUnicast::ready).
+$setMode('off');
+$snapshot = '.chunks/fog-test/deploy/21';
+runHostinfoBlock($block, $good, [], [], null);
+$t->check(
+    'a task with no archive reports the current image OS and path',
+    [50, 'win11'] === $GLOBALS['hostinfoOut']
+);
+runHostinfoBlock($block, $good, [], [], ['path' => $snapshot, 'settings' => ['osID' => 7]]);
+$t->check(
+    'an archived task reports the snapshot path and its recorded OS, not the current image',
+    [7, $snapshot] === $GLOBALS['hostinfoOut']
+);
+runHostinfoBlock($block, $good, [], [], ['path' => $snapshot, 'settings' => ['osID' => null]]);
+$t->check(
+    'an archived task with a recorded null OS reports osid 0',
+    [0, $snapshot] === $GLOBALS['hostinfoOut']
+);
 
 $t->finish();
