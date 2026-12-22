@@ -239,6 +239,10 @@ function grantInstallResponder($db, array &$calls)
         ) {
             return [];
         }
+        // Every multicast session holds one task, of host 1 (in site).
+        if (0 === strpos($sql, 'SELECT DISTINCT `taskHostID` AS `hid`')) {
+            return [['hid' => 1]];
+        }
         // Group 9's software grant row, which Group::removeSoftware(9) takes.
         if (0 === strpos($sql, 'SELECT `gswaID` FROM `groupSoftwareAssoc`')) {
             return [['gswaID' => 71]];
