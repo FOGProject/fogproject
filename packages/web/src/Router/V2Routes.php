@@ -559,6 +559,22 @@ final class V2Routes extends FOGBase
         return '';
     }
     /**
+     * The noun of a routed class, which the document names its schemas and
+     * operations by. A plugin class starts with Ext: /ext/ keeps a plugin
+     * path apart from every core path, and the noun must keep that apart too.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string
+     */
+    public static function noun($class)
+    {
+        $path = self::pathOf($class);
+        $prefix = 0 === strpos($path, self::PLUGIN_PREFIX) ? 'Ext' : '';
+
+        return $prefix . V2Name::noun((string)substr((string)strrchr($path, '/'), 1));
+    }
+    /**
      * Finds the operation of a request.
      *
      * An id is a whole number above 0, written one way: `07` is no path.

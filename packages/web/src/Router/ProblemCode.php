@@ -137,10 +137,38 @@ class ProblemCode extends FOGBase
      */
     public static function isEntity($class)
     {
-        return '' !== $class
-            && (in_array($class, (array)Route::$validClasses, true)
-                || in_array($class, self::EXTRA_ENTITIES, true)
-                || isset(V2Routes::SERVICES[$class]));
+        return '' !== $class && in_array($class, self::entities(), true);
+    }
+    /**
+     * Every class that has a `<class>.not_found` code.
+     *
+     * @return array
+     */
+    public static function entities()
+    {
+        return array_merge(
+            (array)Route::$validClasses,
+            self::EXTRA_ENTITIES,
+            array_keys(V2Routes::SERVICES)
+        );
+    }
+    /**
+     * Every code this server can answer, the plugin codes included, sorted.
+     *
+     * Problem::build() replaces a code that is not one of these.
+     *
+     * @return array
+     */
+    public static function all()
+    {
+        $codes = array_keys(self::core() + self::_pluginCodes());
+        foreach (self::entities() as $class) {
+            $codes[] = $class . '.not_found';
+        }
+        $codes = array_values(array_unique($codes));
+        sort($codes);
+
+        return $codes;
     }
     /**
      * Whether $code is an entity not-found code, `<class>.not_found`.

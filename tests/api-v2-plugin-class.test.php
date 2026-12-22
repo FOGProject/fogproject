@@ -116,7 +116,7 @@ $t->check('and keeps the secret it left out', 'TOPSECRET' === $pdo->query('SELEC
 $r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
 $doc = $call('GET', '/openapi')['json'];
-$schema = $doc['components']['schemas']['Widget']['properties'] ?? [];
+$schema = $doc['components']['schemas']['ExtWidget']['properties'] ?? [];
 foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a taken path is refused', '/ext/widget-keys' => 'a path that is not kebab-case is refused', '/ext/widget-addresses' => 'the default has word breaks'] as $path => $what) {
     $t->check("$what: $path", isset($doc['paths'][$path]));
 }
@@ -125,7 +125,7 @@ $t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}'][
 $t->check(
     'and the types',
     'number' === ($schema['ratio']['type'] ?? '') && 'boolean' === ($schema['on']['type'] ?? '')
-    && !isset($schema['secret']) && true === ($doc['components']['schemas']['WidgetPatch']['properties']['secret']['writeOnly'] ?? null)
+    && !isset($schema['secret']) && true === ($doc['components']['schemas']['ExtWidgetPatch']['properties']['secret']['writeOnly'] ?? null)
 );
 
 $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'v2 site')");
