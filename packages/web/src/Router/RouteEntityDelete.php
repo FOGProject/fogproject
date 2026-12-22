@@ -1249,7 +1249,7 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
             }
-            if ('site' === $classname) {
+            if ('site' === $classname && !$archive) {
                 // Deleting the catch-all site clears the flag, so only an
                 // unrestricted user may. The whole call is refused when its
                 // ids include it, before any write. At every depth, not only
@@ -1258,6 +1258,8 @@ final class RouteEntityDelete extends FOGBase
                 // Every site delete funnels here: REST DELETE, the UI single
                 // and mass delete, and Site::destroy(). The ids come from the
                 // same filter the delete itself uses, as the group case does.
+                // The archive arm runs this check in its transaction, on the
+                // ids it locks (#3308).
                 $siteWhere = count($whereItems ?: []) < 1
                     ? RouteListing::getsearchbody($classname)
                     : $whereItems;
@@ -1289,7 +1291,8 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 return self::$DB->transaction(
-                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted, $holdFiles) {
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $holdFiles) {
+                        $catchAllDeleted = null;
                         $table = $classVars['databaseTable'];
                         $key = $classVars['databaseFields']['id'];
                         $name = $classVars['databaseFields']['name'];
@@ -1349,6 +1352,13 @@ final class RouteEntityDelete extends FOGBase
                             $ids,
                             count($filters ?: []) > 0
                         );
+                        // #3308: the catch-all check reads the locked rows.
+                        // A site made the catch-all after the request read
+                        // its ids is the catch-all here, so a restricted
+                        // caller is refused.
+                        if ('site' === $classname) {
+                            $catchAllDeleted = Site::assertCatchAllDeletable($ids);
+                        }
                         $heldHosts = self::_modelHostsBefore($classname, $ids);
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.

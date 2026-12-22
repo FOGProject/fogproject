@@ -390,6 +390,10 @@ class Site extends FOGController
      * failure cannot leave the install with no catch-all at all, which
      * would quietly narrow every unassigned user's view to nothing.
      *
+     * The transaction locks this site's row first (#3308). A concurrent
+     * delete that took the row is refused here, before the incumbent is
+     * cleared, so the install keeps its catch-all.
+     *
      * @param bool $on true to make this the catch-all
      *
      * @return object
@@ -413,6 +417,16 @@ class Site extends FOGController
             return $this->set('catchall', null);
         }
         self::$DB->transaction(function () use ($id) {
+            // A site that is gone cannot take the flag. Refuse before the
+            // incumbent is cleared; the rollback keeps its flag.
+            $row = self::$DB->query(
+                'SELECT `siteID` FROM `sites` WHERE `siteID` = :id FOR UPDATE',
+                [],
+                ['id' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row) {
+                throw new \Exception(_('Unable to update the catch-all site'));
+            }
             self::$DB->query(
                 'UPDATE `sites` SET `siteCatchAll` = NULL '
                 . 'WHERE `siteCatchAll` IS NOT NULL AND `siteID` != :id',
