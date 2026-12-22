@@ -11834,7 +11834,7 @@ msgstr ""
 msgid "Plugins"
 msgstr ""
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"

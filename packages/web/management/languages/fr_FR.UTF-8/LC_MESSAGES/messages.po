@@ -12588,7 +12588,7 @@ msgstr "Le téléversement de plugins est désactivé. Activez FOG_PLUGIN_UI_INS
 msgid "Plugins"
 msgstr "Plugins"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"

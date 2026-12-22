@@ -12537,7 +12537,7 @@ msgstr "Przesyłanie wtyczek jest wyłączone. Włącz FOG_PLUGIN_UI_INSTALL_ENA
 msgid "Plugins"
 msgstr "Wtyczki"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"

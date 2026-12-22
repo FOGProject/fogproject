@@ -12593,7 +12593,7 @@ msgstr "プラグインのアップロードが無効になっています。FOG
 msgid "Plugins"
 msgstr "プラグイン"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"

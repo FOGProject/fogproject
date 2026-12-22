@@ -1107,7 +1107,7 @@ class Authorization extends FOGBase
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),
             'report' => _('Reports'),
-            'plugin' => _('Plugins (install uploads executable code to the server)'),
+            'plugin' => _('Plugins (uploading a plugin needs full access)'),
             'webhook' => _('Webhooks'),
             'oauthclient' => _('OAuth Clients'),
             'savedfilter' => _('Global Saved Filters (appear in every user\'s filter picker)'),
