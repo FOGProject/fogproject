@@ -36,7 +36,6 @@ $root = dirname(__DIR__);
 
 // The registered types that a later unit of Phase 3 turns on.
 $pending = [
-    'group' => 'unit 3', 'regprofile' => 'unit 3', 'storagegroup' => 'unit 3',
     'image' => 'unit 4, with held file deletes', 'snapin' => 'unit 4, with held file deletes',
     'user' => 'unit 5b, after the disabled flag', 'usergroup' => 'unit 5b', 'role' => 'unit 5b',
     'site' => 'unit 5b', 'storagenode' => 'unit 5b'
@@ -81,10 +80,13 @@ $t->check('A: the five exclusions of decision D1 are deletable, and each has a r
 $active = array_keys(RecyclePolicy::activeTypes());
 sort($active);
 $unit2 = ['bundle', 'software', 'module', 'hardwaremodel', 'hardwaremanufacturer', 'syncpath',
-    'architecture', 'os', 'imagetype', 'imagepartitiontype', 'keysequence', 'host', 'printer', 'pxemenuoptions'];
+    'architecture', 'os', 'imagetype', 'imagepartitiontype', 'keysequence', 'host', 'printer', 'pxemenuoptions',
+    // Unit 3.
+    'group', 'regprofile', 'storagegroup'];
 sort($unit2);
 $t->check(
-    'A: unit 2 activates bundle, software, module, the hardware catalog, sync paths and five lookups',
+    'A: units 2 and 3 activate bundle, software, module, the hardware catalog, sync paths, five lookups,'
+    . ' groups, registration profiles and storage groups',
     $unit2 === $active
 );
 $registry = RecyclePolicy::registry();

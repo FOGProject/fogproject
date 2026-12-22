@@ -57,7 +57,23 @@ class RecyclePolicy extends FOGBase
     const ACTIVATED = [
         'bundle', 'software', 'module', 'hardwaremodel',
         'hardwaremanufacturer', 'syncpath', 'architecture', 'os',
-        'imagetype', 'imagepartitiontype', 'keysequence'
+        'imagetype', 'imagepartitiontype', 'keysequence',
+        // Unit 3.
+        'group', 'regprofile', 'storagegroup'
+    ];
+
+    /**
+     * Rows a type makes for itself. The delete removes them with the
+     * object, and a restore makes them again, so a snapshot neither keeps
+     * nor counts them. The root column that names the row is saved empty.
+     *
+     * A registration profile owns one boot menu entry (#2201). Restored,
+     * the profile makes the entry again, as a save does.
+     *
+     * @var array type => [map class => root column]
+     */
+    const GENERATED = [
+        'regprofile' => ['pxemenuoptions' => 'rpMenuID']
     ];
 
     /**
@@ -183,14 +199,48 @@ class RecyclePolicy extends FOGBase
             'host' => _('Host'),
             'imagepartitiontype' => _('Image Partition Type'),
             'imagetype' => _('Image Type'),
+            'group' => _('Group'),
             'keysequence' => _('Key Sequence'),
             'module' => _('Client Module'),
             'os' => _('Operating System'),
             'printer' => _('Printer'),
             'pxemenuoptions' => _('iPXE Menu Item'),
+            'regprofile' => _('Registration Profile'),
             'software' => _('Software'),
+            'storagegroup' => _('Storage Group'),
             'syncpath' => _('Sync Path')
         ];
+    }
+
+    /**
+     * Makes again the rows a restored object makes for itself (GENERATED).
+     * Runs in the restore transaction: a failure refuses the restore. A
+     * type added to GENERATED gets its maker here.
+     *
+     * @param string $type the type
+     * @param int    $id   the restored object id
+     *
+     * @throws \RuntimeException 409 when a row cannot be made
+     *
+     * @return bool whether a row was made again, for the restore notes
+     */
+    public static function remakeGenerated($type, $id)
+    {
+        if ('regprofile' !== $type) {
+            return false;
+        }
+        $profile = new RegProfile((int)$id);
+        try {
+            $profile->remakeMenu();
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            throw new \RuntimeException(
+                _('Not restored: the boot menu entry of the profile could not be made.'),
+                409
+            );
+        }
+        return (bool)(int)$profile->get('manageMenu');
     }
 
     /**

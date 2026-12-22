@@ -65,6 +65,17 @@ function installResponder($db, array &$world, array &$calls)
             }
             return $rows;
         }
+        // A group delete goes to Recently Deleted (#3158, unit 3), which
+        // locks the whole rows it copies; the check judges those ids.
+        if (0 === strpos($sql, 'SELECT * FROM `groups`') && false !== strpos($sql, 'FOR UPDATE')) {
+            $rows = [];
+            foreach ($params as $key => $value) {
+                if (0 === strpos(ltrim((string)$key, ':'), 'where_0') && is_numeric($value)) {
+                    $rows[] = ['groupID' => (int)$value, 'groupName' => 'group-' . $value];
+                }
+            }
+            return $rows;
+        }
         // The membership read the delete check makes: one query, all ids.
         if (0 === strpos($sql1, 'SELECT `gmHostID` FROM `groupMembers`')) {
             preg_match('/IN \(([\d,]+)\)/', $sql1, $m);
