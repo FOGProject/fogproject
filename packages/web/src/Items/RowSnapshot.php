@@ -523,13 +523,13 @@ class RowSnapshot extends FOGBase
         // (YIELDS, D6), before the unique keys: siteCatchAll is one.
         $yielded = false;
         $yield = RecyclePolicy::YIELDS[$table] ?? null;
-        if (null !== $yield && $yield[1] === (string)($row[$yield[0]] ?? '')) {
-            $where = [$yield[0] => $yield[1]];
-            if (null !== $yield[3]) {
-                $where[$yield[3]] = $row[$yield[3]] ?? null;
+        if (null !== $yield && $yield['held'] === (string)($row[$yield['column']] ?? '')) {
+            $where = [$yield['column'] => $yield['held']];
+            if (null !== $yield['within']) {
+                $where[$yield['within']] = $row[$yield['within']] ?? null;
             }
             if (self::matching($table, $where)) {
-                $row[$yield[0]] = $yield[2];
+                $row[$yield['column']] = $yield['restored'];
                 $yielded = true;
             }
         }
@@ -640,8 +640,8 @@ class RowSnapshot extends FOGBase
             $column = (string)$affected['column'];
             $companions = RecyclePolicy::COMPANIONS[$affected['table']][$column] ?? [];
             foreach ($items as list($item, $current)) {
-                // A row the delete removed and the copy brought back, as a
-                // user's saved filter it also created: it is back as it was.
+                // Skip a row that the restore already put back from the
+                // copy, such as a saved filter that the user owns and created.
                 if (self::_holds($restored[$affected['table']] ?? [], $key, $item['id'])) {
                     continue;
                 }

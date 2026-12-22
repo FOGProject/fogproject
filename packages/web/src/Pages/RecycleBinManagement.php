@@ -334,12 +334,21 @@ class RecycleBinManagement extends FOGPage
         if (isset($canceledText[$report['canceledWork'] ?? ''])) {
             $skipped[] = $canceledText[$report['canceledWork']];
         }
-        // A user (#3158 unit 5b, D8): turned off, with no way in.
-        if (!empty($report['restoredAs'])) {
-            $skipped[] = _(
-                'The user is restored turned off, with no password and no API token. '
-                . 'Set a new password, then turn on Enabled on the General tab.'
-            );
+        // A user (#3158 unit 5b, D8): turned off, with no way in. One
+        // sentence per type, as for the yielded flag below.
+        $restoredAsText = [
+            'user' => !empty($report['external'])
+                ? _(
+                    'The user is restored and turned off, with no API token. '
+                    . 'Their directory still checks their password. Turn on Enabled on the General tab.'
+                )
+                : _(
+                    'The user is restored and turned off, with no password and no API token. '
+                    . 'Set a new password, then turn on Enabled on the General tab.'
+                )
+        ];
+        if (!empty($report['restoredAs']) && isset($restoredAsText[$report['type'] ?? ''])) {
+            $skipped[] = $restoredAsText[$report['type']];
         }
         // A flag another row holds now stays with it (D6).
         $yieldedText = [

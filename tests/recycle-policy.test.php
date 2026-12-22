@@ -34,8 +34,6 @@ use FOG\Router\Route;
 $t = new FogChecks();
 $root = dirname(__DIR__);
 
-// Unit 5b turned on the last core types: no registered type waits for a
-// later unit.
 
 // --- A: the classification ---------------------------------------------------
 $nodes = Authorization::registry();
@@ -99,8 +97,8 @@ foreach (RecyclePolicy::RESTORE_AS as $asTable => $asColumns) {
     }
 }
 foreach (RecyclePolicy::YIELDS as $yTable => $yield) {
-    $columnsOk = $columnsOk && isset($manifest0['tables'][$yTable]['columns'][$yield[0]])
-        && (null === $yield[3] || isset($manifest0['tables'][$yTable]['columns'][$yield[3]]));
+    $columnsOk = $columnsOk && isset($manifest0['tables'][$yTable]['columns'][$yield['column']])
+        && (null === $yield['within'] || isset($manifest0['tables'][$yTable]['columns'][$yield['within']]));
 }
 $t->check('A: unit 5b: every column a restore writes or yields exists', $columnsOk);
 $t->check(

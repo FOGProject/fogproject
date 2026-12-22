@@ -454,8 +454,11 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
-                // The type, for the restore notes of a type (D6, D8).
+                // The type, for the notes that only one type has (D6, D8).
                 $report['type'] = $type;
+                // A user that a directory signs in has no local password to
+                // set (uAuthSource), so its note differs.
+                $report['external'] = '' !== (string)($snapshot['root']['row']['uAuthSource'] ?? '');
                 $report['remade'] = RecyclePolicy::remakeGenerated($type, $objectID);
                 RowSnapshot::restoreExtra($type, $objectID, $snapshot);
                 EntityEvents::restored($type, $objectID);

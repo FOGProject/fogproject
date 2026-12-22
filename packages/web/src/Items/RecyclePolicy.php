@@ -85,11 +85,14 @@ class RecyclePolicy extends FOGBase
      * that gained a master keeps it. A site that became the catch-all keeps
      * it (the column is a unique key, so the restore would be refused).
      *
-     * @var array table => [column, value held, value restored, within|null]
+     * @var array table => [column, held (the flag value), restored (the
+     *            value written instead), within (a column, or null)]
      */
     const YIELDS = [
-        'nfsGroupMembers' => ['ngmIsMasterNode', '1', '0', 'ngmGroupID'],
-        'sites' => ['siteCatchAll', '1', null, null]
+        'nfsGroupMembers' => [
+            'column' => 'ngmIsMasterNode', 'held' => '1', 'restored' => '0', 'within' => 'ngmGroupID'
+        ],
+        'sites' => ['column' => 'siteCatchAll', 'held' => '1', 'restored' => null, 'within' => null]
     ];
 
     /**
@@ -181,7 +184,9 @@ class RecyclePolicy extends FOGBase
      * them (D8): no API token, OAuth client, remember-me login, boot PIN or
      * external identity link. Its webhook endpoints, which hold a signing
      * secret, are left out too (D7). The OIDC plugin links an account again
-     * by its name at the next sign-in.
+     * by its name at the next sign-in. The restore note in
+     * RecycleBinManagement names these kinds in one translated sentence:
+     * change it with this list.
      *
      * @var string[]
      */

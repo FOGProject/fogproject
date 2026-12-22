@@ -282,7 +282,7 @@ $body = (string)$r['body'];
 $t->check(
     'user 701: the notes say it is off, count 4 credentials and 1 webhook endpoint once each, '
     . 'and report the filter pointed back: ' . substr($body, 0, 900),
-    false !== strpos($body, 'The user is restored turned off')
+    false !== strpos($body, 'The user is restored and turned off')
     && false !== strpos($body, '4 sign-in credentials were not kept')
     && false !== strpos($body, '1 webhook endpoint of the user was not kept')
     && false !== strpos($body, '1 row that named the item now names it again')
@@ -298,6 +298,18 @@ $t->check(
     'user 701: nothing else of the row changed',
     array_diff_key($after, array_flip(['uPass', 'uAPIToken', 'uDisabled']))
         === array_diff_key($userBefore, array_flip(['uPass', 'uAPIToken', 'uDisabled']))
+);
+
+// A user that a directory signs in: no local password to set.
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uAuthSource) VALUES (705,'u5b-ldap','','ldap')");
+$status('user 705: REST DELETE', 200, $api('user', 705));
+$r = $page('restore', 'remitems[]=' . $entry('user', 705));
+$status('user 705: * restores it', 200, $r);
+$t->check(
+    'user 705: back turned off, and the note says the directory checks the password, not to set one',
+    1 === $count("SELECT COUNT(*) FROM users WHERE uId=705 AND uDisabled=1 AND uAuthSource='ldap'")
+    && false !== strpos($r['body'], 'Their directory still checks their password')
+    && false === strpos($r['body'], 'Set a new password')
 );
 
 /**
