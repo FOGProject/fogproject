@@ -1947,6 +1947,10 @@ msgstr ""
 msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
 msgstr ""
 
+#, fuzzy
+msgid "API v2 (preview)"
+msgstr "do przeglądu."
+
 msgid "API?"
 msgstr "API?"
 
@@ -5553,6 +5557,10 @@ msgstr "Panel główny"
 #, fuzzy
 msgid "Data"
 msgstr "Brak danych"
+
+#, fuzzy
+msgid "Data format"
+msgstr "Format"
 
 #, fuzzy
 msgid "Database Backup & Restore"
@@ -18861,6 +18869,10 @@ msgid "The cursor parameter cannot be used with start."
 msgstr "Plik lub ścieżka są niedostępne"
 
 #, fuzzy
+msgid "The data format must be v1 or v2."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
 msgid "The database could not be read"
 msgstr "Nie udało się odczytać archiwum."
 
@@ -19009,6 +19021,9 @@ msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD.
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
+
+msgid "The field names in the data FOG sends. API v2 is a preview and can change."
 msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."

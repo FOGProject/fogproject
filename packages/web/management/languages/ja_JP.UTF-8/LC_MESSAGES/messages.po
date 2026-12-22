@@ -1877,6 +1877,10 @@ msgstr ""
 msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
 msgstr ""
 
+#, fuzzy
+msgid "API v2 (preview)"
+msgstr "確認してください。"
+
 msgid "API?"
 msgstr "API？"
 
@@ -5513,6 +5517,10 @@ msgstr "ダッシュボード"
 #, fuzzy
 msgid "Data"
 msgstr "データなし"
+
+#, fuzzy
+msgid "Data format"
+msgstr "フォーム"
 
 #, fuzzy
 msgid "Database Backup & Restore"
@@ -18920,6 +18928,10 @@ msgid "The cursor parameter cannot be used with start."
 msgstr "ファイルまたはパスにアクセスできません"
 
 #, fuzzy
+msgid "The data format must be v1 or v2."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy
 msgid "The database could not be read"
 msgstr "アーカイブを読み取れませんでした。"
 
@@ -19068,6 +19080,9 @@ msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD.
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
+
+msgid "The field names in the data FOG sends. API v2 is a preview and can change."
 msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."

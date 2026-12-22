@@ -1970,6 +1970,10 @@ msgstr ""
 msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
 msgstr ""
 
+#, fuzzy
+msgid "API v2 (preview)"
+msgstr "回顾。"
+
 msgid "API?"
 msgstr ""
 
@@ -5852,6 +5856,10 @@ msgstr "仪表板"
 #, fuzzy
 msgid "Data"
 msgstr "没有数据"
+
+#, fuzzy
+msgid "Data format"
+msgstr "文件系统信息"
 
 #, fuzzy
 msgid "Database Backup & Restore"
@@ -20301,6 +20309,10 @@ msgid "The cursor parameter cannot be used with start."
 msgstr "|文件或无法达成通道"
 
 #, fuzzy
+msgid "The data format must be v1 or v2."
+msgstr "未能保存"
+
+#, fuzzy
 msgid "The database could not be read"
 msgstr "无法读取临时文件"
 
@@ -20449,6 +20461,9 @@ msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD.
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
+
+msgid "The field names in the data FOG sends. API v2 is a preview and can change."
 msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
