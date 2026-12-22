@@ -520,18 +520,19 @@ class RemoteServerManagement extends FOGPage
             self::_refuseWithout('remoteserver.view');
             $id = self::_settingsServerID();
             $row = self::_serverRow($id);
-            $source = (string)$row['rsName'];
-            Audit::identify('remoteserver', $id, $source);
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            // The outcome text names the source by name and URL (#3321).
+            $source = sprintf('%s (%s)', $row['rsName'], $row['rsURL']);
             $preview = $_SESSION['FOG_SHARED_SETTINGS_PREVIEW'] ?? [];
             if ($id !== ($preview['server'] ?? null)
                 || (int)self::$FOGUser->get('id') !== ($preview['user'] ?? null)
                 || time() >= ($preview['expires'] ?? 0)
-                || ($_POST['preview'] ?? null) !== ($preview['ref'] ?? null)
+                || self::requestParam('preview') !== ($preview['ref'] ?? null)
                 || self::_settingsPairing($row) !== ($preview['pairing'] ?? null)
             ) {
                 throw new \RuntimeException(_('Compare settings again before applying.'), 409);
             }
-            $keys = $_POST['keys'] ?? null;
+            $keys = self::requestParam('keys');
             if (!is_array($keys) || $keys === [] || count($keys) > count(SharedSettings::KEYS)) {
                 throw new \RuntimeException(_('Select one or more compared settings.'), 400);
             }

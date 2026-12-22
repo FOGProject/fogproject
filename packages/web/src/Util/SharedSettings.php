@@ -181,11 +181,13 @@ class SharedSettings extends FOGBase
             } elseif ($source === null) {
                 $conflict = true;
                 $results[$key] = _('Setting disappeared from the source since comparison.');
-            } elseif ($source['type'] !== self::KEYS[$key]['type'] || !self::valid($key, $source['value'])) {
-                $results[$key] = _('Skipped: source value is incompatible.');
-            } elseif (hash('sha256', $source['value']) !== $preview[$key]['sourceHash']) {
+            } elseif (!is_string($source['value']) || hash('sha256', $source['value']) !== $preview[$key]['sourceHash']) {
+                // A selected row was valid at the comparison, so any new
+                // value, an invalid one included, means the source moved.
                 $conflict = true;
                 $results[$key] = _('Source value changed since comparison.');
+            } elseif ($source['type'] !== self::KEYS[$key]['type'] || !self::valid($key, $source['value'])) {
+                $results[$key] = _('Skipped: source value is incompatible.');
             } else {
                 $changes[$key] = ['id' => $current['id'], 'value' => trim($source['value'])];
             }

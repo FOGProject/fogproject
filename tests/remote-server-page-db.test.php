@@ -616,7 +616,7 @@ $auditChange = rpfRow(
 );
 $t->check(
     'settings apply records the source, count, key, and committed values in one audit',
-    ($auditChange['alText'] ?? '') === 'applied 1 of 1 settings from source one'
+    ($auditChange['alText'] ?? '') === 'applied 1 of 1 settings from source one (' . RSP_URL . ')'
     && (int)($auditChange['alSubjectID'] ?? 0) === 1 && ($auditChange['alSubjectType'] ?? '') === 'remoteserver'
     && ($auditChange['acOldValue'] ?? '') === 'Local asset' && ($auditChange['acNewValue'] ?? null) === ''
 );
@@ -652,11 +652,20 @@ $t->check(
 );
 list(, $preview) = $compare();
 $peerBody = $document($sourceSettings("invalid\ntext", 'Peer inventory'));
-list($status, $partial) = $apply([$firstLabel, $secondLabel], $preview);
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
 $t->check(
-    'an invalid single source value is skipped while a valid selected difference is applied',
-    $status === 200 && ($partial['results'][$firstLabel] ?? '') === 'Skipped: source value is incompatible.'
-    && ($partial['results'][$secondLabel] ?? '') === 'Applied'
+    'a source value that became invalid after the comparison is a moved value and refuses all selected writes',
+    $status === 409 && ($conflict['results'][$firstLabel] ?? '') === 'Source value changed since comparison.'
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+list(, $preview) = $compare();
+$diff = array_column((array)($preview['rows'] ?? []), null, 'key');
+list($status, $partial) = $apply([$secondLabel], $preview);
+$t->check(
+    'an invalid single source value is reported and not selectable while a valid difference is applied',
+    ($diff[$firstLabel]['status'] ?? '') === 'Unsupported: source value is invalid here.'
+    && empty($diff[$firstLabel]['selectable']) && !empty($diff[$secondLabel]['selectable'])
+    && $status === 200 && ($partial['results'][$secondLabel] ?? '') === 'Applied'
     && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Peer inventory'
 );
 $pdo->exec(
@@ -675,7 +684,7 @@ $t->check(
     && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'New inventory label'
     && $count('auditChange') === $auditBeforeFailure + 1
     && rpfRow($pdo, 'SELECT `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1')
-        === ['alOutcome' => 'partial', 'alText' => 'applied 1 of 2 settings from source one']
+        === ['alOutcome' => 'partial', 'alText' => 'applied 1 of 2 settings from source one (' . RSP_URL . ')']
 );
 $auditCount = $count('auditChange');
 foreach ([[502, 0, 0, 'unreachable'], [504, 0, CURLE_OPERATION_TIMEDOUT, 'timeout'],
