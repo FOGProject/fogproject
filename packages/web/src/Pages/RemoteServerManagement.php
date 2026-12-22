@@ -518,8 +518,9 @@ class RemoteServerManagement extends FOGPage
             self::_refuseWithout('remoteserver.view');
             $id = self::_settingsServerID();
             $row = self::_serverRow($id);
-            $source = (string)$row['rsName'];
-            Audit::identify('remoteserver', $id, $source);
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            // The outcome text names the source by name and URL (#3321).
+            $source = sprintf('%s (%s)', $row['rsName'], $row['rsURL']);
             $preview = $_SESSION['FOG_SHARED_SETTINGS_PREVIEW'] ?? [];
             if ($id !== ($preview['server'] ?? null)
                 || (int)self::$FOGUser->get('id') !== ($preview['user'] ?? null)
