@@ -181,7 +181,7 @@ function wsafeConcurrent($script, $database, array $requests, array $more = [])
         // full pipe would block the child.
         $errFile = tempnam(sys_get_temp_dir(), 'aws-err-');
         $proc = proc_open(
-            [problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'],
+            array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions()),
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
             $pipes,
             null,
