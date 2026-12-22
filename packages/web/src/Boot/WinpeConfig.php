@@ -28,11 +28,13 @@ use FOG\Util\ImagingEngine;
  *     web=https://<server>/fog/
  *     pin=<base64 SHA-256 of the SubjectPublicKeyInfo>
  *     protocol=1
+ *     ip=<the address this request arrived on>
  *
  * web and pin come from FosTlsPin::kernelWeb(), the function that builds
  * FOS's web= and fogpin= kernel arguments, so the two cannot drift. Every
  * tasked host's boot script already prints both in clear, and the file
- * holds no host, task or token data.
+ * holds no host, task or token data. ip= is the address iPXE just
+ * connected to (see body()).
  *
  * Fails closed: when no https address with a pin can be given (no key, a
  * pin read that fails, two node rows with two pins), the answer is a 503
@@ -83,14 +85,41 @@ final class WinpeConfig
     }
 
     /**
+     * The address a request arrived on, as an IP literal for fog.ini's ip=,
+     * or '' when it is not one. A dual-stack socket reports an IPv4 address
+     * as ::ffff:a.b.c.d; that gives the IPv4 form.
+     *
+     * @param mixed $raw SERVER_ADDR; null or false when the server gives none
+     *
+     * @return string
+     */
+    public static function address($raw): string
+    {
+        $address = is_string($raw) ? $raw : '';
+        if (1 === preg_match('/^::ffff:([0-9]{1,3}(?:\.[0-9]{1,3}){3})$/Di', $address, $m)) {
+            $address = $m[1];
+        }
+        return false === filter_var($address, FILTER_VALIDATE_IP) ? '' : $address;
+    }
+
+    /**
      * The HTTP status and the body for a web address.
      *
-     * @param string $web the web address the boot menu would give FOS
-     * @param array  $io  kernelWeb() seams: isLocal, localPin, nodePins
+     * ip= is the address iPXE fetched this file from (#3029 U4). WinPE
+     * cannot resolve some names iPXE can (Windows sends no single-label name
+     * to DNS without a suffix), so the script connects to this address when
+     * the name in web= does not resolve. It discloses nothing: the caller
+     * just connected to it. The pin, not the address, authenticates the
+     * server. No ip= line when there is no valid address.
+     *
+     * @param string $web  the web address the boot menu would give FOS
+     * @param array  $io   kernelWeb() seams: isLocal, localPin, nodePins
+     * @param string $addr the address the request arrived on, address()'s
+     *                     form
      *
      * @return array [int status, string body]
      */
-    public static function body(string $web, array $io = []): array
+    public static function body(string $web, array $io = [], string $addr = ''): array
     {
         // LF line ends: every machine reply passes Initiator::sanitizeOutput(),
         // which keeps one whitespace character of a run, so a CRLF would
@@ -115,7 +144,8 @@ final class WinpeConfig
             "[fog]\n"
             . "web=$url\n"
             . "pin=$pin\n"
-            . 'protocol=' . ImagingEngine::WINPE_PROTOCOLS[0] . "\n",
+            . 'protocol=' . ImagingEngine::WINPE_PROTOCOLS[0] . "\n"
+            . ('' === self::address($addr) ? '' : 'ip=' . self::address($addr) . "\n"),
         ];
     }
 
@@ -129,8 +159,12 @@ final class WinpeConfig
         list($webserver, $webroot) = FOGBase::getSetting(
             ['FOG_WEB_HOST', 'FOG_WEB_ROOT']
         );
+        // SERVER_ADDR is the web server's own socket address, not a value
+        // the caller sends.
         list($code, $body) = self::body(
-            self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot)
+            self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot),
+            [],
+            self::address($_SERVER['SERVER_ADDR'] ?? '')
         );
         http_response_code($code);
         header('Content-Type: text/plain; charset=utf-8');
