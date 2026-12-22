@@ -185,6 +185,13 @@ StoragePaths::changeDefault(1, $new);
 StoragePaths::changeDefault(1, $new);
 $t->check('implicit image is explicitly preserved on its old root and alias',
     ['path' => '/edited/images', 'ftppath' => '/edited/ftp'] === StoragePaths::resolve($image, $node));
+try {
+    StoragePaths::resolve($image, $node, true);
+    $t->check('a preserved explicit assignment on the legacy root still checks the filesystem', false);
+} catch (\RuntimeException $error) {
+    $t->check('a preserved explicit assignment on the legacy root still checks the filesystem',
+        strpos($error->getMessage(), '/edited/images') !== false);
+}
 $t->check('existing explicit assignment is preserved',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
 $t->check('known copy outside the current group stays on its old root', '/edited/images' === StoragePaths::resolve(new Image(5), $node)['path']);

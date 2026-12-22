@@ -69,9 +69,12 @@ class StoragePaths extends FOGBase
             $uuid = $legacy ? null : $row['defaultUuid'];
         }
 
-        // Callers on the owning node can verify an additional pool before
-        // reading from it. The original root keeps its legacy read behavior.
-        if ($checkLocalMount && rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/')) {
+        // The unassigned legacy root keeps its existing read behavior.
+        // An explicit assignment still needs its recorded filesystem when
+        // it names a pool backed by the legacy path.
+        if ($checkLocalMount && (null !== $row['imageID']
+            || rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/'))
+        ) {
             $root = rtrim($path, '/');
             if (realpath($root) !== $root) {
                 throw new \RuntimeException(sprintf(_('Storage path %s is unavailable'), $path));

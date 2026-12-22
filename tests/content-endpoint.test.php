@@ -448,12 +448,15 @@ $selected = ['readPool' => static function (int $imageID, int $nodeID) use ($t, 
 $r = $ask($bearer('one'), $request, $selected);
 $t->check('an unprovisioned extra pool does not fall back to the legacy file', 503 === $r['status'] && [] === $lines);
 $_SERVER['FOG_SEND_POOLS'] = '8:' . base64_encode($extra);
+$originalNodeRoot = $tables['nodes'][5]['ngmRootPath'];
+$tables['nodes'][5]['ngmRootPath'] = $store . '/old-default';
 $r = $ask($bearer('one'), $request, $selected);
 $t->check(
-    'the assigned pool serves its own file even when the legacy path has the same name',
+    'the assigned pool serves its own file despite a different legacy root and a stale same-named file',
     200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images-8/imgA/d1.img', $lines, true)
     && in_array('Content-Length: 5', $lines, true)
 );
+$tables['nodes'][5]['ngmRootPath'] = $originalNodeRoot;
 $r = $ask($bearer('one'), ['op' => 'manifest'] + $request, [
     'readPool' => static function (): string {
         throw new \RuntimeException('fixture UUID mismatch');
