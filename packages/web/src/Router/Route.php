@@ -11446,7 +11446,7 @@ class Route extends FOGBase
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
-        // A role's association keys write nothing here: refuse them (#2691).
+        // These lists of links write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
@@ -11795,13 +11795,13 @@ class Route extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     * Refuse a role, user or user group body that carries a list of links.
      *
-     * The generic create and edit paths have no 'role' case in the
-     * association switch, so these keys answered 200 and wrote nothing
-     * (#2691). Making them write would add a second way to grant permissions,
-     * so the generic route refuses them and names the route that does the
-     * work. Runs before any write, for create and edit alike.
+     * The generic create and edit paths have no case for these keys in the
+     * association switch, so they answered 200 and wrote nothing (#2691).
+     * Making them write would add a second way to grant permissions, so the
+     * generic route refuses them and names the route that does the work.
+     * Runs before any write, for create and edit alike.
      *
      * @param string $classname The lowercased class name.
      * @param object $vars      The decoded request body.
@@ -11812,23 +11812,33 @@ class Route extends FOGBase
      */
     private static function _refuseRoleAssociations($classname, $vars)
     {
-        if ('role' !== $classname) {
-            return;
-        }
-        $routes = [
-            'permissions' => 'rolepermission',
-            'users' => 'roleuserassociation',
-            'usergroups' => 'roleusergroupassociation',
+        $lists = [
+            'role' => [
+                'permissions' => 'rolepermission',
+                'users' => 'roleuserassociation',
+                'usergroups' => 'roleusergroupassociation',
+            ],
+            'user' => [
+                'roles' => 'roleuserassociation',
+                'usergroups' => 'usergroupmember',
+            ],
+            'usergroup' => [
+                'roles' => 'roleusergroupassociation',
+                'users' => 'usergroupmember',
+            ],
         ];
-        foreach ($routes as $key => $route) {
+        foreach ($lists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            $message = sprintf(
-                _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                $key,
-                $route
-            );
+            // One whole sentence per class: 'user' is not a word to translate
+            // into the middle of another one.
+            $texts = [
+                'role' => _('%1$s cannot be set on a role here. Use the %2$s route.'),
+                'user' => _('%1$s cannot be set on a user here. Use the %2$s route.'),
+                'usergroup' => _('%1$s cannot be set on a user group here. Use the %2$s route.'),
+            ];
+            $message = sprintf($texts[$classname], $key, $route);
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -13792,7 +13802,7 @@ class Route extends FOGBase
         // the checks below, which judge what is stored. A date without a
         // zone is collected too.
         $vars = self::_v1NormalizeBody($classVars, $vars, $problems);
-        // A role's association keys write nothing here: refuse them (#2691).
+        // These lists of links write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);

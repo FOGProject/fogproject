@@ -150,6 +150,14 @@ msgid "%1$s cannot be set on a role here. Use the %2$s route."
 msgstr ""
 
 #, php-format
+msgid "%1$s cannot be set on a user group here. Use the %2$s route."
+msgstr ""
+
+#, php-format
+msgid "%1$s cannot be set on a user here. Use the %2$s route."
+msgstr ""
+
+#, php-format
 msgid "%1$s could not be checked: %2$s"
 msgstr ""
 
