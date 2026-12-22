@@ -48,16 +48,14 @@ route that is not in it.
 | v1 route | v2 |
 |---|---|
 | `GET /webhook`, `/webhook/{id}` | `GET /webhooks`, `/webhooks/{id}` |
-| `POST /webhook` | `POST /webhooks`. The answer holds the signing secret, once |
 | `PUT`, `PATCH`, `DELETE /webhook/{id}` | The same on `/webhooks/{id}` |
-| `POST /webhook/{id}/rotate` | `POST /webhooks/{id}/actions/rotate-secret` |
 | `POST /webhook/{id}/test` | `POST /webhooks/{id}/actions/test` |
 | `GET /webhook/{id}/deliveries` | `/webhook-deliveries?filter[endpointId]=`, `/webhook-attempts?filter[deliveryId]=` and `/webhook-events` |
 | `POST /webhook/delivery/{id}/redeliver` | `POST /webhook-deliveries/{id}/actions/redeliver` |
 | `GET /image/{id}/generations` | `/image-generations?filter[imageId]=` and `/image-restores?filter[sourceImageId]=` |
 | `PATCH`, `DELETE /image/{id}/generations/{gen}` | `PUT`, `PATCH`, `DELETE /image-generations/{id}` |
 | `POST /image/{id}/generations/{gen}/restore` | `POST /image-restores` with `sourceImageId` and `generation`. A restore is a row, so it is a resource and not an action |
-| `GET /image/{id}/integrity` | `/image-verifications?filter[imageId]=` |
+| `GET /image/{id}/integrity` | `/image-verifications?filter[imageId]=`. A node with no row was never verified |
 | `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
@@ -69,8 +67,9 @@ route that is not in it.
 |---|---|
 | `/{class}/count` | `page.total` of a list with `limit=1` |
 | `/{class}/names`, `/{class}/ids` | `fields=id,name`, `fields=id` |
-| `/{class}/search/{item}` | `filter[name][like]=*x*` |
+| `/{class}/search/{item}` | `filter[name][like]=*x*`. v1 also matches the id, and the MAC addresses of a host: `/hosts/{id}` and `/mac-address-associations?filter[mac]=` |
 | `/{class}/current`, `/{class}/active` | A filter on the field that says it: `stateId`, `isActive`, or `action` with `onDemand` |
+| `DELETE /scheduledtask/{id}/cancel` | `DELETE /scheduled-tasks/{id}`. Both remove the row. v1 has the two paths with two permissions, and v2 keeps the one of the delete |
 | `/pendingmacs` | `/mac-address-associations?filter[pending]=true` |
 | `POST /snapin/createwithfile` | The upload, then `POST /snapins` |
 | `/{class}/join` | The list of ids on the parent. A bulk change of many parents is one request for each |
@@ -84,9 +83,10 @@ route that is not in it.
 | `/agent/v1/*`, `/fos/v1/*` | They carry their own version and their own sign-in |
 | `/imagetransfer`, `/peerversioninformation`, the agent peer approval | Two servers pair on v1 (ADR 0055) |
 | `/system/metrics` | A scrape format with its own token rule (ADR 0067) |
+| `POST /webhook`, `POST /webhook/{id}/rotate` | They answer the signing secret of a webhook. A second path to a secret is the maintainer's decision, and it is additive later. v2 reads and edits a webhook that v1 made |
 | `/oauth/token` | v2 takes the tokens it issues. A second endpoint is a new way to get a credential |
 | `/multicastsession/{id}/pin`, `/image/{id}/pin`, `/bootpin/{id}` | They issue and revoke a credential. A second path to one is the maintainer's decision, and it is additive later |
-| `/agent/tokens`, `/agent/token`, `/agent/enrollments`, `/agent/enrollment/{id}/{action}`, `/host/{id}/seat/remove` | The same: they admit a machine or remove its identity |
+| `/agent/tokens`, `POST /agent/token`, `DELETE /agent/token/{id}`, `/agent/enrollments`, `/agent/enrollment/{id}/{action}`, `/host/{id}/seat/remove` | The same: they admit a machine or remove its identity |
 | `/system/userprefs`, `/system/userpref/{key}`, `/system/savedfilters`, `/system/savedfilter/{id}`, `/system/savedfiltertargets` | The state of the grids of the web interface. Another client has no use for it |
 | `/unisearch` | One search box over many classes. The answer holds translated labels, and plugins shape it for the page. A client filters the resource it wants |
 | `/settings/cache`, `/flush`, `/refresh` | A cache inside this PHP server. The contract is for any server, so it cannot name one |
@@ -111,15 +111,19 @@ They do not go through the generic edit.
   of `*` sees all, another caller sees their own. `V2Scope` applies it to the
   endpoints, the deliveries, the attempts and the events.
 - **An image generation, restore or verification** is as visible as its image.
-- The `response` and `error` of an attempt are null without `webhook.edit`.
-- A column that is internal is not in the document: the payload of an event, the
-  pending path and the capture settings of a generation.
+- **Each service class lists the fields v2 shows.** A column that is not in
+  that list is not in the document, so a new or internal column stays inside:
+  a stored secret, the payload of an event, the path of a pending capture.
+- The `response` and `error` of an attempt are null without `webhook.edit`. No
+  caller can filter or sort by them, because the count of the rows would then
+  show the text.
+- The `state` of a verification is the one v1 computes. A row whose image has a
+  newer generation is `stale`, and an old one is `expired`. The stored text is
+  not that value, so a filter or a sort by `state` is refused.
+- `events` of a webhook and `failures` of a verification are arrays.
 - **`DELETE /image-generations/{id}` answers 202**, not 204. The image service
   removes the files later, and the row stays with the state `deleting` until
   then. A 204 would say it is gone.
-- **An answer with a secret.** `POST /webhooks` and `rotate-secret` answer the
-  signing secret. An `Idempotency-Key` there is a 422 and nothing is written,
-  by the rule for a POST that answers a secret.
 
 ### One way to write a relation
 
@@ -137,13 +141,15 @@ parent writes it.
 | `roleuserassociation` | none: the same | `userIds` of a role |
 | `multicastsessionassociation` | none | Nowhere. A task start makes the row. `taskIds` of a session shows it |
 
-- The list is on the parent whose permission guards the join class on v1
-  (`Authorization::API_CLASS_ENTITIES`). A caller needs the edit permission of
-  the same node as before.
 - `groupIds` of a host is read-only. It is the other side of `hostIds`.
-- A role list goes through the model's own save. `assocSetter()` deletes through
-  `deletemass()`, so the last administrator stays protected.
-- v1 keeps its refusal of `users` on a role. Only v2 writes the list.
+- **A user, group or role list has the rules of the v1 join routes.** Each added
+  id is a create of the join row and each removed id is a delete of it, through
+  the v1 services. So an added id also needs `create` on the node, and a removed
+  one needs `delete`. The site scope, the audit row and the guard of the last
+  administrator are the v1 ones. The whole write is one transaction. The new
+  members go in first, so one administrator can replace another.
+- A member the caller may not see is not shown, and a write keeps it.
+- v1 keeps its refusal of `users` on a role.
 
 **A join row with data of its own stays a resource.**
 
@@ -173,9 +179,9 @@ data. The create of a host, an image or a snapin then stays one request.
 - A plugin can declare the segment when the default reads badly. It adds
   `v2Path` to its entry in `API_CLASS_POLICY`.
 - A segment is kebab-case and unique. A declared segment that is not kebab-case,
-  or that another class has, is logged and the default is used. If two defaults
-  are equal, each of those classes gets its lowercased class name, so no class
-  takes the path of another.
+  or that another class has, is logged and the default is used. A default is
+  never lost to a declaration. If two defaults are equal, the first class by name
+  keeps it, and the other gets its lowercased class name.
 - A field of a plugin follows `V2Name`. A run-together name has no word breaks to
   find, so a plugin can declare `v2Fields`: the model's key and the same letters
   with the breaks. A declaration that changes a letter is logged and not used,
@@ -225,7 +231,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
-| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
+| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it. No v2 route answers a secret yet: the first one adds this rule |
 | `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
