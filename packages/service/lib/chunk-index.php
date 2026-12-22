@@ -145,7 +145,7 @@ if ('sweep' === $command && 4 === count($args)) {
         );
     }
 } elseif (null !== $archive
-    && 'archive-restore' === $command
+    && in_array($command, ['archive-restore', 'archive-deploy-prepare'], true)
     && 9 === count($args)
     && ctype_digit((string)$args[6])
     && ctype_digit((string)$args[7])
@@ -171,12 +171,38 @@ if ('sweep' === $command && 4 === count($args)) {
             }
             $expected[$entry['path']] = ['size' => $entry['size'] ?? null, 'sha256' => (string)$entry['sha256']];
         }
-        if ($valid) {
-            $archive->restore((int)$args[6], (int)$args[7], (int)$args[8], $expected);
-        } else {
-            fwrite(STDERR, "Archive restore refused the expected list\n");
+        if (!$valid) {
+            fwrite(
+                STDERR,
+                'archive-restore' === $command
+                    ? "Archive restore refused the expected list\n"
+                    : "Archive deployment refused the expected list\n"
+            );
             exit(1);
         }
+        if ('archive-restore' === $command) {
+            $archive->restore((int)$args[6], (int)$args[7], (int)$args[8], $expected);
+        } else {
+            if (!function_exists('pcntl_signal') || !function_exists('pcntl_async_signals')
+                || !pcntl_signal(SIGTERM, [$archive, 'stopDeployment'])
+            ) {
+                fwrite(STDERR, "Archive deployment preparation cannot handle cancellation\n");
+                exit(1);
+            }
+            pcntl_async_signals(true);
+            $archive->prepareDeployment((int)$args[6], (int)$args[7], (int)$args[8], $expected);
+        }
+    }
+} elseif (null !== $archive
+    && 'archive-deploy-drop' === $command
+    && 7 === count($args)
+    && ctype_digit((string)$args[6])
+    && (int)$args[6] > 0
+) {
+    if (!$archive->claim((string)$args[5], \FOG\Util\ImageArchiveStore::localMachineId(), (string)gethostname())
+        || !$archive->dropDeployment((int)$args[6])
+    ) {
+        exit(1);
     }
 } elseif (null !== $archive
     && 'archive-place' === $command
@@ -204,6 +230,8 @@ if ('sweep' === $command && 4 === count($args)) {
         . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
         . ' | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]'
         . ' | archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>'
+        . ' | archive-deploy-prepare <server dir> <FOG_UUID> <image id> <generation> <source id>'
+        . ' | archive-deploy-drop <server dir> <FOG_UUID> <source id>'
         . ' | archive-place <server dir> <FOG_UUID> <restore id> <new path>'
         . " | archive-claim <server dir> <FOG_UUID>\n"
     );

@@ -28,6 +28,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
@@ -39,6 +40,7 @@ use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
+use FOG\Util\ImagingEngine;
 
 /**
  * The queue handling system for FOG's checkin/checkout processes.
@@ -194,6 +196,13 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         try {
+            // FOS or the FOG WinPE script (#3029): a WIM task checks in only
+            // for the WinPE runner, a Partclone task only for FOS.
+            $runner = ImagingEngine::RUNNER_FOS;
+            if ($this->imagingTask) {
+                $runner = ImagingEngine::runnerFromRequest();
+                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+            }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
              * state has already left the literal queued state has been
@@ -211,6 +220,8 @@ class TaskQueue extends TaskingElement
                 if (!$MulticastSession->isValid()) {
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
+                $sessionImage = $MulticastSession->getImage();
+                ImagingEngine::assertAllowed($sessionImage, true, $runner);
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -226,10 +237,9 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                // Off loads nothing: the image is read only when asked.
                 if (DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
-                        $MulticastSession->getImage(),
+                        $sessionImage,
                         $this->StorageNode,
                         true
                     );
@@ -1048,14 +1058,38 @@ class TaskQueue extends TaskingElement
                 // save() returns false on some failures instead of
                 // throwing, so both are checked.
                 try {
-                    $archived = false !== (new ImageArchive())
+                    $archive = (new ImageArchive())
                         ->set('imageID', (int)$this->Image->get('id'))
                         ->set('generation', $archiveGen)
                         ->set('nodeID', (int)$this->StorageNode->get('id'))
                         ->set('state', 'pending')
                         ->set('pendingPath', $pendingRel)
-                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
-                        ->save();
+                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
+                    // The snapshot is optional: NULL is a legacy archive.
+                    // A failed read must not cost the archive, so it falls
+                    // back to NULL instead of to the delete below.
+                    try {
+                        $settings = (new ImageArchiveManager())->capturedSettings(
+                            (int)$this->Image->get('id'),
+                            $archiveGen
+                        );
+                    } catch (\Throwable $e) {
+                        $settings = null;
+                        // Not an Audit outcome: the capture itself worked.
+                        // The line makes a NULL snapshot traceable.
+                        self::logFault(
+                            sprintf(
+                                'The settings of image %d generation %d could not be read: %s. The archive was kept without a settings snapshot.',
+                                (int)$this->Image->get('id'),
+                                $archiveGen,
+                                $e->getMessage()
+                            )
+                        );
+                    }
+                    if (null !== $settings) {
+                        $archive->set('captureSettings', $settings);
+                    }
+                    $archived = false !== $archive->save();
                     if (!$archived) {
                         $archiveError = 'the archive row was not saved';
                     }
@@ -1235,6 +1269,16 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
+        if ($generationSaved) {
+            try {
+                (new ImageArchiveManager())->recordCaptureSettings($this->Image);
+            } catch (\Throwable $e) {
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf('Image captured; its generation settings were not recorded: %s', $e->getMessage())
+                );
+            }
+        }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
         try {
@@ -1296,6 +1340,15 @@ class TaskQueue extends TaskingElement
             die('##');
         }
         try {
+            // A WIM task completes only for the WinPE runner, a Partclone
+            // task only for FOS (#3029), as at check-in.
+            if ($this->imagingTask) {
+                ImagingEngine::assertAllowed(
+                    $this->Image,
+                    $this->Task->isMulticast(),
+                    ImagingEngine::runnerFromRequest()
+                );
+            }
             Audit::record([
                 'type' => 'task.complete',
                 'authSource' => Audit::SOURCE_ANONYMOUS,

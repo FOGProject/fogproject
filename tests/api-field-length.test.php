@@ -55,7 +55,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     $userRow['uId'] = 1;
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
-    $userRow['uAPIToken'] = 'usertoken';
+    $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
     // The image an edit loads. Built from $databaseFields so a schema change
     // cannot leave it describing a table that no longer exists.
     $imageVars = \FOG\Base\FOGCore::getClass('Image', '', true);
@@ -92,7 +92,31 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     $taskRow[$taskVars['databaseFields']['tokenHash']] = 'token';
     // The load joins the host's primary MAC in; Host reads it as an address.
     $taskRow['hmMAC'] = '00:11:22:33:44:55';
-    $db->responder = function ($sql, $params) use ($userRow, $imageRow, $taskRow, $webroot) {
+    // The host and the storage node a sealed-column edit loads (#3156), built
+    // the same way.
+    $sealedRows = [];
+    foreach (['Host' => 'hosts', 'StorageNode' => 'nfsGroupMembers'] as $model => $sealedTable) {
+        $modelVars = \FOG\Base\FOGCore::getClass($model, '', true);
+        $row = [];
+        foreach ($modelVars['databaseFields'] as $column) {
+            $row[$column] = '';
+        }
+        $row[$modelVars['databaseFields']['id']] = 1;
+        foreach ((array)$modelVars['databaseFieldsRequired'] as $required) {
+            $row[$modelVars['databaseFields'][$required]] = 1;
+        }
+        $row[$modelVars['databaseFields']['name']] = 'before';
+        $sealedRows[$sealedTable] = $row;
+    }
+    $db->responder = function ($sql, $params) use ($userRow, $imageRow, $taskRow, $sealedRows, $webroot) {
+        foreach ($sealedRows as $sealedTable => $sealedRow) {
+            if (false !== strpos($sql, 'FROM `' . $sealedTable . '`')
+                && false !== strpos($sql, ':id')
+                && false === strpos($sql, 'COUNT(')
+            ) {
+                return $sealedRow;
+            }
+        }
         // SNAP_PLUGIN_CHARSET: answer the catalog query of a plugin table
         // with one varchar column in this character set.
         if (false !== strpos($sql, 'information_schema')
@@ -118,7 +142,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => '1'],
-                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'servertoken'],
+                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'sha256:' . hash('sha256', 'servertoken')],
                 ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => $webroot],
             ];
         }
@@ -182,7 +206,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         $probe->setAccessible(true);
         echo 'TYPE=' . $probe->invoke(null, 'zzplugintable', 'pcol') . "\n";
         // The route's own check of a body value with an emoji in that column.
-        $probe = new \ReflectionMethod('FOG\Router\Route', '_columnValueProblem');
+        $probe = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_columnValueProblem');
         $probe->setAccessible(true);
         echo 'PROBLEM=' . $probe->invoke(null, 'pname', 'zzplugintable', 'pcol', "n\u{1F600}", []) . "\n";
         exit(0);
@@ -422,6 +446,26 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
                 ? false !== strpos($r['body'], 'PROBLEM=pname contains a character')
                 : false !== strpos($r['body'], "PROBLEM=\n")
         );
+    }
+
+    // (e) a sealed column grew to text (#3156), but the API keeps the limit
+    // of the plain value it held before: 250 characters. The manifest types
+    // these columns text, so this is the StoredSecret::plainLimit() fallback.
+    foreach (
+        [
+            ['host', 'ADPass'],
+            ['storagenode', 'pass'],
+            ['storagenode', 'key'],
+        ] as $sealed
+    ) {
+        list($node, $field) = $sealed;
+        $r = $run('PUT', $prefix . $node . '/1', [$field => str_repeat('a', 251)]);
+        $t->check("PUT {$prefix}$node/1 $field of 251 is $refused (got {$r['status']} {$r['body']})", $refused === $r['status']);
+        $t->check("... and the message names $field and 250 (got {$r['body']})", false !== strpos($r['body'], "$field is longer than 250"));
+        if ($ver) {
+            $t->check("... on the field $field (got '" . $fieldOf($r) . "')", $field === $fieldOf($r));
+        }
+        $passedCase('PUT', $prefix . $node . '/1', [$field => str_repeat('a', 250)], $field);
     }
 }
 

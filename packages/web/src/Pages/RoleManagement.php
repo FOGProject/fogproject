@@ -466,12 +466,13 @@ class RoleManagement extends FOGPage
             );
             $valid = [];
             foreach ((array)($posted['permission'] ?? []) as $perm) {
-                $perm = trim((string)$perm);
-                $rnode = strstr($perm, '.', true);
-                if (false === $rnode || !isset($registry[$rnode])) {
+                // At the first dot: an action may hold one
+                // ('system.metrics.view').
+                $parts = Authorization::splitPermission(trim((string)$perm));
+                if (null === $parts || !isset($registry[$parts[0]])) {
                     continue;
                 }
-                $action = substr((string)strrchr($perm, '.'), 1);
+                list($rnode, $action) = $parts;
                 if (!in_array($action, (array)$registry[$rnode], true)) {
                     continue;
                 }

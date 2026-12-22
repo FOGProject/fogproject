@@ -16,6 +16,8 @@
     base = '../management/index.php?node=' + Common.node + '&sub=',
     pulling = null,
     editing = null,
+    // The Fix buttons of Test: action of a check => sub that makes the write.
+    fixSubs = {replication: 'fixreplication', servehttps: 'fixservehttps', chunkindex: 'fixchunkindex'},
     states = {};
 
   if (!root.length) {
@@ -128,6 +130,29 @@
     return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
   }
 
+  function settingsTabs(s, overview) {
+    if (!s.canCompareSettings) {
+      return overview;
+    }
+    var prefix = 'remoteserver-' + e(s.id);
+    return '<div class="nav nav-tabs mb-3" role="tablist">'
+      + '<button type="button" class="nav-link active" role="tab" data-bs-toggle="tab"'
+      + ' id="' + prefix + '-overview-tab" data-bs-target="#' + prefix + '-overview"'
+      + ' aria-controls="' + prefix + '-overview" aria-selected="true">' + e(t('settings-overview')) + '</button>'
+      + '<button type="button" class="nav-link" role="tab" data-bs-toggle="tab"'
+      + ' id="' + prefix + '-settings-tab" data-bs-target="#' + prefix + '-settings"'
+      + ' aria-controls="' + prefix + '-settings" aria-selected="false">' + e(t('settings-tab')) + '</button></div>'
+      + '<div class="tab-content">'
+      + '<div class="tab-pane active" role="tabpanel" aria-labelledby="' + prefix + '-overview-tab"'
+      + ' id="' + prefix + '-overview">' + overview + '</div>'
+      + '<div class="tab-pane remoteserver-settings" role="tabpanel"'
+      + ' aria-labelledby="' + prefix + '-settings-tab" id="' + prefix + '-settings">'
+      + '<button type="button" class="btn btn-secondary remoteserver-settings-compare">'
+      + e(t('settings-compare')) + '</button>'
+      + '<div class="remoteserver-settings-message mt-2" role="status"></div>'
+      + '<div class="remoteserver-settings-preview"></div></div></div>';
+  }
+
   function draw(servers) {
     var html = '';
     if (!servers.length) {
@@ -138,10 +163,12 @@
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
-        + '" data-enabled="' + e(s.enabled) + '">'
+        + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
+        + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
-        + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
-        + stateSection(s) + '</div>'
+        + '<div class="card-body">' + settingsTabs(s,
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
+        + '</div>'
         + '<div class="card-footer">'
         + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
         // Bare floats in a block footer: the first emitted lands rightmost.
@@ -152,6 +179,90 @@
     });
     root.html(html);
   }
+
+  function settingValue(value) {
+    if (value === null) {
+      return '&mdash;';
+    }
+    return value === '' ? '<em>' + e(t('settings-empty')) + '</em>' : e(value);
+  }
+
+  root.on('shown.bs.tab', '.nav-link[data-bs-toggle="tab"]', function() {
+    var card = $(this).closest('.remoteserver-card');
+    card.find('.card-footer').toggleClass('d-none', $(this).attr('aria-controls') === card.find('.remoteserver-settings').attr('id'));
+  });
+
+  function drawSettings(panel, response) {
+    var html = '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr>'
+      + '<th scope="col">' + (response.canApply ? e(t('settings-pick')) : '') + '</th>'
+      + '<th scope="col">' + e(t('settings-setting')) + '</th>'
+      + '<th scope="col">' + e(t('settings-local')) + '</th>'
+      + '<th scope="col">' + e(t('settings-source')) + '</th>'
+      + '<th scope="col">' + e(t('settings-status')) + '</th></tr></thead><tbody>';
+    $.each(response.rows, function(i, row) {
+      html += '<tr data-key="' + e(row.key) + '"><td>'
+        + (response.canApply && row.selectable
+          ? '<input type="checkbox" class="form-check-input" aria-label="'
+            + e(t('settings-pick') + ' ' + row.key) + '" value="' + e(row.key) + '">'
+          : '')
+        + '</td><th scope="row"><code>' + e(row.key) + '</code>'
+        + (row.description ? '<small class="d-block fw-normal">' + e(row.description) + '</small>' : '')
+        + '</th><td>' + settingValue(row.local) + '</td><td>' + settingValue(row.source)
+        + '</td><td class="remoteserver-settings-status">' + e(row.status) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (response.canApply) {
+      html += '<div class="clearfix"><button type="button" disabled'
+        + ' class="btn btn-primary float-end remoteserver-settings-apply">'
+        + e(t('settings-apply')) + '</button></div>';
+    }
+    panel.data('preview', response.preview).find('.remoteserver-settings-preview').html(html);
+  }
+
+  root.on('click', '.remoteserver-settings-compare', function() {
+    var button = $(this).prop('disabled', true),
+      panel = button.closest('.remoteserver-settings'),
+      id = button.closest('.remoteserver-card').data('id');
+    panel.find('.remoteserver-settings-preview, .remoteserver-settings-message').empty();
+    get('compareSharedSettings&id=' + encodeURIComponent(id), function(err, response) {
+      button.prop('disabled', false);
+      if (err) {
+        panel.find('.remoteserver-settings-message').text(response && response.error);
+        return;
+      }
+      drawSettings(panel, response);
+    });
+  });
+
+  root.on('change', '.remoteserver-settings input[type="checkbox"]', function() {
+    var panel = $(this).closest('.remoteserver-settings');
+    panel.find('.remoteserver-settings-apply').prop('disabled', !panel.find('input:checked').length);
+  });
+
+  root.on('click', '.remoteserver-settings-apply', function() {
+    var button = $(this).prop('disabled', true),
+      panel = button.closest('.remoteserver-settings'),
+      compare = panel.find('.remoteserver-settings-compare').prop('disabled', true),
+      keys = panel.find('input:checked').map(function() { return this.value; }).get();
+    panel.find('input').prop('disabled', true);
+    post('applySharedSettings', {
+      id: button.closest('.remoteserver-card').data('id'),
+      preview: panel.data('preview'),
+      keys: keys
+    }, function(err, response) {
+      compare.prop('disabled', false);
+      if (!response) {
+        return;
+      }
+      panel.find('.remoteserver-settings-message').text(err ? response.error : response.msg);
+      panel.find('tbody tr').each(function() {
+        var result = (response.results || {})[$(this).attr('data-key')];
+        if (typeof result === 'string') {
+          $(this).find('.remoteserver-settings-status').text(result);
+        }
+      });
+    });
+  });
 
   function imageRow(s, img) {
     var link = img.link, cells = '', actions = '';
@@ -286,6 +397,12 @@
         $.each(items, function(j, c) {
           var link = String(c.link || ''), remote = 0 === link.indexOf('https://');
           html += '<li><i class="fa ' + (icons[c.level] || icons.fail) + ' me-1"></i>' + e(c.message);
+          // Fix: the server sends an action only when this user may make
+          // that write. The sub is looked up here, never taken from the answer.
+          if (fixSubs.hasOwnProperty(c.action)) {
+            html += '<button class="btn btn-sm btn-primary ms-2 remoteserver-fix" data-action="'
+              + e(c.action) + '">' + e(t('fix')) + '</button>';
+          }
           if (c.fix) {
             html += '<div class="ms-4 text-muted">' + e(c.fix);
             if (remote || 0 === link.indexOf('?node=')) {
@@ -298,6 +415,21 @@
         });
       });
       box.html(html);
+    });
+  });
+
+  // A Fix button of Test: one write, then Test runs again to show the result.
+  root.on('click', '.remoteserver-fix', function() {
+    var btn = $(this), card = btn.closest('.remoteserver-card'), sub = fixSubs[btn.attr('data-action')];
+    if (!sub) {
+      return;
+    }
+    btn.prop('disabled', true);
+    post(sub, {id: card.data('id')}, function(err) {
+      btn.prop('disabled', false);
+      if (!err) {
+        card.find('.remoteserver-test-run').trigger('click');
+      }
     });
   });
 
@@ -371,6 +503,8 @@
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
+    $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
+    $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
     editModal.modal('show');
   });
 
@@ -380,13 +514,19 @@
       return;
     }
     btn.prop('disabled', true);
-    post('editserver', {
+    var data = {
       id: editing,
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
-    }, function(err) {
+    };
+    var peerPull = $('#remoteserver-edit-peer-pull');
+    if (peerPull.length) {
+      data.peerapprovalpull = peerPull.is(':checked') ? 1 : 0;
+      data.peerapprovaltoken = $('#remoteserver-edit-peer-token').val();
+    }
+    post('editserver', data, function(err) {
       btn.prop('disabled', false);
       if (!err) {
         editModal.modal('hide');
@@ -457,6 +597,67 @@
       $(this).attr('data-state') === states.linkMoving ? t('confirm-unlink-moving') : t('confirm-unlink')
     );
   });
+
+  // The Create replication token card (#3043). The token is in the answer
+  // once. It is shown in a read-only box with a Copy button, never put in
+  // storage or a URL, and the box is emptied before the next request and
+  // when the page goes away.
+  var tokenCard = $('#remoteserver-token-card'),
+    tokenBody = tokenCard.find('.card-body'),
+    tokenValue = $('#remoteserver-token-value'),
+    tokenResult = $('#remoteserver-token-result');
+
+  function tokenText(key) {
+    return tokenBody.attr('data-' + key) || '';
+  }
+
+  function clearToken() {
+    tokenValue.val('');
+    tokenResult.addClass('d-none');
+    $('#remoteserver-token-note').empty();
+  }
+
+  $('#remoteserver-token-create').on('click', function() {
+    var btn = $(this);
+    clearToken();
+    btn.prop('disabled', true);
+    post('replicationtoken', {
+      name: $('#remoteserver-token-name').val(),
+      expires: $('#remoteserver-token-expires').val(),
+      sites: $('#remoteserver-token-sites').val() || []
+    }, function(err, res) {
+      btn.prop('disabled', false);
+      if (err || !res || !res.token) {
+        return;
+      }
+      tokenValue.val(res.token);
+      $('#remoteserver-token-note').html(
+        e(tokenText('shown-once')) + ' ' + e(tokenText('revoke')) + ' <a href="../management/index.php?node=user&sub=edit&id='
+        + encodeURIComponent(res.userID) + '">' + e(res.user) + '</a>'
+      );
+      tokenResult.removeClass('d-none');
+      $('#remoteserver-token-name').val('');
+    });
+  });
+
+  $('#remoteserver-token-copy').on('click', function() {
+    var btn = $(this), text = tokenValue.val();
+    function done() {
+      btn.text(tokenText('copied'));
+      setTimeout(function() {
+        btn.text(tokenText('copy'));
+      }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done);
+      return;
+    }
+    // No clipboard API (a page that is not secure): select the box for Ctrl+C.
+    tokenValue.trigger('focus').trigger('select');
+    done();
+  });
+
+  $(window).on('pagehide', clearToken);
 
   reloadCards();
 })(jQuery);

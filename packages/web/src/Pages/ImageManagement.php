@@ -39,6 +39,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -149,6 +150,8 @@ class ImageManagement extends FOGPage
         $compress = (int)filter_input(INPUT_POST, 'compression');
         $imagemanage = filter_input(INPUT_POST, 'imagemanage');
         $path = filter_input(INPUT_POST, 'path');
+        // Kept on a failed submit, as the other fields are.
+        $engine = filter_input(INPUT_POST, 'engine');
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
@@ -353,6 +356,17 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            // WIM images are captured and deployed through WinPE (#3029).
+            // The engine is fixed once the image exists (Image::save()).
+            // fog.image.add.js hides the fields WIM does not use.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control">'
+                . '<option value="' . ImagingEngine::PARTCLONE . '"'
+                . (ImagingEngine::WIM !== $engine ? ' selected' : '')
+                . '>Partclone</option>'
+                . '<option value="' . ImagingEngine::WIM . '"'
+                . (ImagingEngine::WIM === $engine ? ' selected' : '')
+                . '>' . _('WIM (WinPE)') . '</option></select>',
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -531,6 +545,11 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -828,6 +847,15 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            // Read-only: the engine cannot change. The data attribute tells
+            // fog.image.edit.js to hide the fields WIM does not use.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<span id="engine" data-engine="'
+                . \Initiator::e($this->obj->get('engine') ?: ImagingEngine::PARTCLONE)
+                . '">'
+                . (ImagingEngine::WIM === $this->obj->get('engine')
+                    ? _('WIM (WinPE)') : 'Partclone')
+                . '</span>',
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -3176,6 +3204,7 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        ImagingEngine::assertAllowed($Image, true);
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }

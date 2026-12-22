@@ -19,6 +19,7 @@ use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
 use FOG\Agent\SoftwareSet;
+use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
@@ -37,6 +38,7 @@ use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
+use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -60,6 +62,7 @@ use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
 use FOG\Util\SharedHostValues;
+use FOG\Webhook\EntityEvents;
 
 /**
  * Host management page
@@ -107,6 +110,7 @@ class HostManagement extends FOGPage
         'trusted',
         'mok',
         'mok-pending',
+        'registration',
         'manual',
     ];
     /**
@@ -883,7 +887,9 @@ class HostManagement extends FOGPage
         $deleteModal = self::makeModal(
             'deleteModal',
             _('Confirm delete'),
-            '<p>' . _('This cannot be undone.') . '</p>',
+            // A pending host is archived to Recently Deleted (#3158), so the
+            // wording matches the shared modal in FOGPage (#3296, #3298).
+            '<p>' . _('The selected items go to Recently Deleted. You can restore them from there.') . '</p>',
             $modalDeleteBtns,
             '',
             'danger'
@@ -1922,7 +1928,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
 
         $buttons = self::makeButton(
             'send',
@@ -2172,7 +2178,7 @@ class HostManagement extends FOGPage
                 'efiBootTypeExit',
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
-        ];
+        ] + $this->_createInventoryFields();
     }
     /**
      * Handles the forum submission process.
@@ -2259,6 +2265,12 @@ class HostManagement extends FOGPage
                         )
                     );
                 }
+                // The hardware model and Other Tags of the form (#3205).
+                // A model chosen here is a manual choice. Nothing is set when
+                // the fields are empty or Automatic.
+                list($other1, $other2) = $this->_applyCreateInventory(
+                    self::$Host
+                );
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2286,6 +2298,7 @@ class HostManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Add host failed!'));
                 }
+                $this->_saveCreateTags(self::$Host, $other1, $other2);
                 return self::$Host;
             }
         );
@@ -2870,12 +2883,9 @@ class HostManagement extends FOGPage
             ),
             // ASSERTED -- editable, and the three below are one record.
             //
-            // Enrollment happens three ways and only two of them can write
-            // this themselves: fog.enrollsb reports the db and MOK paths, and
-            // a technician at the machine with a USB stick reports nothing at
-            // all. Leaving these hand-editable is what makes the third path
-            // recordable; it is also why they carry less authority than the
-            // reported state above, not more.
+            // The enrollment task and registration can write these fields.
+            // A technician can also record a manual enrollment here. Keep
+            // this record separate from the boot observation above.
             self::makeLabel(
                 $labelClass,
                 'sbenrolled',
@@ -2900,7 +2910,7 @@ class HostManagement extends FOGPage
             ) => self::makeInput(
                 'form-control hostsbenrollvia-input',
                 'sbenrollvia',
-                'db, trusted, mok, mok-pending, manual',
+                'db, trusted, mok, mok-pending, registration, manual',
                 'text',
                 'sbenrollvia',
                 $sbEnrollVia,
@@ -3354,7 +3364,7 @@ class HostManagement extends FOGPage
             throw new \Exception(
                 _(
                     'Enrolled Via must be one of: db, trusted, mok, '
-                    . 'mok-pending, manual'
+                    . 'mok-pending, registration, manual'
                 )
             );
         }
@@ -5120,6 +5130,81 @@ class HostManagement extends FOGPage
         echo $orderButton;
         echo '</div>';
         echo '</div>';
+        $this->hostBundleModelGrants();
+    }
+    /**
+     * Prints the read-only card of the bundles the host's hardware model
+     * grants it (#3178).
+     *
+     * The list is Resolver::modelBundleGrants(), the query the resolution
+     * itself uses, so the card shows what the host gets after the OS
+     * condition. The card needs bundle.view. The model links to its page
+     * only with hardwaremodel.view.
+     *
+     * @return void
+     */
+    public function hostBundleModelGrants()
+    {
+        if (!Authorization::can('bundle.view')) {
+            return;
+        }
+        $hostID = (int)$this->obj->get('id');
+        $grants = Resolver::modelBundleGrants([$hostID])[$hostID] ?? [];
+        $bundleNames = [];
+        $modelNames = [];
+        if (count($grants) > 0) {
+            $bundleIDs = array_unique(array_column($grants, 'bundleID'));
+            foreach (Route::getList('bundle', ['id' => $bundleIDs]) as $item) {
+                $bundleNames[(int)$item->id] = (string)$item->name;
+            }
+            $modelIDs = array_unique(array_column($grants, 'modelID'));
+            foreach (
+                Route::getList('hardwaremodel', ['id' => $modelIDs]) as $item
+            ) {
+                $modelNames[(int)$item->id] = (string)$item->name;
+            }
+        }
+        $linkModel = Authorization::can('hardwaremodel.view');
+        echo '<div class="card card-primary card-outline" '
+            . 'id="host-bundle-model-grants">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Bundles from the hardware model'))
+            . '</h4></div>';
+        echo '<div class="card-body">';
+        if (count($grants) < 1) {
+            echo '<p class="form-text">'
+                . \Initiator::e(
+                    _('This host gets no bundles from a hardware model.')
+                )
+                . '</p>';
+        } else {
+            echo '<table class="table table-sm" '
+                . 'id="host-bundle-model-grants-table"><thead><tr><th>'
+                . \Initiator::e(_('Bundle')) . '</th><th>'
+                . \Initiator::e(_('Hardware model'))
+                . '</th></tr></thead><tbody>';
+            foreach ($grants as $grant) {
+                $bundleID = $grant['bundleID'];
+                $modelID = $grant['modelID'];
+                $modelName = $modelNames[$modelID] ?? '';
+                echo '<tr><td>'
+                    . self::entityLink(
+                        'bundle',
+                        $bundleID,
+                        $bundleNames[$bundleID] ?? ''
+                    )
+                    . '</td><td>'
+                    . (
+                        $linkModel
+                        ? self::entityLink('hardwaremodel', $modelID, $modelName)
+                        : \Initiator::e($modelName)
+                    )
+                    . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Returns the bundles this host grants, in order.
@@ -5955,42 +6040,10 @@ class HostManagement extends FOGPage
                     -1,
                     -1,
                     self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other1',
-                    _('Other Tag #1')
-                ) => self::makeInput(
-                    'form-control',
-                    'other1',
-                    '',
-                    'text',
-                    'other1',
-                    $other1,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'other2',
-                    _('Other Tag #2')
-                ) => self::makeInput(
-                    'form-control',
-                    'other2',
-                    '',
-                    'text',
-                    'other2',
-                    $other2,
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
                 )
             ];
+            // The two Other Tags come from the helper Host create uses too.
+            $fields += $this->_otherTagFields($labelClass, $other1, $other2);
             $buttons = self::makeButton(
                 'host-inventory-send',
                 _('Update'),
@@ -6005,7 +6058,7 @@ class HostManagement extends FOGPage
                     $labelClass,
                     'hardwaremodel',
                     _('Hardware model')
-                )] = $this->_hardwareModelSelect();
+                )] = $this->_hardwareModelSelect($this->obj);
             }
         } else {
             $fields = [
@@ -6564,6 +6617,127 @@ class HostManagement extends FOGPage
         }
     }
     /**
+     * The two Other Tag inputs, for Host edit -> Inventory and Host create.
+     *
+     * One place for both forms, so a label or a field change reaches both.
+     *
+     * @param string $labelClass The label class of the form.
+     * @param string $other1     The value of Other Tag #1.
+     * @param string $other2     The value of Other Tag #2.
+     *
+     * @return array label => input
+     */
+    private function _otherTagFields($labelClass, $other1, $other2)
+    {
+        [$l1, $l2] = self::otherTagLabels();
+        $fields = [];
+        foreach ([1 => $other1, 2 => $other2] as $n => $value) {
+            $name = 'other' . $n;
+            $label = \Initiator::e($n === 1 ? $l1 : $l2);
+            $fields[self::makeLabel($labelClass, $name, $label)]
+                = self::makeInput(
+                    'form-control',
+                    $name,
+                    '',
+                    'text',
+                    $name,
+                    $value,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                );
+        }
+        return $fields;
+    }
+    /**
+     * The inventory fields of the Host create forms: the hardware model and
+     * both Other Tags (#3205). The same inputs Host edit -> Inventory draws.
+     * Drawn only for a holder of host.create, the verb of the form.
+     *
+     * @return array label => input
+     */
+    private function _createInventoryFields()
+    {
+        if (!Authorization::can('host.create')) {
+            return [];
+        }
+        $labelClass = 'col-sm-3 col-form-label';
+        $fields = $this->_otherTagFields(
+            $labelClass,
+            (string)filter_input(INPUT_POST, 'other1'),
+            (string)filter_input(INPUT_POST, 'other2')
+        );
+        $fields[self::makeLabel(
+            $labelClass,
+            'hardwaremodel',
+            _('Hardware model')
+        )] = $this->_hardwareModelSelect();
+        return $fields;
+    }
+    /**
+     * Writes what the create form posted for the inventory fields onto a new
+     * host (#3205). Call it before the host is inserted: the model rides the
+     * host row, and the tags go to the inventory row later through
+     * _saveCreateTags().
+     *
+     * A model chosen here is a manual choice, the same as on Host edit, so
+     * _setHardwareModel() sets the Manual flag. Automatic or no field leaves
+     * the host as it was. Nothing happens without host.create.
+     *
+     * @param Host $host The new host, not yet inserted.
+     *
+     * @return array the two tags to save after the insert
+     */
+    private function _applyCreateInventory(Host $host)
+    {
+        if (!Authorization::can('host.create')) {
+            return ['', ''];
+        }
+        $choice = filter_input(INPUT_POST, 'hardwaremodel');
+        if (is_string($choice) && '' !== $choice && 'auto' !== $choice) {
+            $this->_setHardwareModelOn($host, $choice);
+        }
+        return [
+            trim((string)filter_input(INPUT_POST, 'other1')),
+            trim((string)filter_input(INPUT_POST, 'other2'))
+        ];
+    }
+    /**
+     * Saves the Other Tags of a new host to its inventory row (#3205). Writes
+     * no row when both are empty, so a host created without them is the same
+     * as before.
+     *
+     * @param Host   $host   The inserted host.
+     * @param string $other1 Other Tag #1.
+     * @param string $other2 Other Tag #2.
+     *
+     * @return void
+     */
+    private function _saveCreateTags(Host $host, $other1, $other2)
+    {
+        if ('' === $other1 && '' === $other2) {
+            return;
+        }
+        $saved = false;
+        try {
+            $saved = (new Inventory())
+                ->set('hostID', $host->get('id'))
+                ->set('other1', $other1)
+                ->set('other2', $other2)
+                ->save();
+        } catch (\Exception $e) {
+            $saved = false;
+        }
+        if (!$saved) {
+            // The host exists. Say so, so a second submit is not a surprise.
+            throw new \Exception(
+                _('The host was added, but its Other Tags were not saved.')
+            );
+        }
+    }
+    /**
      * The Hardware model select of the Inventory tab (#2651).
      *
      * The first option is Automatic and names what the rules give the host
@@ -6573,31 +6747,37 @@ class HostManagement extends FOGPage
      *
      * @return string
      */
-    private function _hardwareModelSelect()
+    private function _hardwareModelSelect(?Host $host = null)
     {
-        $Inv = $this->obj->get('inventory');
         $catalog = HardwareModelAssignment::catalog();
-        $found = HardwareModelMatcher::match(
-            (string)$Inv->get('sysman'),
-            [
-                'sysproduct' => (string)$Inv->get('sysproduct'),
-                'sysversion' => (string)$Inv->get('sysversion'),
-                'mbproductname' => (string)$Inv->get('mbproductname')
-            ],
-            $catalog
-        );
-        if (null !== $found['modelID']
-            && isset($catalog['models'][$found['modelID']])
-        ) {
-            $auto = sprintf(
-                _('Automatic (now: %s)'),
-                $catalog['models'][$found['modelID']]
-            );
+        if (null === $host) {
+            // Host create: no inventory yet, so the rules have nothing to
+            // match. Automatic leaves the choice to inventory, later.
+            $auto = _('Automatic');
         } else {
-            $auto = sprintf(
-                _('Automatic (now: none, %s)'),
-                HardwareModelManagement::reasonLabel($found['reason'])
+            $Inv = $host->get('inventory');
+            $found = HardwareModelMatcher::match(
+                (string)$Inv->get('sysman'),
+                [
+                    'sysproduct' => (string)$Inv->get('sysproduct'),
+                    'sysversion' => (string)$Inv->get('sysversion'),
+                    'mbproductname' => (string)$Inv->get('mbproductname')
+                ],
+                $catalog
             );
+            if (null !== $found['modelID']
+                && isset($catalog['models'][$found['modelID']])
+            ) {
+                $auto = sprintf(
+                    _('Automatic (now: %s)'),
+                    $catalog['models'][$found['modelID']]
+                );
+            } else {
+                $auto = sprintf(
+                    _('Automatic (now: none, %s)'),
+                    HardwareModelManagement::reasonLabel($found['reason'])
+                );
+            }
         }
         $options = ['auto' => $auto, 'none' => _('None')];
         $names = (array)$catalog['models'];
@@ -6605,13 +6785,20 @@ class HostManagement extends FOGPage
         foreach ($names as $id => $name) {
             $options[(string)$id] = $name;
         }
-        $modelID = (int)$this->obj->get('hardwareModelID');
-        if (!(int)$this->obj->get('hardwareModelManual')) {
-            $selected = 'auto';
-        } elseif ($modelID > 0) {
-            $selected = (string)$modelID;
+        if (null === $host) {
+            // A rejected create posts the choice back. Keep it.
+            $posted = filter_input(INPUT_POST, 'hardwaremodel');
+            $selected = is_string($posted) && isset($options[$posted])
+                ? $posted : 'auto';
         } else {
-            $selected = 'none';
+            $modelID = (int)$host->get('hardwareModelID');
+            if (!(int)$host->get('hardwareModelManual')) {
+                $selected = 'auto';
+            } elseif ($modelID > 0) {
+                $selected = (string)$modelID;
+            } else {
+                $selected = 'none';
+            }
         }
         // A value the page sends back is auto, none or a model id, and the
         // model is the choice of the person, so this is not one column. The
@@ -6639,14 +6826,26 @@ class HostManagement extends FOGPage
      */
     private function _setHardwareModel($choice)
     {
+        $this->_setHardwareModelOn($this->obj, $choice);
+    }
+    /**
+     * Sets the hardware model on a host from a form choice.
+     *
+     * @param Host   $host   The host.
+     * @param string $choice auto, none or a model id
+     *
+     * @return void
+     */
+    private function _setHardwareModelOn(Host $host, $choice)
+    {
         if ('auto' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 0);
             return;
         }
         if ('none' === $choice) {
-            $this->obj
+            $host
                 ->set('hardwareModelID', '')
                 ->set('hardwareModelManual', 1);
             return;
@@ -6662,7 +6861,7 @@ class HostManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $this->obj
+        $host
             ->set('hardwareModelID', $id)
             ->set('hardwareModelManual', 1);
     }
@@ -6880,35 +7079,168 @@ class HostManagement extends FOGPage
     /**
      * Display the software the agent currently reports as installed.
      *
-     * Read only, and unlike Software Status above, not tied to anything an
-     * admin assigned (design 0006): every hostSoftware row currently open
-     * (hsRemovedAt IS NULL) for this host, whether or not FOG ever asked for
-     * it.
+     * The grid shows open inventory observations. Remove schedules an
+     * Absent assignment without changing the observation.
      *
      * @return void
      */
     public function hostInstalledSoftware()
     {
+        $columns = [
+            _('OS'),
+            _('Name'),
+            _('Version'),
+            _('Publisher'),
+            _('Source'),
+            _('Arch'),
+            _('Installed'),
+            _('First Seen'),
+            _('Last Seen')
+        ];
+        $canRemove = Authorization::can('host.edit') && Authorization::can('software.view');
+        if ($canRemove) {
+            $columns[] = _('Actions');
+        }
         $this->renderHistoryTab(
-            [
-                // OS first: each seat of a dual-boot host reports its own
-                // list, so the rows are told apart by it.
-                _('OS'),
-                _('Name'),
-                _('Version'),
-                _('Publisher'),
-                _('Source'),
-                _('Arch'),
-                _('Installed'),
-                _('First Seen'),
-                _('Last Seen')
-            ],
-            [
-                [], [], [], [], [], [], [], [], []
-            ],
+            $columns,
+            array_fill(0, count($columns), []),
             _('Installed Software'),
             'host-installed-software-table'
         );
+        if (!$canRemove) {
+            return;
+        }
+        $body = '<p id="installed-software-removal-item"></p>'
+            . '<p>' . \Initiator::e(_('Set this package to Absent for the host. The agent reports the result in Software Status.')) . '</p>'
+            . '<label for="installed-software-removal-package">'
+            . \Initiator::e(_('Software package')) . '</label>'
+            . '<select id="installed-software-removal-package" class="form-select" disabled'
+            . self::fogNoField() . '>'
+            . '<option value="">' . \Initiator::e(_('Select a software package')) . '</option></select>'
+            . '<p class="form-text" id="installed-software-removal-hint" role="status"'
+            . ' data-suggested="' . \Initiator::e(_('Previously selected for this inventory name.')) . '"'
+            . ' data-empty="' . \Initiator::e(_('No eligible software package is available.')) . '"></p>';
+        $buttons = self::makeButton(
+            'installed-software-removal-confirm',
+            _('Remove'),
+            'btn btn-danger float-end',
+            'type="button" disabled'
+        ) . self::makeButton(
+            'installed-software-removal-cancel',
+            _('Cancel'),
+            'btn btn-outline-secondary float-start',
+            'type="button" data-bs-dismiss="modal"'
+        );
+        echo self::makeModal(
+            'installed-software-removal',
+            \Initiator::e(_('Remove Installed Software')),
+            $body,
+            $buttons
+        );
+    }
+
+    /**
+     * Load the package picker from an open inventory row of the scoped host.
+     *
+     * @return void
+     */
+    public function getInstalledSoftwareRemoval()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_GET, 'row', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('host.edit')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to edit hosts.')])
+            );
+        }
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            $observation = InstalledSoftwareRemoval::observation($hostID, $rowID);
+            $suggestion = InstalledSoftwareRemoval::suggestion($observation);
+            $choices = [];
+            foreach (Route::getList('software') as $row) {
+                $id = (int)$row->id;
+                if (in_array($row->backend, ['flatpak', 'snap'], true)
+                    || !Authorization::objectInScope('software', $id)
+                ) {
+                    continue;
+                }
+                $entry = new Software((array)$row);
+                $reason = InstalledSoftwareRemoval::refusal($entry, $observation);
+                $choices[] = [
+                    'id' => $id,
+                    'name' => (string)$row->name,
+                    'reason' => $reason,
+                    'suggested' => null === $reason && $id === $suggestion
+                ];
+            }
+            $body = ['choices' => $choices];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software package picker could not be loaded.')];
+        }
+        $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /**
+     * Refuse a request without the dispatcher's POST and CSRF checks.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftware()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Set the selected software assignment to Absent and remember the choice.
+     *
+     * @return void
+     */
+    public function removeInstalledSoftwarePost()
+    {
+        $hostID = (int)filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $rowID = (int)filter_input(INPUT_POST, 'row', FILTER_VALIDATE_INT);
+        $softwareID = (int)filter_input(INPUT_POST, 'software', FILTER_VALIDATE_INT);
+        header('Content-Type: application/json');
+        if (!Authorization::can('software.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to view software packages.')])
+            );
+        }
+        if ($hostID < 1 || $rowID < 1 || $softwareID < 1) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Select an installed software record and a software package.')])
+            );
+        }
+        Authorization::requirePageObjectScope('host', $hostID);
+        Authorization::requirePageObjectScope('software', $softwareID);
+        $code = HTTPResponseCodes::HTTP_SUCCESS;
+        try {
+            InstalledSoftwareRemoval::remove($hostID, $rowID, $softwareID);
+            $body = ['msg' => _('Software removal scheduled.')];
+        } catch (\DomainException $e) {
+            $code = (int)$e->getCode();
+            $body = ['error' => $e->getMessage()];
+        } catch (\Exception $e) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $body = ['error' => _('The software removal could not be scheduled.')];
+        }
+        $this->jsonSend($code, json_encode($body));
     }
     /**
      * Display the host's Performance Test results.
@@ -9135,6 +9467,288 @@ class HostManagement extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
+     * The model choice select of the bulk actions (#3205).
+     *
+     * The values are the ones the Inventory tab uses: auto, none or a model
+     * id. The Hosts With No Model page offers no Automatic, because every
+     * host on it is Automatic already.
+     *
+     * @param string $id       The element id.
+     * @param bool   $withAuto Offer Automatic.
+     *
+     * @return string
+     */
+    public static function bulkModelSelect($id, $withAuto = true)
+    {
+        $names = (array)HardwareModelAssignment::catalog()['models'];
+        asort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        $html = '<select class="form-control" id="' . \Initiator::e($id)
+            . '" name="hardwaremodel">'
+            . '<option value="">' . \Initiator::e(_('Choose a model'))
+            . '</option>';
+        if ($withAuto) {
+            $html .= '<option value="auto">' . \Initiator::e(_('Automatic'))
+                . '</option>';
+        }
+        $html .= '<option value="none">' . \Initiator::e(_('None'))
+            . '</option>';
+        foreach ($names as $modelID => $name) {
+            $html .= '<option value="' . (int)$modelID . '">'
+                . \Initiator::e($name) . '</option>';
+        }
+        return $html . '</select>';
+    }
+    /**
+     * The Set hardware model button and its modal for the host list (#3205).
+     * Drawn only for a holder of host.edit, the verb the write needs.
+     *
+     * @return array ['button' => string, 'modal' => string]
+     */
+    public function hardwareModelActions()
+    {
+        if (!Authorization::can('host.edit')) {
+            return ['button' => '', 'modal' => ''];
+        }
+        $button = self::makeButton(
+            'setHardwareModel',
+            _('Set hardware model'),
+            'btn btn-secondary float-start ms-2'
+        );
+        $modal = self::makeModal(
+            'setHardwareModelModal',
+            '<h4 class="card-title">' . _('Set hardware model')
+            . '<span class="hwm-host-count"></span></h4>',
+            '<p>' . _(
+                'The model is set on every selected host as a manual '
+                . 'choice, so the rules do not change it. Automatic hands '
+                . 'the hosts back to the rules.'
+            ) . '</p>'
+            . self::bulkModelSelect('setHardwareModelChoice'),
+            self::makeButton(
+                'setHardwareModelClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'setHardwareModelSend',
+                _('Set model'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'secondary'
+        );
+        return ['button' => $button, 'modal' => $modal];
+    }
+    /**
+     * Sets the hardware model of the selected hosts (#3205).
+     *
+     * The permission is the one a single Host edit needs: this sub is a POST
+     * with no verb prefix, so Authorization::resolvePagePermission() gives
+     * host.edit, and the handler asks for it again. The scope is the one a
+     * single edit meets: Authorization::requirePageObjectScopeMass() asks
+     * objectInScope('host', id) for every id, and one id out of scope ends
+     * the request with a 403 before anything is written.
+     *
+     * All or nothing. A malformed id, a host that does not exist and a model
+     * that does not exist each refuse the whole request; the write is one
+     * UPDATE inside a transaction that locks the rows first. Two requests at
+     * once end with the later one's value on every host, never a mix per
+     * host.
+     *
+     * The choice is a manual one (auto, none or a model id), the same as the
+     * Inventory tab: a model or none sets the Manual flag, auto clears both.
+     *
+     * @return void
+     */
+    public function setHardwareModel()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Set Hardware Model Fail');
+        $fail = function ($code, $text) use ($title) {
+            $this->jsonSend(
+                $code,
+                json_encode(['error' => $text, 'title' => $title])
+            );
+        };
+        if ('POST' !== ($_SERVER['REQUEST_METHOD'] ?? '')) {
+            $fail(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED, _('POST only'));
+        }
+        if (Authorization::refuses('host.edit')) {
+            $fail(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                _('You do not have permission to perform this action.')
+            );
+        }
+        $items = filter_input_array(
+            INPUT_POST,
+            ['hosts' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        $ids = [];
+        foreach ((array)($items['hosts'] ?? []) as $raw) {
+            $id = is_scalar($raw)
+                ? filter_var(
+                    (string)$raw,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 1]]
+                )
+                : false;
+            if (false === $id) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('A selected host id is not valid.')
+                );
+            }
+            $ids[$id] = $id;
+        }
+        $ids = array_values($ids);
+        if (!count($ids)) {
+            $fail(HTTPResponseCodes::HTTP_BAD_REQUEST, _('No hosts are selected'));
+        }
+        // Every id, the way a single Host edit is bounded. Ends the request
+        // with a 403 for the first id out of scope; nothing is written.
+        Authorization::requirePageObjectScopeMass('host', $ids);
+        $choice = (string)filter_input(INPUT_POST, 'hardwaremodel');
+        if ('auto' === $choice) {
+            $model = null;
+            $manual = 0;
+        } elseif ('none' === $choice) {
+            $model = null;
+            $manual = 1;
+        } else {
+            $model = filter_var(
+                $choice,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $manual = 1;
+            if (false === $model) {
+                $fail(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    _('The hardware model does not exist.')
+                );
+            }
+        }
+        $db = self::$DB->link();
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $db->beginTransaction();
+        try {
+            // The locking read also gives the current pair, so the changed
+            // set is computed from rows no other request can change before
+            // the commit. A separate plain read would use the snapshot of the
+            // transaction and miss a write that a concurrent request
+            // committed while this one waited.
+            //
+            // It is the FIRST statement of the transaction, before any plain
+            // read. A plain read starts the snapshot, and MariaDB 11.6+
+            // (innodb_snapshot_isolation=ON by default) then refuses a
+            // locking read of a row committed after that snapshot with error
+            // 1020, "Record has changed since last read". With the model check
+            // first, the second of two requests at once answered 500.
+            $q = $db->prepare(
+                'SELECT `hostID`, `hostName`, `hostHardwareModelID`, '
+                . '`hostHardwareModelManual` FROM `hosts` WHERE `hostID` IN ('
+                . $marks . ') ORDER BY `hostID` FOR UPDATE'
+            );
+            $q->execute($ids);
+            $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+            $q->closeCursor();
+            if (null !== $model) {
+                $q = $db->prepare(
+                    'SELECT COUNT(*) FROM `hardwareModels` WHERE `hwmID` = ?'
+                );
+                $q->execute([$model]);
+                $found = (int)$q->fetchColumn();
+                $q->closeCursor();
+                if (!$found) {
+                    throw new \InvalidArgumentException(
+                        _('The hardware model does not exist.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            }
+            if (count($rows) !== count($ids)) {
+                throw new \InvalidArgumentException(
+                    _('A selected host does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $hosts = [];
+            $changed = [];
+            foreach ($rows as $row) {
+                $hostID = (int)$row['hostID'];
+                $hosts[$hostID] = $row['hostName'];
+                $held = null === $row['hostHardwareModelID']
+                    ? null
+                    : (int)$row['hostHardwareModelID'];
+                // Only the hosts whose pair changes are written and announced.
+                if ($held !== $model
+                    || (int)$row['hostHardwareModelManual'] !== $manual
+                ) {
+                    $changed[] = $hostID;
+                }
+            }
+            if (count($changed)) {
+                $q = $db->prepare(
+                    'UPDATE `hosts` SET `hostHardwareModelID` = ?, '
+                    . '`hostHardwareModelManual` = ? WHERE `hostID` IN ('
+                    . implode(',', array_fill(0, count($changed), '?')) . ')'
+                );
+                $q->execute(array_merge([$model, $manual], $changed));
+                $q->closeCursor();
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            try {
+                $db->rollBack();
+            } catch (\Throwable $ignored) {
+                // The server ended it already: the same end state.
+            }
+            $code = $e instanceof \InvalidArgumentException
+                ? (int)$e->getCode()
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $fail(
+                $code,
+                $e instanceof \InvalidArgumentException
+                    ? $e->getMessage()
+                    : _('The hardware model was not set.')
+            );
+        }
+        if (count($changed)) {
+            EntityEvents::updatedMany(
+                'host',
+                $changed,
+                ['hardwareModelID', 'hardwareModelManual']
+            );
+            Audit::record(
+                [
+                    'type' => 'host.hardwaremodel',
+                    'subjectType' => 'host',
+                    'subjectLabel' => implode(
+                        ', ',
+                        array_intersect_key($hosts, array_flip($changed))
+                    ),
+                    'permission' => 'host.edit',
+                    'affectedCount' => count($changed),
+                    'renderable' => 1
+                ]
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                [
+                    'msg' => sprintf(
+                        _('Hardware model set on %d host(s).'),
+                        count($ids)
+                    ),
+                    'title' => _('Set Hardware Model Success')
+                ]
+            )
+        );
+    }
+    /**
      * Presents the groups list table.
      *
      * @return void
@@ -9751,14 +10365,14 @@ class HostManagement extends FOGPage
         }
     }
     /**
-     * The one-click task types offered beside the grid's own controls.
+     * The one-click task buttons, for the actionbox below the rows (rule R2).
      *
-     * Data only -- the buttons themselves are built by the browser, because
-     * they live in the DataTables button bar under the search box and that
-     * bar does not exist until the grid initializes. What the server owns is
-     * the part the browser cannot know: which of the three types this
-     * install actually has, what each is called in the reader's language,
-     * which icon it carries, and whether the reader may task at all.
+     * They act on the ticked rows, so they sit with the other selection
+     * actions and not in a grid header. The server builds them, disabled:
+     * which of the three types this install actually has, what each is
+     * called in the reader's language, which icon it carries, and whether
+     * the reader may task at all are all known here. fog.host.list.js
+     * enables them by how many rows are ticked.
      *
      * Three types and no more. Deploy and Capture are the pair a single
      * host wants; Deploy and Multi-Cast are the pair a set of hosts wants.
@@ -9799,23 +10413,29 @@ class HostManagement extends FOGPage
             }
             // get(), not ->prop. These are FOGController instances built
             // by getClass(); the class has no __get, so a property read
-            // answers null and the whole span comes out blank -- which is
+            // answers null and the button label comes out blank -- which is
             // exactly what the first cut of this did. The accordion above
             // reads properties because ITS objects come from
             // Route::getList(), which hands back plain decoded objects.
-            $items .= '<span class="quicktaskitem" '
-                . 'data-type="' . (int)$TaskType->get('id') . '" '
-                . 'data-access="' . \Initiator::e($TaskType->get('access'))
-                . '" '
-                . 'data-icon="' . \Initiator::e($TaskType->get('icon')) . '" '
-                . 'data-name="' . \Initiator::e($TaskType->get('name'))
-                . '"></span>';
-        }
-        if ('' === $items) {
-            return '';
+            // Outline green, not solid. These sit touching Queue Task (solid
+            // btn-success) in one btn-group, and four touching solid greens
+            // read as one wide button. Outline keeps them in the tasking
+            // color family while each one-click task reads as its own
+            // button. Queue Task stays solid: gray would put it against the
+            // gray Edit groups beside it, the case its own comment avoids.
+            $items .= self::makeButton(
+                'quicktask-' . (int)$TaskType->get('id'),
+                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
+                . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'btn btn-outline-success quicktask',
+                ' type="button" disabled="disabled"'
+                . ' data-type="' . (int)$TaskType->get('id') . '"'
+                . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+            );
         }
 
-        return '<div id="quick-task-data" class="d-none">' . $items . '</div>';
+        return $items;
     }
     /**
      * The task options form for an ad-hoc selection of hosts.

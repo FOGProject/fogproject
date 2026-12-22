@@ -2,7 +2,7 @@
 /**
  * Bulk PUT /{class}/join runs in one transaction (scorecard row 66).
  *
- * Before: Route::_joiningUpdate() saved each object in turn. A unique clash on
+ * Before: RouteJoining::_joiningUpdate() saved each object in turn. A unique clash on
  * object N answered 409 and left objects 1 to N-1 written, so a client read
  * "409" as "nothing changed" and was wrong.
  *

@@ -374,13 +374,14 @@ class SchemaReconciler extends FOGBase
      * A composite foreign key would return one row per column; FOG declares
      * none, and the last row would win. Worth knowing before adding one.
      *
-     * @return array|null name => [parent, pcolumn, action], or null when
+     * @return array|null name => [child, column, parent, pcolumn, action], or null when
      *                    information_schema could not be read.
      */
     public static function constraintSnapshot()
     {
         $db = self::$DB->escape(self::$DB->dbName());
         $sql = 'SELECT `rc`.`CONSTRAINT_NAME`, `rc`.`DELETE_RULE`,'
+            . ' `rc`.`TABLE_NAME`, `kcu`.`COLUMN_NAME`,'
             . ' `rc`.`REFERENCED_TABLE_NAME`, `kcu`.`REFERENCED_COLUMN_NAME`'
             . ' FROM `information_schema`.`REFERENTIAL_CONSTRAINTS` `rc`'
             . ' JOIN `information_schema`.`KEY_COLUMN_USAGE` `kcu`'
@@ -402,6 +403,8 @@ class SchemaReconciler extends FOGBase
                 continue;
             }
             $found[strtolower($row['CONSTRAINT_NAME'])] = [
+                'child' => strtolower((string)($row['TABLE_NAME'] ?? '')),
+                'column' => strtolower((string)($row['COLUMN_NAME'] ?? '')),
                 'parent' => strtolower((string)($row['REFERENCED_TABLE_NAME'] ?? '')),
                 'pcolumn' => strtolower((string)($row['REFERENCED_COLUMN_NAME'] ?? '')),
                 'action' => strtoupper((string)($row['DELETE_RULE'] ?? '')),
@@ -425,6 +428,42 @@ class SchemaReconciler extends FOGBase
     public static function constraintName($rel)
     {
         return sprintf('fk_%s_%s', $rel['child'], $rel['column']);
+    }
+
+    /**
+     * Ordered parts of the primary and unique indexes in this database.
+     * An expression part has no column name. Keep it so callers can reject
+     * the whole index instead of mistaking its other parts for a unique key.
+     *
+     * @param string|null $table limit the read to one table
+     *
+     * @return array|null the index rows, or null if metadata could not be read
+     */
+    public static function uniqueIndexSnapshot(?string $table = null): ?array
+    {
+        $sql = 'SELECT s.`TABLE_NAME`, s.`INDEX_NAME`, s.`COLUMN_NAME`, s.`SUB_PART`, c.`DATA_TYPE`'
+            . ' FROM `information_schema`.`STATISTICS` s'
+            . ' LEFT JOIN `information_schema`.`COLUMNS` c'
+            . ' ON BINARY c.`TABLE_SCHEMA` = BINARY s.`TABLE_SCHEMA`'
+            . ' AND BINARY c.`TABLE_NAME` = BINARY s.`TABLE_NAME` AND c.`COLUMN_NAME` = s.`COLUMN_NAME`'
+            . ' WHERE s.`TABLE_SCHEMA` = :schema AND s.`NON_UNIQUE` = 0';
+        $bind = [':schema' => self::$DB->dbName()];
+        if (null !== $table) {
+            $sql .= ' AND s.`TABLE_NAME` = :table'
+                . ' AND (@@lower_case_table_names <> 0 OR BINARY s.`TABLE_NAME` = BINARY :exact)';
+            $bind[':table'] = $table;
+            $bind[':exact'] = $table;
+        }
+        try {
+            $query = self::$DB->query($sql . ' ORDER BY s.`TABLE_NAME`, s.`INDEX_NAME`, s.`SEQ_IN_INDEX`', [], $bind);
+            if (false !== $query->error) {
+                return null;
+            }
+            $rows = $query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\PDOException $e) {
+            return null;
+        }
+        return is_array($rows) ? $rows : null;
     }
 
     /**
@@ -1277,27 +1316,15 @@ class SchemaReconciler extends FOGBase
         // PREFIX, which is a weaker guarantee than the manifest's
         // unprefixed declaration, so `col` and `col(20)` must not compare
         // equal.
-        $res = self::$DB->query(
-            sprintf(
-                'SELECT `TABLE_NAME`, `INDEX_NAME`, `COLUMN_NAME`,'
-                . ' `SUB_PART` FROM `information_schema`.`STATISTICS`'
-                . ' WHERE `TABLE_SCHEMA` = %s AND `NON_UNIQUE` = 0'
-                . ' ORDER BY `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`',
-                self::$DB->escape($db)
-            )
-        );
         $liveIdx = [];
-        if (false === $res->error) {
-            $idxRows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-            foreach ((array)$idxRows as $row) {
-                $part = $row['SUB_PART'];
-                $liveIdx[strtolower((string)$row['TABLE_NAME'])]
-                    [strtolower((string)$row['INDEX_NAME'])][] =
-                        strtolower((string)$row['COLUMN_NAME'])
-                        . (null === $part || '' === $part
-                            ? ''
-                            : '(' . (int)$part . ')');
-            }
+        foreach (self::uniqueIndexSnapshot() ?? [] as $row) {
+            $part = $row['SUB_PART'];
+            $liveIdx[strtolower((string)$row['TABLE_NAME'])]
+                [strtolower((string)$row['INDEX_NAME'])][] =
+                    strtolower((string)$row['COLUMN_NAME'])
+                    . (null === $part || '' === $part
+                        ? ''
+                        : '(' . (int)$part . ')');
         }
 
         $drift = [];
