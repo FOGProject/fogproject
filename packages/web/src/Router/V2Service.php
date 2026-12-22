@@ -53,6 +53,7 @@ final class V2Service extends FOGBase
             'prevSecretExpires' => V2Entity::READ_ONLY,
             'createdTime' => V2Entity::READ_ONLY,
             'createdBy' => V2Entity::READ_ONLY,
+            'apiVersion' => V2Entity::WRITABLE,
         ],
         'webhookdelivery' => [
             'id' => V2Entity::READ_ONLY,
@@ -302,7 +303,7 @@ final class V2Service extends FOGBase
     {
         if ('webhookendpoint' === $class) {
             self::_webhook(static function () use ($entity, $body) {
-                Endpoints::update($entity->get('id'), (array)$body);
+                Endpoints::update($entity->get('id'), (array)$body, true);
             });
 
             return;

@@ -19,6 +19,9 @@
  *     endpoints, with the four X-FOG headers and a signature that verifies
  *     against the stored payload bytes; marks delivered; resets the dead count
  *   - the dual signature during a rotation and the single one after
+ *   - the body version: a v1 endpoint gets the stored bytes and a v2 one the
+ *     v2 body of the same event, also on a retry after a change of version,
+ *     a redelivery and a test send
  *   - failure: a non-2xx answer keeps the first 1 KiB, a 2xx keeps none,
  *     retries are scheduled at 30 s, 2 min, 10 min, 1 h and 6 h (10 percent),
  *     the 6th failed attempt is dead, 50 dead deliveries pause the endpoint
@@ -571,6 +574,105 @@ $t->check('the webhook.test delivery of an owner who holds view is sent (hostles
 $t->check('only the two deliveries of owner 2 were sent', 2 === count($rec->calls));
 $pdo->exec('DELETE FROM webhookAttempts');
 Matcher::$policy = $stored;
+
+// ---------------------------------- the body version of each endpoint
+
+$pdo->exec('DELETE FROM webhookDeliveries');
+$pdo->exec('DELETE FROM webhookEvents');
+$pdo->exec('DELETE FROM webhookEndpoints');
+$pdo->exec('DELETE FROM webhookAttempts');
+$endpoint(30, 1, []);
+$endpoint(31, 1, []);
+$version = static function ($id, $value) use ($pdo) {
+    $pdo->exec("UPDATE webhookEndpoints SET wepApiVersion = '$value' WHERE wepID = $id");
+};
+$version(31, 'v2');
+// The headers of a call, and whether the signature is of the bytes sent.
+$headersOf = static function (array $call) {
+    $h = [];
+    foreach ($call['headers'] as $line) {
+        list($k, $v) = explode(': ', $line, 2);
+        $h[$k] = $v;
+    }
+    return $h;
+};
+$signed = static function (array $call) use ($headersOf, $secretA) {
+    $h = $headersOf($call);
+    return 'v1=' . hash_hmac(
+        'sha256',
+        $h['X-FOG-Timestamp'] . '.' . $h['X-FOG-Delivery'] . '.' . $call['body'],
+        $secretA
+    ) === $h['X-FOG-Signature'];
+};
+$uuid90 = $event(90, 'task.failed', 7);
+$stored90 = (string)$scalar('SELECT wevPayload FROM webhookEvents WHERE wevID = 90');
+$body90 = '{"id":"' . $uuid90 . '","type":"task.failed","apiVersion":"v2","occurredAt":"2026-12-12T16:20:30Z",'
+    . '"data":{"taskId":90,"hostId":7,"typeId":1,"stateId":4}}';
+WebhookSender::fanOut();
+$rec->forget();
+$rec->answer = ['status' => 500, 'durationMs' => 1, 'body' => '', 'error' => ''];
+WebhookSender::drain();
+$t->check('one event goes to both endpoints', 2 === count($rec->calls));
+list($toV1, $toV2) = $rec->calls;
+$t->check('the v1 endpoint gets the stored bytes', $stored90 === $toV1['body']);
+$t->check('the v2 endpoint gets the v2 body: ' . $toV2['body'], $body90 === $toV2['body']);
+$t->check('each signature is of the bytes sent', $signed($toV1) && $signed($toV2));
+$t->check(
+    'both have the same event id and event name',
+    $uuid90 === $headersOf($toV1)['X-FOG-Delivery'] && $uuid90 === $headersOf($toV2)['X-FOG-Delivery']
+    && 'task.failed' === $headersOf($toV1)['X-FOG-Event'] && 'task.failed' === $headersOf($toV2)['X-FOG-Event']
+);
+$t->check('the stored payload did not change', $stored90 === $scalar('SELECT wevPayload FROM webhookEvents WHERE wevID = 90'));
+// The two swap between the first attempt and the retry.
+$version(30, 'v2');
+$version(31, 'v1');
+$pdo->exec("UPDATE webhookDeliveries SET wdlNextAttempt = '2020-01-01 00:00:00'");
+$rec->forget();
+$rec->answer = ['status' => 204, 'durationMs' => 1, 'body' => '', 'error' => ''];
+WebhookSender::drain();
+$t->check(
+    'a retry has the version the endpoint has then, and the same event id',
+    [$body90, $stored90] === array_column($rec->calls, 'body')
+    && $signed($rec->calls[0]) && $signed($rec->calls[1])
+    && $uuid90 === $headersOf($rec->calls[0])['X-FOG-Delivery']
+);
+// A redelivery and a test send, through the service.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', (new \FOG\Items\User())->set('id', 1)->set('name', 'probe'));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['webhook.view', 'webhook.edit']]);
+\FOG\Webhook\Endpoints::redeliver((int)$scalar('SELECT wdlID FROM webhookDeliveries WHERE wdlEndpointID = 30'));
+$rec->forget();
+WebhookSender::drain();
+$t->check('a redelivery of a v1 delivery to an endpoint that is v2 now has the v2 body', [$body90] === array_column($rec->calls, 'body'));
+foreach ([30 => '{"webhookId":30}', 31 => '{"endpoint":31}'] as $id => $data) {
+    \FOG\Webhook\Endpoints::testSend($id);
+    $rec->forget();
+    WebhookSender::drain();
+    $sent = (string)($rec->calls[0]['body'] ?? '');
+    $t->check(
+        "a test send to endpoint $id has data $data: $sent",
+        1 === count($rec->calls) && $data === json_encode(json_decode($sent, true)['data'] ?? null) && $signed($rec->calls[0])
+    );
+}
+// The names in `fields` come from the v2 field table, here in the daemon.
+$pdo->prepare(
+    "INSERT INTO webhookEvents (wevID, wevUuid, wevWireName, wevPayload) VALUES (95, 'e-95', 'image.updated', ?)"
+)->execute(['{"id":"e-95","type":"image.updated","occurredAt":"2026-12-12T16:20:30Z","data":{"imageID":4,"fields":["isEnabled","osID"]}}']);
+$version(30, 'v2');
+$yes = static function () {
+    return true;
+};
+Matcher::$policy = ['can' => $yes, 'unrestricted' => $yes] + $fakePolicy;
+WebhookSender::fanOut();
+$rec->forget();
+WebhookSender::drain();
+Matcher::$policy = $fakePolicy;
+$t->check(
+    'an image.updated has the v2 names: ' . json_encode(array_column($rec->calls, 'body')),
+    2 === count($rec->calls)
+    && '{"id":"e-95","type":"image.updated","apiVersion":"v2","occurredAt":"2026-12-12T16:20:30Z",'
+    . '"data":{"imageId":4,"fields":["isEnabled","osId"]}}' === $rec->calls[0]['body']
+);
+$pdo->exec('DELETE FROM webhookAttempts');
 
 // ------------------------------------------------------ no key file
 
