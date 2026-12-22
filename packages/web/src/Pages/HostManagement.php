@@ -10909,7 +10909,7 @@ class HostManagement extends FOGPage
             $code = (
                 HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
                 HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
+                    $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 )
@@ -11339,7 +11339,7 @@ class HostManagement extends FOGPage
             $code = (
                 HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
                 HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
+                    $serverFault || $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 )

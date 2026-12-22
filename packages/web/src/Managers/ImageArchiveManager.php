@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\TaskState;
 
@@ -209,7 +210,7 @@ class ImageArchiveManager extends FOGManagerController
         $row = $archive->fetch(\PDO::FETCH_ASSOC);
         $archive->closeCursor();
         if (false === $row) {
-            throw new \RuntimeException('The archive generation is unavailable on the serving node');
+            throw new DeployRefused('The archive generation is unavailable on the serving node');
         }
         return $row;
     }

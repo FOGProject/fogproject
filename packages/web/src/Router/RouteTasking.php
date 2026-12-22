@@ -18,6 +18,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
@@ -269,7 +270,7 @@ final class RouteTasking extends FOGBase
                     : HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
-            if (null !== $generation && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()) {
+            if (null !== $generation && $e instanceof DeployRefused) {
                 throw RouteProblem::caught($e);
             }
             // The multicast port lock stayed busy (#2892). Nothing was

@@ -53,6 +53,16 @@ if ('cgi-fcgi' === PHP_SAPI) {
             }
         );
     }
+    if ('1' === getenv('FOG_BULK_STORAGE_FAULT')) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'HOST_NEW_SETTINGS',
+            static function (array $context): void {
+                if (102 === (int)$context['Host']->get('id')) {
+                    throw new \RuntimeException('Storage selection fixture fault', 400);
+                }
+            }
+        );
+    }
     webPageFormDispatch(new User(2), ['host.view', 'host.task', 'tasktype.1']);
     exit;
 }
@@ -89,13 +99,14 @@ $db->exec("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon)
 $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState) VALUES
     (12, 10, 0, 1, 'archived'), (13, 11, 0, 1, 'archived')");
 
-$post = static function (array $fields = [], bool $hideImage = false): array {
+$post = static function (array $fields = [], bool $hideImage = false, bool $storageFault = false): array {
     return webPageFormPost(__FILE__, ['node' => 'host', 'sub' => 'deployMulti', 'type' => 1], $fields, [
         'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
         'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
         'FOG_TEST_PASS' => (string)getenv('FOG_TEST_PASS'),
         'FOG_DIRECTORY_TEST_DB' => (string)getenv('FOG_DIRECTORY_TEST_DB'),
         'FOG_BULK_HIDE_IMAGE' => $hideImage ? '1' : '0',
+        'FOG_BULK_STORAGE_FAULT' => $storageFault ? '1' : '0',
     ]);
 };
 $archiveForm = ['hosts' => [101, 102], 'archiveGeneration' => 'archive:0', 'archiveImageID' => 10];
@@ -141,6 +152,8 @@ $db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTyp
 $denied('active task on the second host', $post($archiveForm), 400, 'bulk-form-b:', $tasks());
 $db->exec('DELETE FROM tasks WHERE taskID = 900');
 
+$denied('unexpected storage fault with code 400', $post($archiveForm, false, true), 500, 'bulk-form-b:');
+
 // Only fail when host 101 already has a Preparing source inside this
 // transaction. Thus the 500 also proves the batch reached a partial write.
 $db->exec("CREATE TRIGGER bulk_form_fault BEFORE INSERT ON tasks FOR EACH ROW
@@ -157,8 +170,9 @@ try {
     $db->exec('DROP TRIGGER bulk_form_fault');
 }
 
+$db->exec('UPDATE images SET imageProtect = 1 WHERE imageID = 10');
 $result = $post($archiveForm);
-$checks->check('archived selection responds 201; got ' . $result['status'] . ' ' . substr($result['body'], 0, 240),
+$checks->check('archived deploy of a protected image responds 201; got ' . $result['status'] . ' ' . substr($result['body'], 0, 240),
     201 === $result['status']);
 $checks->check('archived selection creates two task-owned Preparing sources for its exact archive',
     2 === (int)$db->query("SELECT COUNT(*) FROM imageDeploySources s JOIN tasks t ON s.idsOwnerID = t.taskID

@@ -1689,7 +1689,8 @@ class Host extends FOGController
             $StorageGroup = $Image->getStorageGroup();
         }
         if (!$StorageGroup->isValid()) {
-            throw new \Exception(_('The image storage group assigned is not valid'));
+            $message = _('The image storage group assigned is not valid');
+            throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
         }
         if ($hookGroup && !$isCapture) {
             $inGroup = Route::getIds(
@@ -1700,14 +1701,13 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                throw new \Exception(
-                    sprintf(
-                        '%s: %s -> %s',
-                        _('Image is not replicated to this storage group'),
-                        $Image->get('name'),
-                        $StorageGroup->get('name')
-                    )
+                $message = sprintf(
+                    '%s: %s -> %s',
+                    _('Image is not replicated to this storage group'),
+                    $Image->get('name'),
+                    $StorageGroup->get('name')
                 );
+                throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
             }
         }
         if ($masterNode) {
@@ -1895,10 +1895,10 @@ class Host extends FOGController
         $newSession = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
-                throw new \Exception(_('Select an archived generation only for a unicast deploy'));
+                throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
             }
             if (!$this->isValid()) {
-                throw new \Exception(_('Host is not valid'));
+                throw new DeployRefused(_('Host is not valid'));
             }
             $Task = $this->get('task');
             // A Wake-up (type 14) only sends Wake-on-LAN and logs itself as a
@@ -1934,7 +1934,7 @@ class Host extends FOGController
                     ? new Image($chosenImageID)
                     : $this->getImage();
                 if ($diskImage->getImageType()->get('type') === 'mpa') {
-                    throw new \Exception(
+                    throw new DeployRefused(
                         _('Choosing the target disk at the client does not support a multiple-disk image')
                     );
                 }
@@ -1956,7 +1956,7 @@ class Host extends FOGController
             }
             // Block only if the host is already in an imaging task.
             if ($Task->isValid() && $TaskType->isImagingTask) {
-                throw new \Exception(_('Host is already a member of an active task'));
+                throw new DeployRefused(_('Host is already a member of an active task'));
             }
 
             // Snapin Tasking
@@ -2059,7 +2059,7 @@ class Host extends FOGController
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
                 if (!$Image->isValid()) {
-                    throw new \Exception(_('Image is not valid'));
+                    throw new DeployRefused(_('Image is not valid'));
                 }
                 if (null === $archiveGeneration) {
                     // A WIM image needs a registered host, no target-disk menu
@@ -2074,7 +2074,7 @@ class Host extends FOGController
                     );
                 }
                 if (!$Image->get('isEnabled')) {
-                    throw new \Exception(_('Image is not enabled'));
+                    throw new DeployRefused(_('Image is not enabled'));
                 }
                 // Two captures of one image write one folder. Refuse before
                 // anything is written, so the refusal changes nothing. The
@@ -2117,7 +2117,7 @@ class Host extends FOGController
                 if (!$isCapture
                     && !Architecture::canRun($imageArchName, $hostArchName)
                 ) {
-                    throw new \Exception(
+                    throw new DeployRefused(
                         sprintf(
                             '%s: %s %s, %s %s',
                             _('Image is not compatible with this host'),
@@ -2386,7 +2386,7 @@ class Host extends FOGController
                 );
                 if (null !== $archiveGeneration) {
                     if (!isset($StorageNode) || !$StorageNode->isValid()) {
-                        throw new \Exception(_('No valid storage nodes found'));
+                        throw new DeployRefused(_('No valid storage nodes found'));
                     }
                     $Task->set('archiveGeneration', $archiveGeneration);
                     $archives = new ImageArchiveManager();
@@ -2410,7 +2410,7 @@ class Host extends FOGController
                             ? $legacy
                             : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
                         if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
-                            throw new \Exception(_('The archived generation does not support native unicast deployment'));
+                            throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
                         }
                         $cancelPrior();
                         if (!$Task->save()) {
@@ -2504,13 +2504,13 @@ class Host extends FOGController
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
             $message = $e->getMessage();
             $title = _('Create Task Fail');
-            if ($serverFault) {
+            if ($serverFault || (null !== $archiveGeneration && !($e instanceof DeployRefused))) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }
             // The multicast port lock stayed busy (#2892). The lock is taken
             // before any write above, so nothing was created or canceled, and
             // the same request can succeed in a moment.
-            $busy = MulticastSession::PORT_LOCK_BUSY === $e->getCode();
+            $busy = null === $archiveGeneration && MulticastSession::PORT_LOCK_BUSY === $e->getCode();
             if ($busy) {
                 $errcode = HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
             }
@@ -2526,8 +2526,10 @@ class Host extends FOGController
             // Archived admission is used by callers that own the response
             // or an enclosing transaction. Let them handle the refusal.
             if (null !== $archiveGeneration) {
-                $code = $e instanceof \PDOException ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR : $errcode;
-                throw new \Exception($message, $code, $e);
+                if ($e instanceof DeployRefused) {
+                    throw new DeployRefused($message, $errcode, $e);
+                }
+                throw new \RuntimeException($message, $errcode, $e);
             }
             // Rethrow for the iPXE boot script, and for any CLI caller:
             // FOGTaskScheduler wraps this call in try/catch and skips the one
@@ -2612,8 +2614,11 @@ class Host extends FOGController
                         $options['firmwareFirst'],
                         $generation
                     );
-                } catch (\Exception $e) {
-                    throw new \Exception(sprintf('%s: %s', $host->get('name'), $e->getMessage()), (int)$e->getCode(), $e);
+                } catch (\Throwable $e) {
+                    $code = $e instanceof DeployRefused
+                        ? HTTPResponseCodes::HTTP_BAD_REQUEST
+                        : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+                    throw new \RuntimeException(sprintf('%s: %s', $host->get('name'), $e->getMessage()), $code, $e);
                 }
                 $queued[] = $host;
             }

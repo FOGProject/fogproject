@@ -143,7 +143,7 @@ if (method_exists($archives, 'holdForDeployment')) {
     try {
         $archives->holdForDeployment(3, 3, 8, 'task', 5, '/images', ['format' => 6]);
         $t->check('wrong serving node cannot acquire a hold', false);
-    } catch (\RuntimeException $error) {
+    } catch (\FOG\Exception\DeployRefused $error) {
         $t->check('wrong serving node cannot acquire a hold', true);
     } finally {
         $pdo->rollBack();
