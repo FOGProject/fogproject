@@ -279,6 +279,11 @@ final class V2Routes extends FOGBase
         ],
     ];
     /**
+     * What the document adds to a noun to name the schemas of a class. ''
+     * is the object itself.
+     */
+    const NOUN_SUFFIXES = ['', 'List', 'Create', 'Replace', 'Patch', 'TaskStart', 'Field', 'SortField'];
+    /**
      * The method of each operation on a class, and whether its path has an id.
      */
     const OPERATIONS = [
@@ -318,6 +323,18 @@ final class V2Routes extends FOGBase
      */
     private static $_dispatcher = null;
     /**
+     * The noun of each routed class, or null until it is built.
+     *
+     * @var array|null
+     */
+    private static $_nouns = null;
+    /**
+     * Every schema name those nouns take, as keys.
+     *
+     * @var array
+     */
+    private static $_schemaNames = [];
+    /**
      * Every operation: a list of method, path, v1 route name, class,
      * operation and group. Built once for a request.
      *
@@ -347,7 +364,7 @@ final class V2Routes extends FOGBase
         ];
         if ($source !== self::$_source) {
             self::$_source = $source;
-            self::$_all = self::$_groups = self::$_dispatcher = null;
+            self::$_all = self::$_groups = self::$_dispatcher = self::$_nouns = null;
         }
     }
     /**
@@ -565,14 +582,89 @@ final class V2Routes extends FOGBase
      *
      * @param string $class The lowercased class.
      *
-     * @return string
+     * @return string '' when the class has no path.
      */
     public static function noun($class)
     {
-        $path = self::pathOf($class);
-        $prefix = 0 === strpos($path, self::PLUGIN_PREFIX) ? 'Ext' : '';
+        self::_fresh();
+        if (null === self::$_nouns) {
+            self::_buildNouns();
+        }
 
-        return $prefix . V2Name::noun((string)substr((string)strrchr($path, '/'), 1));
+        return self::$_nouns[$class] ?? '';
+    }
+    /**
+     * Whether a name is a schema of a class, so nothing else may take it.
+     *
+     * @param string $name The name.
+     *
+     * @return bool
+     */
+    public static function isSchemaName($name)
+    {
+        self::noun('');
+
+        return isset(self::$_schemaNames[$name]);
+    }
+    /**
+     * Gives each routed class a noun that no other class has, nor a schema
+     * name that another noun takes.
+     *
+     * Core classes go first, so core always wins. Plugin classes follow in
+     * sorted order, and a later one that wants a taken name gets a number.
+     *
+     * @return void
+     */
+    private static function _buildNouns()
+    {
+        $paths = [];
+        foreach (self::groups() as $group => $classes) {
+            if (self::PLUGIN_GROUP !== $group) {
+                $paths += $classes;
+            }
+        }
+        foreach (self::SERVICES as $class => $service) {
+            $paths[$class] = '/' . $service['path'];
+        }
+        $plugins = self::groups()[self::PLUGIN_GROUP] ?? [];
+        ksort($plugins);
+        self::$_nouns = self::$_schemaNames = [];
+        foreach ($paths + $plugins as $class => $path) {
+            $prefix = 0 === strpos($path, self::PLUGIN_PREFIX) ? 'Ext' : '';
+            $wanted = $prefix . V2Name::noun((string)substr((string)strrchr($path, '/'), 1));
+            $noun = $wanted;
+            for ($i = 2; array_intersect_key(self::_namesOf($noun), self::$_schemaNames); $i++) {
+                $noun = $wanted . $i;
+            }
+            if ($noun !== $wanted) {
+                error_log(
+                    sprintf(
+                        'FOG API v2: the name %s of %s is taken, so its schemas are named %s.',
+                        $wanted,
+                        $class,
+                        $noun
+                    )
+                );
+            }
+            self::$_nouns[$class] = $noun;
+            self::$_schemaNames += self::_namesOf($noun);
+        }
+    }
+    /**
+     * The schema names of a noun, as keys.
+     *
+     * @param string $noun The noun.
+     *
+     * @return array
+     */
+    private static function _namesOf($noun)
+    {
+        $names = [];
+        foreach (self::NOUN_SUFFIXES as $suffix) {
+            $names[$noun . $suffix] = true;
+        }
+
+        return $names;
     }
     /**
      * Finds the operation of a request.

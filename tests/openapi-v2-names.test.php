@@ -31,6 +31,8 @@ if (!defined('FOG_VERSION')) {
     define('FOG_VERSION', '1.9.0-v2-names-test');
 }
 $t = new FogChecks();
+\FOG\Base\FOGBase::$httpproto = 'https';
+\FOG\Base\FOGBase::$httphost = 'fog.example.invalid';
 
 // ---- the nouns.
 $samples = [
@@ -64,9 +66,23 @@ eval(
     'class LocationAssociation extends \FOG\Base\FOGController {'
     . ' protected $databaseTable = "locationAssoc";'
     . ' protected $databaseFields = ["id" => "laID", "name" => "laName"]; }'
-    . ' class Widget extends LocationAssociation {}'
+    . ' class Widget extends LocationAssociation {} class WidgetList extends LocationAssociation {}'
+    . ' class Gadget extends LocationAssociation {} class Gizmo extends LocationAssociation {}'
 );
-array_push(Route::$validClasses, 'locationassociation', 'widget');
+array_push(Route::$validClasses, 'locationassociation', 'widgetlist', 'widget', 'gizmo', 'gadget');
+// /ext/gadgets and /ext/gadget are two paths with one noun.
+$policy = new class extends \FOG\Base\Hook {
+    public $name = 'gadgets';
+    public $active = true;
+    public function __construct()
+    {
+    }
+    public function policy($arguments)
+    {
+        $arguments['policies']['gizmo'] = ['v2Path' => 'gadget'];
+    }
+};
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('API_CLASS_POLICY', [$policy, 'policy']);
 $t->check(
     'a plugin class gives an Ext noun',
     'ExtLocationAssociation' === V2Routes::noun('locationassociation') && 'ExtWidget' === V2Routes::noun('widget')
@@ -75,6 +91,35 @@ $t->check(
 $doc = \FOG\Router\V2OpenAPI::document();
 $schemas = $doc['components']['schemas'];
 $t->check('the plugin schemas are there', isset($schemas['ExtLocationAssociation'], $schemas['ExtWidgetList']));
+// The first class in sorted order keeps a name. The later one gets a number.
+foreach (['gadget' => 'ExtGadget', 'gizmo' => 'ExtGadget2', 'widget' => 'ExtWidget', 'widgetlist' => 'ExtWidgetList2'] as $class => $noun) {
+    $got = V2Routes::noun($class);
+    $t->check("$class is $noun, got $got", $noun === $got);
+}
+$t->check('ExtWidgetList is still the page of Widget', isset($schemas['ExtWidgetList']['properties']['data']));
+$t->check(
+    'and WidgetList has its own object and page',
+    isset($schemas['ExtWidgetList2']['properties']['id'], $schemas['ExtWidgetList2List']['properties']['data'])
+);
+$t->check(
+    'each gadget path names its own page',
+    '#/components/schemas/ExtGadgetList' === ($doc['paths']['/ext/gadgets']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
+    && '#/components/schemas/ExtGadget2List' === ($doc['paths']['/ext/gadget']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
+);
+// ---- the token URL is the absolute one v1 publishes.
+$t->check(
+    'tokenUrl is the v1 one',
+    'https://fog.example.invalid' === substr((string)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl'], 0, 27)
+    && \FOG\Router\OpenAPI::tokenUrl() === $doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl']
+);
+// ---- a POST can answer 409 while its Idempotency-Key is in use.
+$bare = [];
+foreach ($doc['paths'] as $path => $item) {
+    if (isset($item['post']) && !isset($item['post']['responses']['409']['headers']['Retry-After'])) {
+        $bare[] = $path;
+    }
+}
+$t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
 foreach ($doc['tags'] as $tag) {
     $t->check("the tag $tag[name] has a description", '' !== (string)($tag['description'] ?? ''));
@@ -224,6 +269,11 @@ $t->check(
     '#/components/schemas/ProblemCode' === ($schemas['Problem']['properties']['code']['$ref'] ?? '')
 );
 
+$t->check(
+    'errors[].code is a ProblemCode',
+    '#/components/schemas/ProblemCode' === ($schemas['ProblemField']['properties']['code']['$ref'] ?? '')
+);
+
 // ---- OAS 3.1, as tests/openapi-31-validates.test.php checks v1.
 $autoload = dirname(__DIR__) . '/vendor/autoload.php';
 if (is_readable($autoload)) {
@@ -245,13 +295,7 @@ if (class_exists('\Opis\JsonSchema\Validator')) {
     $validator->setMaxErrors(20);
     $validator->parser()->setOption('allowDefaults', false);
     $validator->resolver()->registerRaw($schema);
-    // The token URL is relative, which OAS allows and the `uri` format of
-    // this schema does not. Give it a host for the check only.
-    $checked = $doc;
-    $flow = &$checked['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials'];
-    $flow['tokenUrl'] = 'https://fog.example' . $flow['tokenUrl'];
-    unset($flow);
-    $result = $validator->validate(json_decode((string)json_encode($checked)), $schema->{'$id'});
+    $result = $validator->validate(json_decode((string)json_encode($doc)), $schema->{'$id'});
     if (!$result->isValid()) {
         $formatter = new \Opis\JsonSchema\Errors\ErrorFormatter();
         echo 'validation errors: ' . substr((string)json_encode($formatter->format($result->error(), false)), 0, 3000) . "\n";

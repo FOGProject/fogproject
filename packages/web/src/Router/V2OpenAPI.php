@@ -107,7 +107,7 @@ final class V2OpenAPI extends FOGBase
                             'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
                             'flows' => [
                                 'clientCredentials' => [
-                                    'tokenUrl' => Route::$_webrootbase . Route::API_V1_SEGMENT . '/oauth/token',
+                                    'tokenUrl' => OpenAPI::tokenUrl(),
                                     'scopes' => new \stdClass(),
                                 ],
                             ],
@@ -362,8 +362,10 @@ final class V2OpenAPI extends FOGBase
             if ($status < 400 || 429 === $status) {
                 $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
             }
-            // A 503 has it when a lock was busy. Only these take a lock.
+            // A 503 has it when a lock was busy. Only these take a lock. A
+            // POST answers 409 with it while its Idempotency-Key is in use.
             if (429 === $status
+                || (409 === $status && 'POST' === $method)
                 || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask'], true))
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
@@ -400,7 +402,8 @@ final class V2OpenAPI extends FOGBase
                 self::_enum(
                     $schemas,
                     $noun . 'Field',
-                    array_merge($readable, array_keys(V2Entity::relations($class)))
+                    array_merge($readable, array_keys(V2Entity::relations($class))),
+                    true
                 )
             )
         ];
@@ -425,7 +428,8 @@ final class V2OpenAPI extends FOGBase
                         },
                         $sortable
                     )
-                )
+                ),
+                true
             )
         );
         $out[] = [
@@ -497,19 +501,26 @@ final class V2OpenAPI extends FOGBase
      * Makes a component and answers the $ref to it.
      *
      * Two that are the same share the name. A different one that wants a taken
-     * name gets a number, so neither is lost.
+     * name gets a number, so neither is lost. The schema of a class keeps its
+     * name; only `fields` and `sort` take <Noun>Field and <Noun>SortField.
      *
      * @param array  $schemas The components.
      * @param string $name    The name it wants.
      * @param array  $schema  The component.
+     * @param bool   $owner   Whether the name is one of a class, for itself.
      *
      * @return array
      */
-    private static function _component(array &$schemas, $name, array $schema)
+    private static function _component(array &$schemas, $name, array $schema, $owner = false)
     {
         $free = $name;
-        for ($i = 2; isset($schemas[$free]) && $schemas[$free] !== $schema; $i++) {
+        for ($i = 2; (!$owner && V2Routes::isSchemaName($free))
+            || (isset($schemas[$free]) && $schemas[$free] !== $schema); $i++
+        ) {
             $free = $name . $i;
+        }
+        if ($free !== $name) {
+            error_log(sprintf('FOG API v2: the schema name %s is taken, so one schema is named %s.', $name, $free));
         }
         $schemas[$free] = $schema;
 
@@ -521,12 +532,13 @@ final class V2OpenAPI extends FOGBase
      * @param array  $schemas The components.
      * @param string $name    The name it wants.
      * @param array  $values  The values.
+     * @param bool   $owner   See _component().
      *
      * @return array
      */
-    private static function _enum(array &$schemas, $name, array $values)
+    private static function _enum(array &$schemas, $name, array $values, $owner = false)
     {
-        return self::_component($schemas, $name, ['type' => 'string', 'enum' => array_values($values)]);
+        return self::_component($schemas, $name, ['type' => 'string', 'enum' => array_values($values)], $owner);
     }
     /**
      * Moves each enum and object of a field schema into a component. What else
@@ -796,8 +808,13 @@ final class V2OpenAPI extends FOGBase
                 'enum' => ProblemCode::all(),
             ],
             'StartedTask' => self::_object(['id' => ['type' => 'integer'], 'url' => $text], ['id', 'url']),
+            // Every errors[].code is a code of the registry too.
             'ProblemField' => self::_object(
-                ['field' => $text, 'code' => $text, 'message' => $text],
+                [
+                    'field' => $text,
+                    'code' => ['$ref' => '#/components/schemas/ProblemCode'],
+                    'message' => $text,
+                ],
                 ['field', 'code', 'message']
             ),
             'Problem' => [
