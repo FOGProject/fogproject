@@ -264,6 +264,14 @@ const TABLE = [
     // argument. A plain object, so no ancestry rule places it. Router.
     'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
+    // ADR 0067: the metric list and its text format, for one REST route.
+    'Metrics' => 'Router',
+    // Its counts and the file that keeps them, beside the list.
+    'MetricsCounts' => 'Router',
+    'MetricsCache' => 'Router',
+    // ADR 0067 D10: counts the API requests, and where it keeps the counters.
+    'HttpMetrics' => 'Router',
+    'ApcuCounterStore' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
     'HTTPResponseCodes' => 'Router',
@@ -332,6 +340,8 @@ const TABLE = [
     'FOGURLRequests' => 'Net',
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
+    // ADR 0067 D8: asks many nodes at once, with one deadline.
+    'NodeProbe' => 'Net',
     'NetworkServices' => 'Net',
     // Hands an image file to the web server to send (#2504, ADR 0046):
     // static, no parent, so no RULES ancestry rule can place it. Net: it

@@ -368,8 +368,13 @@ final class RouteImages extends FOGBase
      * Throws a 404 unless the request is on /api/v1, and a 401 unless a
      * Bearer API token authenticated it (ADR 0055, D3).
      *
+     * Shared by the image transfer, the peer version, the peer approval and
+     * the metrics (ADR 0067, D2) routes.
+     *
      * The permission gate runs before a handler, so an unversioned caller
-     * without imagetransfer.pull sees its 403 first.
+     * without the route's permission sees its 403 first.
+     *
+     * @param string $node The node that the 404 names.
      *
      * @throws RouteProblem 404 or 401.
      *
@@ -383,8 +388,10 @@ final class RouteImages extends FOGBase
                 Problem::notFound($node)
             );
         }
-        // The grant names the API token that minted it, so content.php can
-        // check that token on every request. A session, basic auth or the
+        // These routes are for another machine, which holds an API token. An
+        // image grant names that token, so content.php can check it on every
+        // request. The peer approval looks the token up, and the metrics
+        // route reads its own scope list. A session, basic auth or the
         // legacy token pair has no such row.
         if (RouteAuth::bearerTokenID() < 1) {
             throw RouteProblem::coded(

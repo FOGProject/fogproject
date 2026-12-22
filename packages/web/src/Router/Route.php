@@ -1383,6 +1383,8 @@ class Route extends FOGBase
      */
     public function __construct()
     {
+        // First, so a request that a gate refuses is counted too.
+        HttpMetrics::start();
         parent::__construct();
         RouteAuth::_openRequest();
         /**
@@ -1935,6 +1937,9 @@ class Route extends FOGBase
         // the one that goes stale.
         self::_registerRoute($r, 'GET', '/swagger.json', [__CLASS__, 'openapi'], 'openapiSwaggerAlias');
         self::_registerRoute($r, 'GET', '/system/export', [__CLASS__, 'export'], 'export');
+        // The Prometheus metrics (ADR 0067). The handler answers 404 unless
+        // the request is on /api/v1.
+        self::_registerRoute($r, 'GET', '/system/metrics', [__CLASS__, 'metrics'], 'metrics');
         // Every preference the CALLER holds, in one request. The saved
         // state of a dozen grids is a dozen keys, and a page that had to
         // ask for them one at a time would spend a round trip per table
@@ -3224,6 +3229,22 @@ class Route extends FOGBase
     public static function openapiForUi()
     {
         self::$data = RouteSystem::openapiForUi();
+    }
+    /**
+     * The handler of RouteSystem::metrics() (ADR 0066, ADR 0067).
+     *
+     * Not through sendResponse(): a metrics body is text, not JSON.
+     *
+     * @return void
+     */
+    public static function metrics()
+    {
+        list($type, $body) = self::_handle(static function () {
+            return RouteSystem::metrics();
+        });
+        header('Cache-Control: no-store');
+        header('Vary: Accept');
+        HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_SUCCESS, $body, $type);
     }
     /**
      * The handler of RouteImportExport::export() (ADR 0066).

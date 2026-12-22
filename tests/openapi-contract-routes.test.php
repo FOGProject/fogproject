@@ -109,7 +109,7 @@ const CONTRACT_UNVERSIONED_REFUSED = [
 ];
 
 /**
- * Routes that exist on /api/v1 only (ADR 0055, D3): the handler answers 404
+ * Routes that exist on /api/v1 only (ADR 0055 D3, ADR 0067 D1): the handler answers 404
  * on the unversioned prefix, so the unversioned document does not list them.
  * The v1 document does.
  */
@@ -118,6 +118,7 @@ const CONTRACT_V1_ONLY = [
     'POST imagetransfergrant' => true,
     'GET peerversioninformation' => true,
     'POST agentpeerapproval' => true,
+    'GET metrics' => true,
 ];
 
 /**
