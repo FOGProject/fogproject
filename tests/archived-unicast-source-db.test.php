@@ -69,6 +69,52 @@ $checks->check('Ready uses the archived path under the resolved root and keeps e
     && '.chunks/fog-archived-unicast-test/deploy/21' === $source['path']
     && 0 === $source['generation']
     && ['engine' => 'partclone', 'format' => 0, 'compress' => -1, 'osID' => null] === $source['settings']);
+// The kernel line takes the snapshot's settings by the native rule: format 0
+// stays 0, compression -1 uses FOG_PIGZ_COMP, and a null OS is osid=0. The
+// current image has other values, so a fallback to it is visible.
+$db->exec("UPDATE images SET imageFormat = 5, imageCompress = 3 WHERE imageID = 10");
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_PIGZ_COMP', '6')");
+\FOG\Base\FOGBase::$Host = new \FOG\Items\Host();
+$deployType = new class {
+    public function isImagingTask()
+    {
+        return true;
+    }
+    public function isInitNeededTasking()
+    {
+        return true;
+    }
+    public function isMulticast()
+    {
+        return false;
+    }
+    public function isCapture()
+    {
+        return false;
+    }
+    public function isDeploy()
+    {
+        return true;
+    }
+    public function get($key)
+    {
+        return '';
+    }
+};
+$line = ' ' . \FOG\Boot\BootMenuBase::flattenKernelArgs(\FOG\Boot\BootMenuBase::taskKernelArgs(
+    $selected,
+    $deployType,
+    new \FOG\Items\Image(10),
+    new StorageNode(1),
+    null,
+    ''
+)) . ' ';
+$last = static function (string $key) use ($line): ?string {
+    return preg_match_all('# ' . preg_quote($key, '#') . '=(\S*)#', $line, $m) ? end($m[1]) : null;
+};
+$checks->check('the kernel line sends the snapshot format, compression and OS by the native rule',
+    '0' === $last('imgFormat') && '-6' === $last('PIGZ_COMP') && '0' === $last('osid')
+    && '.chunks/fog-archived-unicast-test/deploy/21' === $last('img'));
 $checkRefusal('a different number cannot select this generation', static function (): array {
     return ArchiveUnicast::ready(20, 10, 1, 4);
 });
