@@ -255,7 +255,7 @@ class Snapin extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the snapin file.
+     * Queues the delete of the snapin file. Call it before destroy().
      *
      * @return bool
      */
@@ -264,7 +264,7 @@ class Snapin extends FOGController
         if ($this->get('protected')) {
             throw new \Exception(_('Snapin is protected and cannot be deleted'));
         }
-        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor([$this]));
+        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Snapin', [$this->get('id')]));
         return true;
     }
     /**

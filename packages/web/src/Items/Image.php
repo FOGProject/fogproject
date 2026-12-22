@@ -532,7 +532,7 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
+     * Queues the delete of the image folder. Call it before destroy().
      *
      * @return bool
      */
@@ -541,7 +541,7 @@ class Image extends FOGController
         if ($this->get('protected')) {
             throw new \Exception(_('Image is protected and cannot be deleted'));
         }
-        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor([$this]));
+        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Image', [$this->get('id')]));
         return true;
     }
     /**

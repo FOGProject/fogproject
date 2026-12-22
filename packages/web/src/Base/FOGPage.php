@@ -3182,15 +3182,7 @@ abstract class FOGPage extends FOGBase
                 Image::assertDeleteInScope((array)$remitems);
             }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                $objects = [];
-                foreach (array_unique(array_map('intval', (array)$remitems)) as $id) {
-                    $object = 'image' === strtolower($this->childClass) ? new Image($id) : new Snapin($id);
-                    // Not isValid(): an image with no OS set is deleted too.
-                    if ($object->wasFound()) {
-                        $objects[] = $object;
-                    }
-                }
-                $files = FileDeleteQueue::rowsFor($objects);
+                $files = FileDeleteQueue::rowsFor($this->childClass, (array)$remitems);
             }
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
@@ -4897,7 +4889,7 @@ abstract class FOGPage extends FOGBase
             // 0 as yes destroys data the operator kept.
             $files = ($this->obj instanceof Image || $this->obj instanceof Snapin)
                 && isset($_POST['andFile']) && $_POST['andFile'] == 1
-                ? FileDeleteQueue::rowsFor([$this->obj])
+                ? FileDeleteQueue::rowsFor($this->childClass, [$this->obj->get('id')])
                 : [];
             if (!$this->obj->destroy()) {
                 $serverFault = true;
