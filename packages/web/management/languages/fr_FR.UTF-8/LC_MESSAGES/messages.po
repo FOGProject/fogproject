@@ -11856,6 +11856,12 @@ msgstr ""
 msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
 msgstr ""
 
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
+msgstr ""
+
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr "Seuls les administrateurs peuvent l'utiliser jusqu'à ce que le plugin déclare une autorisation pour cette route."
 
@@ -16852,6 +16858,10 @@ msgstr "L'image n'est pas activée."
 msgid "The access token."
 msgstr "Jeton d'accès"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Impossible de créer le compte FOG"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
 
@@ -19813,6 +19823,9 @@ msgstr "Ce module ne comporte aucun paramètre à configurer."
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -19900,6 +19913,9 @@ msgid "To PXE boot with Secure Boot on"
 msgstr "Pour démarrer en PXE avec Secure Boot activé"
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
+
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -21402,6 +21418,9 @@ msgid "You can only set a token for a user whose permissions and sites are withi
 msgstr ""
 
 msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
 #, fuzzy, php-format
