@@ -116,6 +116,17 @@ final class V2Routes
             'hardwaremodel' => 'hardware-models',
             'hardwaremodelrule' => 'hardware-model-rules',
         ],
+        'users' => [
+            'user' => 'users',
+            'usergroup' => 'user-groups',
+            'usergroupmember' => 'user-group-members',
+            'role' => 'roles',
+            'rolepermission' => 'role-permissions',
+            'roleuserassociation' => 'role-user-associations',
+            'roleusergroupassociation' => 'role-user-group-associations',
+            'site' => 'sites',
+            'usertracking' => 'user-tracking-entries',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
