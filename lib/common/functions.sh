@@ -1772,8 +1772,17 @@ checkServerAddress() {
 # GH-2529: run as the web user, not posted over HTTP -- see
 # _runMaintenanceScript. Not fatal, like the other node calls: say what failed
 # and how to recover by hand, then carry on.
+#
+# #3353: the old address can be only a guess, from a first install or a
+# --no-upgrade run with --server-ip. Then no record holds it and there is
+# nothing to move, but the move would be refused and reported as Failed. So ask
+# first. Only a clean "no node there" skips the move: a lookup that failed goes
+# on to the move, which reports what is wrong.
 updateStorageNodeAddress() {
+    local atOld
     [[ -n $serverIpWas ]] || return 0
+    atOld=$(_runMaintenanceScript check_node_exists.php --ip="${serverIpWas}") \
+        && [[ -z $atOld ]] && return 0
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
     movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
     movestatus=$?
