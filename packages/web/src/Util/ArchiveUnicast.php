@@ -87,6 +87,22 @@ final class ArchiveUnicast extends FOGBase
     }
 
     /**
+     * The image metadata hostinfo exposes to post-download scripts.
+     *
+     * @param array $archive The verified archive returned by forTask().
+     * @param int $defaultOS The OS used when no snapshot key exists.
+     * @return array{imagepath:string, imageosid:int}
+     */
+    public static function scriptMetadata(array $archive, int $defaultOS): array
+    {
+        return [
+            'imagepath' => $archive['path'],
+            'imageosid' => array_key_exists('osID', $archive['settings'])
+                ? (int)$archive['settings']['osID'] : $defaultOS,
+        ];
+    }
+
+    /**
      * The archive selection is for native unicast deployment only.
      */
     public static function assertTaskType(int $typeID): void

@@ -137,6 +137,15 @@ $last = static function (string $key) use ($line): ?string {
 $checks->check('the kernel line sends the snapshot format, compression and OS by the native rule',
     '0' === $last('imgFormat') && '-6' === $last('PIGZ_COMP') && '0' === $last('osid')
     && '.chunks/fog-archived-unicast-test/deploy/21' === $last('img'));
+$checks->check('post-download scripts use the same path and OS as the kernel',
+    ['imagepath' => $last('img'), 'imageosid' => (int)$last('osid')] === ArchiveUnicast::scriptMetadata($source, 1));
+$recorded = $source;
+$recorded['settings']['osID'] = 7;
+$checks->check('post-download scripts receive an explicit historical OS',
+    7 === ArchiveUnicast::scriptMetadata($recorded, 1)['imageosid']);
+unset($recorded['settings']['osID']);
+$checks->check('post-download scripts use the native image OS when no historical OS key exists',
+    1 === ArchiveUnicast::scriptMetadata($recorded, 1)['imageosid']);
 
 // Use the real token offer, task lookup and sender on a disposable root.
 $root = dirname(FOG_CACHE_DIR) . '/unicast-send';
@@ -185,19 +194,19 @@ $checks->check('task authorization separates archived and Current payloads',
     404 === $read($currentToken, 'file', 'archive.img')['status']
     && 404 === $read($token, 'file', 'current.img')['status']
     && 403 === $read($token, 'manifest', '', 11)['status']);
-$headers = [];
-ContentSender::setHeaderSink(static function ($line) use (&$headers): void { $headers[] = $line; });
+$headers = new \ArrayObject();
+ContentSender::setHeaderSink(static function ($line) use ($headers): void { $headers->append($line); });
 $checks->check('the native sender serves the pinned archive path',
     200 === $read($token, 'file', 'archive.img')['status']
-    && in_array('X-Accel-Redirect: /fog-internal-images/' . $source['path'] . '/archive.img', $headers, true));
-$headers = [];
+    && in_array('X-Accel-Redirect: /fog-internal-images/' . $source['path'] . '/archive.img', $headers->getArrayCopy(), true));
+$headers->exchangeArray([]);
 $checks->check('a missing manifest file returns 404 and path manipulation is refused',
     404 === $read($token, 'file', 'missing.img')['status']
-    && 404 === $read($token, 'file', '../archive.img')['status'] && [] === $headers);
+    && 404 === $read($token, 'file', '../archive.img')['status'] && 0 === $headers->count());
 unlink($folder . '/archive.img');
 $checks->check('a file redirected outside its archived directory is refused',
     symlink($root . '/path10/current.img', $folder . '/archive.img')
-    && 503 === $read($token, 'file', 'archive.img')['status'] && [] === $headers);
+    && 503 === $read($token, 'file', 'archive.img')['status'] && 0 === $headers->count());
 ContentSender::setHeaderSink(null);
 $db->exec("UPDATE imageDeploySources SET idsState = 'preparing' WHERE idsID = 21");
 $checks->check('an existing token cannot deliver Preparing and no new token is offered',
