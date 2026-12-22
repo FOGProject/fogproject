@@ -519,10 +519,10 @@ $t->check("links: both are back, unchanged, and no note names one: $has", "$oidc
 $t->check('links: the account is still off, with no password', 1 === $count(
     "SELECT COUNT(*) FROM users WHERE uId=$id AND uDisabled=1 AND uPass='' AND uAPIToken=''"
 ));
-list($has, $body) = $linked('links, open request', static function () use ($pdo) {
-    $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(doSnapshot, '\"omitted\":[]', '\"omitted\":{\"oidcLinkRequest\":1}')");
+list($has, $body) = $linked('links, a boot PIN', static function () use ($pdo) {
+    $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(doSnapshot, '\"omitted\":[]', '\"omitted\":{\"bootPins\":1}')");
 });
-$t->check('links: an open request is counted as a credential', "$oidc, $ldap" === $has
+$t->check('links: a boot PIN is counted as a credential', "$oidc, $ldap" === $has
     && false !== strpos($body, '1 sign-in credential was not kept'));
 foreach (
     [

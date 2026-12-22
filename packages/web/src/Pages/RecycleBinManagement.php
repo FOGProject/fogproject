@@ -377,8 +377,8 @@ class RecycleBinManagement extends FOGPage
         if ($credentials) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
-                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored.',
                     $credentials
                 ),
                 $credentials
