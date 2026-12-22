@@ -2392,7 +2392,9 @@ class Host extends FOGController
                     $sourceImageID = (int)$Task->get('imageID');
                     $sourceNodeID = (int)$StorageNode->get('id');
                     $root = StoragePaths::resolve($Image, $StorageNode)['path'];
-                    self::$DB->transaction(static function () use ($archives, $sourceImageID, $archiveGeneration, $sourceNodeID, $root, $Task, $Image, $cancelPrior): void {
+                    self::$DB->transaction(static function () use (
+                        $archives, $sourceImageID, $archiveGeneration, $sourceNodeID, $root, $Task, $Image, $cancelPrior, &$serverFault
+                    ): void {
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = null === $archive['iaCaptureSettings']
@@ -2403,6 +2405,7 @@ class Host extends FOGController
                         }
                         $cancelPrior();
                         if (!$Task->save()) {
+                            $serverFault = true;
                             throw new \Exception(_('Failed to create task'));
                         }
                         $archives->holdForDeployment(
