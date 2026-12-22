@@ -99,7 +99,10 @@ class Image extends FOGController
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
         'archiveKeep' => 'imageArchiveKeep',
-        'engine' => 'imageEngine'
+        'engine' => 'imageEngine',
+        // The DISM /Compress level of a WIM capture (#3384): one of
+        // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
+        'wimCompress' => 'imageWimCompress'
     ];
     /**
      * The required fields
@@ -330,6 +333,9 @@ class Image extends FOGController
                     400
                 );
             }
+        }
+        if (array_key_exists('wimCompress', $this->dirty)) {
+            ImagingEngine::assertWimCompress($this->data['wimCompress']);
         }
         if (ImagingEngine::WIM === $this->get('engine')
             && (int)$this->get('allowRemotePull') === 1

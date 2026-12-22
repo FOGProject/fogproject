@@ -170,10 +170,10 @@ if (getenv('FOG_TEST_DSN')) {
         "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`)"
         . " VALUES (1, 'Single Disk', 'n')"
     );
-    $importImage = static function ($header, $row, $name) use ($pdo) {
+    $importImage = static function ($header, $row, $name, $column = 'imageEngine') use ($pdo) {
         $page = \FOG\Router\Route::importExportPage('image', 'import');
         $page->importText(($header !== '' ? $header . "\n" : '') . $row . "\n", false);
-        $q = $pdo->prepare('SELECT `imageEngine` FROM `images` WHERE `imageName` = ?');
+        $q = $pdo->prepare("SELECT `$column` FROM `images` WHERE `imageName` = ?");
         $q->execute([$name]);
         $r = $q->fetchColumn();
 
@@ -188,7 +188,7 @@ if (getenv('FOG_TEST_DSN')) {
     // A headerless file from before the engine column: every field in order
     // up to archiveKeep, then the associations cell, and no engine cell.
     $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
-    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine']));
+    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress']));
     $old = array_fill_keys($imageKeys, '');
     $old['name'] = 'impeng4';
     $old['path'] = '/images/impeng4';
@@ -199,6 +199,20 @@ if (getenv('FOG_TEST_DSN')) {
     rewind($oldRow);
     $r = $importImage('', rtrim((string)stream_get_contents($oldRow)), 'impeng4');
     $t->check('a headerless pre-engine image row imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    // The WIM compression level (#3384): the same three cases.
+    foreach (['' => 'max', 'fast' => 'fast', 'lzms' => null] as $cell => $want) {
+        $name = 'impwim' . $cell;
+        $r = $importImage(
+            'name,path,osID,imageTypeID,engine,wimCompress',
+            "$name,/images/$name,1,1,wim,$cell",
+            $name,
+            'imageWimCompress'
+        );
+        $t->check(
+            "a wimCompress cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
+            $want === $r
+        );
+    }
 } else {
     echo "SKIP image engine import rows: FOG_TEST_DSN not set\n";
 }
