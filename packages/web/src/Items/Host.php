@@ -2504,15 +2504,22 @@ class Host extends FOGController
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
             $message = $e->getMessage();
             $title = _('Create Task Fail');
-            if ($serverFault || (null !== $archiveGeneration && !($e instanceof DeployRefused))) {
-                $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            }
-            // The multicast port lock stayed busy (#2892). The lock is taken
-            // before any write above, so nothing was created or canceled, and
-            // the same request can succeed in a moment.
-            $busy = null === $archiveGeneration && MulticastSession::PORT_LOCK_BUSY === $e->getCode();
-            if ($busy) {
-                $errcode = HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+            $busy = false;
+            if (null !== $archiveGeneration) {
+                if (!($e instanceof DeployRefused)) {
+                    $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+                }
+            } else {
+                if ($serverFault) {
+                    $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+                }
+                // The multicast port lock stayed busy (#2892). The lock is taken
+                // before any write above, so nothing was created or canceled, and
+                // the same request can succeed in a moment.
+                $busy = MulticastSession::PORT_LOCK_BUSY === $e->getCode();
+                if ($busy) {
+                    $errcode = HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+                }
             }
             self::error(sprintf(
                 '%s: %s, %s: %s, %s: %s',
