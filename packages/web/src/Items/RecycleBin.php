@@ -311,7 +311,16 @@ class RecycleBin extends FOGBase
             // No row means the lowest group, as for the object itself.
             $groups = $groups ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups` HAVING `g` > 0');
             foreach ($groups as $g) {
-                FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                try {
+                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                } catch (\PDOException $e) {
+                    throw $e;
+                } catch (\Exception $e) {
+                    // The path is refused. Many items can be selected.
+                    throw new \Exception(
+                        \Initiator::e($row[RecyclePolicy::registry()[$type]['name']]) . ': ' . $e->getMessage()
+                    );
+                }
             }
         }
     }

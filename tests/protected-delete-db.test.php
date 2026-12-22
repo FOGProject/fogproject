@@ -185,6 +185,8 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
                 "$class, $how: $label, got $status $text, left {$list($left[$class])}, queue {$list($rows)}",
                 $left2 === $list($left[$class]) && trim($want, ',') === $list($rows)
                 && ('1,2,3' === $left2 ? 400 : 200) === $status
+                // The refusal names the item: many can be selected.
+                && ('1,2,3' !== $left2 || false !== strpos($text, 'Image' === $class ? 'i1: ' : 's1: '))
             );
         }
         // A queue that cannot be written: the delete rolls back (#3158).
@@ -197,6 +199,13 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
             200 !== $status && '1,2,3' === $list($left[$class])
         );
     }
+    // An item that isValid() refuses is deleted, so its file goes too.
+    $seed();
+    $pdo->exec('Image' === $class
+        ? 'UPDATE `images` SET `imageOSID` = NULL, `imageTypeID` = 0 WHERE `imageID` = 3'
+        : "UPDATE `snapins` SET `sName` = '' WHERE `sID` = 3");
+    $delete('ui-mass', $class, [1, 3]);
+    $t->check("$class: an incomplete item queues its file, got {$list($rows)}", 'p1@1,p3@1' === $list($rows));
     // Two items with one path, on two groups: both copies go.
     $seed();
     $pdo->exec("UPDATE `$table` SET `$path` = 'p1' WHERE `$key` = 3");
