@@ -313,7 +313,7 @@ $join = function () use ($existing) {
             FogTestHarness::callStatic(
                 'RouteJoining',
                 '_joiningCreate',
-                ['group', $existing, (object)['names' => ['lab'], 'hosts' => []]]
+                [new \FOG\Router\ReadScope(), 'group', $existing, (object)['names' => ['lab'], 'hosts' => []]]
             );
         }
     );

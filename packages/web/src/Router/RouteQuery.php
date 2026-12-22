@@ -1,6 +1,6 @@
 <?php
 /**
- * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL. The read-scope state stays in Route.
+ * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL.
  *
  * Split out of Route (ADR 0066). Route keeps the public entry points
  * and the per-request state; this class holds the code.
@@ -23,7 +23,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
 
 /**
- * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL. The read-scope state stays in Route.
+ * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL.
  *
  * @category Route
  * @package  FOGProject
@@ -174,7 +174,7 @@ final class RouteQuery extends FOGBase
         }
         $hop = Route::HOST_HOP_FIELDS[$classname] ?? null;
         if (null !== $hop && isset($fields[$hop[0]])) {
-            $owner = Route::_classVars($hop[1]);
+            $owner = RouteRead::_classVars($hop[1]);
             $part = $ref(
                 'host',
                 sprintf(
@@ -248,7 +248,7 @@ final class RouteQuery extends FOGBase
         foreach ($owners as $node => $ids) {
             foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
                 if (!Authorization::objectInScope($node, $id)) {
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_NOT_FOUND,
                         Problem::notFound(Problem::entity())
                     );
@@ -368,7 +368,7 @@ final class RouteQuery extends FOGBase
         if (count($unknown) < 1) {
             return;
         }
-        RouteResponse::_sendUnknownKeys(
+        throw RouteProblem::unknownKeys(
             _('Unknown filter field(s) for %s: %s'),
             'request.unknown_filter',
             $class,
@@ -435,7 +435,7 @@ final class RouteQuery extends FOGBase
             $dateColumn = false;
             $definition = '';
             if ($class) {
-                $classVars = Route::_classVars($class);
+                $classVars = RouteRead::_classVars($class);
                 $column = $classVars['databaseFields'][$key] ?? '';
                 $definition = self::columnType($classVars['databaseTable'], $column);
                 $dateColumn = 1 === preg_match(
@@ -486,7 +486,7 @@ final class RouteQuery extends FOGBase
                     );
                 }
                 if ('' !== $problem) {
-                    RouteResponse::_sendInvalid($problem);
+                    throw RouteProblem::invalid($problem);
                 }
             }
         }
@@ -510,7 +510,7 @@ final class RouteQuery extends FOGBase
         if (!Problem::$strict) {
             return $converted;
         }
-        $classVars = Route::_classVars($class);
+        $classVars = RouteRead::_classVars($class);
         foreach ((array)$whereItems as $key => $value) {
             if (self::_isOperatorMap($value)) {
                 continue;
@@ -527,7 +527,7 @@ final class RouteQuery extends FOGBase
                     ? V1Shape::operandIn($operand, $definition, RoutePrefixShim::_v1Context())
                     : [false, $operand];
                 if (!$accepted) {
-                    RouteResponse::_sendInvalid(
+                    throw RouteProblem::invalid(
                         V1Shape::DATE === V1Shape::kind($definition)
                             ? sprintf(
                                 _('The filter on %s needs a date as Y-m-d.'),
@@ -652,7 +652,7 @@ final class RouteQuery extends FOGBase
     {
         foreach ((array)$whereItems as $key => $value) {
             if (self::_isOperatorMap($value)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Filter operators on %s are not supported on this route. Use the list or count route.'),
                         $key
@@ -675,7 +675,7 @@ final class RouteQuery extends FOGBase
      */
     private static function _queryableKeys($class)
     {
-        $classVars = Route::_classVars($class);
+        $classVars = RouteRead::_classVars($class);
         return array_values(
             array_diff(
                 array_keys((array)$classVars['databaseFields']),
@@ -730,7 +730,7 @@ final class RouteQuery extends FOGBase
             $items[] = ['key' => $item, 'desc' => $desc];
         }
         if (count($unknown) > 0) {
-            RouteResponse::_sendUnknownKeys(
+            throw RouteProblem::unknownKeys(
                 _('Unknown field(s) for %s: %s'),
                 'validation.unknown_field',
                 $class,
@@ -766,14 +766,14 @@ final class RouteQuery extends FOGBase
         if (count($items) > Route::SORT_MAX_KEYS
             || count(array_unique($keys)) !== count($keys)
         ) {
-            RouteResponse::_sendInvalid(
+            throw RouteProblem::invalid(
                 sprintf(
                     _('sort takes at most %d different fields'),
                     Route::SORT_MAX_KEYS
                 )
             );
         }
-        $classVars = Route::_classVars($class);
+        $classVars = RouteRead::_classVars($class);
         $sort = [];
         foreach ($items as $item) {
             $sort[] = [
@@ -815,7 +815,7 @@ final class RouteQuery extends FOGBase
         );
         // The decoder refuses a longer cursor, so never emit one.
         if (strlen($cursor) > Route::CURSOR_MAX_BYTES) {
-            RouteResponse::_sendInvalid(
+            throw RouteProblem::invalid(
                 _('The sort values are too long to make a cursor for this page.')
             );
         }
@@ -838,13 +838,13 @@ final class RouteQuery extends FOGBase
     {
         $bad = _('The cursor is not valid for this request.');
         if (strlen($raw) > Route::CURSOR_MAX_BYTES || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         $json = base64_decode(strtr($raw, '-_', '+/'), true);
         if (false === $json
             || rtrim(strtr(base64_encode($json), '+/', '-_'), '=') !== $raw
         ) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         $decoded = json_decode($json, true);
         $members = is_array($decoded) ? array_keys($decoded) : [];
@@ -856,13 +856,13 @@ final class RouteQuery extends FOGBase
             || !is_array($decoded['k'])
             || array_keys($decoded['k']) !== range(0, $count - 1)
         ) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         // The size of the whole cursor is capped above; a value has no cap of
         // its own.
         foreach ($decoded['k'] as $value) {
             if (!(is_int($value) || is_string($value))) {
-                RouteResponse::_sendInvalid($bad);
+                throw RouteProblem::invalid($bad);
             }
         }
         return ['k' => $decoded['k'], 'd' => $decoded['d']];
@@ -906,7 +906,7 @@ final class RouteQuery extends FOGBase
     ) {
         $start = RouteRequest::queryParam('start');
         if (null !== $start && '' !== $start) {
-            RouteResponse::_sendInvalid(_('The cursor parameter cannot be used with start.'));
+            throw RouteProblem::invalid(_('The cursor parameter cannot be used with start.'));
         }
         $table = $classVars['databaseTable'];
         $idColumn = (string)($classVars['databaseFields']['id'] ?? '');
@@ -926,7 +926,7 @@ final class RouteQuery extends FOGBase
         $spec = [];
         foreach ($keys as $item) {
             if ('' === $item['column'] || !in_array($item['column'], $selected, true)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
                 );
             }
@@ -934,7 +934,7 @@ final class RouteQuery extends FOGBase
             if ($item['column'] !== $idColumn
                 && false === stripos($type, 'NOT NULL')
             ) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column can be NULL.'),
                         $item['key']
@@ -944,7 +944,7 @@ final class RouteQuery extends FOGBase
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
             if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
                         $item['key']
@@ -954,7 +954,7 @@ final class RouteQuery extends FOGBase
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
             if (1 === preg_match('/^(enum|set)\b/i', $type)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
                         $item['key']
@@ -1074,15 +1074,17 @@ final class RouteQuery extends FOGBase
      * page. nextUrl and prevUrl carry the cursor and no start, firstUrl and
      * lastUrl are null, and the Link header follows from them.
      *
+     * @param ReadScope $scope The scope of the read.
+     * @param mixed $data  The list payload.
      * @param array $plan The _cursorPlan() answer.
      *
-     * @return void
+     * @return mixed The payload, with the cursor members.
      */
-    public static function _cursorEnvelope($plan)
+    public static function _cursorEnvelope(ReadScope $scope, $data, $plan)
     {
-        $state = (array)(Route::$data['_cursor'] ?? []);
-        unset(Route::$data['_cursor']);
-        $rowCount = count((array)(Route::$data['data'] ?? []));
+        $state = (array)($data['_cursor'] ?? []);
+        unset($data['_cursor']);
+        $rowCount = count((array)($data['data'] ?? []));
         $first = $state['first'] ?? null;
         $last = $state['last'] ?? null;
         $more = !empty($state['more']);
@@ -1096,14 +1098,15 @@ final class RouteQuery extends FOGBase
             $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
         }
         // Cursor paging has no offset, so the v1 `page.start` is null.
-        Route::$_v1Page = ['start' => null, 'length' => (int)$plan['len']];
-        Route::$data['recordsReturned'] = $rowCount;
-        Route::$data['nextCursor'] = $next;
-        Route::$data['prevCursor'] = $prev;
-        Route::$data['firstUrl'] = null;
-        Route::$data['lastUrl'] = null;
-        Route::$data['nextUrl'] = null === $next ? null : self::cursorUrl($next);
-        Route::$data['prevUrl'] = null === $prev ? null : self::cursorUrl($prev);
+        $scope->v1Page = ['start' => null, 'length' => (int)$plan['len']];
+        $data['recordsReturned'] = $rowCount;
+        $data['nextCursor'] = $next;
+        $data['prevCursor'] = $prev;
+        $data['firstUrl'] = null;
+        $data['lastUrl'] = null;
+        $data['nextUrl'] = null === $next ? null : self::cursorUrl($next);
+        $data['prevUrl'] = null === $prev ? null : self::cursorUrl($prev);
+        return $data;
     }
     /**
      * The request's URL with a cursor, and no start. Every other parameter is
@@ -1192,26 +1195,22 @@ final class RouteQuery extends FOGBase
      * change than this.
      *
      * @param string $classname the class being listed
+     * @param mixed  $payload   The list payload.
      *
-     * @return void
+     * @return mixed The payload, with the rows out of scope dropped.
      */
-    public static function _applySiteScope($classname)
+    public static function _applySiteScope($classname, $payload)
     {
         $node = strtolower((string)$classname);
         if (!SiteScope::isScopedNode($node)) {
-            return;
+            return $payload;
         }
         $scopeIDs = Authorization::scopedObjectIDs($node);
         if (null === $scopeIDs) {
-            return;
+            return $payload;
         }
-        // Snapshot by value rather than working through self::$data. The
-        // scope lookups issue their own queries, and anything that touches
-        // self::$data mid-method would otherwise blank out the payload
-        // being filtered.
-        $payload = Route::$data;
         if (empty($payload['data']) || !is_array($payload['data'])) {
-            return;
+            return $payload;
         }
         $allowed = array_flip(array_map('intval', $scopeIDs));
         $kept = [];
@@ -1226,8 +1225,7 @@ final class RouteQuery extends FOGBase
             }
         }
         if (count($kept) === count($payload['data'])) {
-            Route::$data = $payload;
-            return;
+            return $payload;
         }
         // Reaching here means this filter REMOVED something, which since the
         // boundary moved into the query should not happen on the listem()
@@ -1258,7 +1256,7 @@ final class RouteQuery extends FOGBase
         $payload['data'] = array_values($kept);
         $payload['recordsFiltered'] = count($kept);
         $payload['recordsTotal'] = count($kept);
-        Route::$data = $payload;
+        return $payload;
     }
     /**
      * The site boundary for a read that is SERVING A REQUEST, or null.
@@ -1283,7 +1281,7 @@ final class RouteQuery extends FOGBase
      * be treated as a daemon and get no boundary. It is worth stating rather
      * than leaving to be discovered, and it is why the boundary belongs in
      * the query for a route that ALSO has an unauthenticated caller, instead
-     * of a blanket filter over self::$data.
+     * of a blanket filter over the payload.
      *
      * @param string $classname the entity being read
      * @param string $idExpr    the object-id column, quoted
@@ -1353,7 +1351,7 @@ final class RouteQuery extends FOGBase
             //
             // Match nothing rather than drop the key, for the same reason as
             // the empty IN-set above -- dropping it broadens the query. Log
-            // rather than throw: the catch at the foot of this method calls
+            // rather than throw: the handler answers a throw with
             // sendResponse(), which exits, and in a CLI service that turns a
             // typo into a systemd restart loop (cf. 2d199fa4b).
             $unknownKeys = array_diff(
@@ -1472,7 +1470,7 @@ final class RouteQuery extends FOGBase
 
             return ['sql' => $sql, 'params' => $params];
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
 }

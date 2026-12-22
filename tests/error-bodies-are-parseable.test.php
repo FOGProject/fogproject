@@ -25,7 +25,7 @@
  * sendResponse() does not always emit. With a result wrapper on the stack
  * (ADR 0011) it re-raises instead, and it does that by putting the BODY into
  * a RuntimeException's MESSAGE. So an inner refusal that built its own JSON
- * reaches _sendCaught() as a message that is really a document. Wrapping
+ * reaches RouteProblem::caught() as a message that is really a document. Wrapping
  * that again buries every field inside a string. Both directions are pinned
  * below.
  *
@@ -42,6 +42,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 FogTestHarness::boot('error-bodies');
 
@@ -53,10 +54,8 @@ $t = new FogChecks();
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 
 $send = static function (\Exception $e) {
-    $m = new \ReflectionMethod('FOG\Router\RouteResponse', '_sendCaught');
-    $m->setAccessible(true);
     try {
-        $m->invoke(null, $e);
+        fogSendCaught($e);
     } catch (\RuntimeException $r) {
         return $r;
     }
@@ -247,7 +246,7 @@ $t->check(
  * The same rule, over the whole emitted document rather than one route.
  *
  * A hand-built response is where this goes wrong -- the generic operations
- * all funnel through _sendCaught() and cannot -- so the gate has to look at
+ * all funnel through RouteProblem::caught() and cannot -- so the gate has to look at
  * every error status the spec describes, not at the one route known to have
  * had the bug. Anything 4xx or 5xx whose schema names `msg` is telling a
  * client to read a key the UI treats as success.

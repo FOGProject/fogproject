@@ -139,11 +139,11 @@ function ffaRestChild($case)
                     Route::edit('task', 7);
                 } else {
                     $body = json_decode((string)file_get_contents('php://input'));
-                    $vars = FogTestHarness::callStatic('Route', '_classVars', ['Task']);
+                    $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['Task']);
                     FogTestHarness::callStatic(
                         'RouteJoining',
                         '_joiningUpdate',
-                        ['task', $vars, $body]
+                        [new \FOG\Router\ReadScope(), 'task', $vars, $body]
                     );
                 }
             }

@@ -3253,7 +3253,7 @@ class OpenAPI extends FOGBase
      * The gap is not academic. hostName is varchar(16), so the derived schema
      * says maxLength 16 -- but Host::save() calls isHostnameSafe() first,
      * which is /^[\w!@#$%^()\-\'{}\.~]{1,15}$/, and a 16 character name is
-     * refused. The refusal surfaces as a 406 through _sendCaught(), so a
+     * refused. The refusal surfaces as a 406 through RouteProblem::caught(), so a
      * client generated from the document sends something the document said
      * was fine and gets an error that names no field.
      *
