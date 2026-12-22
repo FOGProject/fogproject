@@ -1904,6 +1904,13 @@ class Route extends FOGBase
         );
         self::_registerRoute(
             $r,
+            'GET',
+            '/imagetransfer/settings',
+            [__CLASS__, 'peerSharedSettings'],
+            'peersharedsettings'
+        );
+        self::_registerRoute(
+            $r,
             'POST',
             '/agent-peer-approval',
             [__CLASS__, 'agentPeerApproval'],
@@ -3066,6 +3073,20 @@ class Route extends FOGBase
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($versions, JSON_INVALID_UTF8_SUBSTITUTE)
         );
+    }
+
+    /**
+     * The handler of RouteAgent::peerSharedSettings().
+     *
+     * @return void
+     */
+    public static function peerSharedSettings()
+    {
+        header('Cache-Control: no-store');
+        $settings = self::_handle(static function () {
+            return RouteAgent::peerSharedSettings();
+        });
+        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $settings);
     }
     /**
      * The handler of RouteAgent::agentPeerApproval() (ADR 0066).
