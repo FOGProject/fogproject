@@ -712,16 +712,34 @@ class Task extends TaskType
             || isset($this->dirty['typeID'])
             || isset($this->dirty['imageID'])
             || isset($this->dirty['hostID'])
+            // The WIM creation rule reads these too (#3029 U5), so an edit
+            // of a stored task cannot add what creation refuses.
+            || isset($this->dirty['diskselect'])
+            || isset($this->dirty['firmwareFirst'])
+            || isset($this->dirty['tokenHash'])
         ) {
             $type = new TaskType($this->get('typeID'));
             if (ArchiveUnicast::selected($this)) {
                 ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
             } elseif ($type->isImagingTask() || $type->isMulticast()) {
+                $hostID = (int)$this->get('hostID');
+                $Host = $hostID > 0 ? new Host($hostID) : null;
                 $imageID = (int)$this->get('imageID');
-                if ($imageID < 1 && (int)$this->get('hostID') > 0) {
-                    $imageID = (int)(new Host($this->get('hostID')))->get('imageID');
+                if ($imageID < 1 && $Host) {
+                    $imageID = (int)$Host->get('imageID');
                 }
-                ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
+                // A WIM task needs a registered host, not a hostless or boot
+                // PIN task (#3029 U5), and the WinPE script has no
+                // target-disk menu and no firmware-first step.
+                ImagingEngine::assertTaskAllowed(
+                    new Image($imageID),
+                    (int)$type->get('id'),
+                    (bool)$type->isMulticast(),
+                    $Host && $Host->isValid() && !$Host->get('pending')
+                        && '' === trim((string)$this->get('tokenHash')),
+                    (int)$this->get('diskselect'),
+                    (bool)$this->get('firmwareFirst')
+                );
             }
         }
         return parent::save();

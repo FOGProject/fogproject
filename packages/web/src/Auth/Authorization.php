@@ -3324,6 +3324,28 @@ class Authorization extends FOGBase
         return self::_andScopeFragment($coreWhere, $pluginWhere);
     }
     /**
+     * The sites a user may see, as a SQL WHERE fragment.
+     *
+     * A site is not a scoped node: it has no membership of its own. The user
+     * sees the sites they reach. Tri-state, as scopedObjectWhere().
+     *
+     * @param string   $idExpr the site id column, quoted and qualified
+     * @param int|null $userID the acting user (defaults to current)
+     *
+     * @return string|null the WHERE fragment, or null for no boundary
+     */
+    public static function scopedSiteWhere($idExpr, $userID = null)
+    {
+        $bounded = self::_boundedUserID('host', $userID);
+        if (null === $bounded) {
+            return null;
+        }
+        $ids = SiteScope::userSiteIDs($bounded);
+        return count($ids)
+            ? sprintf('%s IN (%s)', $idExpr, implode(',', $ids))
+            : '1=0';
+    }
+    /**
      * Does a site boundary apply, and to whom?
      *
      * The shared front half of scopedObjectIDs() and scopedObjectWhere() --

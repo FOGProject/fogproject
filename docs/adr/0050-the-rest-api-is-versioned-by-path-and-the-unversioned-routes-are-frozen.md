@@ -92,6 +92,20 @@ same answer, so it does not show that the object exists. A row that records
 what happened (a task log, a node failure) can name an object that is gone, so
 its ids are not checked.
 
+**Rows that name no host.** A site, a multicast session and a history row have
+no owner in a column, so v1 lists all of them. v2 shows a caller who is limited
+to sites only these:
+
+- A site the caller reaches.
+- A session with at least one host in the caller's sites. A write still needs
+  every host in it. A session with no host is not shown.
+- A history row about a host, group, user, user group, task or site the caller
+  may see. A row about anything else, or about an object that is gone, is not
+  shown.
+
+`V2Scope` holds the rule. The list, its total, a single read and a write use it,
+and a hidden row reads as one that does not exist.
+
 **Explicit `null`.** `null` clears a nullable field. v1 ignores it. On any other
 field, a password or a list included, `null` is a 422 before any other check.
 

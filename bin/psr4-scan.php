@@ -293,6 +293,7 @@ const TABLE = [
     'V2OpenAPI' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
+    'V2Scope' => 'Router',
     // Write safety of the REST API (phase 4): the entity tag and object lock,
     // the Idempotency-Key store and the rate limits. Each extends FOGBase for
     // the database link and the settings, which no RULES ancestry rule

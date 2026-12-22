@@ -1685,6 +1685,62 @@ class Group extends FOGController
         return $conflicts;
     }
     /**
+     * Refuse a group task when any host's task would be refused.
+     *
+     * Each task row carries the picked image, or else its own host's image,
+     * and insertBatch() skips Task::save(). So every distinct pair of image
+     * and host state is judged here, by the same rule a single host gets
+     * (ImagingEngine::taskRefusal()). A WIM image needs a registered host,
+     * so a pending member refuses a group task that would give it a WIM
+     * image (#3029 U5). A scheduled group task asks the same (#3029 U5).
+     *
+     * @param array  $hostIDs       the hosts the task rows are for
+     * @param object $TaskType      the tasktype getter's object or a TaskType
+     * @param int    $chosenImageID the picked image, 0 for each host's own
+     * @param bool   $firmwareFirst whether the deploy updates firmware first
+     *
+     * @return void
+     */
+    public static function assertTaskImagesAllowed(
+        array $hostIDs,
+        $TaskType,
+        int $chosenImageID,
+        bool $firmwareFirst = false
+    ): void {
+        if (count($hostIDs) < 1) {
+            return;
+        }
+        $typeID = (int)($TaskType instanceof TaskType
+            ? $TaskType->get('id') : $TaskType->id);
+        $multicast = (bool)($TaskType instanceof TaskType
+            ? $TaskType->isMulticast() : $TaskType->isMulticast);
+        // The firmware-first flag is stored for a Deploy only.
+        $firmwareFirst = $firmwareFirst && TaskType::DEPLOY === $typeID;
+        $seen = [];
+        foreach ((array)Route::getIds(
+            'host',
+            ['id' => $hostIDs],
+            ['id', 'imageID', 'pending']
+        ) as $row) {
+            $imageID = $chosenImageID > 0
+                ? $chosenImageID : (int)($row['imageID'] ?? 0);
+            $registered = !($row['pending'] ?? 0);
+            $key = $imageID . ':' . (int)$registered;
+            if ($imageID < 1 || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            ImagingEngine::assertTaskAllowed(
+                new Image($imageID),
+                $typeID,
+                $multicast,
+                $registered,
+                0,
+                $firmwareFirst
+            );
+        }
+    }
+    /**
      * Creates image packages for all hosts associated.
      *
      * @param object $TaskType      the tasktype getter's object, as
@@ -1893,26 +1949,16 @@ class Group extends FOGController
             if (!$Image->isValid()) {
                 throw new \Exception(_('Image is not valid'));
             }
-            ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
             // With no image picked, every task row gets its own host's image
             // and insertBatch() skips Task::save(), so the lowest image above
-            // is not the only one the rows carry. Judge each distinct image
+            // is not the only one the rows carry. Judge each host's image
             // now, before anything is canceled or written.
-            if ($chosenImageID <= 0) {
-                $hostImageIDs = (array)Route::getIds(
-                    'host',
-                    ['id' => $hostids],
-                    'imageID'
-                );
-                foreach (array_unique(array_map('intval', $hostImageIDs)) as $hostImageID) {
-                    if ($hostImageID > 0 && $hostImageID !== (int)$lowestImageID) {
-                        ImagingEngine::assertAllowed(
-                            new Image($hostImageID),
-                            (bool)$TaskType->isMulticast
-                        );
-                    }
-                }
-            }
+            self::assertTaskImagesAllowed(
+                $hostids,
+                $TaskType,
+                $chosenImageID,
+                (bool)$firmwareFirst
+            );
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }

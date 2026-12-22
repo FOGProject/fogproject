@@ -600,6 +600,10 @@ final class RouteRead extends FOGBase
                     RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
                 );
             }
+            // v2 also bounds the classes that name no owner in a column.
+            if (null !== $v2List) {
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+            }
             $data = FOGManagerController::complex(
                 null !== $pass_vars ? $pass_vars : '',
                 $table,

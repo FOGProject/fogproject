@@ -330,6 +330,16 @@ msgid "%d host images much more slowly than the others, or has a failing disk. A
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
 msgstr[0] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "このモジュールには設定可能な項目がありません。"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
@@ -1441,6 +1451,9 @@ msgstr "%s の証明書署名要求をダウンロードできます。CA で署
 
 msgid "A site already exists with this name!"
 msgstr "この名前のサイトは既に存在します！"
+
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
 
 msgid "A snapin already exists with this name!"
 msgstr "この名前のスナップインは既に存在します！"
@@ -11691,6 +11704,10 @@ msgid "No such linked image."
 msgstr "該当するユーザーが存在しません。"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "マルチキャストセッション"
 
@@ -19383,7 +19400,7 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "現在のユーザーが無効です。"
 
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr ""
 
 msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."

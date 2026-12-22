@@ -181,7 +181,7 @@ foreach ([
     ['FOS, partclone, multicast', $partclone, true, $fos, $admitted],
     ['FOS, a legacy image with no engine', $legacy, false, $fos, $admitted],
     ['FOS, an empty engine', $emptyEngine, false, $fos, $admitted],
-    ['FOS, wim, unicast', $wim, false, $fos, $says('WIM imaging through WinPE is not available yet.')],
+    ['FOS, wim, unicast', $wim, false, $fos, $says('This task is a WIM image; it boots WinPE, not FOS.')],
     ['FOS, wim, multicast', $wim, true, $fos, $says('WIM images do not support multicast.')],
     ['FOS, engine WIM (case)', $upperWim, false, $fos, $says('Unknown imaging engine.')],
     ['FOS, an unknown engine', $unknown, false, $fos, $says('Unknown imaging engine.')],
@@ -232,7 +232,7 @@ $got = runnerTry(function () use ($wim) {
     ImagingEngine::assertAllowed($wim, false);
     return 'ADMITTED';
 });
-$t->check('assertAllowed: the default runner is FOS and refuses wim (got ' . json_encode($got) . ')', 'THROWN WIM imaging through WinPE is not available yet.' === $got);
+$t->check('assertAllowed: the default runner is FOS and refuses wim (got ' . json_encode($got) . ')', 'THROWN This task is a WIM image; it boots WinPE, not FOS.' === $got);
 $got = runnerTry(function () use ($partclone, $winpe) {
     ImagingEngine::assertAllowed($partclone, false, $winpe);
     return 'ADMITTED';
