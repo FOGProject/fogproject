@@ -4,9 +4,16 @@ Phase 2 wires the shared engine into host, printer, and iPXE-menu deletion. Phas
 
 ## Types
 
-`FOG\Items\RecyclePolicy::registry()` derives the types. A type is a class in `Route::$validClasses` or in the `API_VALID_CLASSES` hook, whose permission node has a `delete` action. The registry leaves out the excluded classes (each with its reason), the child classes, and the runtime classes. A plugin class joins the registry while the plugin is installed. `RecyclePolicy::ACTIVATED` is the gate that turns a registered type on. The gate goes away at the end of Phase 3.
+`FOG\Items\RecyclePolicy::registry()` derives the types. A type is a class in `Route::$validClasses` or in the `API_VALID_CLASSES` hook, whose permission node has a `delete` action. The registry leaves out the excluded classes (each with its reason), the child classes, and the runtime classes. A plugin class joins the registry while the plugin is installed. Every registered type is on: unit 6 of Phase 3 removed the activation gate.
 
-Plugin root types are not turned on yet. Unit 6 of Phase 3 turns them on.
+A plugin cannot add its classes to `RecyclePolicy::CHILD`, so the registry derives them. These plugin classes are not types of their own:
+
+- A link: its table is the child of two or more enabled `junction` declarations, such as `ldapGroupRoleAssoc`.
+- A credential: its table is in `RecyclePolicy::CREDENTIAL_TABLES`, such as `oidcIdentity`.
+
+A `satellite` child stays a type, such as `LDAPGroups` under `LDAPServers`. You can delete it on its own, and its parent's copy keeps it too. A named object with one `junction` key stays a type too, such as `subnetgroup`. A plugin type gets its class name as its label. A restore needs `<node>.create`.
+
+`FOGController::destroy()` by id deletes a plugin type through `Route::deletemass()`, as it does for the core types. Leave the cleanup of the plugin's own rows to the `DELETEMASS_API` listener. A `destroy()` override that deletes rows before `parent::destroy()` deletes them before Recently Deleted copies them. An older core has no `FOGController::destroysThroughDeleteMass()`. A plugin that also runs on an older core calls `destroysThroughDeleteMass('<class>')` when it exists. It keeps its own cleanup when the method is missing or returns false.
 
 ## Declared rows
 
@@ -49,4 +56,4 @@ Unit 5b turns on users, user groups, roles, sites and storage nodes.
 - A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, OIDC identity links and webhook endpoints. The restore notes count them.
 - A storage node comes back as it was: its sealed password and key are the same ciphertext, and its approved node key comes back. A node whose storage group has another master now comes back as a normal node (`RecyclePolicy::YIELDS`). A site whose catch-all flag another site holds now comes back without it.
 
-Unit 6 turns on the plugin root types. A plugin's sealed secrets restore as they were.
+Unit 6 turns on the plugin root types. A plugin's sealed secrets restore as they were (D4). The snapshot strips only the core columns in `RecyclePolicy::CREDENTIAL_COLUMNS`. So a sealed column of a plugin table comes back as the same ciphertext. The core manifest holds no keys of a plugin table. So a live row can hold the same plugin unique key. Then the server refuses the restore with a duplicate key error. The message does not name the live row.

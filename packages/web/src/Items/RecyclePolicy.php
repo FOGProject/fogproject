@@ -30,8 +30,9 @@ use FOG\Router\RouteRead;
  * is never restored). A class a plugin adds joins the registry when the
  * plugin is installed, and leaves it when the plugin is removed.
  *
- * Phase 3 turns the types on unit by unit. ACTIVATED is that gate. At the
- * end of Phase 3 every registered type is on and the gate goes away.
+ * Every registered type is on (#3158, unit 6 removed the activation gate
+ * of Phase 3). A plugin cannot list its classes in CHILD, so its link and
+ * credential classes are derived instead (_pluginChild()).
  *
  * @category RecyclePolicy
  * @package  FOGProject
@@ -48,24 +49,6 @@ class RecyclePolicy extends FOGBase
      * @var string[]
      */
     const LEGACY = ['host', 'printer', 'pxemenuoptions'];
-
-    /**
-     * The types the generic engine captures. Each unit of Phase 3 adds its
-     * types here.
-     *
-     * @var string[]
-     */
-    const ACTIVATED = [
-        'bundle', 'software', 'module', 'hardwaremodel',
-        'hardwaremanufacturer', 'syncpath', 'architecture', 'os',
-        'imagetype', 'imagepartitiontype', 'keysequence',
-        // Unit 3.
-        'group', 'regprofile', 'storagegroup',
-        // Unit 4.
-        'image', 'snapin',
-        // Unit 5b. A restore of the first four needs '*' (D3).
-        'user', 'usergroup', 'role', 'site', 'storagenode'
-    ];
 
     /**
      * Columns a restore writes whatever the snapshot holds (D8). A restored
@@ -333,21 +316,71 @@ class RecyclePolicy extends FOGBase
         $nodes = Authorization::registry();
         $registry = [];
         foreach (self::routedClasses() as $class) {
-            if (isset(self::EXCLUDED[$class])
-                || in_array($class, self::CHILD, true)
-                || in_array($class, self::RUNTIME, true)
-            ) {
+            if (self::_listedOut($class)) {
                 continue;
             }
             $entry = self::_classEntry($class);
             if (null === $entry
                 || !in_array('delete', (array)($nodes[$entry['node']] ?? []), true)
+                || ('' !== $entry['plugin'] && self::_pluginChild($entry['table']))
             ) {
                 continue;
             }
             $registry[$class] = $entry;
         }
         return self::$_registry = $registry;
+    }
+
+    /**
+     * Whether a class is listed out of the registry: excluded with a
+     * reason, a child, or runtime.
+     *
+     * @param string $class the class
+     *
+     * @return bool
+     */
+    private static function _listedOut($class)
+    {
+        return isset(self::EXCLUDED[$class])
+            || in_array($class, self::CHILD, true)
+            || in_array($class, self::RUNTIME, true);
+    }
+
+    /**
+     * Whether a plugin table holds rows that are not objects of their own
+     * (#3158, unit 6). Core lists its classes in CHILD; a plugin cannot, so
+     * its table is judged by what the declarations say about it:
+     *
+     *  - the child of two or more enabled junction keys: a link between
+     *    objects, such as ldapGroupRoleAssoc. It is kept in its parent's
+     *    copy.
+     *  - a credential table, such as oidcIdentity: a way in, never kept.
+     *
+     * A satellite, such as LDAPGroups under LDAPServers, stays a type: an
+     * administrator deletes one on its own, and its server's copy keeps it
+     * too. So does a named object with one junction key, such as
+     * subnetgroup under groups. The user grant tables (ldapUserGrant,
+     * oidcUserGrant) have one junction key too, but they have no delete
+     * node, so they never reach the registry.
+     *
+     * @param string $table the table of a plugin class
+     *
+     * @return bool
+     */
+    private static function _pluginChild($table)
+    {
+        if (in_array($table, self::CREDENTIAL_TABLES, true)) {
+            return true;
+        }
+        $junctions = 0;
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && $table === ($relation['child'] ?? null)
+                && 'junction' === ($relation['class'] ?? null)
+            ) {
+                $junctions++;
+            }
+        }
+        return $junctions >= 2;
     }
 
     /**
@@ -367,7 +400,8 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * The types the bin holds now: the registered types that are on.
+     * The types the bin holds: every registered type. A plugin type is
+     * named by its class (LDAPGroup), since core has no label for it.
      *
      * @return array type => [node, label, ...registry entry]
      */
@@ -376,17 +410,18 @@ class RecyclePolicy extends FOGBase
         $labels = self::labels();
         $types = [];
         foreach (self::registry() as $type => $entry) {
-            if (in_array($type, self::LEGACY, true)
-                || in_array($type, self::ACTIVATED, true)
-            ) {
-                $types[$type] = $entry + ['label' => $labels[$type] ?? $type];
+            $label = $labels[$type] ?? null;
+            if (null === $label) {
+                $label = self::shortName((string)(\Initiator::pluginShortMap()[$type] ?? $type));
             }
+            $types[$type] = $entry + ['label' => $label];
         }
         return $types;
     }
 
     /**
-     * Whether the generic engine handles this type.
+     * Whether the generic engine handles this type: a registered type that
+     * has no policy of its own (LEGACY).
      *
      * @param string $type the doType, compared exactly
      *
@@ -394,7 +429,7 @@ class RecyclePolicy extends FOGBase
      */
     public static function isGeneric($type)
     {
-        return in_array($type, self::ACTIVATED, true)
+        return !in_array($type, self::LEGACY, true)
             && isset(self::registry()[$type]);
     }
 
@@ -630,9 +665,11 @@ class RecyclePolicy extends FOGBase
         try {
             $vars = RouteRead::_classVars($class);
         } catch (\Throwable $e) {
-            if (in_array($class, self::ACTIVATED, true)) {
-                // Dropping an activated type from the registry would let
-                // its delete go ahead with no copy. Refuse instead.
+            if ('' === self::_pluginOf($class) && !self::_listedOut($class)) {
+                // Dropping a core type from the registry would let its
+                // delete go ahead with no copy. Refuse instead. A plugin
+                // class that cannot be read is left out: its own delete
+                // reads the same class and is refused there.
                 throw $e;
             }
             return null;
