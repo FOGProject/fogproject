@@ -37,6 +37,17 @@ class User extends FOGController
     // create must be one somebody can sign in as.
     const PATTERN = '/(?=^.{3,50}$)^(?!.*[_\s\-\.]{2,})[\w0-9][\w0-9\s\-\.@]*[\w0-9]$/i';
     /**
+     * Says that a sign-in counts for the account that USER_LOGGING_IN gives,
+     * whatever name was typed.
+     *
+     * A directory plugin reads whether this constant exists. Without it, the
+     * plugin refuses a person whose typed name is the name of another
+     * account. Do not remove it.
+     *
+     * @var bool
+     */
+    const SIGN_IN_KEEPS_ACCOUNT = true;
+    /**
      * A session established by presenting a local password.
      *
      * The default, and the one that must never stop working: break-glass
@@ -538,7 +549,9 @@ class User extends FOGController
         }
         $this
             ->set('id', $tmpUser->get('id'))
-            ->set('name', $username)
+            // Not the typed name. A directory plugin can sign a person in to
+            // an account that has another name.
+            ->set('name', $tmpUser->get('name'))
             ->set('password', '', true)
             ->set('type', $type);
         unset($tmpUser);

@@ -75,16 +75,17 @@ class Registration extends FOGBase
      */
     protected $description;
     /**
-     * Whether the posted FOG login is valid, checked once per request.
+     * The account that the posted FOG login signed in to, checked once per
+     * request. Not valid when the login is refused.
      *
      * A full registration that asks for both domain join and imaging needs
      * the answer twice. Each passwordValidate() call writes its own sign-in
      * audit row and binds once more to an external directory, so one
      * attempt must not count as two.
      *
-     * @var bool|null
+     * @var User|null
      */
-    private static $_loginValid = null;
+    private static $_registrant = null;
     /**
      * Lowest number the fallback path of _claimSysNumber() may hand out next.
      *
@@ -659,28 +660,27 @@ class Registration extends FOGBase
      */
     private static function _registrantMayJoinDomain()
     {
-        if (!self::_registrantLoginValid()) {
+        $registrant = self::_registrant();
+        if (!$registrant->isValid()) {
             return false;
         }
-        list($username) = self::_postedCredentials();
-        return (new User())
-            ->set('name', $username)
-            ->load('name')
-            ->can('host.create');
+        return $registrant->can('host.create');
     }
     /**
-     * The once-per-request answer to "is the posted FOG login valid".
+     * The account of the posted FOG login. The typed name does not say it:
+     * a directory plugin can sign a person in to an account that has another
+     * name.
      *
-     * @return bool
+     * @return User not valid when the login is refused
      */
-    private static function _registrantLoginValid()
+    private static function _registrant()
     {
-        if (null === self::$_loginValid) {
+        if (null === self::$_registrant) {
             list($username, $password) = self::_postedCredentials();
-            self::$_loginValid = (bool)(new User())
-                ->passwordValidate($username, $password);
+            self::$_registrant = (new User())
+                ->authenticate($username, $password);
         }
-        return self::$_loginValid;
+        return self::$_registrant;
     }
     /**
      * Commonize method to deploy tasks for either
@@ -694,8 +694,8 @@ class Registration extends FOGBase
     private static function _deployHost($quickReg = false)
     {
         list($username) = self::_postedCredentials();
-        $userTest = self::_registrantLoginValid();
-        if (!$userTest && !$quickReg) {
+        $registrant = self::_registrant();
+        if (!$registrant->isValid() && !$quickReg) {
             throw new \Exception(
                 _('Done, without imaging: Invalid Login.')
             );
@@ -704,10 +704,9 @@ class Registration extends FOGBase
         // needs the Deploy task type (GH-1878). Quick registration has no
         // account: the administrator turned it on in settings.
         if (!$quickReg) {
-            $regUser = (new User())->set('name', $username)->load('name');
             if (!Authorization::canTaskType(
                 TaskType::DEPLOY,
-                (int)$regUser->get('id')
+                (int)$registrant->get('id')
             )) {
                 throw new \Exception(
                     _('Done, without imaging: that account may not deploy.')
@@ -724,6 +723,9 @@ class Registration extends FOGBase
         // Quick registration has no account, so the task's creator is the
         // server itself -- the machine actor, not the `fog` admin account.
         $username = ($username ?: Audit::MACHINE_ACTOR);
+        if ($registrant->isValid()) {
+            $username = $registrant->get('name');
+        }
         $Image = self::$Host->getImage();
         if (!$Image->isValid()) {
             throw new \Exception(
