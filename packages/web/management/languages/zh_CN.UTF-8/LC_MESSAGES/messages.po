@@ -152,15 +152,7 @@ msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
 #, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
-msgstr ""
-
-#, php-format
-msgid "%1$s cannot be set on a user group here. Use the %2$s route."
-msgstr ""
-
-#, php-format
-msgid "%1$s cannot be set on a user here. Use the %2$s route."
+msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
@@ -572,6 +564,10 @@ msgstr ""
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "%s cannot be used as %s."

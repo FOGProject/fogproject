@@ -141,17 +141,9 @@ msgstr ""
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
-#, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
-msgstr ""
-
-#, php-format
-msgid "%1$s cannot be set on a user group here. Use the %2$s route."
-msgstr ""
-
-#, php-format
-msgid "%1$s cannot be set on a user here. Use the %2$s route."
-msgstr ""
+#, fuzzy, php-format
+msgid "%1$s cannot be set here. Use the %2$s route."
+msgstr "%s は %s として使用できません。"
 
 #, fuzzy, php-format
 msgid "%1$s could not be checked: %2$s"
@@ -543,6 +535,10 @@ msgstr "%s は一度に 1 台のホストでしか実行できません"
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, php-format
 msgid "%s cannot be used as %s."

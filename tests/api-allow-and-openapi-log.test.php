@@ -2,8 +2,8 @@
 /**
  * Three loose ends of #2691.
  *
- * (1) A role, user or user group body that names a list of links
- *     (`permissions`, `roles`, `users`, `usergroups`) is refused, on create
+ * (1) A body that names a list of links the generic routes do not write
+ *     (`permissions` on a role, `users` on a site) is refused, on create
  *     and on edit. The generic routes have no case for them in the
  *     association switch, so they answered 200 and wrote nothing. 400
  *     validation.invalid, or 422 under /api/v1/. A role body without those
@@ -50,18 +50,29 @@ $code = function ($r) {
     return is_array($j) ? (string)($j['code'] ?? '') : '';
 };
 
+$lists = [
+    'role' => ['permissions', 'users', 'usergroups'],
+    'user' => ['roles', 'usergroups'],
+    'usergroup' => ['roles', 'users'],
+    'site' => ['users', 'hosts', 'groups', 'usergroups', 'grantroles', 'grantusergroups'],
+    'host' => ['softwares', 'bundles', 'powermanagementtasks'],
+    'module' => ['hosts'],
+    'powermanagement' => ['hosts'],
+    'regprofile' => ['groups'],
+    'software' => ['hosts'],
+    'storagegroup' => ['images', 'snapins'],
+];
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
     $v1 = '/fog/api/v1/' === $prefix;
     $expect = $v1 ? 422 : 400;
-    $lists = [
-        ['role', 'role', ['permissions', 'users', 'usergroups']],
-        ['user', 'user', ['roles', 'usergroups']],
-        ['usergroup', 'user group', ['roles', 'users']],
-    ];
-    foreach ($lists as list($class, $label, $keys)) {
+    foreach ($lists as $class => $keys) {
         foreach ($keys as $key) {
-            $body = json_encode(['name' => 'r', $key => [1]]);
-            foreach ([['PUT', $class . '/1'], ['POST', $class]] as $c) {
+            $body = json_encode(['name' => 'r', $key => []]);
+            // The fake database has a row 1 of the first three classes only.
+            $calls = in_array($class, ['role', 'user', 'usergroup'], true)
+                ? [['PUT', $class . '/1'], ['POST', $class]]
+                : [['POST', $class]];
+            foreach ($calls as $c) {
                 $r = apiRouteRun(
                     __FILE__,
                     $c[0],
@@ -71,12 +82,9 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
                     ['SNAP_ROLE_ROW' => '1']
                 );
                 $t->check(
-                    "$c[0] $prefix$c[1] with $key is $expect (got {$r['status']})",
+                    "$c[0] $prefix$c[1] with $key is $expect and says why (got {$r['status']})",
                     $expect === $r['status']
-                );
-                $t->check(
-                    "$c[0] $prefix$c[1] with $key says it is invalid",
-                    false !== strpos((string)$r['body'], "cannot be set on a $label here")
+                    && false !== strpos((string)$r['body'], "$key cannot be set here")
                 );
                 if ($v1) {
                     $t->check(
@@ -87,22 +95,23 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
             }
         }
     }
-    // Control: no association key, so the refusal does not apply. The role
-    // row exists (SNAP_ROLE_ROW), so the answer must not be this refusal and
-    // must not be a 404.
-    $r = apiRouteRun(
-        __FILE__,
-        'PUT',
-        $prefix . 'role/1',
-        json_encode(['description' => 'd']),
-        true,
-        ['SNAP_ROLE_ROW' => '1']
-    );
-    $t->check(
-        "PUT {$prefix}role/1 without the keys is not refused for them (got {$r['status']})",
-        false === strpos((string)$r['body'], 'cannot be set on a role')
-            && 404 !== $r['status']
-    );
+    // Control: no such key, so the refusal does not apply. The rows exist
+    // (SNAP_ROLE_ROW), so the answer must not be a 404 either.
+    foreach (['role', 'user', 'usergroup'] as $class) {
+        $r = apiRouteRun(
+            __FILE__,
+            'PUT',
+            $prefix . $class . '/1',
+            json_encode(['name' => 'before']),
+            true,
+            ['SNAP_ROLE_ROW' => '1']
+        );
+        $t->check(
+            "PUT $prefix$class/1 without the keys is not refused for them (got {$r['status']})",
+            false === strpos((string)$r['body'], 'cannot be set here')
+                && 404 !== $r['status']
+        );
+    }
 }
 
 // (2) The OpenAPI document and the autoloader. Booted after the children, in
@@ -126,11 +135,8 @@ $t->check(
     . count($aliased) . ' logged' . ($aliased ? ': ' . $aliased[0] : '') . ')',
     [] === $aliased
 );
-foreach ([
-    'Role' => ['permissions', 'users', 'usergroups'],
-    'User' => ['roles', 'usergroups'],
-    'Usergroup' => ['roles', 'users'],
-] as $schema => $keys) {
+foreach ($lists as $class => $keys) {
+    $schema = OpenAPI::className($class);
     $props = $doc['components']['schemas'][$schema]['properties'] ?? [];
     foreach ($keys as $key) {
         $t->check(

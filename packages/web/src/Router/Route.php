@@ -11447,7 +11447,7 @@ class Route extends FOGBase
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
         // These lists of links write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
@@ -11795,11 +11795,56 @@ class Route extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role, user or user group body that carries a list of links.
+     * The lists of links the generic create and edit paths do not write.
+     *
+     * Class => list => the class whose route writes the link, or '' when
+     * no route does. A list a GET sends back (a storage group's
+     * nodes) is not here, so a client can send back what it read.
+     *
+     * @var array
+     */
+    private static $_unwrittenLists = [
+        'host' => [
+            'softwares' => 'softwareassociation',
+            'bundles' => 'bundleassociation',
+            'powermanagementtasks' => 'powermanagement',
+        ],
+        'module' => ['hosts' => 'moduleassociation'],
+        'powermanagement' => ['hosts' => ''],
+        'regprofile' => ['groups' => ''],
+        'role' => [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ],
+        'site' => [
+            'users' => '',
+            'hosts' => '',
+            'groups' => '',
+            'usergroups' => '',
+            'grantroles' => '',
+            'grantusergroups' => '',
+        ],
+        'software' => ['hosts' => 'softwareassociation'],
+        'storagegroup' => [
+            'images' => 'imageassociation',
+            'snapins' => 'snapingroupassociation',
+        ],
+        'user' => [
+            'roles' => 'roleuserassociation',
+            'usergroups' => 'usergroupmember',
+        ],
+        'usergroup' => [
+            'roles' => 'roleusergroupassociation',
+            'users' => 'usergroupmember',
+        ],
+    ];
+    /**
+     * Refuse a body that carries a list of links this route does not write.
      *
      * The generic create and edit paths have no case for these keys in the
      * association switch, so they answered 200 and wrote nothing (#2691).
-     * Making them write would add a second way to grant permissions, so the
+     * Making them write would add a second way to grant access, so the
      * generic route refuses them and names the route that does the work.
      * Runs before any write, for create and edit alike.
      *
@@ -11810,35 +11855,15 @@ class Route extends FOGBase
      *
      * @return void
      */
-    private static function _refuseRoleAssociations($classname, $vars)
+    private static function _refuseUnwrittenLists($classname, $vars)
     {
-        $lists = [
-            'role' => [
-                'permissions' => 'rolepermission',
-                'users' => 'roleuserassociation',
-                'usergroups' => 'roleusergroupassociation',
-            ],
-            'user' => [
-                'roles' => 'roleuserassociation',
-                'usergroups' => 'usergroupmember',
-            ],
-            'usergroup' => [
-                'roles' => 'roleusergroupassociation',
-                'users' => 'usergroupmember',
-            ],
-        ];
-        foreach ($lists[$classname] ?? [] as $key => $route) {
+        foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            // One whole sentence per class: 'user' is not a word to translate
-            // into the middle of another one.
-            $texts = [
-                'role' => _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                'user' => _('%1$s cannot be set on a user here. Use the %2$s route.'),
-                'usergroup' => _('%1$s cannot be set on a user group here. Use the %2$s route.'),
-            ];
-            $message = sprintf($texts[$classname], $key, $route);
+            $message = '' === $route
+                ? sprintf(_('%s cannot be set here. Nothing was written.'), $key)
+                : sprintf(_('%1$s cannot be set here. Use the %2$s route.'), $key, $route);
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -13803,7 +13828,7 @@ class Route extends FOGBase
         // zone is collected too.
         $vars = self::_v1NormalizeBody($classVars, $vars, $problems);
         // These lists of links write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
