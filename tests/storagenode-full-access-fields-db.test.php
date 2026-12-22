@@ -191,7 +191,11 @@ $web = rtrim(BASEPATH, '/');
 foreach ([
     $web, $web . '/', $web . '/management/new', $web . '/../web/management', '/x/..' . $web, $link, $link . '/new',
     FOG_PLUGIN_DIR, FOG_BASE_DIR . '/service', FOG_BASE_DIR . '/utils/x', FOG_BASE_DIR . '//lib/', FOG_BASE_DIR . '/bin',
-    dirname($web), FOG_BASE_DIR, '/', '//', FOG_SESSION_DIR, FOG_CACHE_DIR . '/plugin-staging', FOG_PKI_DIR . '/secrets'
+    dirname($web), FOG_BASE_DIR, '/', '//', FOG_SESSION_DIR, FOG_CACHE_DIR . '/plugin-staging', FOG_PKI_DIR . '/secrets',
+    FOG_BASE_DIR . '/.fogvlans.d', FOG_BASE_DIR . '/agent/versions', FOG_BASE_DIR . '/customizations', FOG_BASE_DIR . '/firmware',
+    FOG_BASE_DIR . '/fos-scripts', FOG_BASE_DIR . '/ipxe', FOG_BASE_DIR . '/log', FOG_BASE_DIR . '/nodecert-staging',
+    FOG_BASE_DIR . '/pkiadmin-staging', FOG_BASE_DIR . '/reporting', FOG_BASE_DIR . '/secureboot',
+    FOG_BASE_DIR . '/secureboot-staging', FOG_BASE_DIR . '/softwarecache', FOG_BASE_DIR . '/softwarecache-work', FOG_BASE_DIR . '/winpe/1'
 ] as $path) {
     $reset();
     $got = $snapin($path);
@@ -200,7 +204,7 @@ foreach ([
 unlink($link);
 foreach ([
     '/images', '/images/snapins', '/opt/fog/ssl', '/opt/fog/snapins/ssl', FOG_BASE_DIR . '/snapins2',
-    FOG_BASE_DIR . '/service2', '/srv/snapins', $web . '-snapins', ''
+    FOG_BASE_DIR . '/service2', FOG_BASE_DIR . '/packages', '/srv/snapins', $web . '-snapins', ''
 ] as $path) {
     $reset();
     $got = $snapin($path);

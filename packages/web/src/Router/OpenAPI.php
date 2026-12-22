@@ -5326,14 +5326,15 @@ class OpenAPI extends FOGBase
             return ' ' . _('Only a caller with full access can create a storage node, or change its '
                 . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
                 . 'Otherwise the answer is 403 and nothing is written. '
-                . 'A snapinpath that is the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder, a folder in one, or a folder above one, is refused for every caller.');
+                . 'A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller.');
         }
         if ('filedeletequeue' === $class) {
             return ' ' . _('The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. '
                 . 'A path that is not exactly the path of an image or the file of a snapin needs full access. '
                 . 'Otherwise the answer is 403 and nothing is written. '
                 . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
-                . 'An edit checks the stored path and pathtype too.');
+                . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
+                . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check.');
         }
         if (!in_array(
             $class,

@@ -275,7 +275,7 @@ class StorageNode extends FOGController
             && self::_isProgramPath($this->data['snapinpath'] ?? '')
         ) {
             throw new \Exception(
-                _('The snapin path cannot be the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder. It also cannot be a folder in one or above one.'),
+                _('The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -314,7 +314,7 @@ class StorageNode extends FOGController
         return $changed;
     }
     /**
-     * Is this path in, or above, the web root or a folder of FOG programs?
+     * Is this path in, or above, the web root or a folder FOG uses itself?
      *
      * A snapin upload writes files to the snapin path, and those folders hold
      * code that the web server or root runs. A folder above the web root can
@@ -335,9 +335,15 @@ class StorageNode extends FOGController
         }
         $path = self::_resolvePath($path) . '/';
         $roots = [BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
-        // What the installer copies under its program folder (lib/common/
-        // functions.sh). The snapins and ssl folders are beside these.
-        foreach (['service', 'utils', 'lib', 'bin'] as $dir) {
+        // The folders that FOG itself makes under its program folder. Not
+        // every folder there: an install may keep its snapins in its own.
+        foreach ([
+            '.fogvlans.d', 'agent', 'bin', 'customizations', 'firmware',
+            'fos-scripts', 'ipxe', 'lib', 'log', 'nodecert-staging',
+            'pkiadmin-staging', 'reporting', 'secureboot',
+            'secureboot-staging', 'service', 'softwarecache',
+            'softwarecache-work', 'utils', 'winpe'
+        ] as $dir) {
             $roots[] = FOG_BASE_DIR . '/' . $dir;
         }
         foreach ($roots as $root) {

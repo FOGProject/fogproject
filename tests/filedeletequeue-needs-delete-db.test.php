@@ -147,6 +147,15 @@ $t->check('PUT of the path of a protected image is 409, got ' . $r['status'], 40
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = 'guarded'");
 $r = $call('PUT', 'filedeletequeue/5', ['path' => 'else'], "$task,image.delete");
 $t->check('PUT judges the stored path too, got ' . $r['status'], 409 === $r['status'] && [['Image', 'guarded']] === $rows());
+// The image of the row is gone.
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = 'gone'");
+$r = $call('PUT', 'filedeletequeue/5', ['stateID' => 5], "$task,image.delete");
+$t->check('PUT of a row whose image is gone needs full access, got ' . $r['status'], 403 === $r['status']);
+$r = $call('DELETE', 'filedeletequeue/5/cancel', [], "$task,task.task");
+$t->check(
+    'the cancel route cancels that row, got ' . $r['status'],
+    200 === $r['status'] && 5 === (int)$pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchColumn()
+);
 $reset();
 $seed(5, 'Image');
 $seed(6, 'Snapin');
