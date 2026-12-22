@@ -5646,8 +5646,10 @@ class OpenAPI extends FOGBase
     {
         return _('The request body is not a JSON object, a required field '
             . 'is missing or empty, or a string is longer than its column '
-            . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . '(see maxLength). One answer names every missing or refused '
+            . 'field, each in `errors`.')
+            . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class);
     }
 
     /**
@@ -5661,7 +5663,29 @@ class OpenAPI extends FOGBase
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The extra 400 cause of a registration profile write (#3294).
+     *
+     * RouteEntityWrite::create() and RouteEntityWrite::edit() refuse a bad
+     * slug or mask with validation.invalid, before RegProfile::save() would
+     * refuse it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _regProfileFormatNote($class)
+    {
+        if ('regprofile' !== $class) {
+            return '';
+        }
+        return ' ' . _('A slug that is not lower case letters, digits and '
+            . 'hyphens starting with a letter or a digit, or a mask with '
+            . 'no *, is refused with `validation.invalid`.');
     }
 
     /**

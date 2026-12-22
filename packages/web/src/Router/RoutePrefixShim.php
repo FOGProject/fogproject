@@ -474,12 +474,19 @@ final class RoutePrefixShim extends FOGBase
      * Returns a clone: the bulk edit applies one shared body to many
      * objects, and a second pass over a converted value would refuse it.
      *
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and left out of the returned body, so the create can name every
+     * problem in one answer (#3294). Without it the first problem is
+     * answered at once.
+     *
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @return object The body to use: the same object off v1, a clone on v1.
      */
-    public static function _v1NormalizeBody($classVars, $vars)
+    public static function _v1NormalizeBody($classVars, $vars, &$problems = null)
     {
         if (!Problem::$strict) {
             return $vars;
@@ -501,6 +508,16 @@ final class RoutePrefixShim extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
+                if (is_array($problems)) {
+                    $problems[$property] = RouteEntityWrite::_fieldProblem(
+                        (string)$property,
+                        'validation.invalid',
+                        $message
+                    )['errors'][0];
+                    // Not judged again by the checks that follow.
+                    unset($vars->$property);
+                    continue;
+                }
                 throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
