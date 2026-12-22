@@ -887,7 +887,9 @@ class HostManagement extends FOGPage
         $deleteModal = self::makeModal(
             'deleteModal',
             _('Confirm delete'),
-            '<p>' . _('This cannot be undone.') . '</p>',
+            // A pending host is archived to Recently Deleted (#3158), so the
+            // wording matches the shared modal in FOGPage (#3296, #3298).
+            '<p>' . _('The selected items go to Recently Deleted. You can restore them from there.') . '</p>',
             $modalDeleteBtns,
             '',
             'danger'
