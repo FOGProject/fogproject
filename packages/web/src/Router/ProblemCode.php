@@ -21,7 +21,7 @@ use FOG\Base\FOGBase;
  * A code is `<area>.<condition>` in lowercase snake case. A client branches
  * on the code, never on the title or the detail, because both are translated.
  * Core codes come from core(). An entity code, `<class>.not_found`, is built
- * from the route class and is not listed. A plugin adds codes through the
+ * from the route class, or from the v2 noun on `/api/v2`, and is not listed. A plugin adds codes through the
  * `API_PROBLEM_CODES` hook, inside its own `plugin.<name>.` namespace.
  *
  * @category ProblemCode
@@ -153,25 +153,47 @@ class ProblemCode extends FOGBase
         );
     }
     /**
+     * The not-found code of every class. v2 names a class by its noun
+     * (V2Routes::codeName()), and has no route for the entities that only v1
+     * names.
+     *
+     * @param bool $v2 Whether for v2.
+     *
+     * @return array
+     */
+    private static function _notFoundCodes($v2)
+    {
+        $names = $v2
+            ? array_map([V2Routes::class, 'codeName'], array_merge((array)Route::$validClasses, array_keys(V2Routes::SERVICES)))
+            : self::entities();
+
+        return array_map(
+            static function ($name) {
+                return $name . '.not_found';
+            },
+            $names
+        );
+    }
+    /**
      * Every code this server can answer, the plugin codes included, sorted.
      *
      * Problem::build() replaces a code that is not one of these.
      *
+     * @param bool $v2 Whether on v2.
+     *
      * @return array
      */
-    public static function all()
+    public static function all($v2 = false)
     {
-        $codes = array_keys(self::core() + self::_pluginCodes());
-        foreach (self::entities() as $class) {
-            $codes[] = $class . '.not_found';
-        }
+        $codes = array_merge(array_keys(self::core() + self::_pluginCodes()), self::_notFoundCodes($v2));
         $codes = array_values(array_unique($codes));
         sort($codes);
 
         return $codes;
     }
     /**
-     * Whether $code is an entity not-found code, `<class>.not_found`.
+     * Whether $code is an entity not-found code of the version the request is
+     * on, `<class>.not_found`.
      *
      * @param string $code The code to test.
      *
@@ -181,6 +203,9 @@ class ProblemCode extends FOGBase
     {
         if ('.not_found' !== substr($code, -10)) {
             return false;
+        }
+        if (ApiVersion::isV2()) {
+            return in_array($code, self::_notFoundCodes(true), true);
         }
 
         return self::isEntity(substr($code, 0, -10));

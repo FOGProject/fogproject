@@ -13,35 +13,9 @@
 
 namespace FOG\Router;
 
-use FOG\Agent\DirectoryFacts;
-use FOG\Agent\PrinterFacts;
-use FOG\Agent\Snapins;
-use FOG\Agent\SoftwareSet;
-use FOG\Agent\Update;
-use FOG\Agent\UserSessions;
-use FOG\Agent\WakeRelay;
-use FOG\Assign\Resolver;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
-use FOG\Boot\SecureBootState;
-use FOG\Items\BundleItem;
-use FOG\Items\FileDeleteQueue;
-use FOG\Items\History;
-use FOG\Items\Host;
-use FOG\Items\ImageArchive;
-use FOG\Items\ImageRestore;
-use FOG\Items\Printer;
-use FOG\Items\ScheduledTask;
-use FOG\Items\Setting;
-use FOG\Items\Snapin;
-use FOG\Items\Software;
-use FOG\Items\TaskLog;
-use FOG\Items\UserTracking;
-use FOG\Items\WebhookDelivery;
-use FOG\Net\Ping;
-use FOG\Pages\HostManagement;
 use FOG\Util\ImageIntegrity;
-use FOG\Webhook\Endpoints;
 
 /**
  * Generates the v2 document from V2Routes and V2Entity (ADR 0050).
@@ -91,6 +65,21 @@ final class V2OpenAPI extends FOGBase
      * A value for each field with a pattern, which a generator cannot make.
      */
     const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
+    /**
+     * What a field of V2Entity::NAMED says, where v1 describes the stored
+     * text. The v1 text is in OpenAPI, by the same field name: change both.
+     */
+    const TEXTS = [
+        'hardwaremodel' => [
+            'firmwarePolicy' => 'The firmware policy of the model. It only tightens. A host gets the '
+                . 'stricter of this value and the FOG_FIRMWARE_APPROVAL setting, compared as off, then '
+                . 'required, then none. `inherit` uses the setting. `none` lets the host take inventory '
+                . 'and flashes nothing. A value that is looser than the setting has no effect while the '
+                . 'setting is stricter. An excluded release is never allowed. A change needs the '
+                . 'firmware.approve permission as well as hardwaremodel.edit (or .create); without it '
+                . 'the answer is a 403.',
+        ],
+    ];
     /**
      * A value for the MAC pattern (V2Entity::MAC_PATTERN).
      */
@@ -233,6 +222,9 @@ final class V2OpenAPI extends FOGBase
             ];
         }
         if ('uploadSnapinFiles' === $op) {
+            $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
+                . 'for each. `snapinFiles` without the brackets is one file. When that name is there more than '
+                . 'once, the server gets only the last file and cannot tell that there were others.';
             $operation['requestBody'] = [
                 'required' => true,
                 'content' => [
@@ -491,8 +483,9 @@ final class V2OpenAPI extends FOGBase
             'explode' => true,
             'description' => 'filter[field]=value is an equal test. '
                 . 'filter[field][operator]=value uses one of: '
-                . implode(', ', V2Handler::OPERATORS)
-                . '. In a like, * matches any text. All tests must match.',
+                . implode(', ', V2Routes::FILTER_KINDS['Text'])
+                . '. The schema of the field names the ones it takes. '
+                . 'In a like, * matches any text. All tests must match.',
             'schema' => [
                 'type' => 'object',
                 'properties' => self::_filterProperties($class),
@@ -504,7 +497,7 @@ final class V2OpenAPI extends FOGBase
     }
     /**
      * What a filter on each field takes: a value for the equal test, or the
-     * operators with their values. V2Handler::_operand() holds the rules.
+     * operators with their values. V2Handler::_filter() holds the rules.
      *
      * @param string $class The lowercased class.
      *
@@ -515,14 +508,7 @@ final class V2OpenAPI extends FOGBase
         $fields = V2Entity::fields($class);
         $properties = [];
         foreach (V2Entity::filterable($class) as $name) {
-            $kind = V1Shape::kind($fields[$name]['definition']);
-            $kinds = [
-                V1Shape::BOOL => 'Boolean',
-                V1Shape::INT => 'Integer',
-                V1Shape::OTHER => 'Text',
-                V1Shape::UNKNOWN => 'Text',
-            ];
-            $properties[$name] = ['$ref' => '#/components/schemas/' . ($kinds[$kind] ?? 'Date') . 'Filter'];
+            $properties[$name] = ['$ref' => '#/components/schemas/' . V2Entity::filterKind($fields[$name]) . 'Filter'];
         }
 
         return $properties;
@@ -535,28 +521,25 @@ final class V2OpenAPI extends FOGBase
      */
     private static function _filterSchemas()
     {
-        $types = ['Text' => 'string', 'Integer' => 'integer', 'Boolean' => 'boolean', 'Date' => 'string'];
+        $values = [
+            'Integer' => ['type' => 'integer'],
+            'Boolean' => ['type' => 'boolean'],
+            'Date' => ['type' => 'string', 'format' => 'date-time', 'example' => '2026-12-12T14:03:00Z'],
+            'Day' => ['type' => 'string', 'format' => 'date', 'example' => '2026-12-12'],
+        ];
+        $texts = [
+            'Name' => 'One of the values the field answers.',
+            'Date' => 'A date and time is RFC 3339 with a zone (Z or an offset).',
+            'Day' => 'A day is YYYY-MM-DD, with no time and no zone.',
+        ];
         $schemas = [];
-        foreach (V2Routes::FILTER_KINDS as $kind) {
-            $value = ['type' => $types[$kind]];
-            // V1Shape::operandIn(): an instant with a zone, or a day.
-            if ('Date' === $kind) {
-                $value += ['format' => 'date-time', 'example' => '2026-12-12T14:03:00Z'];
-            }
-            // like applies to text only.
-            $operators = 'Text' === $kind
-                ? V2Handler::OPERATORS
-                : array_values(array_diff(V2Handler::OPERATORS, ['like']));
+        foreach (V2Routes::FILTER_KINDS as $kind => $operators) {
+            $value = $values[$kind] ?? ['type' => 'string'];
+            $text = isset($texts[$kind]) ? ['description' => $texts[$kind]] : [];
             $schemas[$kind . 'Filter'] = [
                 'oneOf' => [$value, ['$ref' => '#/components/schemas/' . $kind . 'FilterOperators']]
-            ];
-            $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []);
-            if ('Date' === $kind) {
-                $text = 'A date and time is RFC 3339 with a zone (Z or an offset). A field '
-                    . 'that answers a date with no time takes YYYY-MM-DD and no other form.';
-                $schemas[$kind . 'Filter']['description'] = $text;
-                $schemas[$kind . 'FilterOperators']['description'] = $text;
-            }
+            ] + $text;
+            $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []) + $text;
         }
 
         return $schemas;
@@ -671,23 +654,14 @@ final class V2OpenAPI extends FOGBase
         $name = V2Routes::noun($class);
         $read = $create = $update = $replaced = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
-        $sets = self::_closedSets()[$class] ?? [];
         foreach (V2Entity::fields($class) as $field => $def) {
-            $schema = $def['schema'] ?? OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+            $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
             unset($schema['readOnly'], $schema['writeOnly'], $schema['nullable']);
             if (isset(self::EXAMPLES[$class][$field])) {
                 $schema['example'] = self::EXAMPLES[$class][$field];
             }
-            if (isset($sets[$field])) {
-                $values = $sets[$field];
-                // A column that can be empty, as well as one of the values. A
-                // read-only column that can be null is null, not empty.
-                if (!in_array('', $values, true)
-                    && (false !== strpos($def['definition'], "DEFAULT ''")
-                    || ($def['nullable'] && V2Entity::READ_ONLY !== $def['mode']))
-                ) {
-                    array_unshift($values, '');
-                }
+            $values = V2Entity::values($class, $field);
+            if (null !== $values) {
                 $enum = $name . ucfirst($field);
                 if ('webhookevent' === $class) {
                     $schema = ['$ref' => '#/components/schemas/WebhookEventType'];
@@ -797,91 +771,30 @@ final class V2OpenAPI extends FOGBase
         }
     }
     /**
-     * The string fields whose values the source fixes: class => v2 field =>
-     * the values, from the constants of the code that writes them.
+     * The schema of a stored field: the one v1 has, unless v2 gives the value
+     * a type or names of its own.
+     *
+     * @param string $class The lowercased class.
+     * @param string $name  The v2 name.
+     * @param array  $def   The entry of V2Entity::fields().
      *
      * @return array
      */
-    private static function _closedSets()
+    private static function _fieldSchema($class, $name, array $def)
     {
-        $state = Software::STATES;
-        $wires = array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE]);
+        $schema = OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+        if (!$def['flag'] && null === $def['names']) {
+            return $schema;
+        }
+        $own = ['type' => $def['flag'] ? 'boolean' : 'string'];
+        if (isset($schema['default'])) {
+            $own['default'] = V2Entity::shown($def, $schema['default']);
+        }
+        if (isset(self::TEXTS[$class][$name])) {
+            $own['description'] = self::TEXTS[$class][$name];
+        }
 
-        return [
-            'agentwake' => [
-                'status' => array_merge(
-                    [WakeRelay::STATUS_PENDING],
-                    WakeRelay::STATUSES,
-                    [WakeRelay::STATUS_EXPIRED]
-                ),
-            ],
-            'bundleitem' => ['type' => BundleItem::TYPES, 'state' => $state],
-            // save() stores the type with a capital.
-            'filedeletequeue' => ['pathType' => array_map('ucfirst', FileDeleteQueue::PATH_TYPES)],
-            'groupsoftwareassociation' => ['state' => $state],
-            'history' => [
-                'type' => [
-                    History::TYPE_UPDATE,
-                    History::TYPE_UPDATE_FAILED,
-                    History::TYPE_DELETE,
-                    History::TYPE_DELETE_FAILED,
-                    History::TYPE_LOG,
-                ],
-            ],
-            'host' => [
-                'printerLevel' => Resolver::PRINTER_LEVELS,
-                'pingMethod' => [Ping::METHOD_ICMP, Ping::METHOD_TCP],
-                'sbState' => SecureBootState::all(),
-                'sbEnrollVia' => HostManagement::SB_ENROLL_VIA,
-                'agentUpdateState' => [
-                    Update::STATE_NONE,
-                    Update::STATE_OK,
-                    Update::STATE_PENDING,
-                    Update::STATE_REFUSED,
-                    Update::STATE_CANNOT,
-                ],
-                'authFailCode' => Host::AUTH_FAIL_CODES,
-                'softwareLevel' => SoftwareSet::LEVELS,
-                'biosExit' => Setting::EXIT_TYPES,
-                'efiExit' => Setting::EXIT_TYPES,
-            ],
-            'hostdirectory' => ['kind' => DirectoryFacts::KINDS],
-            'hostspooler' => ['subsystem' => PrinterFacts::SUBSYSTEMS],
-            'hostusersession' => [
-                'endReason' => array_merge(UserSessions::AGENT_END_REASONS, [UserSessions::END_INFERRED]),
-            ],
-            'imagearchive' => ['state' => ImageArchive::STATES],
-            'imagerestore' => ['state' => ImageRestore::STATES, 'checked' => ImageRestore::CHECKED],
-            'printer' => ['config' => Printer::TYPES],
-            'snapin' => ['os' => Snapin::OSES],
-            'scheduledtask' => ['type' => ScheduledTask::TYPES],
-            'snapintask' => [
-                'status' => array_merge(
-                    Snapins::SNAPIN_OUTCOMES,
-                    array_diff(Snapins::STATUSES, [Snapins::STATUS_RAN])
-                ),
-            ],
-            'software' => [
-                'state' => $state,
-                'backend' => array_keys(Software::BACKENDS),
-                'detectType' => Software::DETECT_TYPES,
-            ],
-            'softwareassociation' => ['state' => $state],
-            'softwarestatus' => ['status' => array_merge(SoftwareSet::STATUSES, Snapins::OUTCOMES)],
-            'tasklog' => ['type' => [TaskLog::TYPE_STATE, TaskLog::TYPE_ERROR, TaskLog::TYPE_WARNING]],
-            'usertracking' => [
-                'action' => array_map(
-                    'strval',
-                    [UserTracking::ACTION_LOGOUT, UserTracking::ACTION_LOGIN, UserTracking::ACTION_SERVICE_START]
-                ),
-            ],
-            'webhookdelivery' => ['state' => WebhookDelivery::STATES],
-            // What an endpoint may ask for, and what an event may be.
-            'webhookendpoint' => [
-                'events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX]),
-            ],
-            'webhookevent' => ['wireName' => $wires],
-        ];
+        return $own;
     }
     /**
      * An enum of values the server writes, as a component a client must not
@@ -1084,15 +997,21 @@ final class V2OpenAPI extends FOGBase
                         'type' => 'array',
                         'minItems' => 1,
                         'items' => ['type' => 'string', 'format' => 'binary'],
+                        'description' => 'One or more files.',
+                    ],
+                    V2Service::UPLOAD_FIELD => [
+                        'type' => 'string',
+                        'format' => 'binary',
+                        'description' => 'One file.',
                     ],
                 ],
-                [V2Service::UPLOAD_FIELD . '[]']
-            ),
+                []
+            ) + ['description' => 'One of the two properties.', 'minProperties' => 1, 'maxProperties' => 1],
             'ProblemCode' => [
                 'type' => 'string',
                 'description' => 'The code of a problem. The list is open: a newer server or a '
                     . 'plugin can answer a code that is not here, so a client must accept it.',
-                'enum' => ProblemCode::all(),
+                'enum' => ProblemCode::all(true),
             ],
             'StartedTask' => self::_object(['id' => ['type' => 'integer'], 'url' => $text], ['id', 'url']),
             // Every errors[].code is a code of the registry too.

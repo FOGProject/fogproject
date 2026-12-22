@@ -327,6 +327,11 @@ class Problem
         if (!ProblemCode::isEntity($class)) {
             return ['route.not_found', _('No such route.')];
         }
+        if (ApiVersion::isV2()) {
+            $name = V2Routes::codeName($class);
+
+            return [$name . '.not_found', sprintf(_('No such %s.'), str_replace('_', ' ', $name))];
+        }
 
         return [$class . '.not_found', sprintf(_('No such %s.'), $class)];
     }
