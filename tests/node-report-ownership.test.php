@@ -177,12 +177,18 @@ $t->check('state changes affect only the accepted sources', ['ready', 'canceled'
 $sources = new ImageArchiveManager();
 if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
     $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
-        ->execute(['{"compress":-1,"format":0,"osID":0,"imageTypeID":4}']);
-    $t->check('Ready lookup decodes the three historical sentinels', [
+        ->execute(['{"compress":null,"format":0,"osID":null,"imageTypeID":4}']);
+    $t->check('Ready lookup delivers format 0 as 0 and null as absent', [
         'id' => 101,
         'generation' => 5,
-        'settings' => ['compress' => null, 'format' => null, 'osID' => null, 'imageTypeID' => 4],
+        'settings' => ['compress' => null, 'format' => 0, 'osID' => null, 'imageTypeID' => 4],
     ] === $sources->readyDeployment('task', 101, 1, '/images'));
+    // -1 is the image's own "use the global level" value, as on the native deploy path.
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
+        ->execute(['{"compress":-1,"format":5,"osID":9}']);
+    $t->check('Ready lookup delivers compress -1 as -1 for the global level',
+        ['compress' => -1, 'format' => 5, 'osID' => 9]
+        === ($sources->readyDeployment('task', 101, 1, '/images')['settings'] ?? null));
     $t->check('zero compression and recorded format and OS survive decoding',
         ['compress' => 0, 'format' => 5, 'osID' => 9]
         === ImageArchiveManager::decodeDeploymentSettings(['compress' => 0, 'format' => 5, 'osID' => 9]));
@@ -207,6 +213,12 @@ if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
     // so the read returns Preparing rows only and stays bounded.
     $t->check('the worker source read leaves out ready, failed, canceled and done rows',
         [] === $sources->deploymentSources([1, 2]));
+    // Positive control: a Preparing row on the same nodes is returned.
+    $priorState = (string)$pdo->query('SELECT `idsState` FROM `imageDeploySources` WHERE `idsID` = 101')->fetchColumn();
+    $pdo->exec("UPDATE `imageDeploySources` SET `idsState` = 'preparing' WHERE `idsID` = 101");
+    $t->check('the worker source read returns a source set back to Preparing',
+        [101] === array_keys($sources->deploymentSources([1, 2])));
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsState` = ? WHERE `idsID` = 101')->execute([$priorState]);
     $t->check('a late signed success cannot reopen a reconciled source', false === ownOne('A', $outcome)['ok']);
     $pdo->exec('DELETE FROM `tasks` WHERE `taskID` = 105');
 

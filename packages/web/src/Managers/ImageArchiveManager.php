@@ -338,21 +338,16 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Restore the native unset values from a captured settings payload.
+     * Return the native settings from a captured settings payload.
+     *
+     * JSON null means absent, so the native default applies. Every integer
+     * passes through, 0 included: format 0 is Partclone Gzip.
      *
      * @param array $settings The decoded source snapshot.
-     * @return array The settings with the historical sentinels decoded.
+     * @return array The settings, unchanged.
      */
     public static function decodeDeploymentSettings(array $settings): array
     {
-        if (-1 === ($settings['compress'] ?? null)) {
-            $settings['compress'] = null;
-        }
-        foreach (['format', 'osID'] as $name) {
-            if (0 === ($settings[$name] ?? null)) {
-                $settings[$name] = null;
-            }
-        }
         return $settings;
     }
     /**
