@@ -2153,10 +2153,6 @@ msgstr ""
 msgid "All"
 msgstr "すべて"
 
-#, php-format
-msgid "All %s"
-msgstr "すべての %s"
-
 msgid "All Boot Menu Items"
 msgstr "すべてのブートメニュー項目"
 
@@ -6030,6 +6026,10 @@ msgid "Export Image"
 msgstr "イメージをエクスポート"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "%s をエクスポート"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "LDAP をエクスポート"
 
@@ -8407,6 +8407,10 @@ msgid "Import Image"
 msgstr "イメージをインポート"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "イメージをインポート"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "LDAP をインポート"
 
@@ -9503,9 +9507,6 @@ msgstr "Linux および macOS では root 権限で:"
 
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
-
-msgid "List"
-msgstr "一覧"
 
 #, php-format
 msgid "List %s"
@@ -23396,6 +23397,10 @@ msgstr[0] "数値ではありません"
 #~ msgid "After image Action"
 #~ msgstr "イメージ処理後の操作"
 
+#, php-format
+#~ msgid "All %s"
+#~ msgstr "すべての %s"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "すべてのストレージグループ"
 
@@ -24467,6 +24472,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Link must be a string"
 #~ msgstr "リンクは文字列である必要があります"
+
+#~ msgid "List"
+#~ msgstr "一覧"
 
 #, php-format
 #~ msgid "List all roles"
