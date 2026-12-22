@@ -23,6 +23,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 
@@ -125,7 +126,7 @@ function createGroupCall(array $body)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gcg-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

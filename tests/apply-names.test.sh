@@ -147,7 +147,19 @@ _createWebLeaf() {
     _createWebLeaf_real "\$@"
 }
 EOF
-    mkpki || { echo "ERROR: could not make the test PKI" >&2; tail -n 20 "$WORK/mkpki.log" >&2; exit 1; }
+    # Every tree has the same inputs, and a new root CA is an RSA-4096 key. So
+    # the first call makes the PKI, and each later call gets a copy of it as
+    # it was before any test touched it.
+    if [[ ! -d $WORK/pki-master ]]; then
+        mkpki || { echo "ERROR: could not make the test PKI" >&2; tail -n 20 "$WORK/mkpki.log" >&2; exit 1; }
+        mkdir "$WORK/pki-master"
+        cp -a "$FOG" "$WORK/pki-master/fog"
+        cp -a "$WORK/var" "$WORK/pki-master/var"
+    else
+        rm -rf "$FOG" "$WORK/var"
+        cp -a "$WORK/pki-master/fog" "$FOG"
+        cp -a "$WORK/pki-master/var" "$WORK/var"
+    fi
     [[ -s $FOG/pki/web/leaf/.webLeaf.pem ]] || { echo "ERROR: the test PKI has no web leaf" >&2; tail -n 20 "$WORK/mkpki.log" >&2; exit 1; }
     printf '## test\n%s\n' "$1" > "$FOG/.fognetwork"
 }

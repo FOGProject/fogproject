@@ -32,6 +32,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskState;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 
 const RAW = 'ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12';
@@ -218,7 +219,7 @@ function hostlessChild($case, $body)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         // stderr to the null device: unread, a chatty child would block.
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,

@@ -48,6 +48,7 @@ use FOG\Items\Software;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/fake-table-filter.php';
 
 const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
@@ -357,7 +358,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // pipe-user-pages-soft pressure a new pipe holds only 4 KB.
     $errFile = tempnam(sys_get_temp_dir(), 'bgs-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
