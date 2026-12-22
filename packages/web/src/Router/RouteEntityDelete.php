@@ -1012,11 +1012,17 @@ final class RouteEntityDelete extends FOGBase
     private static function _assertDeleteGuards($classname, array $ids, $filtered)
     {
         // One list: a class is guarded when it has an entry here. The lockout
-        // guard below covers user, role and usergroup, so theirs is null.
+        // guard below covers user, role, usergroup and the four membership
+        // and permission row classes, so theirs is null. A row class left
+        // out let the last administrator's role row or '*' row go (#3346).
         $guards = [
             'user' => null,
             'role' => null,
             'usergroup' => null,
+            'rolepermission' => null,
+            'roleuserassociation' => null,
+            'roleusergroupassociation' => null,
+            'usergroupmember' => null,
             // A bounded caller cannot delete a model that grants bundles
             // (#3178): the grants go with it.
             'hardwaremodel' => [HardwareModelBundleAssociation::class, 'assertModelsDeletable'],
@@ -1053,7 +1059,7 @@ final class RouteEntityDelete extends FOGBase
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        // Lockout guard: user, role and usergroup.
+        // Lockout guard: user, role, usergroup and the four row classes.
         Authorization::assertAdminRemainsAfterDelete($classname, $ids);
         if (null !== $guards[$classname]) {
             call_user_func($guards[$classname], $ids);
