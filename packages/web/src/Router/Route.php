@@ -52,6 +52,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
 use FOG\Items\RecycleBin;
+use FOG\Items\RegProfile;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\Site;
@@ -14001,21 +14002,55 @@ class Route extends FOGBase
      */
     private static function _assertCreateRequired($class, $classVars)
     {
-        foreach ($classVars['databaseFieldsRequired'] as &$key) {
-            $key = $class->key($key);
+        // Every problem in one answer, so a client fixes the payload once
+        // (#3294). One missing field answers exactly as it always did.
+        $errors = [];
+        foreach ($classVars['databaseFieldsRequired'] as $required) {
+            $key = (string)$class->key($required);
             $val = $class->get($key);
             // get() answers '' for a field nobody set, never null, so a
             // null-only test never fired and save() failed later as a 500.
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
-                $message = _('Required database field is empty') . ": " . $key;
-                self::setErrorMessage(
-                    $message,
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    self::_fieldProblem($key, 'validation.required', $message)
-                );
+                $errors[$key] = [
+                    'field' => $key,
+                    'code' => 'validation.required',
+                    'message' => _('Required database field is empty') . ": " . $key
+                ];
             }
         }
+        // A registration profile's slug and mask have a format of their
+        // own, which save() would refuse one at a time.
+        if ($class instanceof RegProfile) {
+            foreach ($class->formatProblems() as $field => $message) {
+                if (isset($errors[$field])) {
+                    continue;
+                }
+                $errors[$field] = [
+                    'field' => $field,
+                    'code' => 'validation.invalid',
+                    'message' => $message
+                ];
+            }
+        }
+        if (0 === count($errors)) {
+            return;
+        }
+        $errors = array_values($errors);
+        if (1 === count($errors)) {
+            $message = $errors[0]['message'];
+            $code = $errors[0]['code'];
+        } else {
+            $codes = array_unique(array_column($errors, 'code'));
+            $code = 1 === count($codes) ? $codes[0] : 'validation.invalid';
+            // Every field is named in the text, as in errors[].
+            $message = implode('; ', array_column($errors, 'message'));
+        }
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            ['code' => $code, 'errors' => $errors]
+        );
     }
     /**
      * The problem members for a refusal that names one field (ADR 0049).
