@@ -88,9 +88,8 @@ try {
     if (false === $password) {
         throw new \Exception('#!il');
     }
-    $userTest = (new User())
-        ->passwordValidate($username, $password);
-    if (!$userTest) {
+    $account = new User();
+    if (!$account->passwordValidate($username, $password)) {
         LoginRateLimit::recordBad($remoteIP);
         throw new \Exception('#!il');
     }
@@ -108,8 +107,8 @@ try {
             'type' => Audit::LOGIN,
             'outcome' => Audit::ALLOWED,
             'subjectType' => 'user',
-            'subjectLabel' => $username,
-            'createdBy' => $username,
+            'subjectLabel' => $account->get('name'),
+            'createdBy' => $account->get('name'),
             'authSource' => 'ipxe',
             'renderable' => 1
         ]
