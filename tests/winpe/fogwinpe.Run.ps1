@@ -10,6 +10,7 @@
 #              task, with X-FOG-Task: none) or wait (no header)
 #   -NoDisk    WinPE has no storage cmdlets
 #   -NoContent hostinfo.php offers no HTTPS transfer
+#   -ShowInfo  also note the taskinfo value of the hostinfo.php request
 #
 # FOGWINPE_SCRIPT names the script.
 
@@ -20,7 +21,8 @@ param(
     [string]$Type = 'down',
     [string]$CheckIn = 'go',
     [switch]$NoDisk,
-    [switch]$NoContent
+    [switch]$NoContent,
+    [switch]$ShowInfo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,21 +53,29 @@ function Get-FogAnswer { return @{ Status = 200; Body = 'test' } }
 function Start-Sleep { param($Seconds) }
 function Start-Process { Note 'cmd.exe' }
 function wpeutil.exe { Note "wpeutil $args" }
-function Get-FogTaskInfo {
-    $info = @{ type = $Type; imagename = 'i'; hostname = 'h'; imgid = '1'; fogtaskid = '9' }
+# hostinfo.php's reply, read by the real Get-FogTaskInfo.
+function Get-InfoReply {
+    $info = [ordered]@{ type = $Type; imagename = 'i'; hostname = 'h'; imgid = '1'; fogtaskid = '9' }
     if (-not $NoContent) {
         foreach ($k in 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest',
             'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken') {
             $info[$k] = 'x'
         }
     }
-    return $info
+    return (@($info.Keys | ForEach-Object { "[[ -z `$$_ ]] && export $_='$($info[$_])'" }) -join "`n") + "`n"
 }
 function Invoke-FogForm {
     param([string]$Path, [System.Collections.IDictionary]$Fields)
     if ('service/taskerror.php' -eq $Path) {
         Note "report $($Fields['type'])"
         return @{ Status = 200; Body = '##'; Task = '' }
+    }
+    if ('status/hostgetkey.php' -eq $Path) {
+        return @{ Status = 200; Body = 'a' * 128; Task = '' }
+    }
+    if ('service/hostinfo.php' -eq $Path) {
+        if ($ShowInfo) { Note "hostinfo taskinfo=$($Fields['taskinfo'])" }
+        return @{ Status = 200; Body = Get-InfoReply; Task = '' }
     }
     $id = ''
     if ($Fields.Contains('taskid')) { $id = " taskid=$($Fields['taskid'])" }

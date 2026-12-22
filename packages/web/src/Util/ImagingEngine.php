@@ -186,8 +186,8 @@ final class ImagingEngine
 
     /**
      * Why WinPE cannot run this host's waiting WIM task, before any node is
-     * chosen; '' when it can. The boot menu and the agent's local WinPE
-     * media (#3388) both ask this.
+     * chosen; '' when it can. The boot menu asks this, and so do the agent's
+     * local WinPE media and the hostinfo.php of a local WinPE (#3388).
      *
      * A hostless or boot PIN task, a pending host, or another host's task:
      * the WinPE script finds its task by the MAC of a registered host, as

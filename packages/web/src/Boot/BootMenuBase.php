@@ -567,7 +567,7 @@ abstract class BootMenuBase extends FOGBase
             ]
         );
         // The node chosen here is the node the client images from:
-        // it goes into `storage=` below, and FOS never asks again.
+        // getTasking() puts it in `storage=`, and FOS never asks again.
         // So a unicast deploy whose node is over capacity moves now,
         // to a free node in the same group (forums 18310). This runs
         // after the second hook because a plugin, such as a location
@@ -602,8 +602,8 @@ abstract class BootMenuBase extends FOGBase
             $Task->set('storagenodeID', $StorageNode->get('id'));
             self::_saveTaskNode($Task);
         }
-        // The hand-off (#2429): the node is final, and the kernel
-        // line below gives it to FOS. A plugin's node from either
+        // The hand-off (#2429): the node is final. getTasking() gives it
+        // to FOS on the kernel line. A plugin's node from either
         // hook, a scope node and an overflow node all end up here, so
         // this is the guarantee that FOS never mounts a node without
         // a verified copy under Require Verified. Warn is not logged
@@ -652,7 +652,7 @@ abstract class BootMenuBase extends FOGBase
         $moved = (int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
             || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id');
         // Set before the transport guard: it checks that the
-        // node is the task's, as hostinfo.php does later.
+        // node is the task's, as the token classes do later.
         $Task->set('storagenodeID', $StorageNode->get('id'))
             ->set('storagegroupID', $StorageGroup->get('id'));
         // The transport guard (#3029 U2), before anything is
