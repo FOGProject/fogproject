@@ -133,7 +133,7 @@ function eftUiChild()
                 if (!$refuse) {
                     $arguments['removeItems']['site'] = ['id' => [1]];
                 } elseif (\FOG\Auth\Authorization::refuses('eftplugin.delete')) {
-                    \FOG\Router\RouteResponse::setErrorMessage(
+                    \FOG\Router\Route::setErrorMessage(
                         'A plugin refused the delete',
                         \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
                     );
