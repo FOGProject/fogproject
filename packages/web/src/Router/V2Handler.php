@@ -109,6 +109,7 @@ final class V2Handler extends FOGBase
             case 'patch':
                 return self::_update($scope, $class, $id, 'replace' === $route['op']);
             case 'delete':
+                V2Scope::assertVisible($class, $id);
                 RouteEntityDelete::delete($class, $id);
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
@@ -137,6 +138,7 @@ final class V2Handler extends FOGBase
         RouteTasking::_requireFound($entity);
         // A row on another site's host or group reads as missing (#2719).
         RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+        V2Scope::assertVisible($class, $id);
 
         return $entity;
     }
@@ -161,6 +163,7 @@ final class V2Handler extends FOGBase
         // refuses. The other order gives an old body with a new tag.
         $entity = RouteRead::_newEntity($class, $id);
         RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+        V2Scope::assertVisible($class, $id);
         RouteEntityWrite::_recordETag($scope, $entity, $class);
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
