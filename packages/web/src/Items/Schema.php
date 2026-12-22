@@ -376,7 +376,16 @@ class Schema extends FOGController
         set_time_limit($orig_exec_time);
 
         try {
-            self::$DB->query($error ? 'ROLLBACK' : 'COMMIT');
+            $end = self::$DB->query($error ? 'ROLLBACK' : 'COMMIT');
+            // A refused COMMIT stored nothing since the last implicit one.
+            if (!$error && false !== $end->error) {
+                $error = sprintf(
+                    "%s '<strong>%s': %s</strong><br/><br/>",
+                    _('Error performing query'),
+                    'COMMIT',
+                    \Initiator::e(strtok((string)$end->error, "\n"))
+                );
+            }
         } catch (\Throwable $e) { /* ignore */
         }
         try {
