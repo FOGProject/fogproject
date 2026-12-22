@@ -271,6 +271,14 @@ echo "2. updateStorageNodeAddress"
 {
     cat <<'STUB'
 _runMaintenanceScript() {
+    if [[ $1 == check_node_exists.php ]]; then
+        echo "$*" >> "$POSTS.asked"
+        case $(cat "$MODE") in
+            nonode) return 0 ;;
+            nolookup) echo "failed: FOG stopped while starting"; return 1 ;;
+            *) printf exists; return 0 ;;
+        esac
+    fi
     printf '%s\n' "$*" >> "$POSTS"
     case $(cat "$MODE") in
         conflict)
@@ -294,6 +302,7 @@ STUB
 run_move() {
     echo "$1" > "$tmp/mode"
     : > "$tmp/posts"
+    : > "$tmp/posts.asked"
     MODE="$tmp/mode" POSTS="$tmp/posts" bash -c "
         NET_fog_server_ip=10.0.0.9
         NET_interface=ens18
@@ -320,6 +329,21 @@ if [[ $out == *Done* && $out != *Failed* ]] \
     ok "exit 0 reports Done, and the call names the old address, the new one and the NIC"
 else
     bad "the good path did not report Done or did not name the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
+
+# #3353: no node at the old address (a first install) means nothing to move.
+out=$(run_move nonode 10.0.0.5)
+if [[ -z $out && ! -s $tmp/posts ]] \
+        && grep -qxF -- "check_node_exists.php --ip=10.0.0.5" "$tmp/posts.asked"; then
+    ok "no node at the old address means no move and no message"
+else
+    bad "a move ran with no node at the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
+out=$(run_move nolookup 10.0.0.5)
+if [[ -s $tmp/posts ]]; then
+    ok "a lookup that failed does not hide the move"
+else
+    bad "a failed lookup skipped the move -- got: $(printf '%s' "$out" | tr '\n' '|')"
 fi
 
 out=$(run_move conflict 10.0.0.5)
