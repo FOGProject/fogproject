@@ -340,6 +340,18 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 

@@ -3173,6 +3173,12 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
+            if (in_array($this->childClass, ['Image', 'image'], true)) {
+                // Refuse the whole request when a host outside the user's
+                // sites uses one of the images (#3299), before "and file"
+                // queues a file delete; deletemass() refuses only after it.
+                Image::assertDeleteInScope((array)$remitems);
+            }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
                 switch ($this->childClass) {
                     case 'Snapin':
@@ -4914,6 +4920,12 @@ abstract class FOGPage extends FOGBase
                         [$this->obj->get('id')]
                     );
                 }
+            }
+            if ($this->obj instanceof Image) {
+                // Refuse an image a host outside the user's sites uses
+                // (#3299) before "and file" queues the file delete;
+                // destroy() would refuse it only after the queue write.
+                Image::assertDeleteInScope([$this->obj->get('id')]);
             }
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
                 // == 1, for the reason given on andHosts above. This one

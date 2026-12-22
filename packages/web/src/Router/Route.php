@@ -18361,6 +18361,25 @@ class Route extends FOGBase
                         )
                     );
                 }
+                if ('image' === $classname) {
+                    // A bounded caller cannot delete an image that a host
+                    // outside their sites uses (#3299): the cascade below
+                    // clears hostImage on every host and cancels its tasks
+                    // and boot PINs. Before any write, over the ids the
+                    // delete itself resolves, as the group case does.
+                    $imageWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    Image::assertDeleteInScope(
+                        (array)self::getIds(
+                            $classname,
+                            $imageWhere,
+                            'id',
+                            $operator,
+                            $orderby
+                        )
+                    );
+                }
                 if ('hardwaremanufacturer' === $classname) {
                     // A rule that still names the manufacturer refuses the
                     // delete with a 409 that counts them (#2651). The

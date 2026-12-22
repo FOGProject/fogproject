@@ -340,6 +340,18 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Ein Host mit diesem Namen ist bereits vorhanden!"
+msgstr[1] "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Ein Host mit diesem Namen ist bereits vorhanden!"
+msgstr[1] "Ein Host mit diesem Namen ist bereits vorhanden!"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""

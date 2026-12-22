@@ -344,6 +344,20 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d komputerów ma przypisany obraz, którego nie może uruchomić"
