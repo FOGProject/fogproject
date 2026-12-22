@@ -67,7 +67,7 @@ final class V2OpenAPI extends FOGBase
     const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
     /**
      * What a field of V2Entity::NAMED says, where v1 describes the stored
-     * text.
+     * text. The v1 text is in OpenAPI, by the same field name: change both.
      */
     const TEXTS = [
         'hardwaremodel' => [

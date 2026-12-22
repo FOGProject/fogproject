@@ -337,6 +337,7 @@ final class V2Handler extends FOGBase
     {
         $given = RouteRequest::_requestObject();
         $before = self::_load($class, $id);
+        $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
@@ -346,7 +347,7 @@ final class V2Handler extends FOGBase
         if ($replace && '' === RouteEntityWrite::_ifMatch()) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
-                (array)V2Entity::body($class, $given, $now, true),
+                (array)V2Entity::body($class, $given, $now, true, $read),
                 (array)$body
             );
             if ((array)$again) {

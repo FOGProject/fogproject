@@ -21,7 +21,7 @@ use FOG\Base\FOGBase;
  * A code is `<area>.<condition>` in lowercase snake case. A client branches
  * on the code, never on the title or the detail, because both are translated.
  * Core codes come from core(). An entity code, `<class>.not_found`, is built
- * from the route class and is not listed. A plugin adds codes through the
+ * from the route class, or from the v2 noun on `/api/v2`, and is not listed. A plugin adds codes through the
  * `API_PROBLEM_CODES` hook, inside its own `plugin.<name>.` namespace.
  *
  * @category ProblemCode

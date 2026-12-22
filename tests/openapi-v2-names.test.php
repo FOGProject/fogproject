@@ -542,6 +542,21 @@ foreach ($sets as $where => $values) {
 }
 $t->check(count($bad) . ' value sets are not their open enum: ' . implode(', ', $bad), [] === $bad);
 
+// A new format or policy needs a name in v2, or v2 answers its stored text and
+// refuses it on a write.
+$stored = static function ($class, $key) {
+    $texts = array_map('strval', array_merge(...array_values(\FOG\Router\V2Entity::NAMED[$class][$key])));
+    sort($texts);
+
+    return $texts;
+};
+$formats = array_map('strval', array_merge([''], range(\FOG\Items\Image::FORMAT_MIN, \FOG\Items\Image::FORMAT_MAX)));
+sort($formats);
+$policies = \FOG\Util\FirmwareApproval::POLICIES;
+sort($policies);
+$t->check('every image format has a v2 name', $formats === $stored('image', 'format'));
+$t->check('every firmware policy has a v2 name', $policies === $stored('hardwaremodel', 'firmwarePolicy'));
+
 // A constant that the writers do not use can drift from them, so read them.
 $src = dirname(__DIR__) . '/packages/web/src/';
 $written = static function ($pattern, array $files) use ($src) {

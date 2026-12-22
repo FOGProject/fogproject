@@ -904,12 +904,14 @@ final class V2Entity extends FOGBase
      * @param object      $body    The decoded body.
      * @param object|null $entity  The stored object, or null on a create.
      * @param bool        $replace Whether every writable field must be there.
+     * @param array       $read    What the object held when the request began,
+     *                             when $entity was read later.
      *
      * @throws RouteProblem 422 when a field is not acceptable.
      *
      * @return object
      */
-    public static function body($class, $body, $entity = null, $replace = false)
+    public static function body($class, $body, $entity = null, $replace = false, array $read = [])
     {
         $fields = self::fields($class);
         $relations = self::relations($class);
@@ -970,6 +972,11 @@ final class V2Entity extends FOGBase
                 continue;
             }
             list($problem, $converted) = self::_valueIn($class, $name, $value);
+            // An old value that is not in the set, sent back as it was read.
+            // A save replaced it since, so leave the new value.
+            if ('' !== $problem && array_key_exists($name, $read) && $read[$name] === $value) {
+                continue;
+            }
             if ('' !== $problem) {
                 $errors[] = self::fieldError($name, 'validation.invalid', $problem);
                 continue;

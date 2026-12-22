@@ -876,6 +876,13 @@ $row = $call('GET', '/hosts/3')['json'];
 $r = $call('PUT', '/hosts/3', ['description' => 'v2 kept'] + $row);
 $t->check('a stored value outside the set can be sent back: ' . $r['body'], 'an-old-word' === $row['softwareLevel'] && 200 === $r['status']
     && 'an-old-word' === $r['json']['softwareLevel'] && 'v2 kept' === $r['json']['description']);
+// save() of this model writes the type with a capital, so the row changes
+// between the two checks of a PUT.
+$pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathType` = 'image' WHERE `fdqID` = 1");
+$row = $call('GET', '/file-deletions/1')['json'];
+$r = $call('PUT', '/file-deletions/1', $row);
+$t->check('a value that the save rewrites can be sent back: ' . $r['body'], 'image' === $row['pathType'] && 200 === $r['status']
+    && 'Image' === $r['json']['pathType']);
 $t->check('and one inside it replaces it', 200 === $call('PATCH', '/hosts/3', ['softwareLevel' => 'exclusive'])['status']);
 
 // A day.
