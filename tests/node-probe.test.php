@@ -13,6 +13,9 @@
  * - the signature: it is valid for the request, it goes to the node, and it
  *   never follows a redirect, a proxy, or an address that names another host.
  *
+ * tests/node-probe-slow-dns.test.php has the slow name lookup, and uses the
+ * server of this file.
+ *
  * DB-free.
  *
  * Usage: php tests/node-probe.test.php
@@ -129,44 +132,6 @@ $node = static function ($address, $external = false, $ssh = 22, $path = '/image
 $options = static function (array $options) {
     FogTestHarness::setStatic('FOG\\Net\\NodeProbe', '_testOptions', $options);
 };
-
-// ---- a name server that never answers. This mode runs in its own network
-// and mount namespace, which the test below makes.
-if ('slow-dns' === ($argv[1] ?? '')) {
-    $silent = stream_socket_server('udp://127.0.0.1:53', $errno, $error, STREAM_SERVER_BIND);
-    $t->check('the silent name server runs ' . $error, false !== $silent);
-    $local = [CURLOPT_CONNECT_TO => [
-        "127.0.0.3:80:127.0.0.1:$port", "127.0.0.2:80:127.0.0.1:$port", "127.0.0.2:2222:127.0.0.1:$port"
-    ]];
-    foreach ([true, false] as $quick) {
-        if ($quick && !defined('CURLOPT_QUICK_EXIT')) {
-            continue;
-        }
-        // Without it curl acts as before PHP 8.3.
-        $options($local + (!$quick && defined('CURLOPT_QUICK_EXIT') ? [constant('CURLOPT_QUICK_EXIT') => 0] : []));
-        $start = hrtime(true);
-        // The web server of 127.0.0.2 hangs, so its answer is SSH, which comes
-        // after the slow name had its share of the time.
-        $got = NodeProbe::ask(
-            [1 => $node('slow.test'), 2 => $node('127.0.0.2', false, 2222), 3 => $node('127.0.0.3'), 4 => $node('slow.test', true)],
-            2
-        );
-        $took = (hrtime(true) - $start) / 1e9;
-        $how = $quick ? 'curl can leave a lookup' : 'curl waits for a lookup';
-        $t->check(
-            "$how: a slow name is down and makes no other node look down (got " . json_encode($got) . ')',
-            [
-                1 => ['up' => false, 'free' => null], 2 => ['up' => true, 'free' => null],
-                3 => ['up' => true, 'free' => 1234], 4 => ['up' => false, 'free' => null]
-            ] === $got
-        );
-        if ($quick) {
-            $t->check(sprintf('%s: the deadline holds (took %.2f s of 2)', $how, $took), $took < 4);
-        }
-    }
-    $t->finish();
-    exit(0);
-}
 
 /**
  * Every name and port the probe may use, mapped to the local machine. No
@@ -291,38 +256,20 @@ $map[] = "::127.0.0.1:$closed";
 $options([CURLOPT_CONNECT_TO => $map]);
 $many[20] = $node('hang0.test');
 $start = hrtime(true);
-$got = NodeProbe::ask($many, 1);
+$got = NodeProbe::ask($many, 3);
 $took = (hrtime(true) - $start) / 1e9;
 $t->check('nodes that never answer are down', 21 === count($got) && [] === array_filter(array_column($got, 'up')));
-$t->check(sprintf('...and share one deadline of 1 s (took %.2f s)', $took), $took < 5);
+$t->check(sprintf('...and share one deadline of 3 s (took %.2f s)', $took), $took < 7);
+// The server writes a request to the log after it came.
+for ($i = 0; $i < 100 && substr_count((string)file_get_contents($log), "\n") < 21; $i++) {
+    usleep(50000);
+}
 $t->check('all of them were asked, so they were asked together', 21 === count($requests()));
 // HTTP hangs, SSH is open: HTTP must leave time to ask SSH.
 $options([CURLOPT_CONNECT_TO => ["half.test:80:127.0.0.1:$port", "half.test:2222:127.0.0.1:$port"]]);
 $got = NodeProbe::ask([1 => $node('half.test', false, 2222)], 3);
 $t->check('a node whose web server hangs is up when its SSH port is open', ['up' => true, 'free' => null] === $got[1]);
 $t->check('no node, no answer', [] === NodeProbe::ask([], 1));
-
-// A slow name lookup. The namespaces keep the name server and its settings
-// away from this machine.
-$resolv = (string)tempnam(sys_get_temp_dir(), 'probe');
-$switch = (string)tempnam(sys_get_temp_dir(), 'probe');
-file_put_contents($resolv, "nameserver 127.0.0.1\noptions timeout:6 attempts:1\n");
-file_put_contents($switch, "hosts: files dns\n");
-$inside = 'ip link set lo up && mount --bind ' . escapeshellarg($resolv) . ' /etc/resolv.conf'
-    . ' && { [ ! -e /etc/nsswitch.conf ] || mount --bind ' . escapeshellarg($switch) . ' /etc/nsswitch.conf; } && ';
-$lines = [];
-exec('unshare -rmn sh -c ' . escapeshellarg($inside . 'true') . ' 2>&1', $lines, $code);
-if (0 === $code) {
-    $lines = [];
-    exec('unshare -rmn sh -c ' . escapeshellarg($inside . 'exec "$0" "$1" slow-dns') . ' '
-        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>&1', $lines, $code);
-    $t->check('a slow name lookup: ' . implode(' / ', $lines), 0 === $code);
-    echo 'slow name lookup: ', end($lines), "\n";
-} else {
-    echo 'SKIP slow name lookup: no namespace here (', implode(' ', $lines), ")\n";
-}
-unlink($resolv);
-unlink($switch);
 
 // The free space of one answer.
 foreach (

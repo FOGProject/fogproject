@@ -24,10 +24,9 @@ namespace FOG\Router;
  * from the request: an unknown method, status or path has a fixed word.
  *
  * The number of keys has a limit. There are 13 slots (12 buckets and the sum),
- * 8 methods, 6 status classes, and the route names plus 'none'. Core has 78
- * route names, so the limit is 13 * 8 * 6 * 79 = 49,296 keys. A plugin adds at
- * most 624 for each route it registers. A real server has far fewer: a route
- * has one or two methods and a few statuses.
+ * 8 methods and 6 status classes: 13 * 8 * 6 = 624 keys for each route name,
+ * those of plugins too, and 624 for 'none'. A real server has far fewer: a
+ * route has one or two methods and a few statuses.
  *
  * @category Metrics
  * @package  FOGProject
@@ -53,7 +52,7 @@ final class HttpMetrics
     /**
      * The store. Only a test sets it. Null is APCu, when it is on.
      *
-     * @var CounterStore|null
+     * @var ApcuCounterStore|null
      */
     public static $store = null;
     /**
@@ -170,7 +169,7 @@ final class HttpMetrics
     /**
      * The store.
      *
-     * @return CounterStore
+     * @return ApcuCounterStore
      */
     private static function _store()
     {

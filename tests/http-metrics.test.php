@@ -3,11 +3,10 @@
  * The request metrics, without a web server (ADR 0067 D10).
  *
  * FOG\Router\HttpMetrics runs on an array store: the labels, the buckets, the
- * sum, and what both text formats make of them. Then ApcuCounterStore runs on
- * the real extension, with processes that add at the same time. That part is
- * skipped with a line when the extension is missing.
+ * sum, and what both text formats make of them.
  *
- * tests/http-metrics-requests-db.test.php sends real requests.
+ * tests/http-metrics-requests-db.test.php sends real requests, and has the
+ * checks on the real extension.
  *
  * DB-free.
  *
@@ -87,7 +86,6 @@ namespace FOG\Router {
 
 namespace {
     use FOG\Router\ApcuCounterStore;
-    use FOG\Router\CounterStore;
     use FOG\Router\HttpMetrics;
     use FOG\Router\HttpMetricsCalls;
     use FOG\Router\Metrics;
@@ -96,49 +94,6 @@ namespace {
     require_once __DIR__ . '/lib/fog-test-harness.php';
     require_once __DIR__ . '/lib/prometheus-parser.php';
 
-    if ('apcu' === ($argv[1] ?? '')) {
-        FogTestHarness::boot('http-metrics-apcu');
-        $t = new FogChecks();
-        $store = new ApcuCounterStore();
-        $t->check('APCu is on', apcu_enabled());
-        apcu_store('other', 'kept');
-        $children = [];
-        for ($i = 0; $i < 4; $i++) {
-            $pid = function_exists('pcntl_fork') ? pcntl_fork() : -1;
-            if (0 === $pid) {
-                for ($n = 0; $n < 5000; $n++) {
-                    $store->add('fog.a|1', 2);
-                }
-                // No shutdown work: it belongs to the parent.
-                posix_kill(getmypid(), SIGKILL);
-            }
-            $children[] = $pid;
-        }
-        foreach ($children as $pid) {
-            if ($pid > 0) {
-                pcntl_waitpid($pid, $status);
-            }
-        }
-        if ($children[0] > 0) {
-            $t->check('four processes that add at once lose nothing', ['fog.a|1' => 40000] === $store->all('fog.a|'));
-        } else {
-            echo "SKIP adds at the same time: no pcntl\n";
-        }
-        $store->add('fog.b|1', 7);
-        $store->add('fog.b|2', 1);
-        $store->add('fogxb|1', 9);
-        $got = $store->all('fog.b|');
-        ksort($got);
-        $t->check('a prefix is plain text, and reads only its own keys', ['fog.b|1' => 7, 'fog.b|2' => 1] === $got);
-        HttpMetrics::record('list', 'GET', 200, 0.02);
-        HttpMetrics::record('list', 'GET', 200, 0.02);
-        $samples = HttpMetrics::samples();
-        $t->check('a request is counted in APCu', 2 === ($samples['fog_http_requests_total'][0][1] ?? null));
-        $t->check('another key of the cache is untouched', 'kept' === apcu_fetch('other'));
-        $t->finish();
-        exit(0);
-    }
-
     FogTestHarness::boot('http-metrics');
     FogTestHarness::fakeDb();
     $t = new FogChecks();
@@ -146,7 +101,7 @@ namespace {
     /**
      * Counters in an array.
      */
-    class HttpMetricsArray implements CounterStore
+    class HttpMetricsArray extends ApcuCounterStore
     {
         /** @var array */
         public $counters = [];
@@ -272,8 +227,11 @@ namespace {
             }
         }
     }
-    $limit = 13 * 8 * 6 * (count($names) + 1);
-    $t->check("every mix of labels makes $limit keys, as the docblock says", $limit === count($store->all('')));
+    $limit = 624 * (count($names) + 1);
+    $t->check(
+        "every mix of labels makes $limit keys: 624 for each of " . count($names) . " route names, and 624 for 'none'",
+        $limit === count($store->all(''))
+    );
 
     // ---- a scrape. The kept result must not hold the counters: one that is
     // written late would put them back.
@@ -311,7 +269,7 @@ namespace {
     /**
      * A store that always fails.
      */
-    class HttpMetricsBroken implements CounterStore
+    class HttpMetricsBroken extends ApcuCounterStore
     {
         public function add($key, $by)
         {
@@ -332,15 +290,5 @@ namespace {
         [1, null, ['fog_http_requests_total' => 0, 'fog_http_request_duration_seconds' => 0] + $all] == $read()
     );
     HttpMetrics::$store = null;
-
-    // ---- the real extension.
-    if (extension_loaded('apcu')) {
-        $lines = [];
-        exec(escapeshellarg(PHP_BINARY) . ' -d apc.enabled=1 -d apc.enable_cli=1 ' . escapeshellarg(__FILE__) . ' apcu 2>&1', $lines, $code);
-        echo 'real APCu ', phpversion('apcu'), ': ', end($lines), "\n";
-        $t->check('the store works on real APCu: ' . implode(' / ', $lines), 0 === $code);
-    } else {
-        echo "SKIP real APCu: the extension is not loaded\n";
-    }
     $t->finish();
 }

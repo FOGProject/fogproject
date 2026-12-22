@@ -171,9 +171,11 @@ time of another family. A family that fails or does not start is left out, and
 `fog_scrape_family_success` is 0 for it. A missing sample is honest, and a 0
 that means "could not count" is not.
 
-Two scrapes never ask the nodes at the same time. The second one waits 4
-seconds, which is longer than the nodes may take. If the first one still asks
-them after that, the second one leaves the node families out.
+A lock file keeps two scrapes from asking the nodes at the same time. The second
+one waits 4 seconds, which is longer than the nodes may take. If the first one
+still asks them after that, the second one leaves the node families out. When
+the lock file cannot be used, because it is a link, has another owner or cannot
+be made, a scrape counts without the lock, and two can ask at the same time.
 
 The result is cached for 5 seconds. The token is checked before the cache is
 read. The cache folder is world-writable, so a cache file is written with a

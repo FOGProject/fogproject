@@ -271,7 +271,6 @@ const TABLE = [
     'MetricsCache' => 'Router',
     // ADR 0067 D10: counts the API requests, and where it keeps the counters.
     'HttpMetrics' => 'Router',
-    'CounterStore' => 'Router',
     'ApcuCounterStore' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',

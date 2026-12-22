@@ -508,7 +508,6 @@ return array(
     'FOG\\Reports\\Storage_Report' => $baseDir . '/src/Reports/Storage_Report.php',
     'FOG\\Reports\\User_Sessions' => $baseDir . '/src/Reports/User_Sessions.php',
     'FOG\\Router\\ApcuCounterStore' => $baseDir . '/src/Router/ApcuCounterStore.php',
-    'FOG\\Router\\CounterStore' => $baseDir . '/src/Router/CounterStore.php',
     'FOG\\Router\\Deprecation' => $baseDir . '/src/Router/Deprecation.php',
     'FOG\\Router\\ETag' => $baseDir . '/src/Router/ETag.php',
     'FOG\\Router\\HTTPResponseCodes' => $baseDir . '/src/Router/HTTPResponseCodes.php',

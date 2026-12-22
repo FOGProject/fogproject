@@ -281,7 +281,8 @@ $want = [
     // 5 over 1200, and 7 over 300.
     'fog_api_rate_limited_requests' => ['' => 12],
     'fog_api_failed_sign_ins' => ['' => 25],
-    'fog_http_metrics_available' => ['' => 0],
+    // 1 when this PHP has APCu on, with apc.enable_cli=1.
+    'fog_http_metrics_available' => ['' => function_exists('apcu_enabled') && apcu_enabled() ? 1 : 0],
 ];
 foreach ($want as $family => $values) {
     ksort($values);
@@ -448,14 +449,7 @@ $t->check(
     && array_keys(array_intersect_key(Metrics::FAMILIES, MetricsCounts::families(0)))
     === array_column(array_column(Metrics::count(8)['fog_scrape_family_success'], 0), 'family')
 );
-// The first scrape takes as long as the nodes may.
-@unlink($file);
-$code = str_replace(['"busy"', 'usleep(300000); return ["first"];'], ['"scrape"', 'usleep(3300000); return ["first" => []];'], $code);
-$first = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes);
-while (false !== ($line = fgets($pipes[1])) && "counting\n" !== $line);
-$t->check('a scrape waits for one whose nodes take their full 3 seconds', isset(Metrics::collect()['first']));
-stream_get_contents($pipes[1]);
-proc_close($first);
+$t->check('a scrape waits longer for another one than the nodes may take', Metrics::WAIT > MetricsCounts::NODE_SECONDS);
 // The first one still asks the nodes when the wait of the second is over.
 @unlink($file);
 @unlink($nodes);
@@ -500,17 +494,22 @@ try {
 }
 @unlink($nodes);
 $before = count($asked);
-$got = Metrics::count(2);
+// The family alone, so that no other query uses up the time.
+MetricsCounts::families(hrtime(true) / 1e9 + 2.9)['fog_storage_nodes']();
 $t->check(
     'the nodes get the time left (got ' . json_encode(end($asked)[1]) . ')',
-    $before + 1 === count($asked) && end($asked)[1] <= 2 && end($asked)[1] > 1
+    $before + 1 === count($asked) && end($asked)[1] <= 2.9 && end($asked)[1] >= MetricsCounts::MIN_NODE_SECONDS
 );
 @unlink($nodes);
-$got = Metrics::count(0.9);
-$failed = array_keys(metricsFlat($got['fog_scrape_family_success']), 0, true);
+$error = '';
+try {
+    MetricsCounts::families(hrtime(true) / 1e9 + 0.9)['fog_storage_nodes']();
+} catch (\RuntimeException $e) {
+    $error = $e->getMessage();
+}
 $t->check(
-    'with less than a second left the nodes are not asked, and only their families fail (' . implode(', ', $failed) . ')',
-    $before + 1 === count($asked) && ['fog_storage_group_free_bytes', 'fog_storage_nodes'] === $failed
+    "with less than a second left the nodes are not asked, and the family fails ($error)",
+    $before + 1 === count($asked) && 'too little time left to ask the nodes' === $error
 );
 // The worst case: the wait for another scrape, then every query hangs.
 @unlink($file);

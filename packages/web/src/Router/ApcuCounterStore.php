@@ -17,7 +17,8 @@ namespace FOG\Router;
  * Counters in APCu, which the PHP processes of one web server share.
  *
  * Other software on the server can use APCu too, so this reads only the keys
- * of its prefix and never clears the cache.
+ * of its prefix and never clears the cache. Not final: a test extends it with
+ * an array, to run without the extension.
  *
  * @category Metrics
  * @package  FOGProject
@@ -25,10 +26,10 @@ namespace FOG\Router;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-final class ApcuCounterStore implements CounterStore
+class ApcuCounterStore
 {
     /**
-     * Adds to a counter in one atomic step.
+     * Adds to a counter in one atomic step. A missing counter starts at 0.
      *
      * @param string $key The counter.
      * @param int    $by  What to add.

@@ -10,9 +10,10 @@
  * - a path with a MAC or an ID adds no label value;
  * - a store that throws changes no status, no header and no body.
  *
- * Then the same router runs in a web server with several processes and the
- * real APCu, and a scrape reads what they counted. That part is skipped with
- * a line when the extension is missing.
+ * Then ApcuCounterStore runs on the real APCu, with processes that add at the
+ * same time. The same router runs in a web server with several processes, and
+ * a scrape reads what they counted. That part is skipped with a line when the
+ * extension is missing.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...) and php-cgi; FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without FOG_TEST_DSN.
@@ -44,7 +45,7 @@ function apiRouteRigHook()
     if ('' === $file) {
         return;
     }
-    \FOG\Router\HttpMetrics::$store = new class($file) implements \FOG\Router\CounterStore {
+    \FOG\Router\HttpMetrics::$store = new class($file) extends \FOG\Router\ApcuCounterStore {
         /** @var string */
         private $_file;
 
@@ -73,6 +74,50 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         $_SERVER['HTTPS'] = 'on';
     }
     apiRouteChild();
+    exit(0);
+}
+// ---- ApcuCounterStore on the real extension. The test runs itself for this,
+// because APCu is off in the CLI unless it starts with apc.enable_cli=1.
+if ('apcu' === ($argv[1] ?? '')) {
+    FogTestHarness::boot('http-metrics-apcu');
+    $t = new FogChecks();
+    $store = new \FOG\Router\ApcuCounterStore();
+    $t->check('APCu is on', apcu_enabled());
+    apcu_store('other', 'kept');
+    $children = [];
+    for ($i = 0; $i < 4; $i++) {
+        $pid = function_exists('pcntl_fork') ? pcntl_fork() : -1;
+        if (0 === $pid) {
+            for ($n = 0; $n < 5000; $n++) {
+                $store->add('fog.a|1', 2);
+            }
+            // No shutdown work: it belongs to the parent.
+            posix_kill(getmypid(), SIGKILL);
+        }
+        $children[] = $pid;
+    }
+    foreach ($children as $pid) {
+        if ($pid > 0) {
+            pcntl_waitpid($pid, $status);
+        }
+    }
+    if ($children[0] > 0) {
+        $t->check('four processes that add at once lose nothing', ['fog.a|1' => 40000] === $store->all('fog.a|'));
+    } else {
+        echo "SKIP adds at the same time: no pcntl\n";
+    }
+    $store->add('fog.b|1', 7);
+    $store->add('fog.b|2', 1);
+    $store->add('fogxb|1', 9);
+    $got = $store->all('fog.b|');
+    ksort($got);
+    $t->check('a prefix is plain text, and reads only its own keys', ['fog.b|1' => 7, 'fog.b|2' => 1] === $got);
+    \FOG\Router\HttpMetrics::record('list', 'GET', 200, 0.02);
+    \FOG\Router\HttpMetrics::record('list', 'GET', 200, 0.02);
+    $samples = \FOG\Router\HttpMetrics::samples();
+    $t->check('a request is counted in APCu', 2 === ($samples['fog_http_requests_total'][0][1] ?? null));
+    $t->check('another key of the cache is untouched', 'kept' === apcu_fetch('other'));
+    $t->finish();
     exit(0);
 }
 if (!getenv('FOG_TEST_DSN')) {
@@ -159,12 +204,17 @@ foreach ($cases as $what => list($method, $uri, $body, $authed, $status, $want))
 }
 $t->check('no key has a part of a path or a method that a client made up', count($seen) > 20 && [] === preg_grep('/424242|00:00|5e|nothing|BREW/i', $seen));
 
-// ---- the real extension, in a web server with more than one process.
+// ---- the real extension: the store alone, then a web server with more than
+// one process.
 if (!extension_loaded('apcu')) {
-    echo "SKIP real APCu requests: the extension is not loaded\n";
+    echo "SKIP real APCu: the extension is not loaded\n";
     $t->finish();
     exit(0);
 }
+$lines = [];
+exec(escapeshellarg(PHP_BINARY) . ' -d apc.enabled=1 -d apc.enable_cli=1 ' . escapeshellarg(__FILE__) . ' apcu 2>&1', $lines, $code);
+echo 'real APCu ', phpversion('apcu'), ': ', end($lines), "\n";
+$t->check('the store works on real APCu: ' . implode(' / ', $lines), 0 === $code);
 $probe = stream_socket_server('tcp://127.0.0.1:0');
 $port = (int)substr((string)strrchr((string)stream_socket_get_name($probe, false), ':'), 1);
 fclose($probe);
