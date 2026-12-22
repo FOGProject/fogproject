@@ -205,6 +205,12 @@ $storageRequired = [
     // StoragePaths always writes both transport roots. An omitted root must
     // not turn a configured image pool into an empty path.
     'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],
+    // ImageArchiveManager::holdForDeployment() writes this internal row in
+    // one INSERT. An archive, owner, resolved root and settings are required.
+    'imagedeploysources' => [
+        'idsarchiveid' => true, 'idsownertype' => true, 'idsownerid' => true,
+        'idsroot' => true, 'idssettings' => true,
+    ],
     // Another raw-SQL store, not a model: RecycleBin::_captureOne() writes it
     // with one INSERT that always names the type, the name, the snapshot and
     // the time (#2445). A row without the snapshot could not be restored, so
