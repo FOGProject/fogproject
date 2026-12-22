@@ -893,9 +893,13 @@ class Site extends FOGController
      */
     private static function _assertSiteRemains(array $ids)
     {
+        // guardSql(): in a delete's transaction the count must see a site
+        // that another request deleted before this one got the guard lock.
         $left = self::$DB->query(
-            'SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL '
-            . 'AND `siteID` NOT IN (' . implode(',', array_map('intval', $ids)) . ')'
+            Authorization::guardSql(
+                'SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL '
+                . 'AND `siteID` NOT IN (' . implode(',', array_map('intval', $ids)) . ')'
+            )
         );
         $row = false === $left->error ? $left->fetch(\PDO::FETCH_ASSOC)->get() : [];
         if ((int)($row['cnt'] ?? 0) > 0) {

@@ -181,6 +181,10 @@ $t->check(
     && [] === array_diff(array_keys(RecyclePolicy::CREDENTIAL_COLUMNS), array_keys($manifest['tables']))
 );
 $t->check(
+    'A: a copy of a user keeps no open request to link an identity',
+    in_array('oidcLinkRequest', (array)(new \ReflectionClass(RecyclePolicy::class))->getConstant('CREDENTIAL_TABLES'), true)
+);
+$t->check(
     'A: unique keys come from the manifest, primary first',
     [['spID'], ['spName'], ['spPath']] === RecyclePolicy::uniqueKeys('syncPaths')
     && [['biID'], ['biBundleID', 'biType', 'biItemID']] === RecyclePolicy::uniqueKeys('bundleItems')
