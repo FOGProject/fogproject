@@ -275,6 +275,17 @@ function collectFiles($root, array $scope)
 $problems = [];
 $scanned = 0;
 
+/*
+ * The words a text holds, by plain substring search. It has no boundary
+ * rules, so it finds everything the patterns find and more.
+ */
+$held = static function ($text, array $words) {
+    $lower = strtolower($text);
+    return array_filter($words, static function ($word) use ($lower) {
+        return false !== strpos($lower, $word);
+    });
+};
+
 foreach (collectFiles($root, $scope) as $path) {
     // This file names every UK spelling there is; it cannot scan itself.
     if ($path === __FILE__) {
@@ -290,8 +301,17 @@ foreach (collectFiles($root, $scope) as $path) {
         continue;
     }
     ++$scanned;
+    // Most files, and most lines of the others, hold none of the words. A
+    // substring search is far cheaper than two patterns on every line.
+    $words = $held($body, $uk);
+    if (!$words) {
+        continue;
+    }
     $rel = substr($path, strlen($root) + 1);
     foreach (explode("\n", $body) as $n => $line) {
+        if (!$held($line, $words)) {
+            continue;
+        }
         $stripped = str_replace($allowed, '', $line);
         $found = [];
         foreach ($patterns as $pattern) {

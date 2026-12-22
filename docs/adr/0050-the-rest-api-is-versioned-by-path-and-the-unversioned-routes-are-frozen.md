@@ -153,6 +153,11 @@ version and does not nest.
   nothing is written. Before, the join re-created the row, or overwrote
   another row that held the body's unique value, and answered 202 (#2929,
   scorecard row 77).
+- Approved for 1.8: Tom approved on 2026-12-22 that a create, edit or bulk
+  edit answers 400 `validation.invalid` (422 on v1) when the body names a list
+  of links the generic routes do not write, an empty or null list included
+  (#3365). Before, the routes answered 200 and wrote no link. The lists are in
+  `Route::$_unwrittenLists`.
 
 ### 3. What `v1` adds over the unversioned routes
 

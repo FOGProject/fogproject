@@ -3435,7 +3435,7 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.'),
+                _('Also reachable as /create and /new.') . self::_roleAssignNote($class),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
@@ -3497,7 +3497,7 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.'),
+                            . 'is the verb to use for it.') . self::_roleAssignNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3770,7 +3770,7 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.'),
+                        . 'changing anything.') . self::_roleAssignNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -5224,8 +5224,10 @@ class OpenAPI extends FOGBase
     {
         return _('The request body is not a JSON object, a required field '
             . 'is missing or empty, or a string is longer than its column '
-            . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . '(see maxLength). One answer names every missing or refused '
+            . 'field, each in `errors`.')
+            . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class);
     }
 
     /**
@@ -5239,7 +5241,28 @@ class OpenAPI extends FOGBase
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The extra 400 cause of a registration profile write (#3294).
+     *
+     * Route::create() and Route::edit() refuse a bad slug or mask with
+     * validation.invalid, before RegProfile::save() would refuse it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _regProfileFormatNote($class)
+    {
+        if ('regprofile' !== $class) {
+            return '';
+        }
+        return ' ' . _('A slug that is not lower case letters, digits and '
+            . 'hyphens starting with a letter or a digit, or a mask with '
+            . 'no *, is refused with `validation.invalid`.');
     }
 
     /**
@@ -5262,6 +5285,47 @@ class OpenAPI extends FOGBase
             . ' ' . _('It answers `validation.invalid`, with `pass` in '
                 . '`errors`. Nothing is written.')
         );
+    }
+
+    /**
+     * The grant rule of the classes that give a user a role or a role a
+     * permission, and of a setting that names a role (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * It starts with a space, to follow the text before it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _roleAssignNote($class)
+    {
+        if ('rolepermission' === $class) {
+            return ' ' . _('The caller must hold the permission. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'Only an administrator can grant `*`: for another caller '
+                . 'the answer is 406, or 422 on `/api/v1`.');
+        }
+        if ('user' === $class) {
+            return ' ' . _('To change the name, password, type or API fields of another account, '
+                . 'the caller must hold every permission and site of that account. '
+                . 'The sign-in source, and the name of an account that has one, need full access. '
+                . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('setting' === $class) {
+            return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
+                . 'The caller must hold every permission of that role. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if (!in_array(
+            $class,
+            ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
+            true
+        )) {
+            return '';
+        }
+        return ' ' . _('The caller must hold every permission that the role grants. '
+            . 'For a user group, that is every role of the group. '
+            . 'Otherwise the answer is 403 and nothing is written.');
     }
 
     /**
@@ -6804,7 +6868,9 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '400' => ['description' => self::_pinBadMinutes()],
-                        '404' => ['description' => _('No such multicast session.')]
+                        '404' => [
+                            'description' => _('No such multicast session, or it has hosts outside your sites.')
+                        ]
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')

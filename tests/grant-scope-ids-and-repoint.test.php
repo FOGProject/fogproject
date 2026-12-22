@@ -46,6 +46,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const GRANT_GROUP_MSG = 'This group has hosts outside your sites. A printer, '
     . 'snapin, software, module or bundle added to a group reaches every '
@@ -237,6 +238,10 @@ function grantInstallResponder($db, array &$calls)
             && 1 === preg_match('/FROM `(tasks|snapinJobs)`/', $sql)
         ) {
             return [];
+        }
+        // Every multicast session holds one task, of host 1 (in site).
+        if (0 === strpos($sql, 'SELECT DISTINCT `taskHostID` AS `hid`')) {
+            return [['hid' => 1]];
         }
         // Group 9's software grant row, which Group::removeSoftware(9) takes.
         if (0 === strpos($sql, 'SELECT `gswaID` FROM `groupSoftwareAssoc`')) {
@@ -463,7 +468,7 @@ function grantRestCall($call, $cls, $id, $method, array $body, $who = 'scoped')
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gsir-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

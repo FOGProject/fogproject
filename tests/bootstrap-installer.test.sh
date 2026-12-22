@@ -119,10 +119,13 @@ check "and still says it must be run as root" \
 
 check "naming the reason rather than a generic message" \
     "$(grep -qi 'sudoers rule' <<< "$elevout"; echo $?)"
-    "$(bash "$bootstrap" 2>&1 | grep -q 'must be run as root user'; echo $?)"
+
+# Every run of the unmodified script needs the sudo stub on PATH. With the real
+# one, a machine where sudo asks for no password (a CI runner, a lab server)
+# goes past the root check: it clones FOG, or starts an update of a server.
 
 for bad in "--nonsense" "--channel" "--branch" "--git-path relative/path"; do
-    bash "$bootstrap" $bad >/dev/null 2>&1
+    PATH="$elevwork/sb:$PATH" ELEVLOG="$elevlog" bash "$bootstrap" $bad >/dev/null 2>&1
     check "bad argument '${bad}' exits 3" "$([[ $? -eq 3 ]]; echo $?)"
 done
 

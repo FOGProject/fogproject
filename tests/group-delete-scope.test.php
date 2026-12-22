@@ -34,6 +34,7 @@ use FOG\Items\Group;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const DELETE_SCOPE_MSG = 'This group has hosts outside your sites. Deleting it '
     . 'removes its grants from every member, so you cannot delete this group. '
@@ -223,7 +224,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [], arr
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gds-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

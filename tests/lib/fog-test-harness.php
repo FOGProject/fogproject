@@ -197,7 +197,8 @@ class FogFakePdo
         // Whitespace too, not only spaces: a SELECT that puts FROM on the
         // next line leaves a newline on its last column, which then matched
         // no key and read as empty (#2850).
-        foreach (explode('`,`', trim($m[1], "` \t\r\n")) as $col) {
+        // Around the comma as well: `a`, `b` read as one column (#3293).
+        foreach (preg_split('/`\s*,\s*`/', trim($m[1], "` \t\r\n")) as $col) {
             $col = trim($col, "` \t\r\n");
             if ('' !== $col) {
                 $out[] = $col;

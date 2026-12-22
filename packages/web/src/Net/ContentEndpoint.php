@@ -1120,7 +1120,8 @@ class ContentEndpoint extends FOGBase
             return $target['response'];
         }
         $folder = $target['folder'];
-        $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        $base = rtrim(ContentSender::root(), '/') . '/' . $folder;
+        $abs = $base . '/' . $path;
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
         if (!file_exists($abs)) {
@@ -1133,9 +1134,21 @@ class ContentEndpoint extends FOGBase
             );
             return self::_text(404, 'not found');
         }
-        // The file is there, so a refusal is the web server's (a directory,
-        // an unreadable file, a symlink that leaves the store).
-        if (!ContentSender::send($abs)) {
+        // ContentSender confines the file to the store only. A symlink in
+        // this image's folder must not reach another image's folder in the
+        // same store (#3336), so the real path must sit inside the real path
+        // of the image's own folder.
+        $dir = realpath($base);
+        $real = realpath($abs);
+        if (false === $dir || false === $real || 0 !== strpos($real, $dir . '/')) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
+        // The file is there and inside the image's folder, so a refusal is
+        // the web server's (a directory, an unreadable file, an image folder
+        // that resolves outside the store). The resolved path is sent, so
+        // send() resolves a path that has no links in it.
+        if (!ContentSender::send($real)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }

@@ -3127,8 +3127,8 @@ class IpxeBootMenu extends BootMenuBase
             );
             // Only the images the account may deploy, by the same rule
             // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
-            // image the deploy then refuses.
+            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
+            // refuses.
             if (null !== $userID) {
                 $Images = array_values(
                     array_filter(
@@ -3243,8 +3243,9 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike. The join goes by name, so every
-        // session with this name is checked, not only this one.
+        // host and for falseTasking() alike. A host served from another storage
+        // group joins by name, so every session with this name is checked,
+        // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
             return;
         }
@@ -3279,7 +3280,7 @@ class IpxeBootMenu extends BootMenuBase
                     ? (string)IpxeForm::param('username', '')
                     : (string)$username,
                 '',
-                true,
+                $MultiSess,
                 true
             );
             $this->_chainBoot(false, true);

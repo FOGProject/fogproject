@@ -150,7 +150,7 @@ msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
 #, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
+msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr ""
 
 #, fuzzy, php-format
@@ -342,6 +342,18 @@ msgid "%d host images much more slowly than the others, or has a failing disk. A
 msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
 msgstr[0] ""
 msgstr[1] ""
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Una imagen ya existe con este nombre!"
+msgstr[1] "Una imagen ya existe con este nombre!"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Una imagen ya existe con este nombre!"
+msgstr[1] "Una imagen ya existe con este nombre!"
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
@@ -550,6 +562,10 @@ msgstr ""
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "No se pudo leer el archivo temporal"
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -1257,6 +1273,9 @@ msgstr ""
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
 msgstr ""
 
+msgid "A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. The caller must hold every permission of that role. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 #, fuzzy
 msgid "A port must be specified"
 msgstr "No hay imagen especificada"
@@ -1410,6 +1429,9 @@ msgstr ""
 #, fuzzy
 msgid "A site already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
+
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
 
 #, fuzzy
 msgid "A snapin already exists with this name!"
@@ -2613,6 +2635,10 @@ msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
+
+#, fuzzy
+msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
 msgstr ""
@@ -12072,6 +12098,10 @@ msgid "No such linked image."
 msgstr "Imagen"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Impresora ya existe"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Iniciar la sesión de multidifusión"
 
@@ -12842,6 +12872,18 @@ msgid "Only a software item can have a state."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
+msgstr ""
+
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -18305,6 +18347,10 @@ msgstr "La imagen no está habilitada"
 msgid "The access token."
 msgstr "impresora iPrint"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
@@ -18324,6 +18370,10 @@ msgstr ""
 #, fuzzy
 msgid "The address of this server is not allowed."
 msgstr "No hay grupos en este servidor."
+
+#, fuzzy, php-format
+msgid "The administrator check could not read %s, so this change is refused."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
@@ -18503,6 +18553,12 @@ msgstr ""
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "No hay grupos en este servidor."
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
+msgstr ""
 
 msgid "The calling user's preferences."
 msgstr ""
@@ -19410,6 +19466,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "está protegido, no se permite la eliminación"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "está protegido, no se permite la eliminación"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
@@ -19665,6 +19725,10 @@ msgid "The payload bytes."
 msgstr ""
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Método no existe"
 
@@ -19810,7 +19874,7 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "tipo de tarea no es válida"
 
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr ""
 
 msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."
@@ -21256,6 +21320,9 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -21343,6 +21410,9 @@ msgid "To PXE boot with Secure Boot on"
 msgstr ""
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
+
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -22963,6 +23033,16 @@ msgstr ""
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "You cannot grant a permission you do not hold: %s"
+msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""

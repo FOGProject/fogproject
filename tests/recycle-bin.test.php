@@ -691,7 +691,9 @@ $routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
 $ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
 $blockAfter = function ($src, $needle) {
     $at = strpos($src, $needle);
-    return false === $at ? '' : substr($src, $at, 6000);
+    // The window must reach self::$_deleteDepth++ in deletemass(), which
+    // now sits after the group and image scope guards (#3299).
+    return false === $at ? '' : substr($src, $at, 12000);
 };
 
 // Route::deletemass(): the real method, over the fake database. The ids the

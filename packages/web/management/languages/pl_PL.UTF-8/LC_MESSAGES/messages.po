@@ -145,9 +145,9 @@ msgstr ""
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
-#, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
-msgstr ""
+#, fuzzy, php-format
+msgid "%1$s cannot be set here. Use the %2$s route."
+msgstr "Nie można użyć %s jako %s."
 
 #, fuzzy, php-format
 msgid "%1$s could not be checked: %2$s"
@@ -343,6 +343,20 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
@@ -563,6 +577,10 @@ msgstr "%s można uruchomić tylko na jednym komputerze naraz"
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -1248,6 +1266,9 @@ msgstr ""
 msgid "A plugin is PHP that runs on this server. Only upload one you trust. Nothing is installed until you have seen what the archive contains and confirmed it."
 msgstr "Wtyczka to kod PHP uruchamiany na tym serwerze. Przesyłaj wyłącznie zaufane wtyczki. Instalacja nastąpi dopiero po przejrzeniu i zatwierdzeniu zawartości archiwum."
 
+msgid "A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. The caller must hold every permission of that role. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "A port must be specified"
 msgstr "Należy podać port"
 
@@ -1393,6 +1414,10 @@ msgstr "Żądanie podpisania certyfikatu dla %s jest gotowe do pobrania. Uzyskaj
 
 msgid "A site already exists with this name!"
 msgstr "Lokalizacja o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
 
 msgid "A snapin already exists with this name!"
 msgstr "Pakiet o tej nazwie już istnieje!"
@@ -2473,6 +2498,10 @@ msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
+
+#, fuzzy
+msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
 msgstr ""
@@ -11038,6 +11067,10 @@ msgstr ""
 msgid "No such linked image."
 msgstr "Nie istnieje taki obraz."
 
+#, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "No such multicast session."
 msgstr "Nie istnieje taka sesja multicast."
 
@@ -11771,6 +11804,18 @@ msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Anulować można tylko zadanie oczekujące lub w toku. Próba anulowania zadania zakończonego, anulowanego albo nieudanego zwraca 409, zamiast fałszywie zgłaszać sukces. Powodzenie zwraca 200 bez obiektu ani komunikatu."
+
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
+msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr "Dopóki wtyczka nie zadeklaruje uprawnienia do tej trasy, mogą jej używać tylko administratorzy."
@@ -16736,6 +16781,10 @@ msgstr "Obraz nie jest włączony."
 msgid "The access token."
 msgstr "Token dostępu"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Nie udało się utworzyć konta FOG"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
 
@@ -16757,6 +16806,10 @@ msgstr "Adres musi być adresem IPv4 lub IPv6, a nie nazwą komputera"
 #, fuzzy
 msgid "The address of this server is not allowed."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy, php-format
+msgid "The administrator check could not read %s, so this change is refused."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr "Agent nie przesłał jeszcze listy pakietów menedżera oprogramowania. Wymaga to agenta fog-agent obsługującego tryb wyłączny."
@@ -16933,6 +16986,12 @@ msgid "The bytes behind one thing under a capability. For snapin, the file for o
 msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to plik jednego zadania własnego komputera; pobranie oznacza zadanie jako trwające. Jedna trasa obsługuje wszystkie rodzaje danych. Taka sama kontrola jak przy poll."
 
 msgid "The cached manifest is missing on the FOG server"
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
 msgstr ""
 
 msgid "The calling user's preferences."
@@ -17831,6 +17890,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "Plik lub ścieżka są niedostępne"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
@@ -18090,6 +18153,10 @@ msgid "The payload bytes."
 msgstr "Bajty danych."
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
@@ -18226,7 +18293,7 @@ msgid "The request body is invalid."
 msgstr "Nieprawidłowa treść żądania."
 
 #, fuzzy
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr "Treść żądania nie jest obiektem JSON albo brakuje wymaganego pola lub jest ono puste. Komunikat wskazuje pole."
 
 #, fuzzy
@@ -19672,6 +19739,9 @@ msgstr "Ten moduł nie ma ustawień do skonfigurowania."
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Nakazuje klientowi wymuszać restart po zmianie nazwy komputera i dołączeniu do AD."
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -19759,6 +19829,9 @@ msgid "To PXE boot with Secure Boot on"
 msgstr "Aby uruchamiać PXE z Secure Boot"
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
+
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -21253,6 +21326,16 @@ msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "You cannot grant a permission you do not hold: %s"
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""

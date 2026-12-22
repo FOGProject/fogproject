@@ -53,6 +53,7 @@ use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 
 const IRW_MAC = 'aa:bb:cc:dd:ee:ff';
@@ -220,7 +221,7 @@ function irwRun(array $case, array $post)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,

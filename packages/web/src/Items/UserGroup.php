@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 
@@ -135,6 +136,11 @@ class UserGroup extends FOGController
      */
     public function save()
     {
+        // Before the row is written, so a refusal changes nothing.
+        Authorization::assertCanAssignRoles($this->assocAdded('RoleUserGroup', 'role'));
+        if (count($this->assocAdded('UserGroupMember', 'user', true))) {
+            Authorization::assertCanJoinUserGroups([$this->get('id')]);
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

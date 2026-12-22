@@ -1578,8 +1578,17 @@ checkServerAddress() {
 # GH-2529: run as the web user, not posted over HTTP -- see
 # _runMaintenanceScript. Not fatal, like the other node calls: say what failed
 # and how to recover by hand, then carry on.
+#
+# #3353: the old address can be only a guess, from a first install or a
+# --no-upgrade run with --server-ip. Then no record holds it and there is
+# nothing to move, but the move would be refused and reported as Failed. So ask
+# first. Only a clean "no node there" skips the move: a lookup that failed goes
+# on to the move, which reports what is wrong.
 updateStorageNodeAddress() {
+    local atOld
     [[ -n $serverIpWas ]] || return 0
+    atOld=$(_runMaintenanceScript check_node_exists.php --ip="${serverIpWas}") \
+        && [[ -z $atOld ]] && return 0
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
     movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
     movestatus=$?
@@ -3234,22 +3243,27 @@ fogstorageStaleGrantRevokes() {
     done
 }
 validip() {
-    local ip=$1
     local stat=1
-    if [[ $ip =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
-        OIFS=$IFS
-        IFS='.'
-        ip=($ip)
-        IFS=$OIFS
-        [[ ${ip[0]} -le 255 && ${ip[1]} -le 255 && ${ip[2]} -le 255 && ${ip[3]} -le 255 ]]
-        stat=$?
-    fi
+    _isIp4 "$1" && stat=0
     echo $stat
+}
+# validip as an exit status. A reader that checks thousands of lines calls this:
+# $(validip ...) starts a subshell for each one.
+_isIp4() {
+    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    [[ ${BASH_REMATCH[1]} -le 255 && ${BASH_REMATCH[2]} -le 255 \
+        && ${BASH_REMATCH[3]} -le 255 && ${BASH_REMATCH[4]} -le 255 ]]
 }
 # Same calling convention as validip(): echo 0 for a valid IPv6 literal, 1
 # otherwise. Hex groups of at most four digits, eight of them, or fewer with one
 # "::". No zone id, no brackets, no embedded IPv4.
 validip6() {
+    local stat=1
+    _isIp6 "$1" && stat=0
+    echo $stat
+}
+# validip6 as an exit status, for the same reason as _isIp4.
+_isIp6() {
     local ip=$1 stat=1 g n=0 bad=0
     local -a groups=()
     if [[ $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* && $ip != *::*::* \
@@ -3267,7 +3281,7 @@ validip6() {
         fi
         [[ $bad -eq 0 ]] && stat=0
     fi
-    echo $stat
+    return $stat
 }
 # Same calling convention as validip(): echo 0/1, checked via
 # [[ $(validhostname "$x") -ne 0 ]]. RFC-1123-ish: dot-separated labels of
@@ -10936,7 +10950,7 @@ _ip4ListValid() { _listValid _ip4Item 4 "$1"; }
 # Succeeds when $1 is 1 to 6 domains, comma separated, each as the single
 # domain rule below (DHCP_dnsmasq_domain). No empty entry and no repeat.
 _domainListValid() { _listValid _domainItem 6 "$1"; }
-_ip4Item() { [[ $(validip "$1" 2>/dev/null) -eq 0 ]]; }
+_ip4Item() { _isIp4 "$1" 2>/dev/null; }
 _domainItem() { [[ ${#1} -le 253 && $1 != *[!a-z0-9.-]* && $(validhostname "$1") -eq 0 ]]; }
 # The one list check: $3 is 1 to $2 comma separated items, each passing the
 # function named by $1. No empty entry (",a", "a,", "a,,b") and no repeat.
@@ -10986,18 +11000,18 @@ _networkValueValid() {
         yesno)   [[ -z $val || $val == yes || $val == no ]] ;;
         engine)  [[ -z $val || $val == isc || $val == kea || $val == dnsmasq ]] ;;
         service) [[ -z $val || $val =~ $reService ]] ;;
-        ip4)     [[ -z $val ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4)     [[ -z $val ]] || _isIp4 "$val" 2>/dev/null ;;
         # The "#   No router address added" placeholder is a state, not an
         # address: it records that the admin declined, so the installer does not
         # ask again. Letters, digits and spaces after the #, nothing else.
-        ip4note) [[ -z $val || $val =~ $reNote ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4note) [[ -z $val || $val =~ $reNote ]] || _isIp4 "$val" 2>/dev/null ;;
         # The placeholder alone, or 1 to 4 addresses. Never both: the
         # placeholder fails _ip4ListValid and an address fails $reNote.
         ip4notelist) [[ -z $val || $val =~ $reNote ]] || _ip4ListValid "$val" ;;
         ip4list)     [[ -z $val ]] || _ip4ListValid "$val" ;;
         domainlist)  [[ -z $val ]] || _domainListValid "$val" ;;
         seconds)     [[ -z $val ]] || _leaseTimeValid "$val" ;;
-        ip6)     [[ -z $val ]] || [[ $(validip6 "$val") -eq 0 ]] ;;
+        ip6)     [[ -z $val ]] || _isIp6 "$val" ;;
         ip6list)
             [[ -z $val ]] && return 0
             # The same shape --dhcp6-dns accepts. read -a drops an empty field,
@@ -11005,7 +11019,7 @@ _networkValueValid() {
             [[ $val != ,* && $val != *, && $val != *,,* ]] || return 1
             IFS=, read -ra list <<< "$val"
             for item in "${list[@]}"; do
-                [[ $(validip6 "$item") -eq 0 ]] || return 1
+                _isIp6 "$item" || return 1
             done
             ;;
         ra)      [[ -z $val || $val == prefix || $val == router ]] ;;
@@ -11175,9 +11189,9 @@ loadReservations() {
         addr="${BASH_REMATCH[3]}"
         host="${BASH_REMATCH[4]}"
         if [[ $fam == v4 ]]; then
-            [[ $client =~ $reMac && $addr =~ $reIp4 && $(validip "$addr" 2>/dev/null) -eq 0 ]] || client=""
+            [[ $client =~ $reMac && $addr =~ $reIp4 ]] && _isIp4 "$addr" || client=""
         else
-            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ && $(validip6 "$addr") -eq 0 ]] || client=""
+            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ ]] && _isIp6 "$addr" || client=""
         fi
         [[ -n $client && ( $host == - || ( $host =~ $reHost && $host != ignore && $host != infinite ) ) ]] || {
             echo " * Warning: ${file} line ${n} is not a valid reservation; skipped."
@@ -11250,8 +11264,8 @@ loadDnsRecords() {
             host)
                 # Both addresses are fields: "-" is none, and one is needed.
                 if _dnsRecNameValid "$a" && [[ -n $c && ( $b != - || $c != - ) ]]; then
-                    [[ $b == - || ( $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ) ]] \
-                        && [[ $c == - || ( $c =~ $reIp6 && $(validip6 "$c") -eq 0 ) ]] && ok=1
+                    { [[ $b == - ]] || { [[ $b =~ $reIp4 ]] && _isIp4 "$b"; }; } \
+                        && { [[ $c == - ]] || { [[ $c =~ $reIp6 ]] && _isIp6 "$c"; }; } && ok=1
                 fi
                 ;;
             cname)
@@ -11259,8 +11273,8 @@ loadDnsRecords() {
                 ;;
             forward)
                 if [[ -z $c ]] && _dnsRecNameValid "$a"; then
-                    [[ $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ]] && ok=1
-                    [[ $b =~ $reIp6 && $(validip6 "$b") -eq 0 ]] && ok=1
+                    [[ $b =~ $reIp4 ]] && _isIp4 "$b" && ok=1
+                    [[ $b =~ $reIp6 ]] && _isIp6 "$b" && ok=1
                 fi
                 ;;
         esac
@@ -11558,7 +11572,7 @@ _scopeRowOk() {
     # The id plus 1 is the Kea subnet id, so the id stays well under 2^32.
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx =~ ^[1-9][0-9]?$ && $pfx -ge 8 && $pfx -le 30 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ $reIp4 && $(validip "$item" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $item =~ $reIp4 ]] && _isIp4 "$item"; } || return 1
     done
     m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
     n=$(_resIp4Int "$net")
@@ -11570,7 +11584,7 @@ _scopeRowOk() {
     [[ $(( n & m )) -eq $n ]] || return 1
     [[ $(( s & m )) -eq $n && $(( e & m )) -eq $n && $s -gt $n && $e -lt $bc && $s -le $e ]] || return 1
     if [[ $router != - ]]; then
-        [[ $router =~ $reIp4 && $(validip "$router" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $router =~ $reIp4 ]] && _isIp4 "$router"; } || return 1
         r=$(_resIp4Int "$router")
         [[ $(( r & m )) -eq $n && $r -gt $n && $r -lt $bc ]] || return 1
     fi
@@ -11585,7 +11599,7 @@ _scopeRowOk() {
     [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
     return 0
 }
-_ip6Item() { [[ $(validip6 "$1") -eq 0 ]]; }
+_ip6Item() { _isIp6 "$1"; }
 # The low 64 bits of IPv6 address $1 as 16 lower case hex digits. Two of them
 # compare as text, which a 64 bit number in bash does not (it is signed).
 _ip6Low64() {
@@ -11608,7 +11622,7 @@ _scopeRowOk6() {
     local item lo hi
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx == 64 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ && $(validip6 "$item") -eq 0 ]] || return 1
+        { [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ ]] && _isIp6 "$item"; } || return 1
     done
     # The network has no host bits. The range is inside it and in order.
     [[ $(_ip6Low64 "$net") == 0000000000000000 ]] || return 1

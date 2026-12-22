@@ -281,7 +281,7 @@ parameters:
 		-
 			message: '#^Left side of && is always true\.$#'
 			identifier: booleanAnd.leftAlwaysTrue
-			count: 5
+			count: 6
 			path: packages/web/src/Auth/Authorization.php
 
 		-

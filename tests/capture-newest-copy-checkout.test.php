@@ -48,6 +48,7 @@ use FOG\Items\TaskType;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require __DIR__ . '/lib/hostless-fixture.php';
+require __DIR__ . '/lib/no-rand-wait.php';
 
 FogTestHarness::boot('capture-newest-copy-checkout');
 $db = FogTestHarness::fakeDb();

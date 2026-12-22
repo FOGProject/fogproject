@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
@@ -228,8 +229,92 @@ class Image extends FOGController
         // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
         // also deletes the image row; the trailing parent::destroy() is a
         // harmless no-op that preserves the audit-log/history entry.
+        //
+        // Checks the raw id before the cascade clears hostImage (#3299), as
+        // Group::destroy() does. deletemass() checks again over the ids it
+        // resolves.
+        self::assertDeleteInScope([$this->get('id')]);
         Route::deletemass('image', ['id' => $this->get('id')]);
         return parent::destroy($key);
+    }
+    /**
+     * Refuses an image delete when a host outside the scope uses the image.
+     *
+     * Deleting an image clears hostImage on every host that uses it, and
+     * cancels its active tasks and boot PINs. Images carry no site, so a
+     * bounded caller must not delete an image that a host outside their
+     * sites uses, or that an active task on such a host uses (#3299). The
+     * refusal names only the count of distinct hosts, as #2713 does. One
+     * query reads the hosts of all the ids; the scope is compared in PHP,
+     * as Group::assertDeleteInScope() does.
+     *
+     * @param array $ids the image ids about to be deleted
+     *
+     * @throws \Exception code 409 when a host outside the scope uses an image
+     *                    or has an active task on one
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope($ids)
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return;
+        }
+        // The cascade also cancels the active tasks on the image, so a host
+        // with one counts even when its hostImage differs. The states are
+        // the ones Route::_removeItemsFor() cancels: queued and in progress.
+        $states = array_values(
+            array_unique(
+                array_map(
+                    'intval',
+                    self::fastmerge(
+                        (array)self::getQueuedStates(),
+                        (array)self::getProgressState()
+                    )
+                )
+            )
+        );
+        $idMarks = implode(',', array_fill(0, count($ids), '?'));
+        $rows = self::$DB->link()->prepare(
+            'SELECT `hostID` FROM `hosts` WHERE `hostImage` IN ('
+            . $idMarks . ') UNION SELECT `h`.`hostID` FROM `tasks` `t` '
+            . 'INNER JOIN `hosts` `h` ON `h`.`hostID` = `t`.`taskHostID` '
+            . 'WHERE `t`.`taskImageID` IN (' . $idMarks . ') '
+            . 'AND `t`.`taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ')'
+        );
+        $rows->execute(array_merge($ids, $ids, $states));
+        $hosts = array_unique(
+            array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN))
+        );
+        $rows->closeCursor();
+        $outside = count(
+            array_diff($hosts, array_map('intval', (array)$scope))
+        );
+        if ($outside < 1) {
+            return;
+        }
+        // A mass delete of several images names them in the plural.
+        $message = count(array_unique($ids)) > 1
+            ? ngettext(
+                '%d host outside your sites uses these images.',
+                '%d hosts outside your sites use these images.',
+                $outside
+            )
+            : ngettext(
+                '%d host outside your sites uses this image.',
+                '%d hosts outside your sites use this image.',
+                $outside
+            );
+        throw new \Exception(
+            sprintf($message, $outside),
+            \FOG\Router\HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Stores data into the database
