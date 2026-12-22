@@ -9,6 +9,8 @@
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
+ * FOG_TEST_SERIAL: races two requests on a server-wide GET_LOCK and depends on a slowed DELETE overlapping the other request.
+ *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/last-site-delete-needs-full-access-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
  */
@@ -74,6 +76,25 @@ $reset([2, 9]);
 $r = $delete(2, $limited);
 $t->check('a site of other users counts as remaining, got ' . $r['status'], 200 === $r['status'] && '1,9' === $left());
 
+// Two deletes of the last two sites at once: exactly one lands.
+$slow = ['SNAP_SLOW_SQL' => '/^DELETE FROM .sites./', 'SNAP_SLOW_MS' => '500', 'SNAP_PERMS' => $limited];
+$bad = [];
+for ($round = 1; $round <= 3; $round++) {
+    $reset([2, 3]);
+    $res = wsafeConcurrent(
+        __FILE__,
+        $db,
+        [['DELETE', '/fog/site/2', '', []], ['DELETE', '/fog/site/3', '', []]],
+        $slow
+    );
+    $status = array_column($res, 'status');
+    sort($status);
+    if ([200, 403] !== $status || !in_array($left(), ['1,2', '1,3'], true)) {
+        $bad[] = implode('/', $status) . ' left ' . $left();
+    }
+}
+$t->check('two deletes of the last two sites at once: one lands (' . implode('; ', $bad) . ')', [] === $bad);
+
 // --- the mass delete and the model, in this process --------------------------
 FogTestHarness::boot('last-site-delete-db');
 $bound = wsafePdo($db);
@@ -112,6 +133,27 @@ $got = $code(static function () {
     (new Site(2))->destroy();
 });
 $t->check("Site::destroy() of the last site is refused, got $got", 403 === $got && '1,2' === $left());
+// A count of the sites left that cannot be read refuses. Only that query fails.
+$reset([2, 3]);
+$real = FogTestHarness::getStatic('FOGBase', 'DB');
+$failing = new class extends \FOG\Db\PDODB {
+    public $failed = 0;
+    public function query($sql, $data = [], $paramvals = [])
+    {
+        if (false !== strpos((string)$sql, '`siteID` NOT IN')) {
+            $this->failed++;
+            $sql = 'SELECT `nosuch` FROM `sites`';
+        }
+        return parent::query($sql, $data, $paramvals);
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'DB', $failing);
+$got = $mass([3]);
+FogTestHarness::setStatic('FOGBase', 'DB', $real);
+$t->check(
+    "a failed count of the sites left refuses, got $got",
+    403 === $got && 1 === $failing->failed && '1,2,3' === $left() && 1 === $denied()
+);
 $as('*');
 $reset([2, 3]);
 $got = $mass([2, 3]);

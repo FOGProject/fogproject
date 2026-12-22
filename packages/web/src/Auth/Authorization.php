@@ -4326,6 +4326,9 @@ class Authorization extends FOGBase
     /**
      * Takes ADMIN_GUARD_LOCK, or refuses (#3351).
      *
+     * Also taken around the delete of a site, for the last-site check
+     * (Route::deletemass()).
+     *
      * Call it before the guard reads, and call unlockAdminGuard() in a
      * finally after the DELETE. A second delete then waits, and its guard
      * reads the rows the first one left. The lock belongs to the database
@@ -4366,8 +4369,8 @@ class Authorization extends FOGBase
             );
             throw new \Exception(
                 _(
-                    'Another change to administrator access is in progress, '
-                    . 'so this change is refused. Try again.'
+                    'Another change to administrator access or to the sites is '
+                    . 'in progress, so this change is refused. Try again.'
                 ),
                 HTTPResponseCodes::HTTP_CONFLICT
             );

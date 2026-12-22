@@ -2475,7 +2475,7 @@ msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 #, fuzzy
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr "レコードを書き込めませんでした。"
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."

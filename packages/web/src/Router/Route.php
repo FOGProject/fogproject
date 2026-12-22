@@ -18451,8 +18451,11 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
-        // Set when this call holds the last-administrator guard lock.
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
         $adminLocked = false;
+        $adminClass = in_array(strtolower($class), Authorization::ADMIN_GUARD_CLASSES, true);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -18468,7 +18471,7 @@ class Route extends FOGBase
             // cannot each see the other one. Taken before the ids are read;
             // released in the finally below.
             if (self::$_deleteDepth < 1
-                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+                && ($adminClass || 'site' === $classname)
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;
@@ -18486,7 +18489,7 @@ class Route extends FOGBase
             // row is not an error and keeps its result. ->error, not the
             // rows: query() sets it, and fetch() only ever adds to it, so a
             // fetch that answers [] for a failed statement cannot hide it.
-            if ($adminLocked && self::$DB->error) {
+            if ($adminLocked && $adminClass && self::$DB->error) {
                 Authorization::refuseGuardUnreadable($classVars['databaseTable']);
             }
             // Lockout guard. Only at the outermost call: the cascade below
