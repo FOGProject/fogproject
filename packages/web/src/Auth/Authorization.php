@@ -15,6 +15,7 @@ namespace FOG\Auth;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\APIToken;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
@@ -4307,7 +4308,7 @@ class Authorization extends FOGBase
         if (self::$_adminLockDepth > 0) {
             return;
         }
-        $release = static function () {
+        $release = function () {
             try {
                 $statement = self::$DB->link()->prepare(
                     'SELECT RELEASE_LOCK(' . self::ADMIN_GUARD_LOCK . ')'
@@ -4318,7 +4319,10 @@ class Authorization extends FOGBase
                 Problem::logInternal($e, 'admin guard unlock');
             }
         };
-        if (!self::$DB->afterTransaction($release)) {
+        // Inside an outer transaction (a join PUT saves every row in one),
+        // the DELETE is not committed yet. Hold the lock until it is, or a
+        // second request reads the old rows and passes the guard too.
+        if (!PDODB::afterTransaction($release)) {
             $release();
         }
     }
@@ -4539,7 +4543,7 @@ class Authorization extends FOGBase
         foreach (array_values($values) as $i => $value) {
             $params[':v' . $i] = (int)$value;
         }
-        $result = self::$DB->query(
+        $db = self::$DB->query(
             sprintf(
                 '%s WHERE `%s` IN (%s)',
                 $select,
@@ -4549,11 +4553,12 @@ class Authorization extends FOGBase
             [],
             $params
         );
-        // Before the fetch: a fetch of a failed statement can answer [].
-        if ($result->error) {
+        // A refused statement sets ->error, and fetch_all on it can still
+        // hand back an empty array: check the query, not only the rows.
+        if ($db->error) {
             self::refuseGuardUnreadable($table);
         }
-        $rows = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (!is_array($rows)) {
             self::refuseGuardUnreadable($table);
         }

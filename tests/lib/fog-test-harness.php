@@ -418,19 +418,6 @@ class FogFakeDb
     /** @var bool whether a refused statement throws (inside transaction()) */
     private $_throwing = false;
 
-    /**
-     * PDODB::afterTransaction(). This fake opens no real transaction, so
-     * the caller runs the callback at once.
-     *
-     * @param callable $callback what to run when the transaction ends
-     *
-     * @return bool always false
-     */
-    public function afterTransaction(callable $callback): bool
-    {
-        return false;
-    }
-
     public function fetch($mode = null, $type = '')
     {
         if (false !== $this->fetchError) {

@@ -691,47 +691,48 @@ class PDODB extends DatabaseManager
     private static $_txPriorThrow = false;
 
     /**
-     * The callbacks afterTransaction() holds until the open transaction
-     * ends.
+     * Work to run once the open transaction() ends, by COMMIT or ROLLBACK.
      *
      * @var callable[]
      */
-    private static $_afterTx = [];
+    private static $_afterTransaction = [];
 
     /**
-     * Runs $callback when the open transaction() ends, or answers false.
+     * Runs $work once the open transaction() commits or rolls back.
      *
-     * For work that must outlive the transaction's writes, such as freeing
-     * a named lock that guards them (#3351): freed before the COMMIT, the
-     * lock lets a second request read the rows before this one commits.
-     * The callback runs after the COMMIT, after the ROLLBACK, and in
-     * rollBackOpen().
+     * A lock that guards a write must outlive the write's COMMIT: released
+     * earlier, a second request can read the rows before this one commits
+     * (#3351).
      *
-     * @param callable $callback what to run when the transaction ends
+     * @param callable $work runs after the transaction ends
      *
-     * @return bool true when a transaction is open and holds the callback;
-     *              false when none is open, so the caller runs it now
+     * @return bool false when no transaction is open, so the caller runs it
      */
-    public function afterTransaction(callable $callback): bool
+    public static function afterTransaction(callable $work): bool
     {
         if (self::$_txDepth < 1) {
             return false;
         }
-        self::$_afterTx[] = $callback;
+        self::$_afterTransaction[] = $work;
         return true;
     }
 
     /**
-     * Runs and clears what afterTransaction() holds.
+     * Runs, once, the work afterTransaction() held. A failure in one does
+     * not stop the rest.
      *
      * @return void
      */
     private static function _runAfterTransaction()
     {
-        $callbacks = self::$_afterTx;
-        self::$_afterTx = [];
-        foreach ($callbacks as $callback) {
-            $callback();
+        $held = self::$_afterTransaction;
+        self::$_afterTransaction = [];
+        foreach ($held as $work) {
+            try {
+                $work();
+            } catch (\Throwable $e) {
+                // The held work is cleanup; the outcome is already decided.
+            }
         }
     }
 
@@ -773,6 +774,7 @@ class PDODB extends DatabaseManager
             try {
                 $result = $work();
                 $this->query('COMMIT');
+                self::_runAfterTransaction();
                 return $result;
             } catch (\Throwable $e) {
                 try {
@@ -782,11 +784,10 @@ class PDODB extends DatabaseManager
                     // The server rolls back an uncommitted transaction when
                     // the connection closes, and $e is the error worth keeping.
                 }
+                self::_runAfterTransaction();
                 throw $e;
             } finally {
                 self::$_txDepth--;
-                // After the COMMIT or the ROLLBACK above.
-                self::_runAfterTransaction();
             }
         } finally {
             self::$throwOnQueryError = $throwing;
