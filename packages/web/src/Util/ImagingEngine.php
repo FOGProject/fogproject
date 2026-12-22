@@ -35,6 +35,13 @@ final class ImagingEngine
      * The WinPE script protocol versions this server speaks (`winpever`).
      */
     const WINPE_PROTOCOLS = ['1'];
+    /**
+     * The DISM /Compress levels a WIM capture can use (#3384): none, fast
+     * (XPRESS) and max (LZX). DISM takes recovery (LZMS) only on
+     * /Export-Image, so it is not here.
+     */
+    const WIM_COMPRESS_LEVELS = ['none', 'fast', 'max'];
+    const WIM_COMPRESS_DEFAULT = 'max';
 
     /**
      * The runner a machine request declares.
@@ -78,6 +85,24 @@ final class ImagingEngine
         if (!in_array($engine, [self::PARTCLONE, self::WIM], true)) {
             throw new \InvalidArgumentException(
                 _('Imaging engine must be partclone or wim.'),
+                400
+            );
+        }
+    }
+
+    /**
+     * Validate an explicitly supplied WIM compression level (#3384). The
+     * level goes to DISM, so only the fixed list is accepted.
+     *
+     * @param mixed $level The supplied value
+     *
+     * @return void
+     */
+    public static function assertWimCompress($level): void
+    {
+        if (!in_array($level, self::WIM_COMPRESS_LEVELS, true)) {
+            throw new \InvalidArgumentException(
+                _('WIM compression must be none, fast or max.'),
                 400
             );
         }

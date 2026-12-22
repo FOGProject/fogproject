@@ -362,6 +362,7 @@ image.generation generation
 image.allowRemotePull allowRemotePull
 image.archiveKeep archiveKeep
 image.engine engine
+image.wimCompress wimCompress
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId

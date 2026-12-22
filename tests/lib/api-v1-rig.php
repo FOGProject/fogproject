@@ -50,6 +50,7 @@ function v1GoldenOverrides()
             'imageReplicate' => '0',
             'imageProtect' => '0',
             'imageEngine' => 'partclone',
+            'imageWimCompress' => 'max',
         ],
         'snapin' => [
             'sCreateDate' => '2026-10-05 22:00:00',

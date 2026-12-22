@@ -575,6 +575,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'engine')) {
             ImagingEngine::assertValue($vars->engine);
         }
+        if ('image' === $classname && property_exists($vars, 'wimCompress')) {
+            ImagingEngine::assertWimCompress($vars->wimCompress);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
@@ -2535,6 +2538,9 @@ final class RouteEntityWrite extends FOGBase
         self::_signalColumnKeys($classVars, $vars);
         if ('image' === $classname && property_exists($vars, 'engine')) {
             ImagingEngine::assertValue($vars->engine);
+        }
+        if ('image' === $classname && property_exists($vars, 'wimCompress')) {
+            ImagingEngine::assertWimCompress($vars->wimCompress);
         }
         // Collected, so the create names every problem at once (#3294).
         $problems = [];
