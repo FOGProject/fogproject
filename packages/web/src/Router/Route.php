@@ -12922,7 +12922,8 @@ class Route extends FOGBase
      */
     private static function _assertSessionInScope($id)
     {
-        if (null === Authorization::scopedObjectIDs('host')) {
+        // Empty means "no session", as for any other reference.
+        if ('' === $id || null === Authorization::scopedObjectIDs('host')) {
             return;
         }
         self::_assertWholeId($id);
