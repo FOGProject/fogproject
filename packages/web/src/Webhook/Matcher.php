@@ -286,8 +286,11 @@ class Matcher
             return self::$policy;
         }
         return [
+            // A disabled owner's endpoints stop receiving events with the
+            // account (#3158 U5a), and start again when it is enabled.
             'exists' => static function ($owner) {
-                return (new User($owner))->isValid();
+                $user = new User($owner);
+                return $user->isValid() && !$user->isDisabled();
             },
             'can' => static function ($perm, $owner) {
                 return Authorization::can($perm, $owner);

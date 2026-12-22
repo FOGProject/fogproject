@@ -713,8 +713,18 @@ $t->check(
 );
 $t->check(
     'every refusal goes through _pinRefused() in the image scope',
-    3 === substr_count($imgBoot, '_pinRefused(')
-    && 3 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+    4 === substr_count($imgBoot, '_pinRefused(')
+    && 4 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+// #3158 U5a: a PIN acts with its requester's authority, so a disabled
+// requester's PIN stops, in both scopes.
+$t->check(
+    'a disabled requester is refused, in the image scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $imgBoot)
+);
+$t->check(
+    'and in the session scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $boot)
 );
 $t->check(
     'the host must be in the requester\'s site scope, before the confirm (#2641)',
