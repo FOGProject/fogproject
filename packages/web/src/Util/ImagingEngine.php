@@ -135,9 +135,10 @@ final class ImagingEngine
      * A Partclone image keeps the FOS rule of refusal(). A WIM image runs in
      * the FOG WinPE script, which finds its task by the MAC of a registered
      * host, as FOS does (#3029 U5). So a WIM task is created only when the
-     * boot menu can boot it (BootMenuBase::_winpeTaskRefusal() asks the
-     * same things, with the same texts): a unicast deploy or capture of a
-     * registered host, with no target-disk menu and no firmware-first step.
+     * boot menu can boot it: a unicast deploy or capture of a registered
+     * host, with no target-disk menu and no firmware-first step. The boot
+     * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
+     * stored by any path is refused at boot with the same text.
      * The first failing test, in that order, is the answer.
      *
      * @param mixed $image          The effective image
