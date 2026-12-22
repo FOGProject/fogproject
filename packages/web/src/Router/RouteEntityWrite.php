@@ -577,7 +577,7 @@ final class RouteEntityWrite extends FOGBase
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
@@ -925,13 +925,58 @@ final class RouteEntityWrite extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     * The lists of links the generic create and edit paths do not write.
      *
-     * The generic create and edit paths have no 'role' case in the
-     * association switch, so these keys answered 200 and wrote nothing
-     * (#2691). Making them write would add a second way to grant permissions,
-     * so the generic route refuses them and names the route that does the
-     * work. Runs before any write, for create and edit alike.
+     * Class => list => the class whose route writes the link, or '' when
+     * no route does. A list a GET sends back (a storage group's
+     * nodes) is not here, so a client can send back what it read.
+     *
+     * @var array
+     */
+    private static $_unwrittenLists = [
+        'host' => [
+            'softwares' => 'softwareassociation',
+            'bundles' => 'bundleassociation',
+            'powermanagementtasks' => 'powermanagement',
+        ],
+        'module' => ['hosts' => 'moduleassociation'],
+        'powermanagement' => ['hosts' => ''],
+        'regprofile' => ['groups' => ''],
+        'role' => [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ],
+        'site' => [
+            'users' => '',
+            'hosts' => '',
+            'groups' => '',
+            'usergroups' => '',
+            'grantroles' => '',
+            'grantusergroups' => '',
+        ],
+        'software' => ['hosts' => 'softwareassociation'],
+        'storagegroup' => [
+            'images' => 'imageassociation',
+            'snapins' => 'snapingroupassociation',
+        ],
+        'user' => [
+            'roles' => 'roleuserassociation',
+            'usergroups' => 'usergroupmember',
+        ],
+        'usergroup' => [
+            'roles' => 'roleusergroupassociation',
+            'users' => 'usergroupmember',
+        ],
+    ];
+    /**
+     * Refuse a body that carries a list of links this route does not write.
+     *
+     * The generic create and edit paths have no case for these keys in the
+     * association switch, so they answered 200 and wrote nothing (#2691).
+     * Making them write would add a second way to grant access, so the
+     * generic route refuses them and names the route that does the work.
+     * Runs before any write, for create and edit alike.
      *
      * @param string $classname The lowercased class name.
      * @param object $vars      The decoded request body.
@@ -940,25 +985,15 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return void
      */
-    private static function _refuseRoleAssociations($classname, $vars)
+    private static function _refuseUnwrittenLists($classname, $vars)
     {
-        if ('role' !== $classname) {
-            return;
-        }
-        $routes = [
-            'permissions' => 'rolepermission',
-            'users' => 'roleuserassociation',
-            'usergroups' => 'roleusergroupassociation',
-        ];
-        foreach ($routes as $key => $route) {
+        foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            $message = sprintf(
-                _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                $key,
-                $route
-            );
+            $message = '' === $route
+                ? sprintf(_('%s cannot be set here. Nothing was written.'), $key)
+                : sprintf(_('%1$s cannot be set here. Use the %2$s route.'), $key, $route);
             throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -2433,7 +2468,7 @@ final class RouteEntityWrite extends FOGBase
         // zone is collected too.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars, $problems);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).

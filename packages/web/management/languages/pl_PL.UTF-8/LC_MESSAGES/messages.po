@@ -149,9 +149,9 @@ msgstr ""
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
-#, php-format
-msgid "%1$s cannot be set on a role here. Use the %2$s route."
-msgstr ""
+#, fuzzy, php-format
+msgid "%1$s cannot be set here. Use the %2$s route."
+msgstr "Nie można użyć %s jako %s."
 
 #, fuzzy, php-format
 msgid "%1$s could not be checked: %2$s"
@@ -648,6 +648,10 @@ msgstr "%s można uruchomić tylko na jednym komputerze naraz"
 #, php-format
 msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s cannot be set here. Nothing was written."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
 #, php-format
 msgid "%s cannot be used as %s."
