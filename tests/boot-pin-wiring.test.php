@@ -796,9 +796,9 @@ $t->check(
 
 // The host's own image is never changed by the task.
 $t->check(
-    'Host::createImagePackage() takes $taskImageID after $imageID, $diskSelect (#2419), then $firmwareFirst (#2457) last',
+    'Host::createImagePackage() keeps the image, disk and firmware parameters before the optional archive generation',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null\s*\) \{/',
         $hostSrc
     )
 );

@@ -635,6 +635,8 @@ class Route extends FOGBase
             'reportTokenHash',
             // The per-task upload token's hash for a capture upload (#3028).
             'uploadTokenHash',
+            // Internal binding until the archive delivery history surface lands.
+            'archiveGeneration',
         ],
         'storagenode' => [
             'pass',
@@ -790,6 +792,8 @@ class Route extends FOGBase
             'bootTime',
             'secretsServed',
             'mac',
+            // Only native archived task admission assigns this marker.
+            'archiveGeneration',
         ],
         'host' => [
             'pub_key',
