@@ -3539,6 +3539,7 @@ class FOGConfigurationPage extends FOGPage
                         );
                     }
                 }
+                Setting::assertRoleSetting($name, $set ?? '', $val);
                 switch ($name) {
                     case 'FOG_AD_DEFAULT_PASSWORD':
                     case 'FOG_API_ETAG_KEY':
@@ -3895,6 +3896,10 @@ class FOGConfigurationPage extends FOGPage
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
+            // A role the caller may not assign is a refusal, not bad input.
+            if (HTTPResponseCodes::HTTP_FORBIDDEN === (int)$e->getCode()) {
+                $code = HTTPResponseCodes::HTTP_FORBIDDEN;
+            }
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
