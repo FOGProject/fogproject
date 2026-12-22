@@ -17,7 +17,7 @@ Use the enabled foreign keys in `commons/schema-constraints.php`. A plugin uses 
 
 The engine locks each row while it copies it, and keeps each row once by table and primary key. It counts the rows of `work` keys and of the runtime classes in `omitted` and does not restore them. It never copies a credential table, and it strips credential columns. When the installed keys or a table cannot be read, the delete is refused and nothing is deleted.
 
-A row of the cascade map needs an owner: a filter term whose values are the deleted ids. A plugin row also needs a declared key to the deleted object. A row without them is counted in `unrestorable` and reported on restore. In a bulk delete, a row that no one deleted object owns is counted on each of them. A plugin that must keep such a row uses the side-effect events below. Core resolves the polymorphic `bundleItems.biItemID` by `biType`.
+A row of the cascade map needs an owner: a filter term whose values are the deleted ids. A plugin row also needs a declared key to the deleted object. A row without them is counted in `unrestorable` and reported on restore. In a bulk delete, a row that no one deleted object owns is counted on each of them. A plugin that must keep such a row uses the side-effect events below. Core resolves the polymorphic `bundleItems.biItemID` by `biType`. A row of any other table with a `poly` declaration names a target that a restore cannot check, so it is counted in `unrestorable` too (`RecyclePolicy::unresolvedPoly()`). Examples are `ldapUserGrant`, `oidcUserGrant` and `syncStates`.
 
 Use `SET NULL` for a surviving reference. The engine records the surviving rows that such a key clears. A restore points a row back only when the row is still clear and the caller can see it, and reports the others. Use `RESTRICT` for a deletion guard. Neither declares a dependent row for recreation.
 
@@ -40,8 +40,13 @@ Register both events on the existing HookManager when a `DELETEMASS_API` handler
 
 A listener joins the current database transaction. Use transactional writes on that connection and throw on error. Keep external effects such as filesystem and network operations out of these events. Payloads are stored server-side. Keep credentials and executable work out of ordinary plugin payloads.
 
-## Deferred work
+## Trust-bearing types
 
-Trust-bearing activation keeps the existing decision. A restored user starts disabled with the API token cleared. Restoring a user, role, user group or site needs `*` (`RecyclePolicy::restoreNeedsAll()`). Storage nodes and LDAP servers restore their prior values. These types remain outside unit 2.
+Unit 5b turns on users, user groups, roles, sites and storage nodes.
 
-Track held physical file deletion separately. Image and snapin file-delete requests will need a hold tied to the archive, released on manual purge or retention expiry, with restore canceling the held deletion. The follow-up PR must describe the delayed reclaim of storage space.
+- Restoring a user, role, user group or site needs `*` (`RecyclePolicy::restoreNeedsAll()`).
+- A restored user is turned off, with no password and no API token (`RecyclePolicy::RESTORE_AS`). An administrator sets a new password and turns the account on.
+- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, OIDC identity links and webhook endpoints. The restore notes count them.
+- A storage node comes back as it was: its sealed password and key are the same ciphertext, and its approved node key comes back. A node whose storage group has another master now comes back as a normal node (`RecyclePolicy::YIELDS`). A site whose catch-all flag another site holds now comes back without it.
+
+Unit 6 turns on the plugin root types. A plugin's sealed secrets restore as they were.

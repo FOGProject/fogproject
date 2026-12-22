@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Db\SchemaReconciler;
 use FOG\Router\Route;
 use FOG\Router\RouteRead;
 
@@ -61,7 +62,37 @@ class RecyclePolicy extends FOGBase
         // Unit 3.
         'group', 'regprofile', 'storagegroup',
         // Unit 4.
-        'image', 'snapin'
+        'image', 'snapin',
+        // Unit 5b. A restore of the first four needs '*' (D3).
+        'user', 'usergroup', 'role', 'site', 'storagenode'
+    ];
+
+    /**
+     * Columns a restore writes whatever the snapshot holds (D8). A restored
+     * user comes back turned off, with no password and no API token: an
+     * administrator sets a new password and turns the account on.
+     *
+     * @var array table => [column => value]
+     */
+    const RESTORE_AS = [
+        'users' => ['uDisabled' => 1, 'uPass' => '', 'uAPIToken' => '']
+    ];
+
+    /**
+     * A flag that only one row may hold, in the whole table or within a
+     * column's value. A restored row whose flag another row holds now comes
+     * back without it, and the restore notes say so. D6: a storage group
+     * that gained a master keeps it. A site that became the catch-all keeps
+     * it (the column is a unique key, so the restore would be refused).
+     *
+     * @var array table => [column, held (the flag value), restored (the
+     *            value written instead), within (a column, or null)]
+     */
+    const YIELDS = [
+        'nfsGroupMembers' => [
+            'column' => 'ngmIsMasterNode', 'held' => '1', 'restored' => '0', 'within' => 'ngmGroupID'
+        ],
+        'sites' => ['column' => 'siteCatchAll', 'held' => '1', 'restored' => null, 'within' => null]
     ];
 
     /**
@@ -148,12 +179,21 @@ class RecyclePolicy extends FOGBase
     ];
 
     /**
-     * Tables that hold a credential. A snapshot never keeps their rows. It
-     * counts them in `omitted`.
+     * Tables that hold a credential, or a way in. A snapshot never keeps
+     * their rows. It counts them in `omitted`. A restored user has none of
+     * them (D8): no API token, OAuth client, remember-me login, boot PIN or
+     * external identity link. Its webhook endpoints, which hold a signing
+     * secret, are left out too (D7). The OIDC plugin links an account again
+     * by its name at the next sign-in. The restore note in
+     * RecycleBinManagement names these kinds in one translated sentence:
+     * change it with this list.
      *
      * @var string[]
      */
-    const CREDENTIAL_TABLES = ['apiTokens', 'oauthClients'];
+    const CREDENTIAL_TABLES = [
+        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints',
+        'oidcIdentity'
+    ];
 
     /**
      * Credential columns, stripped from any row a snapshot keeps. Restore
@@ -210,6 +250,9 @@ class RecyclePolicy extends FOGBase
     /** @var array|null the manifest's key lists, by table */
     private static $_keys = null;
 
+    /** @var array|null the tables with a polymorphic column, as keys */
+    private static $_poly = null;
+
     /**
      * The display name of each type the bin can hold.
      *
@@ -233,10 +276,15 @@ class RecyclePolicy extends FOGBase
             'printer' => _('Printer'),
             'pxemenuoptions' => _('iPXE Menu Item'),
             'regprofile' => _('Registration Profile'),
+            'role' => _('Role'),
+            'site' => _('Site'),
             'snapin' => _('Snapin'),
             'software' => _('Software'),
             'storagegroup' => _('Storage Group'),
-            'syncpath' => _('Sync Path')
+            'storagenode' => _('Storage Node'),
+            'syncpath' => _('Sync Path'),
+            'user' => _('User'),
+            'usergroup' => _('User Group')
         ];
     }
 
@@ -365,14 +413,42 @@ class RecyclePolicy extends FOGBase
 
     /**
      * The types whose restore needs '*' rather than <node>.create (D3,
-     * Tom 2026-12-21). Unit 5 adds user, role, usergroup and site when it
-     * turns them on. Empty in unit 2: none of them is on yet.
+     * Tom 2026-12-21). Each one brings back who may sign in, or what they
+     * may reach: an account, its roles and sites, a role's permissions, a
+     * site's members and grants.
      *
      * @return string[]
      */
     public static function restoreNeedsAll()
     {
-        return [];
+        return ['user', 'usergroup', 'role', 'site'];
+    }
+
+    /**
+     * Whether rows of this table name their target through a sibling column
+     * that no core resolver (OWNERS) reads (D9). A restore could not check
+     * that the target still exists, so the rows are not kept: they are
+     * counted in `unrestorable`, and a plugin that must keep them uses
+     * RECYCLEBIN_CAPTURE and RECYCLEBIN_RESTORE.
+     *
+     * @param string $table the table
+     *
+     * @return bool
+     */
+    public static function unresolvedPoly($table)
+    {
+        if (isset(self::OWNERS[$table])) {
+            return false;
+        }
+        if (null === self::$_poly) {
+            self::$_poly = [];
+            foreach (SchemaReconciler::constraints() as $relation) {
+                if ('poly' === ($relation['class'] ?? '')) {
+                    self::$_poly[(string)$relation['child']] = true;
+                }
+            }
+        }
+        return isset(self::$_poly[$table]);
     }
 
     /**
