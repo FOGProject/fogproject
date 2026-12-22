@@ -581,7 +581,33 @@ class StorageGroup extends StubModel
     {
         self::$picked[] = 'optimal:' . (null === $imageID ? 'none' : $imageID)
             . '@group' . (int)$this->get('id');
+        if (null !== $imageID && null !== self::$optimalRefusal) {
+            throw new \FOG\Exception\DeployRefused(self::$optimalRefusal);
+        }
         return new StorageNode(1);
+    }
+    /**
+     * The refusal getOptimalStorageNode() throws for a deploy, as Require
+     * Verified does when no node of the group is verified (#3323); null
+     * picks node 1.
+     *
+     * @var string|null
+     */
+    public static $optimalRefusal = null;
+    /**
+     * The deploy node ids of every group.
+     *
+     * @var int[]
+     */
+    public static $deployNodes = [1];
+    /**
+     * The nodes a deploy may read from.
+     *
+     * @return int[]
+     */
+    public function deployNodeIDs()
+    {
+        return self::$deployNodes;
     }
     /**
      * The node a capture writes to.

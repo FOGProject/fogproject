@@ -23,6 +23,9 @@
  *    address with no pin, a node without "Serve images over HTTPS", a capture
  *    node without "Accept captures over HTTPS", an FTP path that is not the
  *    root path, a deploy with no verified copy on the node;
+ *  - Require Verified (#3323): an open verification request on the selected
+ *    node, or on a node of the group when the group pick refuses, shows the
+ *    wait screen; no open request, or a Partclone deploy, keeps the refusal;
  *  - two at once: two failing preconditions give the first; two flagged
  *    media give the lowest complete one;
  *  - fails open: a verified-copy read that fails refuses, and a node save
@@ -332,10 +335,50 @@ $waitingNoHttps = $waiting;
 $waitingNoHttps['storageNodeFields']['serveHttps'] = 0;
 $check('a request with bad transport configuration still refuses',
     $refused($render($waitingNoHttps, $ipxe), 'WIM imaging needs "Serve images over HTTPS"'));
+// Require Verified refuses before the WIM guard runs (#3323). A refusal
+// that is only an open verification request for the current generation
+// shows the same wait; any other refusal keeps its text.
+$waitScreen = function (string $out): bool {
+    return false !== strpos($out, 'menu Waiting for WIM image verification')
+        && false !== strpos($out, 'choose --default wimverifyretry --timeout 15000 wimverifychoice || goto wimverifyexit')
+        && false === strpos($out, 'policy Require Verified')
+        && false === strpos($out, 'wimboot')
+        && false !== strpos($out, "#harness-task-saves 0\n")
+        && false !== strpos($out, "#harness-arms 0\n");
+};
 $required = $waiting;
 $required['verifiedNodes'] = [];
-$check('Require Verified still refuses before the WIM guard',
-    $refused($render($required, $ipxe), 'policy Require Verified'));
+$check('Require Verified: an open request on the selected node shows the wait screen',
+    $waitScreen($render($required, $ipxe)));
+$requiredNoRequest = $required;
+$requiredNoRequest['openVerifyNodes'] = [];
+$check('Require Verified: no verified copy and no open request keeps the refusal',
+    $refused($render($requiredNoRequest, $ipxe), 'is not verified (Not Verified); the deploy is refused (policy Require Verified)'));
+$requiredOtherNode = $required;
+$requiredOtherNode['openVerifyNodes'] = [2];
+$check('Require Verified: an open request on another node keeps the hand-off refusal',
+    $refused($render($requiredOtherNode, $ipxe), 'the deploy is refused (policy Require Verified)'));
+$groupMessage = 'Image wimimage has no verified copy on any node in storage group G (policy Require Verified)';
+$requiredGroup = $required;
+$requiredGroup['groupRefusal'] = $groupMessage;
+$requiredGroup['groupDeployNodes'] = [1, 3];
+$requiredGroup['openVerifyNodes'] = [3];
+$check('Require Verified: an open request on a node of the group shows the wait screen',
+    $waitScreen($render($requiredGroup, $ipxe)));
+$requiredGroupNoRequest = $requiredGroup;
+$requiredGroupNoRequest['openVerifyNodes'] = [];
+$check('Require Verified: no node of the group with an open request keeps the group refusal',
+    $refused($render($requiredGroupNoRequest, $ipxe), $groupMessage));
+$requiredGroupOutside = $requiredGroup;
+$requiredGroupOutside['openVerifyNodes'] = [4];
+$check('Require Verified: an open request on a node outside the group keeps the group refusal',
+    $refused($render($requiredGroupOutside, $ipxe), $groupMessage));
+$requiredPartclone = $required;
+$requiredPartclone['host']['task']['image']['engine'] = 'partclone';
+$out = $render($requiredPartclone, $ipxe);
+$check('Require Verified: a Partclone deploy with an open request keeps the refusal',
+    false !== strpos($out, 'the deploy is refused (policy Require Verified)')
+        && false === strpos($out, 'wimverifyretry'));
 $both = $noServe;
 unset($both['storageNodeFields']['tlsPin']);
 $check('two at once: no pin and no HTTPS node give the first, the boot address', $refused($render($both, $ipxe), $httpsBoot));
