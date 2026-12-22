@@ -18,6 +18,10 @@
  * leaves the delete to succeed. MySQL and MariaDB before 11.6 never raise
  * 1020; there the test passes on the old code too.
  *
+ * A hardware model delete had the same fault in HardwareModel::dropOrphanRules(),
+ * which swept the whole rule table: the last case changes model 2's rule
+ * during the delete of model 1.
+ *
  * The rival runs on a second, autocommitting connection from a DELETEMASS_API
  * listener: it fires after the guards and before captureDependents().
  *
@@ -127,9 +131,8 @@ $race = new IdrRace();
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     'DELETEMASS_API',
     static function ($arguments) use ($race, $rival) {
-        if ('image' === $arguments['classname']) {
-            $race->fire($rival);
-        }
+        // The first one is the top-level delete's: the statement runs once.
+        $race->fire($rival);
     }
 );
 
@@ -197,5 +200,44 @@ foreach ($cases as $name => $sql) {
     $entries = (int)$pdo->query("SELECT COUNT(*) FROM `deletedObjects` WHERE `doType` = 'image'")->fetchColumn();
     $t->check("$name: Recently Deleted holds one entry for image 1 ($entries)", 1 === $entries);
 }
+
+// --- a hardware model delete, while another model's rule changes -----------
+// HardwareModel::dropOrphanRules() runs in the delete transaction, after the
+// plain reads. It used to sweep the whole rule table, so a rule of model 2
+// changed by another connection failed the delete of model 1 with 1020. The
+// scratch database has no foreign keys, so the sweep is what removes model
+// 1's rule here.
+foreach (['hardwareModels', 'hardwareModelRules', 'hardwareManufacturers', 'deletedObjects'] as $table) {
+    $pdo->exec("DELETE FROM `$table`");
+}
+$pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (1, 'idr-maker')");
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'idr-model-one'), (2, 'idr-model-two')");
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (1, 1, 1, 'product', 'exact', 'idr-one'), (2, 2, 1, 'product', 'exact', 'idr-two')"
+);
+$race->arm("UPDATE `hardwareModelRules` SET `hwrPattern` = 'idr-two-b' WHERE `hwrModelID` = 2");
+$status = 200;
+$text = '';
+try {
+    \FOG\Router\Route::delete('hardwaremodel', 1);
+} catch (\Exception $e) {
+    $status = (int)$e->getCode();
+    $text = $e->getMessage();
+    if ($e->getPrevious()) {
+        $text .= ' / ' . $e->getPrevious()->getMessage();
+    }
+}
+$t->check('model 2\'s rule update: the rival write ran (' . ($race->error() ?: 'ok') . ')', $race->ran());
+$models = array_map('intval', $pdo->query('SELECT `hwmID` FROM `hardwareModels` ORDER BY `hwmID`')->fetchAll(\PDO::FETCH_COLUMN));
+$t->check(
+    "model 2's rule update during the delete of model 1: the delete succeeds, got $status $text",
+    200 === $status && [2] === $models
+);
+$rules = array_map('intval', $pdo->query('SELECT `hwrModelID` FROM `hardwareModelRules` ORDER BY `hwrID`')->fetchAll(\PDO::FETCH_COLUMN));
+$t->check(
+    "model 2's rule update: model 1's rule is gone, model 2's stays (" . implode(',', $rules) . ')',
+    [2] === $rules
+);
 
 $t->finish();
