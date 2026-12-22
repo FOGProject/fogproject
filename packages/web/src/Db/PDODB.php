@@ -691,6 +691,51 @@ class PDODB extends DatabaseManager
     private static $_txPriorThrow = false;
 
     /**
+     * The callbacks afterTransaction() holds until the open transaction
+     * ends.
+     *
+     * @var callable[]
+     */
+    private static $_afterTx = [];
+
+    /**
+     * Runs $callback when the open transaction() ends, or answers false.
+     *
+     * For work that must outlive the transaction's writes, such as freeing
+     * a named lock that guards them (#3351): freed before the COMMIT, the
+     * lock lets a second request read the rows before this one commits.
+     * The callback runs after the COMMIT, after the ROLLBACK, and in
+     * rollBackOpen().
+     *
+     * @param callable $callback what to run when the transaction ends
+     *
+     * @return bool true when a transaction is open and holds the callback;
+     *              false when none is open, so the caller runs it now
+     */
+    public function afterTransaction(callable $callback): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterTx[] = $callback;
+        return true;
+    }
+
+    /**
+     * Runs and clears what afterTransaction() holds.
+     *
+     * @return void
+     */
+    private static function _runAfterTransaction()
+    {
+        $callbacks = self::$_afterTx;
+        self::$_afterTx = [];
+        foreach ($callbacks as $callback) {
+            $callback();
+        }
+    }
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
@@ -740,6 +785,8 @@ class PDODB extends DatabaseManager
                 throw $e;
             } finally {
                 self::$_txDepth--;
+                // After the COMMIT or the ROLLBACK above.
+                self::_runAfterTransaction();
             }
         } finally {
             self::$throwOnQueryError = $throwing;
@@ -769,6 +816,7 @@ class PDODB extends DatabaseManager
         }
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
+        self::_runAfterTransaction();
         return true;
     }
 

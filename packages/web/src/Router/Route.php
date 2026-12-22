@@ -18396,6 +18396,8 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
+        // Set when this call holds the last-administrator guard lock.
+        $adminLocked = false;
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -18406,6 +18408,16 @@ class Route extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
+            // #3351: the lockout guard and the DELETE it judges run under one
+            // named lock, so two deletes of the last two administrators
+            // cannot each see the other one. Taken before the ids are read;
+            // released in the finally below.
+            if (self::$_deleteDepth < 1
+                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            ) {
+                Authorization::lockAdminGuard();
+                $adminLocked = true;
+            }
             $vars = self::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
@@ -18413,6 +18425,15 @@ class Route extends FOGBase
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
             $itemIDs = self::getIds($classname, $whereItems);
+            // #3351: getIds() turns a rejected query into [], and the guard
+            // then judges an empty delete and allows it. For a class the
+            // guard judges, a failed read refuses. A read that matches no
+            // row is not an error and keeps its result. ->error, not the
+            // rows: query() sets it, and fetch() only ever adds to it, so a
+            // fetch that answers [] for a failed statement cannot hide it.
+            if ($adminLocked && self::$DB->error) {
+                Authorization::refuseGuardUnreadable($classVars['databaseTable']);
+            }
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -18603,6 +18624,9 @@ class Route extends FOGBase
         } finally {
             // max() because the guard above can throw before the increment.
             self::$_deleteDepth = max(0, self::$_deleteDepth - 1);
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
         }
         // Only reachable if _sendCaught() ever stops throwing. Explicit
         // because the method now declares what it hands back, and falling
