@@ -38,6 +38,8 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 /**
  * The stored rows, table => id => columns.
@@ -278,7 +280,7 @@ if (isset($_GET['mode'])) {
     };
     $line = 'ALLOWED';
     $cap = function () {
-        $v = FogTestHarness::getStatic('Route', '_ownerScopeClass');
+        $v = fogScopeGet('ownerClass');
         return null === $v ? 'none' : $v;
     };
     // The statements run since a mark: query() ones, then prepared ones.
@@ -389,7 +391,7 @@ function readRestCall($mode, $cls, $id = 0, $who = 'scoped', array $extra = [])
     $errFile = tempnam(sys_get_temp_dir(), 'assocread');
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

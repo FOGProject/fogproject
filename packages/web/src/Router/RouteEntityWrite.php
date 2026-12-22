@@ -147,54 +147,49 @@ final class RouteEntityWrite extends FOGBase
     {
         return ETag::forEntity(
             $entity,
-            array_keys((array)Route::_classVars($classname)['databaseFields'])
+            array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
     }
     /**
-     * Sends the ETag of the object the request is about to answer with, and
-     * answers 304 when the caller already holds that version.
+     * Records the ETag of the object the request is about to answer with, and
+     * throws a 304 when the caller already holds that version.
      *
-     * Only the two routes that answer with the object's own state send it:
+     * Only the two routes that answer with the object's own state have one:
      * the single GET (`indiv`) and the PUT (`update`), whose answer is the
      * saved object, so its tag is the NEW tag. indiv() also runs inside
      * create(), task() and the web tier's getItem(), none of which is a
-     * response about one stored object, so they send nothing. The matched
+     * response about one stored object, so they record nothing. The matched
      * route name tells them apart.
      *
      * The tag is computed right after load(), before getter() and the
      * expansions, so it describes the stored row and nothing the response
      * adds to it.
      *
-     * @param object $entity    The loaded object.
-     * @param string $classname The lowercased class name.
+     * @param ReadScope $scope     The scope of the read. It gets the tag.
+     * @param object    $entity    The loaded object.
+     * @param string    $classname The lowercased class name.
+     *
+     * @throws RouteProblem 304 when If-None-Match names the tag.
      *
      * @return void
      */
-    public static function _advertiseETag($entity, $classname)
+    public static function _recordETag(ReadScope $scope, $entity, $classname)
     {
         $route = (string)(Route::$matches['name'] ?? '');
         if ('indiv' !== $route && 'update' !== $route) {
             return;
         }
         $tag = self::_entityTag($entity, $classname);
-        ETag::send($tag);
+        $scope->entityTag = $tag;
         if ('indiv' === $route
             && ETag::matches(ETag::ifNoneMatch(), $tag)
         ) {
-            // No body. The headers set so far (ETag, FOG-Request-Id, the
-            // rate limit headers) go out with the 304.
-            HTTPResponseCodes::breakHead(
-                HTTPResponseCodes::HTTP_NOT_MODIFIED,
-                ''
-            );
+            throw RouteProblem::notModified();
         }
     }
     /**
      * Refuses a PUT or a single DELETE whose If-Match does not name the
      * stored version, with 412 and the current tag.
-     *
-     * Answers through sendResponse(), which ends the request, so this either
-     * returns having found the tag in the list or does not return at all.
      *
      * @param object $entity    The loaded object.
      * @param string $classname The lowercased class name.
@@ -208,11 +203,11 @@ final class RouteEntityWrite extends FOGBase
         if (ETag::matches($ifMatch, $tag)) {
             return;
         }
-        ETag::send($tag);
-        RouteResponse::refuse(
+        throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_PRECONDITION_FAILED,
             'request.precondition_failed',
-            _('The object changed since you read it. Read it again and retry the change.')
+            _('The object changed since you read it. Read it again and retry the change.'),
+            ['ETag: ' . $tag]
         );
     }
     /**
@@ -230,7 +225,7 @@ final class RouteEntityWrite extends FOGBase
     public static function _requestName($value)
     {
         if (null !== $value && !is_scalar($value)) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 _('A name must be a string'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
@@ -246,7 +241,7 @@ final class RouteEntityWrite extends FOGBase
      * ordinary REST -- so the stored name is compared before refusing.
      * Classes in $nonUniqueNameClasses are exempt entirely.
      *
-     * Both answer through setErrorMessage(), which throws, so this either
+     * Both throw a RouteProblem, so this either
      * returns having found nothing wrong or does not return at all.
      *
      * @param object $class     The loaded object being edited.
@@ -267,7 +262,7 @@ final class RouteEntityWrite extends FOGBase
                 ->exists($name);
             $var_name = strtolower($name);
             if (!$var_name) {
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     _('A name must be defined if using the "name" property'),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
@@ -279,7 +274,7 @@ final class RouteEntityWrite extends FOGBase
             && $var_name
             && strtolower($class->get('name')) != $var_name
         ) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 _('Already created'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
@@ -814,8 +809,8 @@ final class RouteEntityWrite extends FOGBase
                 ) {
                     $blockers = Plugin::activationBlockers([(int)$id]);
                     if (count($blockers)) {
-                        RouteResponse::setErrorMessage(
-                            Route::_blockerReasons($blockers),
+                        throw RouteProblem::message(
+                            RouteRead::_blockerReasons($blockers),
                             HTTPResponseCodes::HTTP_BAD_REQUEST
                         );
                     }
@@ -853,7 +848,7 @@ final class RouteEntityWrite extends FOGBase
             : Task::normalizeFirmwareFirst($vars->firmwareFirst);
         if (null === $flag) {
             $message = _('firmwareFirst must be 0 or 1');
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
@@ -896,7 +891,7 @@ final class RouteEntityWrite extends FOGBase
                 $key,
                 $route
             );
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem($key, 'validation.invalid', $message)
@@ -966,7 +961,7 @@ final class RouteEntityWrite extends FOGBase
                                 && (int)$stored <= Image::FORMAT_MAX));
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
-                    RouteResponse::setErrorMessage(
+                    throw RouteProblem::message(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
                         self::_fieldProblem($property, 'validation.invalid', $message)
@@ -989,7 +984,7 @@ final class RouteEntityWrite extends FOGBase
                 $classVars
             );
             if ('' !== $problem) {
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     $problem,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     self::_fieldProblem($property, 'validation.invalid', $problem)
@@ -1017,7 +1012,7 @@ final class RouteEntityWrite extends FOGBase
                 $property,
                 $max
             );
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem($property, 'validation.invalid', $message)
@@ -1430,7 +1425,7 @@ final class RouteEntityWrite extends FOGBase
     {
         if (TaskType::DEPLOY !== (int)$typeID) {
             $message = _('firmwareFirst applies only to a Deploy task');
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
@@ -1448,7 +1443,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * A schedule has nobody to confirm a split, so the scheduler would skip it
      * at every run. The body field splitByStorageGroup does not apply here.
-     * Answers through setErrorMessage(), which throws, so this either returns
+     * Throws a RouteProblem, so this either returns
      * having found nothing wrong or does not return at all. Other classes, a
      * host schedule, and an inactive row pass through.
      *
@@ -1472,7 +1467,7 @@ final class RouteEntityWrite extends FOGBase
                 (int)$class->get('imageID')
             );
         } catch (MulticastSplitRequired $e) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
@@ -1885,7 +1880,7 @@ final class RouteEntityWrite extends FOGBase
         $owner = Route::HOST_HOP_FIELDS[$classname][1];
         $hosts = [];
         foreach (self::_positiveIds(array_filter($ownerIDs, 'is_scalar')) as $id) {
-            $hosts[] = (int)Route::_newEntity($owner, $id)->get('hostID');
+            $hosts[] = (int)RouteRead::_newEntity($owner, $id)->get('hostID');
         }
         return self::_positiveIds($hosts);
     }
@@ -1992,17 +1987,18 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Enables editing/updating a specified object.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      *
-     * @return void
+     * @return array The saved object, as indiv() returns it.
      */
-    public static function edit($class, $id)
+    public static function edit(ReadScope $scope, $class, $id)
     {
         $lock = null;
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             // If-Match: hold the object lock from before the load until the
             // save is done, so the compare below and the write are one step
             // (see ETag). No If-Match: no lock, the behavior of old.
@@ -2010,7 +2006,7 @@ final class RouteEntityWrite extends FOGBase
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
-            $class = Route::_newEntity($class, $id);
+            $class = RouteRead::_newEntity($class, $id);
             RouteTasking::_requireFound($class);
             if ('' !== $ifMatch) {
                 self::_requirePrecondition($class, $classname, $ifMatch);
@@ -2058,18 +2054,17 @@ final class RouteEntityWrite extends FOGBase
             if ($class->save()) {
                 $class = new $class($id);
             } else {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
-            // The body of an update is the saved object, shaped as a v1 read.
-            RoutePrefixShim::_armV1('single', $classname);
-            Route::indiv($classname, $id);
+            // Read under the lock, so the tag is the one this save made.
+            return RouteRead::indiv($scope, $classname, $id);
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
-            self::_sendDuplicate($e);
+            throw self::_duplicate($e);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         } finally {
             ETag::unlock($lock);
         }
@@ -2082,7 +2077,7 @@ final class RouteEntityWrite extends FOGBase
      * refused here -- the databaseFieldsRequired pass below is what catches a
      * missing one. Classes in $nonUniqueNameClasses are exempt entirely.
      *
-     * Answers through setErrorMessage(), which throws, so this either returns
+     * Throws a RouteProblem, so this either returns
      * having found nothing wrong or does not return at all.
      *
      * @param string $classname The lowercased class name.
@@ -2101,7 +2096,7 @@ final class RouteEntityWrite extends FOGBase
         }
         $uniqueNames = !in_array($classname, Route::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 _('Already created'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
@@ -2128,7 +2123,7 @@ final class RouteEntityWrite extends FOGBase
         }
         $error = PasswordPolicy::error((string)$vars->password);
         if (null !== $error) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $error,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('password', 'validation.invalid', $error)
@@ -2163,7 +2158,7 @@ final class RouteEntityWrite extends FOGBase
             isset($vars->ftpport) ? $vars->ftpport : $class->get('ftpport')
         );
         if (null !== $error) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $error,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('pass', 'validation.invalid', $error)
@@ -2196,10 +2191,10 @@ final class RouteEntityWrite extends FOGBase
             // every node, and a caller may not be allowed to read them all.
             // The UI message, for an admin on the storage pages, keeps it.
             $error = _('Another storage node already uses this address.');
-            // The errors[] entry in the shape _sendDuplicate() uses, so a
+            // The errors[] entry in the shape _duplicate() uses, so a
             // client that reads errors[].field on resource.duplicate finds
             // `ip` here too.
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $error,
                 HTTPResponseCodes::HTTP_CONFLICT,
                 [
@@ -2454,7 +2449,7 @@ final class RouteEntityWrite extends FOGBase
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
                 $message = _('Required database field is empty') . ": " . $key;
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     self::_fieldProblem($key, 'validation.required', $message)
@@ -2469,7 +2464,7 @@ final class RouteEntityWrite extends FOGBase
      * @param string $code    The problem code, for the body and for the field.
      * @param string $message The text for the field.
      *
-     * @return array `code` and `errors`, ready for setErrorMessage().
+     * @return array `code` and `errors`, ready for RouteProblem::message().
      */
     public static function _fieldProblem($field, $code, $message)
     {
@@ -2485,13 +2480,17 @@ final class RouteEntityWrite extends FOGBase
         ];
     }
     /**
-     * Creates an item.
+     * Refuses the classes the generic v1 create cannot make.
      *
-     * @param string $class The class to work with.
+     * Its own step, because it runs before the idempotency record.
+     *
+     * @param string $class The class to create.
+     *
+     * @throws RouteProblem 405 on v1 for a task or a host directory row.
      *
      * @return void
      */
-    public static function create($class)
+    public static function assertCreatable($class)
     {
         // v1: a Task and a HostDirectory row cannot be made by the generic
         // create. Task requires an `id` that only the insert assigns. The
@@ -2508,23 +2507,27 @@ final class RouteEntityWrite extends FOGBase
         ];
         $refusedKey = strtolower((string)$class);
         if (Problem::$strict && isset($refusedCreates[$refusedKey])) {
-            if (!headers_sent()) {
-                header('Allow: GET, HEAD');
-            }
-            $message = $refusedCreates[$refusedKey];
-            RouteResponse::setErrorMessage(
-                $message,
+            throw RouteProblem::message(
+                $refusedCreates[$refusedKey],
                 HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
-                ['code' => 'request.method_not_allowed']
+                ['code' => 'request.method_not_allowed'],
+                ['Allow: GET, HEAD']
             );
         }
-        // An Idempotency-Key makes a retry of this create safe: the same
-        // key and request replays the first answer (see Idempotency).
-        self::_idempotencyBegin();
+    }
+    /**
+     * Creates an item.
+     *
+     * @param string $class The class to work with.
+     *
+     * @return int The id of the new object.
+     */
+    public static function create($class)
+    {
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
-            $class = Route::_newEntity($class);
+            $classVars = RouteRead::_classVars($class);
+            $class = RouteRead::_newEntity($class);
             // #2756: a create never overwrites. A duplicate unique key
             // throws DuplicateKey, answered below as 409 resource.duplicate.
             $class->plainInsert();
@@ -2568,31 +2571,19 @@ final class RouteEntityWrite extends FOGBase
                     }
                 }
             } else {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
-            // The body of a create is the new object, shaped as a v1 read.
-            RoutePrefixShim::_armV1('single', $classname);
-            Route::indiv($classname, $id);
-            // v1 only: 201 and where the new object lives. Printed here,
-            // which ends the request, because the dispatcher's own print
-            // sends 200 (see createSnapinWithFile()).
-            if (Problem::$strict) {
-                // The id the read just loaded, so the Location names the
-                // object the body describes.
-                $newId = is_array(Route::$data) ? (string)(Route::$data['id'] ?? '') : '';
-                RoutePrefixShim::_v1Location($classname, $newId);
-                RouteResponse::printer(Route::$data, HTTPResponseCodes::HTTP_CREATED);
-            }
+            return (int)$id;
         } catch (DuplicateKey $e) {
-            self::_sendDuplicate($e);
+            throw self::_duplicate($e);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
     /**
-     * Answers a create that hit a unique key: 409 resource.duplicate (#2756).
+     * The answer for a write that hit a unique key: 409 resource.duplicate (#2756).
      *
      * One errors[] entry per clashing field, in the shape of _fieldProblem().
      * The text names fields and never the value the client sent. The legacy
@@ -2601,9 +2592,9 @@ final class RouteEntityWrite extends FOGBase
      *
      * @param DuplicateKey $e The refused insert.
      *
-     * @return void
+     * @return RouteProblem
      */
-    public static function _sendDuplicate(DuplicateKey $e)
+    public static function _duplicate(DuplicateKey $e)
     {
         $code = 'resource.duplicate';
         $errors = [];
@@ -2618,7 +2609,7 @@ final class RouteEntityWrite extends FOGBase
         if (count($errors) > 0) {
             $extra['errors'] = $errors;
         }
-        RouteResponse::setErrorMessage(
+        return RouteProblem::message(
             $e->sentence(),
             HTTPResponseCodes::HTTP_CONFLICT,
             $extra
@@ -2636,7 +2627,7 @@ final class RouteEntityWrite extends FOGBase
      * RuntimeExceptions. See
      * docs/adr/0001-api-ui-http-status-divergence.md.
      *
-     * @return void
+     * @return int The id of the new snapin.
      */
     public static function createSnapinWithFile()
     {
@@ -2644,32 +2635,24 @@ final class RouteEntityWrite extends FOGBase
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     _('A file must be uploaded via the "snapinfile" multipart field'),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
-                return;
             }
             $Snapin = Snapin::uploadAndCreate($_POST, $_FILES);
-            // indiv() only fills self::$data. The dispatcher then prints it
-            // through printer(), whose sendResponse() sets 200 and overwrote
-            // an http_response_code(201) set here, so the documented 201
-            // never reached the client. Print it here with the code, which
-            // ends the request.
-            RoutePrefixShim::_armV1('single', 'snapin');
-            Route::indiv('Snapin', $Snapin->get('id'));
-            if (Problem::$strict) {
-                RoutePrefixShim::_v1Location('snapin', $Snapin->get('id'));
-            }
-            RouteResponse::printer(Route::$data, HTTPResponseCodes::HTTP_CREATED);
+            return (int)$Snapin->get('id');
+        } catch (RouteProblem $e) {
+            // An answer already, and a \RuntimeException: not for the arm below.
+            throw $e;
         } catch (DuplicateKey $e) {
             // #2756: the create lost a race on a unique key. Nothing was
             // written and the uploaded file was taken back off the node.
-            self::_sendDuplicate($e);
+            throw self::_duplicate($e);
         } catch (\InvalidArgumentException $e) {
             // JSON, not bare text: ADR 0049 rule 5. The 400 text is a
             // deliberate refusal and stays in the body.
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => $e->getMessage()])
             );
@@ -2678,7 +2661,7 @@ final class RouteEntityWrite extends FOGBase
             // The text names a storage node address and a remote path, so
             // it goes to the log and the emitter redacts the body.
             Problem::logInternal($e, 'snapin upload');
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 json_encode(['error' => $e->getMessage()])
             );
@@ -2708,16 +2691,15 @@ final class RouteEntityWrite extends FOGBase
         try {
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('storagegroup')
                 );
-                return;
             }
             if (empty($_FILES['snapinfiles']['name'])
                 || !is_array($_FILES['snapinfiles']['name'])
             ) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     json_encode(
                         [
@@ -2726,11 +2708,10 @@ final class RouteEntityWrite extends FOGBase
                         ]
                     )
                 );
-                return;
             }
             $StorageNode = $StorageGroup->getMasterStorageNode();
             if (!$StorageNode || !$StorageNode->isValid()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                     json_encode(
                         [
@@ -2739,27 +2720,26 @@ final class RouteEntityWrite extends FOGBase
                         ]
                     )
                 );
-                return;
             }
             Snapin::uploadFilesToNode(
                 $StorageNode,
                 $_FILES['snapinfiles'],
                 (int)$StorageGroup->get('id')
             );
-            // sendResponse exits, so printer() doesn't run and override
-            // the status / emit a null body. 204 = success, no body.
-            RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
+        } catch (RouteProblem $e) {
+            // An answer already, and a \RuntimeException: not for the arm below.
+            throw $e;
         } catch (DuplicateKey $e) {
             // Scorecard row 62: a snapin names one of the files here.
-            self::_sendDuplicate($e);
+            throw self::_duplicate($e);
         } catch (\InvalidArgumentException $e) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
             Problem::logInternal($e, 'snapin upload');
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 json_encode(['error' => $e->getMessage()])
             );

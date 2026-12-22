@@ -669,4 +669,10 @@ return [
     ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
     ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaBundleID', 'parent' => 'bundles', 'pcolumn' => 'bID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 25],
     ['child' => 'hardwareModelBundleAssoc', 'column' => 'hmbaOSID', 'parent' => 'os', 'pcolumn' => 'osID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 25],
+    // A file delete that Recently Deleted holds (gh3158-held-file-deletes,
+    // #3158). The row is work (`work`). SET NULL: a purge or the retention
+    // sweep removes the entry, and that releases the row, so FOGFileDeleter
+    // deletes the files then. NULL is "not held", so there is no sentinel.
+    // The column is new, so there is nothing to sweep.
+    ['child' => 'fileDeleteQueue', 'column' => 'fdqHoldDoID', 'parent' => 'deletedObjects', 'pcolumn' => 'doID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 26],
 ];

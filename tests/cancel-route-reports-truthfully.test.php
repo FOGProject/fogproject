@@ -95,7 +95,7 @@ if (!preg_match(
 }
 // listem() is paginated, so it was also the reason only one page of the
 // intended work happened. Reading ids has no page.
-if (false !== strpos($cancel, 'Route::listem(')) {
+if (preg_match('/\bRoute(Read)?::listem\(/', $cancel)) {
     $fails[] = 'the group arm still reads tasks through listem(), whose'
         . ' response is a paginated envelope, so it cancels one page';
 }

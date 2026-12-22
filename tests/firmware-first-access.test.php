@@ -37,6 +37,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 // A role that may start a deploy and nothing else, and one that may also
 // start a Firmware Update task.
@@ -139,11 +140,11 @@ function ffaRestChild($case)
                     Route::edit('task', 7);
                 } else {
                     $body = json_decode((string)file_get_contents('php://input'));
-                    $vars = FogTestHarness::callStatic('Route', '_classVars', ['Task']);
+                    $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['Task']);
                     FogTestHarness::callStatic(
                         'RouteJoining',
                         '_joiningUpdate',
-                        ['task', $vars, $body]
+                        [new \FOG\Router\ReadScope(), 'task', $vars, $body]
                     );
                 }
             }
@@ -488,7 +489,7 @@ function ffaCgi($kind, $case, $raw, $type, $method)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'ffa-err-');
     $proc = proc_open(
-        ['php-cgi', '-q'],
+        array_merge(['php-cgi', '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

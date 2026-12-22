@@ -445,26 +445,28 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
+     * The lowest image that names a folder (#3158). FOGFileDeleter asks it
+     * before it deletes an image folder: a live image with the same path
+     * keeps the folder. Every image row counts, in any group or site. A
+     * failed read throws, so the caller refuses (fails closed).
      *
-     * @return bool
+     * @param string $path the folder the delete would remove, relative
+     *
+     * @return array|null ['id' => int, 'name' => string], or null
      */
-    public function deleteFile()
+    public static function pathNamedBy(string $path): ?array
     {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Image is protected and cannot be deleted'));
+        $statement = self::$DB->link()->prepare(
+            "SELECT `imageID`, `imageName` FROM `images` WHERE TRIM(BOTH '/' FROM `imagePath`) = :path"
+            . ' ORDER BY `imageID` LIMIT 1'
+        );
+        $statement->execute([':path' => trim($path, '/')]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
         }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('path'))
-                ->set('pathtype', 'Image')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
-        return true;
+        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
     }
     /**
      * Loads hosts

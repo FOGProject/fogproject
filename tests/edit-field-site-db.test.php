@@ -56,7 +56,7 @@ if (false !== getenv('EFT_UI_CHILD')) {
  * stays 0, as in a real request.
  *
  * At that depth Route::sendResponse() ends the request itself, inside
- * Site::destroy() -> Route::deletemass() -> _sendCaught() -> breakHead()
+ * Site::destroy() -> Route::deletemass() -> RouteProblem::caught() -> breakHead()
  * (echo, exit). FOGPage::delete()'s own catch never runs for a router
  * refusal, so what the browser reads is the router's problem document, and
  * the status is the router's. This child captures exactly that: stdout is the
@@ -133,7 +133,7 @@ function eftUiChild()
                 if (!$refuse) {
                     $arguments['removeItems']['site'] = ['id' => [1]];
                 } elseif (\FOG\Auth\Authorization::refuses('eftplugin.delete')) {
-                    \FOG\Router\RouteResponse::setErrorMessage(
+                    \FOG\Router\Route::setErrorMessage(
                         'A plugin refused the delete',
                         \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
                     );
@@ -501,7 +501,7 @@ if (PHP_VERSION_ID < 80100) {
     $applyCreate->setAccessible(true);
 }
 $classVars = function () {
-    $m = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
+    $m = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
     if (PHP_VERSION_ID < 80100) {
         $m->setAccessible(true);
     }

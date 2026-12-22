@@ -198,28 +198,6 @@ class Snapin extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the snapin file.
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Snapin is protected and cannot be deleted'));
-        }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('file'))
-                ->set('pathtype', 'Snapin')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
-        return true;
-    }
-    /**
      * Loads hosts.
      *
      * @return void

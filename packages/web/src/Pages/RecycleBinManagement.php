@@ -311,6 +311,26 @@ class RecycleBinManagement extends FOGPage
                 $notRepointed
             );
         }
+        // A registration profile makes its boot menu entry again (#3158).
+        if (!empty($report['remade'])) {
+            $skipped[] = _(
+                'The boot menu entry was made again, after Quick Registration. '
+                . 'Changes made by hand to the old entry, and its password and networks, are not kept.'
+            );
+        }
+        // An image or a snapin (#3158): the files it held, and the work its
+        // delete canceled, which a restore does not bring back.
+        $filesKept = (int)($report['filesKept'] ?? 0);
+        if ($filesKept) {
+            $skipped[] = _('FOG kept its files and canceled the file delete queued with it.');
+        }
+        $canceledText = [
+            'image' => _('Tasks and boot PINs that the delete canceled stay canceled.'),
+            'snapin' => _('Snapin tasks and jobs that the delete canceled stay canceled.')
+        ];
+        if (isset($canceledText[$report['canceledWork'] ?? ''])) {
+            $skipped[] = $canceledText[$report['canceledWork']];
+        }
         $omitted = array_sum((array)($report['omitted'] ?? []));
         if ($omitted) {
             $skipped[] = sprintf(

@@ -155,6 +155,13 @@ $pdo->exec(
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
 );
 
+// Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
+// saved copy. Portable SQL, on both drivers.
+$pdo->exec(
+    'CREATE TABLE `deletedObjects` (`doID` int NOT NULL, `doType` varchar(40) NOT NULL,'
+    . ' `doSnapshot` text NOT NULL, PRIMARY KEY (`doID`))'
+);
+
 // The image rows, as far as anyImageKeeps() reads them (#2857): the id and
 // the image's own keep number. On MySQL it is the real table from the
 // manifest, which the keep-number checks below fill too.
@@ -1201,7 +1208,22 @@ putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
 aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
+// #3158 (D5): image 12 goes to Recently Deleted first. Its rows go with it
+// and are in its saved copy, so the sweep keeps its archive.
+$st = $pdo->prepare('SELECT * FROM `imageArchive` WHERE `iaImageID` = 12');
+$st->execute();
+$saved12 = $st->fetchAll(\PDO::FETCH_ASSOC);
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+$pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
+    ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+aivCycle($svc);
+$t->check(
+    'an image in Recently Deleted keeps its archive through the sweep (#3158)',
+    count($saved12) > 0 && file_exists($root . '/.chunks/fog-aivA/archive/12')
+        && everyListedChunkStored($root)
+);
+// Purged: the entry goes, and the next sweep treats the rows as gone.
+$pdo->prepare('DELETE FROM `deletedObjects`')->execute();
 aivCycle($svc);
 $t->check(
     'after a cascade, the next sweep deletes the recipe folder with no row and the chunks only it needed',

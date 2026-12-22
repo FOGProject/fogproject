@@ -110,8 +110,8 @@ function searchStripComments($code)
     return $out;
 }
 
-$search = searchMethodBody($src, 'public static function search($class, $item)');
-$uni = searchMethodBody($src, 'public static function unisearch($item = null, $limit = 0)');
+$search = searchMethodBody($src, 'public static function search(ReadScope $scope, $class, $item)');
+$uni = searchMethodBody($src, 'public static function unisearch(ReadScope $scope, $item = null, $limit = 0)');
 $rows = searchMethodBody($src, 'private static function _searchRows(');
 
 $t->check('_searchRows() exists', '' !== $rows);

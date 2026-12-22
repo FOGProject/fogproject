@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\SchemaReconciler;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
+use FOG\Router\RouteRead;
 
 /**
  * Stores a root and its dependent rows. Callers supply table policies and own
@@ -316,11 +317,23 @@ class RowSnapshot extends FOGBase
             'seen' => [$table => [self::_identity($table, $row) => true]]
         ];
         self::_captureChildren($table, $row, $state, [$table => true]);
+        // A row the type makes again is not kept: the column that names it
+        // is saved empty (RecyclePolicy::GENERATED).
+        $kept = $row;
+        $generated = [];
+        foreach (RecyclePolicy::GENERATED[$type] ?? [] as $class => $column) {
+            if (array_key_exists($column, $kept)) {
+                // The ids it held, so captureMap() leaves out these rows only.
+                $generated[$class] = null === $kept[$column] ? [] : [(int)$kept[$column]];
+                $kept[$column] = null;
+            }
+        }
         return [
-            'row' => self::_strip($table, $row),
+            'row' => self::_strip($table, $kept),
             'affected' => self::_captureAffected($table, $row, $installed),
             'extra' => self::captureExtra($type, (int)$row[$entry['key']]),
-            'state' => $state
+            'state' => $state,
+            'generated' => $generated
         ];
     }
 
@@ -351,7 +364,21 @@ class RowSnapshot extends FOGBase
         foreach ($map as $class => $where) {
             $class = strtolower((string)$class);
             $where = (array)$where;
-            $vars = Route::_classVars($class);
+            // The rows the type makes again on restore (GENERATED): a term
+            // on their own id that names only ids a root held. Any other
+            // term, such as one a DELETEMASS_API listener added, is copied or
+            // counted below as usual.
+            if (isset(RecyclePolicy::GENERATED[$entry['class']][$class]) && ['id'] === array_keys($where)) {
+                $held = [];
+                foreach ($pending as $snap) {
+                    $held = array_merge($held, (array)($snap['generated'][$class] ?? []));
+                }
+                $named = array_map('intval', (array)$where['id']);
+                if ($named && !array_diff($named, $held)) {
+                    continue;
+                }
+            }
+            $vars = RouteRead::_classVars($class);
             $table = (string)$vars['databaseTable'];
             $field = self::_ownerField($where, $ids);
             $column = null === $field ? null : ($vars['databaseFields'][$field] ?? null);
@@ -816,7 +843,7 @@ class RowSnapshot extends FOGBase
             list($column, $selector, $classes) = RecyclePolicy::OWNERS[$table];
             if (!in_array($column, $edgeColumns, true) && isset($row[$column])) {
                 $class = $classes[(string)($row[$selector] ?? '')] ?? null;
-                $vars = null === $class ? null : Route::_classVars($class);
+                $vars = null === $class ? null : RouteRead::_classVars($class);
                 if (null === $vars) {
                     throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
                 }

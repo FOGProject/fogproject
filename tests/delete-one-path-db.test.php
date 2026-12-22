@@ -34,8 +34,8 @@ use FOG\Router\Route;
 
 // The registry stand-in, by eval() so static analysis does not see a second
 // declaration of the class. A type is registered for archiving by adding it
-// to $GLOBALS['deleteOnePathBin']['types'], and capture() records the type in
-// ['captured']. The snapshot itself is not under test here.
+// to $GLOBALS['deleteOnePathBin']['types'], and recordCapturedDelete() records
+// the type in ['captured']. The snapshot itself is not under test here.
 $GLOBALS['deleteOnePathBin'] = ['types' => [], 'captured' => []];
 // Every DELETEMASS_API the spy below saw, as [class, ids].
 $GLOBALS['deleteOnePathSeen'] = [];
@@ -63,11 +63,13 @@ eval(
     'namespace FOG\Items;'
     . 'class RecycleBin {'
     . ' public static function types() { return $GLOBALS["deleteOnePathBin"]["types"]; }'
-    . ' public static function capture($type, array $row) {'
+    // A copy counts once its delete lands, as the real one does: the copy
+    // is taken before the guards (#3158, unit 3), and a refusal rolls it back.
+    . ' public static function capture($type, array $row) {}'
+    . ' public static function captureDependents($type, array $ids, array $map) {}'
+    . ' public static function recordCapturedDelete($type, $id, $name) {'
     . '  $GLOBALS["deleteOnePathBin"]["captured"][] = $type;'
     . ' }'
-    . ' public static function captureDependents($type, array $ids, array $map) {}'
-    . ' public static function recordCapturedDelete($type, $id, $name) {}'
     . ' public static function logPrinterDeleteFailed($ids, $message) {}'
     . ' public static function assertPrintersDeletable(array $ids) {}'
     . '}'

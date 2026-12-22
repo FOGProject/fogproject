@@ -423,7 +423,7 @@ return [
             ],
         ],
         'fileDeleteQueue' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `fileDeleteQueue` ( `fdqID` int(11) NOT NULL AUTO_INCREMENT, `fdqPathName` varchar(255) NOT NULL, `fdqStorageGroupID` int(11) NOT NULL, `fdqCreateDate` datetime DEFAULT current_timestamp(), `fdqCompletedDate` datetime DEFAULT NULL, `fdqCreateBy` varchar(40) DEFAULT NULL, `fdqState` int(11) NOT NULL DEFAULT 0, `fdqPathType` varchar(255) NOT NULL, PRIMARY KEY (`fdqID`), KEY `idx_fdqCreateDate` (`fdqCreateDate`), KEY `fk_fileDeleteQueue_fdqStorageGroupID` (`fdqStorageGroupID`), KEY `fk_fileDeleteQueue_fdqState` (`fdqState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `fileDeleteQueue` ( `fdqID` int(11) NOT NULL AUTO_INCREMENT, `fdqPathName` varchar(255) NOT NULL, `fdqStorageGroupID` int(11) NOT NULL, `fdqCreateDate` datetime DEFAULT current_timestamp(), `fdqCompletedDate` datetime DEFAULT NULL, `fdqCreateBy` varchar(40) DEFAULT NULL, `fdqState` int(11) NOT NULL DEFAULT 0, `fdqPathType` varchar(255) NOT NULL, `fdqHoldDoID` int(10) unsigned DEFAULT NULL, PRIMARY KEY (`fdqID`), KEY `idx_fdqCreateDate` (`fdqCreateDate`), KEY `fk_fileDeleteQueue_fdqStorageGroupID` (`fdqStorageGroupID`), KEY `fk_fileDeleteQueue_fdqState` (`fdqState`), KEY `fk_fileDeleteQueue_fdqHoldDoID` (`fdqHoldDoID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'fdqID' => 'int(11) NOT NULL',
                 'fdqPathName' => 'varchar(255) NOT NULL',
@@ -433,6 +433,7 @@ return [
                 'fdqCreateBy' => 'varchar(40) DEFAULT NULL',
                 'fdqState' => 'int(11) NOT NULL DEFAULT 0',
                 'fdqPathType' => 'varchar(255) NOT NULL',
+                'fdqHoldDoID' => 'int(10) unsigned DEFAULT NULL',
             ],
         ],
         'fileHashes' => [
@@ -655,7 +656,7 @@ return [
             ],
         ],
         'hostAgents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`), KEY `idx_haCheckin` (`haCheckin`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'haID' => 'int(11) NOT NULL',
                 'haHostID' => 'int(11) NOT NULL',

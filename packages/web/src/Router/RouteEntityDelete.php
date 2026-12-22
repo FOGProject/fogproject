@@ -30,6 +30,7 @@ use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
+use FOG\Items\RecyclePolicy;
 use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
 use FOG\Items\Site;
@@ -59,6 +60,33 @@ final class RouteEntityDelete extends FOGBase
      * @var int
      */
     private static $_deleteDepth = 0;
+    /**
+     * Set by withFileDelete(): the image or snapin delete it runs also
+     * queues the files, held by the Recently Deleted entry (#3158).
+     *
+     * @var bool
+     */
+    private static $_queueFiles = false;
+    /**
+     * Runs an image or snapin delete that also deletes the files (the
+     * "remove files" box of the delete). The delete queues them in its own
+     * transaction, held by the Recently Deleted entry: they go when the
+     * entry is purged or ages out, and a restore keeps them (#3158).
+     *
+     * @param callable $delete the delete, such as a destroy() call
+     *
+     * @return mixed what the delete returns
+     */
+    public static function withFileDelete(callable $delete)
+    {
+        $before = self::$_queueFiles;
+        self::$_queueFiles = true;
+        try {
+            return $delete();
+        } finally {
+            self::$_queueFiles = $before;
+        }
+    }
     /**
      * Refuse deleting a bundle, bundle items, or a bundle grant when that
      * would shed or use the lock on a bundle shared outside the user's
@@ -207,26 +235,25 @@ final class RouteEntityDelete extends FOGBase
         $lock = null;
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             $vars = RouteRequest::_requestBody();
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
-            // until the delete is done (see ETag). deletemass() ends the
-            // request, so the lock is freed with the connection.
+            // until the delete is done (see ETag). The finally below frees it.
             $ifMatch = RouteEntityWrite::_ifMatch();
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
-            $count = RouteListing::getCount($classname, $whereItems);
+            $count = Route::getCount($classname, $whereItems);
             if (!$count) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound($classname)
                 );
             }
             if ('' !== $ifMatch) {
                 RouteEntityWrite::_requirePrecondition(
-                    Route::_newEntity($class, $id),
+                    RouteRead::_newEntity($class, $id),
                     $classname,
                     $ifMatch
                 );
@@ -236,7 +263,7 @@ final class RouteEntityDelete extends FOGBase
             self::_assertDeleteRowInScope(
                 $classname,
                 $classVars,
-                Route::_newEntity($class, $id)
+                RouteRead::_newEntity($class, $id)
             );
             // The bundle lock on a bundle item or grant row (#2707). Not the
             // same check as the one above: that one hides another site's
@@ -262,12 +289,10 @@ final class RouteEntityDelete extends FOGBase
         } catch (\Exception $e) {
             // A 404 answers the class's own not-found body, so a row the
             // caller cannot see reads the same as a row that is missing.
-            RouteResponse::_sendCaughtFor($e, $classname);
+            throw RouteProblem::caughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }
-        // See deletemass(): only reachable if _sendCaught() stops throwing.
-        return null;
     }
     /**
      * Announces each object about to be destroyed.
@@ -674,7 +699,7 @@ final class RouteEntityDelete extends FOGBase
                 );
                 $sjIDs = [];
                 foreach ((array)$snapinjobIDs as &$sjID) {
-                    $jobCount = RouteListing::getCount(
+                    $jobCount = Route::getCount(
                         'snapintask',
                         ['jobID' => $sjID]
                     );
@@ -764,6 +789,24 @@ final class RouteEntityDelete extends FOGBase
         return $removeItems;
     }
     /**
+     * The 409 for a foreign key refusal of a DELETE: the sentence that
+     * names what still refers to the record. The raw fallback goes into the
+     * response body, so without PDODB's debug tail and the bound values.
+     *
+     * @param string $error the server's refusal text
+     * @param string $table the table of the deleted rows
+     *
+     * @return \Exception
+     */
+    private static function _refusal($error, $table)
+    {
+        return new \Exception(
+            ConstraintViolation::explain($error, ConstraintViolation::label($table))
+                ?? self::stripQueryDebug($error),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
+    }
+    /**
      * Issues the DELETE itself, and turns a refusal into a 409.
      *
      * @param array  $classVars  The class's reflected variables.
@@ -802,11 +845,21 @@ final class RouteEntityDelete extends FOGBase
             $orderby
         );
 
-        $result = self::$DB->query(
-            $sqlResult['sql'],
-            [],
-            $sqlResult['params']
-        );
+        try {
+            $result = self::$DB->query(
+                $sqlResult['sql'],
+                [],
+                $sqlResult['params']
+            );
+        } catch (\PDOException $e) {
+            // Inside a transaction (the archive arm) PDODB throws instead.
+            // A foreign key refusal is the same 409 as below, not an
+            // internal error: a storage group that still has a node (#3158).
+            if (!ConstraintViolation::isRefusal($e->getMessage())) {
+                throw $e;
+            }
+            throw self::_refusal($e->getMessage(), $classVars['databaseTable']);
+        }
         // A rejected DELETE is swallowed by PDODB -- it records the
         // failure on ->error and returns ITSELF, which is truthy. This
         // arm used to `return` that object directly, so a delete the
@@ -816,7 +869,7 @@ final class RouteEntityDelete extends FOGBase
         //
         // 409, not the default 406: the request was well formed and the
         // caller may legitimately retry it once whatever is referring to
-        // the record is gone. _sendCaught() honors a 4xx/5xx code on
+        // the record is gone. RouteProblem::caught() honors a 4xx/5xx code on
         // the exception and falls back to 406 otherwise.
         //
         // The status keys off isRefusal(), NOT off whether explain()
@@ -827,23 +880,14 @@ final class RouteEntityDelete extends FOGBase
         // conflict and correctly falls through to 406.
         if (self::$DB->error) {
             $error = (string)self::$DB->error;
-            $explained = ConstraintViolation::explain(
-                $error,
-                ConstraintViolation::label($classVars['databaseTable'])
-            );
             // ADR 0049 rule 5: anything that is not a refusal is the
             // database failing, not the client's request. Its driver text
-            // never reaches the body. _sendCaught() logs a PDOException with
+            // never reaches the body. RouteProblem::caught() logs a PDOException with
             // the request id and answers the generic sentence.
             if (!ConstraintViolation::isRefusal($error)) {
                 throw new \PDOException(self::stripQueryDebug($error));
             }
-            // The raw fallback goes into the response body, so without
-            // PDODB's debug tail and the bound values it prints.
-            throw new \Exception(
-                $explained ?? self::stripQueryDebug($error),
-                HTTPResponseCodes::HTTP_CONFLICT
-            );
+            throw self::_refusal($error, $classVars['databaseTable']);
         }
 
         if (null !== $eventKey && [] !== $eventIDs) {
@@ -936,6 +980,10 @@ final class RouteEntityDelete extends FOGBase
             // RESTRICT, so it would refuse too, with no count.
             'hardwaremanufacturer' => [HardwareManufacturer::class, 'assertNoRulesLeft'],
             'syncpath' => [SyncPath::class, 'assertNoneBuiltIn'],
+            // A bounded caller cannot delete a group that reaches a host
+            // outside their sites (#2713). The archive arm judges the ids it
+            // locked, so a member added after the request was read counts.
+            'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
             },
@@ -984,7 +1032,7 @@ final class RouteEntityDelete extends FOGBase
         }
         // Not getIds(): it is narrowed to the caller's scope, and the
         // DELETE is not.
-        $vars = Route::_classVars($classname);
+        $vars = RouteRead::_classVars($classname);
         $selection = RouteQuery::_buildSql(
             'SELECT * FROM `' . $vars['databaseTable'] . '`',
             $vars,
@@ -1070,8 +1118,9 @@ final class RouteEntityDelete extends FOGBase
      *
      * @param bool   $archiveTopLevel false only for internal rollback cleanup.
      *
-     * @return object|null the query result, or null when _sendCaught() has
-     *                     already answered the request
+     * @throws RouteProblem when the delete is refused or fails.
+     *
+     * @return object|null the query result
      */
     public static function deletemass(
         $class,
@@ -1095,11 +1144,14 @@ final class RouteEntityDelete extends FOGBase
             }
             $data = [];
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
             $archivePrinters = $archive && 'printer' === $classname;
+            // Only the top-level delete of a type that holds files queues
+            // them; the cascade below never does.
+            $holdFiles = $archive && self::$_queueFiles && isset(RecyclePolicy::HELD_FILES[$classname]);
             $vars = RouteRequest::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
@@ -1143,27 +1195,6 @@ final class RouteEntityDelete extends FOGBase
                         $operator
                     );
                 }
-                if ('group' === $classname) {
-                    // A bounded caller cannot delete a group that reaches a
-                    // host outside their sites (#2713). Over exactly the ids
-                    // this call deletes, before any write. A caller with no
-                    // principal gets a null scope and passes, as today.
-                    // $itemIDs is resolved from the caller's filter only; the
-                    // delete itself falls back to the request body below, so
-                    // resolve the same filter here.
-                    $groupWhere = count($whereItems ?: []) < 1
-                        ? RouteListing::getsearchbody($classname)
-                        : $whereItems;
-                    Group::assertDeleteInScope(
-                        (array)Route::getIds(
-                            $classname,
-                            $groupWhere,
-                            'id',
-                            $operator,
-                            $orderby
-                        )
-                    );
-                }
             }
             if ('site' === $classname) {
                 // Deleting the catch-all site clears the flag, so only an
@@ -1205,7 +1236,7 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 return self::$DB->transaction(
-                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted) {
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted, $holdFiles) {
                         $table = $classVars['databaseTable'];
                         $key = $classVars['databaseFields']['id'];
                         $name = $classVars['databaseFields']['name'];
@@ -1219,10 +1250,36 @@ final class RouteEntityDelete extends FOGBase
                         );
                         $rows = RowSnapshot::rows($selection['sql'] . ' FOR UPDATE', $selection['params']);
                         $ids = array_map('intval', array_column($rows, $key));
-                        self::_assertNoDirectoryReview($classname, $ids);
+                        // #3279: a filter that locks no row deletes nothing.
+                        // A concurrent delete took the rows after the
+                        // caller's existence test. Refuse as the other arm
+                        // does, not with a success for an empty DELETE.
+                        if (!$ids && count($filters ?: []) > 0) {
+                            throw new \Exception(
+                                _('Nothing you can delete matches the request.'),
+                                HTTPResponseCodes::HTTP_NOT_FOUND
+                            );
+                        }
+                        // A submenu's own items are not rows its copy locks,
+                        // so this read may come first.
                         if ('pxemenuoptions' === $classname) {
                             PXEMenuOptions::assertNoItemsLeftBehind($ids, true);
                         }
+                        // The copy of the root and its declared children
+                        // locks before the plain reads of the guards. On
+                        // MariaDB 11.6+ a locking read of a row that changed
+                        // after a plain read in the same transaction raises
+                        // error 1020. A row locked here cannot change before
+                        // the guards read it. captureDependents() locks the
+                        // cascade map rows later; most are rows locked here.
+                        // A 1020 there refuses the whole delete: it fails
+                        // closed. A RECYCLEBIN_CAPTURE listener now runs for
+                        // a delete a guard then refuses; the rollback undoes
+                        // its work (docs/recycle-bin-plugins.md).
+                        foreach ($rows as $row) {
+                            RecycleBin::capture($classname, $row);
+                        }
+                        self::_assertNoDirectoryReview($classname, $ids);
                         // #3158: the guards judge the ids this transaction
                         // locked, which are the ids the DELETE below names.
                         self::_assertDeleteGuards(
@@ -1233,14 +1290,7 @@ final class RouteEntityDelete extends FOGBase
                         $heldHosts = self::_modelHostsBefore($classname, $ids);
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.
-                        $preRead = Route::_eventPreReadIds($table, $ids);
-                        // The copy's locking reads follow the guards' plain
-                        // reads. On MariaDB 11.6+ a row changed in between
-                        // raises error 1020, which refuses the whole delete:
-                        // it fails closed, and nothing is deleted.
-                        foreach ($rows as $row) {
-                            RecycleBin::capture($classname, $row);
-                        }
+                        $preRead = RouteRead::_eventPreReadIds($table, $ids);
                         if ($ids && !$archivePrinters) {
                             self::_fireDestroyEvents($classname, $ids);
                             self::_preDeleteEffectsFor($classname, $ids);
@@ -1252,6 +1302,13 @@ final class RouteEntityDelete extends FOGBase
                             // #3158: the copy keeps the rows of the map a
                             // listener left, before they go.
                             RecycleBin::captureDependents($classname, $ids, $removeItems);
+                            // #3158: the file deletes, held by the entries
+                            // just stored, while the storage group links
+                            // still name the groups. They commit with the
+                            // delete or not at all.
+                            if ($holdFiles) {
+                                RecycleBin::holdFiles($classname, $rows);
+                            }
                             self::_removeDependents($removeItems);
                         } elseif ($ids) {
                             self::_preDeleteEffectsFor($classname, $ids);
@@ -1314,7 +1371,7 @@ final class RouteEntityDelete extends FOGBase
 
             // #3216: the ids and the audience of a host, an image or a
             // snapin, read before the cascade removes its site membership.
-            $preRead = Route::_eventPreRead(
+            $preRead = RouteRead::_eventPreRead(
                 $classVars,
                 $whereItems,
                 $operator,
@@ -1352,18 +1409,17 @@ final class RouteEntityDelete extends FOGBase
             if (self::$_deleteDepth > ($entered ? 1 : 0)) {
                 throw $e;
             }
-            RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
-            RouteResponse::_sendCaught($e);
+            // A refusal is not a failed archive delete. Below a result wrapper
+            // the two were always one exception, and both are logged.
+            if (!($e instanceof RouteProblem) || Route::$_rethrowDepth > 0) {
+                RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
+            }
+            throw RouteProblem::caught($e);
         } finally {
             if ($entered) {
                 self::$_deleteDepth--;
             }
         }
-        // Only reachable if _sendCaught() ever stops throwing. Explicit
-        // because the method now declares what it hands back, and falling
-        // off the end of a typed return is the shape that made delete()
-        // look like it returned nothing for years.
-        return null;
     }
     /**
      * Lets listeners extend the association cleanup, then deletes those rows.

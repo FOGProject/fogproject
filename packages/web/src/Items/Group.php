@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
@@ -166,14 +167,16 @@ class Group extends FOGController
         if (count(array_diff($members, array_map('intval', (array)$scope))) < 1) {
             return;
         }
-        throw new \Exception(
-            _(
-                'This group has hosts outside your sites. Deleting it removes '
-                . 'its grants from every member, so you cannot delete this '
-                . 'group. Ask an administrator.'
-            ),
-            \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+        $why = _(
+            'This group has hosts outside your sites. Deleting it removes '
+            . 'its grants from every member, so you cannot delete this '
+            . 'group. Ask an administrator.'
         );
+        // The router does not mark a 403, so the request's row would read
+        // allowed. A denial inside the delete transaction is saved again
+        // after the rollback (#3158).
+        Audit::markOutcome(Audit::DENIED, $why);
+        throw new \Exception($why, \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN);
     }
     /**
      * Saves the group elements.
@@ -287,7 +290,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which RouteResponse::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteProblem::caught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused

@@ -560,6 +560,24 @@ class RegProfile extends FOGController
         }
     }
     /**
+     * Makes the owned menu entry again for a profile that Recently Deleted
+     * restored (#3158). The delete removed the entry, and the restore saved
+     * rpMenuID empty, so this creates it as a save does. A profile that does
+     * not manage its entry gets none.
+     *
+     * @throws \Exception when the entry cannot be written
+     *
+     * @return void
+     */
+    public function remakeMenu()
+    {
+        $stored = $this->_storedState();
+        if (null === $stored) {
+            throw new \Exception(_('The profile was not restored.'));
+        }
+        $this->_syncMenu($stored);
+    }
+    /**
      * Stores the profile, writes its group links and syncs its menu entry.
      *
      * @throws \InvalidArgumentException when the profile is not usable
