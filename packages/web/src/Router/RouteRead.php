@@ -178,6 +178,25 @@ final class RouteRead extends FOGBase
         return $whereItems;
     }
     /**
+     * The stored columns of a class, for a v2 list.
+     *
+     * No grid extras and no markup. The secrets are still in the row:
+     * V2Entity::rows() strips them.
+     *
+     * @param array $classVars The class's reflected variables.
+     *
+     * @return array
+     */
+    private static function _modelColumns(array $classVars)
+    {
+        $columns = [];
+        foreach ($classVars['databaseFields'] as $key => $column) {
+            $columns[] = ['db' => $column, 'dt' => $key];
+        }
+
+        return $columns;
+    }
+    /**
      * The DataTables column table for one list, with its two secret gates.
      *
      * Four steps, in an order that is load bearing and is written down in
@@ -422,17 +441,24 @@ final class RouteRead extends FOGBase
             if (empty($operator)) {
                 $operator = 'AND';
             }
-            $pass_vars = RouteListing::_listPageVars($inputoverride);
-            $scope->parseExpand(RouteRequest::queryParam('expand'));
-            $pass_vars = RouteListing::_clampExpandPage($scope, $pass_vars);
+            $v2List = $ownerScope ? $scope->v2List() : null;
             if (empty($orderby)) {
                 $orderby = 'name';
             }
-            $whereItems = self::_listWhereItems(
-                $class,
-                $whereItems,
-                $inputoverride
-            );
+            if (null !== $v2List) {
+                // V2Handler read and checked the query already.
+                $pass_vars = ['start' => 0, 'length' => $v2List['limit']];
+                $whereItems = $v2List['filter'];
+            } else {
+                $pass_vars = RouteListing::_listPageVars($inputoverride);
+                $scope->parseExpand(RouteRequest::queryParam('expand'));
+                $pass_vars = RouteListing::_clampExpandPage($scope, $pass_vars);
+                $whereItems = self::_listWhereItems(
+                    $class,
+                    $whereItems,
+                    $inputoverride
+                );
+            }
 
             // Fresh per grid -- see ReadScope::$relCache and rel().
             $scope->resetGridCaches();
@@ -453,7 +479,10 @@ final class RouteRead extends FOGBase
             // checked here, before the first query is built or run.
             $querySort = null;
             $cursorRaw = null;
-            if ($ownerScope
+            if (null !== $v2List) {
+                $querySort = $v2List['sort'];
+                $cursorRaw = $v2List['cursor'];
+            } elseif ($ownerScope
                 && 'list' === $scope->queryRoute()
                 && !$scope->countOnly
             ) {
@@ -494,13 +523,18 @@ final class RouteRead extends FOGBase
                 );
             }
 
-            $columns = self::_listColumns(
-                $scope,
-                $classname,
-                $classman,
-                $tmpcolumns,
-                $tableID
-            );
+            if (null !== $v2List) {
+                $columns = self::_modelColumns($classVars);
+                $tableID = $classVars['databaseFields']['id'];
+            } else {
+                $columns = self::_listColumns(
+                    $scope,
+                    $classname,
+                    $classman,
+                    $tmpcolumns,
+                    $tableID
+                );
+            }
             if ('setting' === $classname) {
                 $columns = RouteFieldPolicy::_hideSensitiveValueSearch($columns, $classVars);
             }

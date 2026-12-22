@@ -30,6 +30,7 @@ use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImageChunker;
+use FOG\Util\StoragePaths;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -760,6 +761,7 @@ class ContentEndpoint extends FOGBase
     {
         return [
             'rows' => [ContentToken::class, 'rows'],
+            'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
                 return FosTlsPin::isLocalHost($host);
             },
@@ -1417,6 +1419,11 @@ class ContentEndpoint extends FOGBase
             || false === ($real = realpath($root))
             || '/' === $real
         ) {
+            return ['response' => self::_text(503, 'unavailable')];
+        }
+        try {
+            $io['poolWrite']((int)$row['taskNFSMemberID'], $root);
+        } catch (\RuntimeException $e) {
             return ['response' => self::_text(503, 'unavailable')];
         }
         // The folder name comes from the task's host, never from the request.

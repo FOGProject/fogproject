@@ -1933,6 +1933,7 @@ while [[ -z $blGo ]]; do
                     installInitScript
                     installFOGServices
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -1961,6 +1962,7 @@ while [[ -z $blGo ]]; do
                     # instead of registering a duplicate.
                     updateStorageNodeAddress
                     registerStorageNode
+                    configureAdditionalStoragePools
                     updateStorageNodeCredentials
                     # AFTER registration: the master only issues to a node it
                     # already knows, and this is the first point on a node's
@@ -2182,6 +2184,7 @@ while [[ -z $blGo ]]; do
                     configureUDPCast
                     installInitScript
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2200,6 +2203,7 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    configureAdditionalStoragePools
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
                     # configureHttpd (the web user and the web root exist)

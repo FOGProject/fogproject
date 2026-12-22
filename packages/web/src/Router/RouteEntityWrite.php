@@ -145,10 +145,14 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _entityTag($entity, $classname)
     {
-        return ETag::forEntity(
+        $tag = ETag::forEntity(
             $entity,
             array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
+
+        return ApiVersion::isV2()
+            ? V2Entity::tag($tag, $classname, $entity->get('id'))
+            : $tag;
     }
     /**
      * Records the ETag of the object the request is about to answer with, and
