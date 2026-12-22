@@ -49,8 +49,8 @@ $t->check('A: there are deletable classes to classify', count($deletable) > 20);
 $unclassified = [];
 foreach ($deletable as $class) {
     $places = 0;
-    $places += in_array($class, RecyclePolicy::ACTIVATED, true) ? 1 : 0;
-    $places += in_array($class, RecyclePolicy::LEGACY, true) ? 1 : 0;
+    // Unit 6: the gate is gone, so a registered class is a type.
+    $places += isset(RecyclePolicy::registry()[$class]) ? 1 : 0;
     $places += isset(RecyclePolicy::EXCLUDED[$class]) ? 1 : 0;
     $places += in_array($class, RecyclePolicy::CHILD, true) ? 1 : 0;
     $places += in_array($class, RecyclePolicy::RUNTIME, true) ? 1 : 0;
@@ -59,7 +59,7 @@ foreach ($deletable as $class) {
     }
 }
 $t->check(
-    'A: every deletable class is activated, legacy, or listed with a reason, exactly once: '
+    'A: every deletable class is a type, or listed with a reason, exactly once: '
     . implode(', ', $unclassified),
     [] === $unclassified
 );
@@ -133,15 +133,22 @@ $got = array_keys($registry);
 sort($got);
 $t->check('A: the registry is the deletable classes less exclusions, children and runtime', $expected === $got);
 $t->check(
-    'A: every activated type is registered and has a label',
-    [] === array_diff(RecyclePolicy::ACTIVATED, $got)
-    && [] === array_diff(RecyclePolicy::ACTIVATED, array_keys(RecyclePolicy::labels()))
+    'A: every core type has a label',
+    [] === array_diff($got, array_keys(RecyclePolicy::labels()))
 );
 $bin = array_keys(RecycleBin::types());
 sort($bin);
-$want = array_merge(RecyclePolicy::LEGACY, RecyclePolicy::ACTIVATED);
-sort($want);
-$t->check('A: the bin holds the legacy and the activated types, nothing pending', $want === $bin);
+$t->check('A: unit 6: the bin holds every registered type, with no activation gate', $got === $bin);
+$t->check(
+    'A: unit 6: the activation gate is gone',
+    !defined(RecyclePolicy::class . '::ACTIVATED')
+);
+$t->check(
+    'A: unit 6: isGeneric() is every registered type but the legacy three, compared exactly',
+    RecyclePolicy::isGeneric('bundle') && RecyclePolicy::isGeneric('storagenode')
+    && !RecyclePolicy::isGeneric('host') && !RecyclePolicy::isGeneric('BUNDLE')
+    && !RecyclePolicy::isGeneric('hostnetwork')
+);
 $needsAll = RecyclePolicy::restoreNeedsAll();
 sort($needsAll);
 $t->check('A: D3: a restore of a user, role, user group or site needs *', ['role', 'site', 'user', 'usergroup'] === $needsAll);

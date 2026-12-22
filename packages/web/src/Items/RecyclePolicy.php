@@ -30,8 +30,11 @@ use FOG\Router\RouteRead;
  * is never restored). A class a plugin adds joins the registry when the
  * plugin is installed, and leaves it when the plugin is removed.
  *
- * Phase 3 turns the types on unit by unit. ACTIVATED is that gate. At the
- * end of Phase 3 every registered type is on and the gate goes away.
+ * Every registered type is on (#3158, unit 6 removed the activation gate
+ * of Phase 3). A plugin cannot list its classes in CHILD, so link and
+ * credential classes are also derived (_derivedChild()). The rule covers a
+ * core class too: a core class that a hook routes, and that CHILD misses,
+ * must not become a type with no gate in front of it.
  *
  * @category RecyclePolicy
  * @package  FOGProject
@@ -48,24 +51,6 @@ class RecyclePolicy extends FOGBase
      * @var string[]
      */
     const LEGACY = ['host', 'printer', 'pxemenuoptions'];
-
-    /**
-     * The types the generic engine captures. Each unit of Phase 3 adds its
-     * types here.
-     *
-     * @var string[]
-     */
-    const ACTIVATED = [
-        'bundle', 'software', 'module', 'hardwaremodel',
-        'hardwaremanufacturer', 'syncpath', 'architecture', 'os',
-        'imagetype', 'imagepartitiontype', 'keysequence',
-        // Unit 3.
-        'group', 'regprofile', 'storagegroup',
-        // Unit 4.
-        'image', 'snapin',
-        // Unit 5b. A restore of the first four needs '*' (D3).
-        'user', 'usergroup', 'role', 'site', 'storagenode'
-    ];
 
     /**
      * Columns a restore writes whatever the snapshot holds (D8). A restored
@@ -155,7 +140,8 @@ class RecyclePolicy extends FOGBase
     const CHILD = [
         'agentwake', 'bundleassociation', 'bundleitem',
         'groupassociation', 'groupbundleassociation',
-        'groupsoftwareassociation', 'hardwaremanufactureralias',
+        'groupmoduleassociation', 'groupprinterassociation',
+        'groupsnapinassociation', 'groupsoftwareassociation', 'hardwaremanufactureralias',
         'hardwaremodelbundleassociation', 'hardwaremodelrule',
         'hostautologout', 'hostdirectory', 'hostfactstate', 'hostnetwork',
         'hostprinter', 'hostsoftware', 'hostspooler', 'hostusersession',
@@ -333,21 +319,71 @@ class RecyclePolicy extends FOGBase
         $nodes = Authorization::registry();
         $registry = [];
         foreach (self::routedClasses() as $class) {
-            if (isset(self::EXCLUDED[$class])
-                || in_array($class, self::CHILD, true)
-                || in_array($class, self::RUNTIME, true)
-            ) {
+            if (self::_listedOut($class)) {
                 continue;
             }
             $entry = self::_classEntry($class);
             if (null === $entry
                 || !in_array('delete', (array)($nodes[$entry['node']] ?? []), true)
+                || self::_derivedChild($entry['table'])
             ) {
                 continue;
             }
             $registry[$class] = $entry;
         }
         return self::$_registry = $registry;
+    }
+
+    /**
+     * Whether a class is listed out of the registry: excluded with a
+     * reason, a child, or runtime.
+     *
+     * @param string $class the class
+     *
+     * @return bool
+     */
+    private static function _listedOut($class)
+    {
+        return isset(self::EXCLUDED[$class])
+            || in_array($class, self::CHILD, true)
+            || in_array($class, self::RUNTIME, true);
+    }
+
+    /**
+     * Whether a table holds rows that are not objects of their own (#3158,
+     * unit 6). Core lists its classes in CHILD; a plugin cannot, so a table
+     * is also judged by what the declarations say about it:
+     *
+     *  - the child of two or more enabled junction keys: a link between
+     *    objects, such as ldapGroupRoleAssoc. It is kept in its parent's
+     *    copy.
+     *  - a credential table, such as oidcIdentity: a way in, never kept.
+     *
+     * A satellite, such as LDAPGroups under LDAPServers, stays a type: an
+     * administrator deletes one on its own, and its server's copy keeps it
+     * too. So does a named object with one junction key, such as
+     * subnetgroup under groups. The user grant tables (ldapUserGrant,
+     * oidcUserGrant) have one junction key too, but they have no delete
+     * node, so they never reach the registry.
+     *
+     * @param string $table the table of a class
+     *
+     * @return bool
+     */
+    private static function _derivedChild($table)
+    {
+        if (in_array($table, self::CREDENTIAL_TABLES, true)) {
+            return true;
+        }
+        $junctions = 0;
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && $table === ($relation['child'] ?? null)
+                && 'junction' === ($relation['class'] ?? null)
+            ) {
+                $junctions++;
+            }
+        }
+        return $junctions >= 2;
     }
 
     /**
@@ -367,7 +403,8 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * The types the bin holds now: the registered types that are on.
+     * The types the bin holds: every registered type. A plugin type is
+     * named by its class (LDAPGroup), since core has no label for it.
      *
      * @return array type => [node, label, ...registry entry]
      */
@@ -376,17 +413,18 @@ class RecyclePolicy extends FOGBase
         $labels = self::labels();
         $types = [];
         foreach (self::registry() as $type => $entry) {
-            if (in_array($type, self::LEGACY, true)
-                || in_array($type, self::ACTIVATED, true)
-            ) {
-                $types[$type] = $entry + ['label' => $labels[$type] ?? $type];
+            $label = $labels[$type] ?? null;
+            if (null === $label) {
+                $label = self::shortName((string)(\Initiator::pluginShortMap()[$type] ?? $type));
             }
+            $types[$type] = $entry + ['label' => $label];
         }
         return $types;
     }
 
     /**
-     * Whether the generic engine handles this type.
+     * Whether the generic engine handles this type: a registered type that
+     * has no policy of its own (LEGACY).
      *
      * @param string $type the doType, compared exactly
      *
@@ -394,21 +432,70 @@ class RecyclePolicy extends FOGBase
      */
     public static function isGeneric($type)
     {
-        return in_array($type, self::ACTIVATED, true)
+        return !in_array($type, self::LEGACY, true)
             && isset(self::registry()[$type]);
     }
 
     /**
-     * The permission a restore of this type needs (D3).
+     * The permission a restore of this type needs (D3). With the copy, a
+     * plugin copy that brings back access needs '*' (_grantsAccess()).
      *
-     * @param string $type the type
-     * @param string $node its permission node
+     * @param string     $type     the type
+     * @param string     $node     its permission node
+     * @param array|null $snapshot the decoded copy, when it is known
      *
      * @return string
      */
-    public static function restorePermission($type, $node)
+    public static function restorePermission($type, $node, $snapshot = null)
     {
-        return in_array($type, self::restoreNeedsAll(), true) ? '*' : $node . '.create';
+        if (in_array($type, self::restoreNeedsAll(), true)
+            || (is_array($snapshot) && self::_grantsAccess($type, $snapshot))
+        ) {
+            return '*';
+        }
+        return $node . '.create';
+    }
+
+    /**
+     * Whether a registered type comes from a plugin.
+     *
+     * @param string $type the type
+     *
+     * @return bool
+     */
+    public static function isPluginType($type)
+    {
+        return '' !== (string)(self::registry()[$type]['plugin'] ?? '');
+    }
+
+    /**
+     * Whether the copy of a plugin type brings back access (#3158, unit 6,
+     * Tom 2026-12-22). Look for rows of a junction table into roles or
+     * userGroups, such as an LDAP group's role mapping. Such a row gives a
+     * role or a user group to the people the plugin signs in. So the
+     * restore needs '*', as D3's types do. The declarations name the
+     * junction tables, so core names no plugin.
+     *
+     * @param string $type     the type
+     * @param array  $snapshot the decoded copy
+     *
+     * @return bool
+     */
+    private static function _grantsAccess($type, array $snapshot)
+    {
+        if (!self::isPluginType($type)) {
+            return false;
+        }
+        $tables = (array)($snapshot['tables'] ?? []);
+        foreach (SchemaReconciler::constraints() as $relation) {
+            if (!empty($relation['enabled']) && 'junction' === ($relation['class'] ?? null)
+                && in_array($relation['parent'] ?? null, ['roles', 'userGroups'], true)
+                && !empty($tables[$relation['child'] ?? ''])
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -630,9 +717,11 @@ class RecyclePolicy extends FOGBase
         try {
             $vars = RouteRead::_classVars($class);
         } catch (\Throwable $e) {
-            if (in_array($class, self::ACTIVATED, true)) {
-                // Dropping an activated type from the registry would let
-                // its delete go ahead with no copy. Refuse instead.
+            if ('' === self::_pluginOf($class) && !self::_listedOut($class)) {
+                // Dropping a core type from the registry would let its
+                // delete go ahead with no copy. Refuse instead. A plugin
+                // class that cannot be read is left out: its own delete
+                // reads the same class and is refused there.
                 throw $e;
             }
             return null;

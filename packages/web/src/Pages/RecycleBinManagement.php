@@ -137,11 +137,13 @@ class RecycleBinManagement extends FOGPage
                 if ('' !== $filter && $type !== $filter) {
                     continue;
                 }
-                // The permission the restore checks: '*' for a user, a role,
-                // a user group or a site (D3).
-                $restore = Authorization::can(RecyclePolicy::restorePermission($type, $entry['node']));
                 $purge = Authorization::can($entry['node'] . '.delete');
                 foreach (RecycleBin::listObjects($type) as $row) {
+                    // The restore checks this permission. It is '*' for a
+                    // user, a role, a user group or a site (D3). It is also
+                    // '*' for a plugin copy with a role or user group mapping.
+                    $restore = Authorization::can($row['restorePermission']);
+                    unset($row['restorePermission']);
                     $rows[] = $row + [
                         'node' => $entry['node'],
                         'restore' => $restore,

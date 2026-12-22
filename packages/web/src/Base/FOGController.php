@@ -28,6 +28,7 @@ use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
+use FOG\Items\RecyclePolicy;
 use FOG\Router\Route;
 use FOG\Util\StoredSecret;
 use FOG\Webhook\EntityEvents;
@@ -2362,7 +2363,7 @@ abstract class FOGController extends FOGBase
         $short = strtolower(self::shortName($this));
         $funnelKey = $key ?: 'id';
         if ('id' === $this->key($funnelKey)
-            && in_array($short, self::DESTROY_THROUGH_DELETEMASS, true)
+            && self::destroysThroughDeleteMass($short)
         ) {
             return $this->_destroyThroughDeleteMass($short);
         }
@@ -2499,6 +2500,35 @@ abstract class FOGController extends FOGBase
         'user',
         'usergroup'
     ];
+    /**
+     * Whether destroy() by id deletes this class through Route::deletemass()
+     * (#3158): a core class in DESTROY_THROUGH_DELETEMASS, or a plugin class
+     * that Recently Deleted keeps (RecyclePolicy::registry()).
+     *
+     * A plugin reads it to leave the cleanup of its rows to its
+     * DELETEMASS_API listener. That listener then runs inside the delete,
+     * so Recently Deleted copies the rows before they go. A core without
+     * this method deletes a plugin row directly, and the plugin keeps its
+     * own cleanup.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @return bool
+     */
+    public static function destroysThroughDeleteMass($short)
+    {
+        $short = strtolower((string)$short);
+        if (in_array($short, self::DESTROY_THROUGH_DELETEMASS, true)) {
+            return true;
+        }
+        // Only a plugin class reads the registry: a core class not in the
+        // list above keeps the direct DELETE without the cost of a lookup.
+        if (!isset(\Initiator::pluginShortMap()[$short])) {
+            return false;
+        }
+        $entry = RecyclePolicy::registry()[$short] ?? null;
+        return null !== $entry && '' !== $entry['plugin'];
+    }
     /**
      * Deletes this object through Route::deletemass(), at depth 0 when the
      * caller is not itself in a delete.
