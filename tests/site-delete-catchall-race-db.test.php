@@ -16,11 +16,17 @@
  *    before its locking read; the flag commits before the delete starts;
  *  - control: the same delete with no flag change is allowed.
  *
+ * The other order: an unrestricted delete locks the site row first, and
+ * the real Site::makeCatchAll() waits on it. makeCatchAll() used to clear
+ * the old catch-all, then set the flag on a row that was gone, and the
+ * install was left with no catch-all. It now finds no row, refuses and
+ * rolls back, so the old catch-all keeps its flag.
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
- * FOG_TEST_SERIAL: the race case holds a row lock for a 3 s window, in
- * which the DELETE request must read its ids.
+ * FOG_TEST_SERIAL: the race cases hold a row lock for a timed window, in
+ * which the other request must reach the same row.
  *
  * Usage: FOG_TEST_DSN=... php tests/site-delete-catchall-race-db.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -43,7 +49,55 @@ function raceMakeCatchAll(\PDO $pdo, $siteID)
     $pdo->exec("UPDATE `sites` SET `siteCatchAll` = 1 WHERE `siteID` = $siteID");
 }
 
+/**
+ * The router child calls this before the request runs. With RACE_SLOW set,
+ * a RECYCLEBIN_CAPTURE listener holds the site delete's transaction open
+ * after its locking read, for RACE_SLOW microseconds.
+ *
+ * @param object $db The fake database of the harness.
+ *
+ * @return void
+ */
+function apiRouteRigHook($db)
+{
+    $slow = (int)getenv('RACE_SLOW');
+    if ($slow < 1) {
+        return;
+    }
+    FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+        'RECYCLEBIN_CAPTURE',
+        static function ($args) use ($slow) {
+            if ('site' === $args['type']) {
+                usleep($slow);
+            }
+        }
+    );
+}
+
 if ('1' === getenv('SNAP_CHILD')) {
+    if ('makecatchall' === (string)getenv('RACE_ACTION')) {
+        // The admin, through the real Site::makeCatchAll(). The site is
+        // loaded before the barrier; the call starts once the delete holds
+        // the row lock.
+        FogTestHarness::boot('site-delete-catchall-race');
+        apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+        $site = new \FOG\Items\Site((int)getenv('RACE_SITE'));
+        $barrier = (string)getenv('SNAP_BARRIER');
+        touch($barrier . '.ready.' . getmypid());
+        $until = microtime(true) + 20;
+        while (!is_file($barrier . '.go') && microtime(true) < $until) {
+            usleep(1000);
+        }
+        usleep(1500000);
+        try {
+            $site->makeCatchAll(true);
+            $result = 'set';
+        } catch (\Throwable $e) {
+            $result = 'refused: ' . $e->getMessage();
+        }
+        echo "\n\n" . $result;
+        exit;
+    }
     if ('flag' !== (string)getenv('RACE_ACTION')) {
         apiRouteChild();
         exit;
@@ -128,5 +182,21 @@ $t->check('race: nothing is put in Recently Deleted', 0 === (int)$pdo->query(
     "SELECT COUNT(*) FROM `deletedObjects` WHERE BINARY `doType` = 'site' AND `doObjectID` = 2"
 )->fetchColumn());
 $t->check('race: one denied site.catchall row for site 2 (' . $denied() . ')', 1 === $denied());
+
+// The other order: the delete locks site 2 first and holds it 4 s; the real
+// makeCatchAll() on site 2 starts 1.5 s in, waits on the row, then finds
+// it gone. The old catch-all keeps its flag.
+$seed();
+$race = wsafeConcurrent(__FILE__, $db, [
+    ['DELETE', '/fog/site/2', '', ['RACE_SLOW' => '4000000']],
+    ['POST', '/fog/management/index.php', '', ['RACE_ACTION' => 'makecatchall', 'RACE_SITE' => '2']]
+]);
+$after = $sites();
+$t->check('delete first: the delete of site 2 succeeds (' . $show($race[0]) . ')', 200 === $race[0]['status']);
+$t->check(
+    'delete first: makeCatchAll() on the deleted site is refused (' . trim($race[1]['body']) . ')',
+    0 === strpos(trim($race[1]['body']), 'refused:')
+);
+$t->check('delete first: site 1 is still the catch-all (' . json_encode($after) . ')', [1 => 1] === array_map('intval', $after));
 
 $t->finish();
