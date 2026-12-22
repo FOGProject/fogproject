@@ -110,6 +110,12 @@ final class V2Routes
             'groupbundleassociation' => 'group-bundle-associations',
             'hardwaremodelbundleassociation' => 'hardware-model-bundle-associations',
         ],
+        'hardware' => [
+            'hardwaremanufacturer' => 'hardware-manufacturers',
+            'hardwaremanufactureralias' => 'hardware-manufacturer-aliases',
+            'hardwaremodel' => 'hardware-models',
+            'hardwaremodelrule' => 'hardware-model-rules',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
