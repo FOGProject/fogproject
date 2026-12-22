@@ -90,6 +90,41 @@ $reset();
 list($status, $error) = $post($remove, $removed);
 $t->check("the tab: a remove with full access works [$status $error]", 202 === $status && [] === $rows());
 
+// The page asks whether the node answers. Nothing is contacted here.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends \FOG\Net\FOGURLRequests {
+    public function isAvailable($urls, $timeout = 30, $port = -1, $machineurl = '')
+    {
+        return [false];
+    }
+});
+$form = static function () {
+    return efdGeneralForm(['class' => NafPage::class, 'node' => 'storagenode', 'tab' => 'storagenode-addresses']);
+};
+$names = static function ($form) {
+    $found = [];
+    foreach (['input', 'button'] as $tag) {
+        foreach ($form->getElementsByTagName($tag) as $element) {
+            $found[] = $element->getAttribute('name') ?: $element->getAttribute('id');
+        }
+    }
+    return $found;
+};
+$controls = ['address', 'interface', 'removeaddresses[]', 'storagenode-addresses-add', 'storagenode-addresses-remove'];
+$note = 'Only a user with full access can change these addresses.';
+$reset();
+$shown = $form();
+$t->check(
+    'the tab: full access shows every control and no note',
+    [] === array_diff($controls, $names($shown)) && false === strpos($shown->textContent, $note)
+);
+$as($limited);
+$shown = $form();
+$t->check(
+    'the tab: a limited user sees the addresses and the note, and no control',
+    [] === array_intersect($controls, $names($shown))
+    && false !== strpos($shown->textContent, $note) && false !== strpos($shown->textContent, '2001:db8::10')
+);
+
 $code = static function (callable $call) {
     try {
         $call();

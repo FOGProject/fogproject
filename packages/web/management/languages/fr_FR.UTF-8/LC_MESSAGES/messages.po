@@ -11842,7 +11842,7 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
-msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder, a folder in one, or a folder above one, is refused for every caller."
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
 msgstr ""
 
 msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
@@ -11871,6 +11871,10 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can change these addresses."
+msgstr "Impossible de créer le site par défaut"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -17104,7 +17108,7 @@ msgstr "Les octets associés à un élément d'une capacité. Pour snapin, il s'
 msgid "The cached manifest is missing on the FOG server"
 msgstr "qu’occupe cette image sur le serveur."
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
 msgstr ""
 
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
@@ -18777,7 +18781,7 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
-msgid "The snapin path cannot be the FOG web folder, a FOG program folder, or the FOG sessions, cache or PKI folder. It also cannot be a folder in one or above one."
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."

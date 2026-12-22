@@ -1941,6 +1941,8 @@ class StorageNodeManagement extends FOGPage
             'AND',
             'id'
         ) ?: [];
+        // NodeAddress::assertMayChange() refuses the rest.
+        $mayChange = Authorization::can('*');
         echo self::makeFormTag(
             '',
             'storagenode-addresses-form',
@@ -1982,9 +1984,13 @@ class StorageNodeManagement extends FOGPage
         foreach ((array)$rows as $row) {
             $row = (array)$row;
             echo '<tr>';
-            echo '<td><input type="checkbox" name="removeaddresses[]" value="'
-                . (int)($row['id'] ?? 0)
-                . '"' . self::fogNoField() . '/></td>';
+            echo '<td>';
+            if ($mayChange) {
+                echo '<input type="checkbox" name="removeaddresses[]" value="'
+                    . (int)($row['id'] ?? 0)
+                    . '"' . self::fogNoField() . '/>';
+            }
+            echo '</td>';
             echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
             echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
             echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
@@ -1992,6 +1998,15 @@ class StorageNodeManagement extends FOGPage
         }
         echo '</tbody>';
         echo '</table>';
+        if (!$mayChange) {
+            echo '<p class="text-muted">'
+                . _('Only a user with full access can change these addresses.')
+                . '</p>';
+            echo '</div>';
+            echo '</div>';
+            echo '</form>';
+            return;
+        }
         $labelClass = 'col-sm-3 col-form-label';
         echo self::formFields(
             [
