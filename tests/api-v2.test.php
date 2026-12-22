@@ -194,6 +194,47 @@ $t->check('a session of the site is accepted: ' . $r['status'], 201 === $r['stat
 $r = $call('POST', '/multicast-session-associations', ['msId' => 9003, 'taskId' => 9002]);
 $t->check('an administrator can use an empty one: ' . $r['status'], 201 === $r['status']);
 
+// Another task in an old row, 0, and a join by name.
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9050, 9002, 9001)');
+$r = $call('PATCH', '/multicast-session-associations/9050', ['taskId' => 9004], $scoped);
+$t->check(
+    'a row in a session of another site takes no other task: ' . $r['status'],
+    in_array($r['status'], [404, 422], true)
+    && 9001 === (int)$one('SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msaID` = 9050')
+);
+$tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
+$r = $call('PATCH', '/tasks/9001', ['multicastSessionId' => null], $tasker);
+$t->check(
+    'null takes a task out of its session: ' . $r['status'],
+    200 === $r['status'] && !$one('SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = 9001')
+);
+
+$site = (int)$one('SELECT `shmSiteID` FROM `siteHostMembers` WHERE `shmHostID` = 1 LIMIT 1');
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`, `ttType`, `ttIsAccess`) VALUES (8, 'Multi-Cast', 'x', 'type=down mc=yes', 'fog', 'both')");
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (2, 'Capture', 'x', 'fog'), (12, 'Snapins', 'x', 'fog'), (13, 'Snapin', 'x', 'fog'), (14, 'Wake', 'x', 'fog')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) VALUES (950, 'im', 'im', 1, 1, 1, '1')");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (960, 'g')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
+    . "VALUES (961, 'n', '1', 960, '127.0.0.1', '1', 10, '/images', '/images', 'fog', 'x', 'lo')"
+);
+$pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (950, 960, '1')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (911, 'own-a', 950)");
+$pdo->exec("INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES ($site, 911)");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1')");
+$pdo->exec(
+    'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
+    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960)"
+);
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9030, 'e', 2, 8, 1, 920), (9031, 'f', 1, 8, 1, 921)");
+foreach ([['theirs', $tasker, 404, 0], ['ours', $tasker, 201, 921], ['theirs', [], 201, 920]] as $case) {
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+    $r = $call('POST', '/hosts/911/tasks', ['taskTypeId' => 8, 'taskName' => $case[0], 'sessionJoin' => true], $case[1]);
+    $got = [$r['status'], (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911')];
+    $t->check("a join of '{$case[0]}': " . json_encode($got) . ' ' . $r['body'], [$case[2], $case[3]] === $got);
+}
+
 // ---- the key of the entity tags.
 $call('GET', '/hosts/1');
 $key = static function () use ($one) {

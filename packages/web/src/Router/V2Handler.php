@@ -62,7 +62,7 @@ final class V2Handler extends FOGBase
         'cancelSnapins' => ['boolean'],
         'firmwareFirst' => ['boolean'],
         'passreset' => ['string'],
-        'sessionjoin' => ['string'],
+        'sessionjoin' => ['boolean'],
         'imageID' => ['integer'],
         'conflicts' => ['string'],
         'splitByStorageGroup' => ['boolean'],

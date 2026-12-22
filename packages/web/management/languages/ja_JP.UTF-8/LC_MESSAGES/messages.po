@@ -18924,6 +18924,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "ファイルまたはパスにアクセスできません"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "ファイルまたはパスにアクセスできません"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
