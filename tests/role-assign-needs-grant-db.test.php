@@ -226,24 +226,48 @@ foreach ([1 => 403, 2 => 201] as $role => $want) {
         $t->check('the header names the missing scope', false !== strpos($header, 'insufficient_scope'));
     }
 }
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES ('FOG_PLUGIN_X_ROLE', '', '', 'x')");
+$xRole = (int)$pdo->lastInsertId();
+$pdo->prepare('UPDATE `apiTokens` SET `atScopes` = ?')->execute(['["role.*","host.view","settings.*"]']);
+foreach ([
+    ['POST', 'rolepermission', ['roleID' => 4, 'name' => 'user.view']],
+    ['PUT', 'setting/' . $xRole, ['value' => '1']],
+] as list($method, $path, $body)) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/api/v1/' . $path,
+        json_encode($body),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_assign_narrow'],
+        false
+    );
+    $header = (string)($r['headers']['www-authenticate'] ?? '');
+    $t->check(
+        "$method $path: a narrow token is refused and told the scope, got " . $r['status'] . ' ' . $header,
+        403 === $r['status'] && false !== strpos($header, 'insufficient_scope')
+    );
+}
 // --- the permissions of a role -----------------------------------------------
 // Without this rule the one above is empty: a caller edits a role they hold.
 $pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (90, 4, 'host.view')");
 $grants = [
-    // label, name, permissions, allowed
-    ['a permission the caller lacks', 'user.delete', $held, false],
-    ['a wildcard the caller holds one action of', 'host.*', $held, false],
-    ['full access', '*', $held, false],
-    ['a permission the caller holds', 'user.view', $held, true],
-    ['an action inside a wildcard the caller holds', 'host.delete', $held . ',host.*', true],
-    ['anything, by an administrator', 'image.delete', '*', true],
+    // label, name, permissions, status
+    ['a permission the caller lacks', 'user.delete', $held, 403],
+    ['a wildcard the caller holds one action of', 'host.*', $held, 403],
+    // Its own message and status, from before this rule.
+    ['full access', '*', $held, 406],
+    ['a permission the caller holds', 'user.view', $held, 200],
+    ['an action inside a wildcard the caller holds', 'host.delete', $held . ',host.*', 200],
+    ['anything, by an administrator', 'image.delete', '*', 200],
 ];
-foreach ($grants as list($label, $name, $perms, $allowed)) {
+foreach ($grants as list($label, $name, $perms, $status)) {
+    $allowed = 200 === $status;
     $pdo->exec('DELETE FROM `auditLog`');
     $r = $call('POST', 'rolepermission', ['roleID' => 4, 'name' => $name], $perms);
     $t->check(
         "POST rolepermission, $label: " . $r['status'] . ' ' . substr($r['body'], 0, 150),
-        $allowed === ($r['status'] >= 200 && $r['status'] < 300)
+        $status === $r['status']
         && (int)$allowed === $count('rolePermissions', "`rpRoleID` = 4 AND `rpName` = '$name'")
         && (int)!$allowed === $count('auditLog', "`alType` = 'guard.grant'")
     );
@@ -258,11 +282,17 @@ foreach (['rolepermission/90' => [], 'rolepermission/join' => ['ids' => [90]]] a
         && 1 === $count('auditLog', "`alType` = 'guard.grant'")
     );
 }
+$r = $call('PUT', 'rolepermission/join', ['ids' => [90], 'name' => ''], $held);
+$t->check('an empty name in a bulk edit is still 400, got ' . $r['status'], 400 === $r['status']);
+// A row the caller could not grant, sent back as it was read.
+$pdo->exec("UPDATE `rolePermissions` SET `rpName` = 'user.delete' WHERE `rpID` = 90");
+$r = $call('PUT', 'rolepermission/90', ['roleID' => 4, 'name' => 'user.delete'], $held);
+$t->check('an unchanged permission row is not a new grant, got ' . $r['status'], 200 === $r['status']);
 $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpRoleID` = 4');
 // --- a plugin setting that gives users a role --------------------------------
 $pdo->exec(
     "INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
-    . "(9001, 'FOG_PLUGIN_LDAP_USER_ROLE', '', '2', 'Plugin: LDAP')"
+    . "(9001, 'FOG_PLUGIN_LDAP_USER_ROLE', '', '2', 'Plugin: LDAP'), (9002, 'FOG_TAKEN', '', '', 'x')"
 );
 $settings = $held . ',settings.view,settings.create,settings.edit';
 $value = static function () use ($pdo) {
@@ -284,6 +314,8 @@ $t->check('a role the caller covers can be the LDAP default, got ' . $r['status'
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '1' WHERE `settingID` = 9001");
 $r = $call('PUT', 'setting/9001', ['value' => '1', 'description' => 'x'], $settings);
 $t->check('an unchanged LDAP default is not a new grant, got ' . $r['status'], 200 === $r['status']);
+$r = $call('PUT', 'setting/join', ['ids' => [9001], 'name' => 'FOG_TAKEN'], $settings);
+$t->check('a bulk rename onto a taken key is still 409, got ' . $r['status'], 409 === $r['status']);
 // The key is unique, so a create reaches it only while its row is absent.
 $pdo->exec('DELETE FROM `globalSettings` WHERE `settingID` = 9001');
 $r = $call('POST', 'setting', ['name' => 'fog_plugin_ldap_user_role', 'value' => '1'], $settings);
@@ -418,6 +450,30 @@ $t->check(
     "host.* narrowed by a caller with host.view only, got $got " . json_encode($names(3)),
     0 === $got && ['host.edit', 'host.view'] === $names(3)
 );
+
+// Every action held by name, but not the wildcard, which covers later actions
+// too: the last tick stores the action and does not fold the rows.
+$actions = array_map(static function ($action) {
+    return 'host.' . $action;
+}, (array)Authorization::registry()['host']);
+sort($actions);
+$last = $actions[count($actions) - 1];
+$fill = static function ($perms, $role) use ($pdo, $as, $actions, $last, $code) {
+    $pdo->exec("DELETE FROM `rolePermissions` WHERE `rpRoleID` = $role");
+    foreach (array_diff($actions, [$last]) as $name) {
+        $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES ($role, '$name')");
+    }
+    $as($perms);
+    return $code(static function () use ($role, $actions) {
+        $row = new Role($role);
+        $row->get('permissions');
+        $row->set('permissions', $actions)->save();
+    });
+};
+$got = $fill('role.edit,' . $last, 3);
+$t->check("the last action of a node, held by name, got $got " . json_encode($names(3)), 0 === $got && $actions === $names(3));
+$got = $fill('role.edit,host.*', 3);
+$t->check("the same by a holder of host.* folds, got $got " . json_encode($names(3)), 0 === $got && ['host.*'] === $names(3));
 
 // A directory sign-in stores its own grant, whoever holds the session.
 $got = $code(static function () {

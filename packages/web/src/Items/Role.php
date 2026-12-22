@@ -520,7 +520,7 @@ class Role extends FOGController
                     );
                 }
                 $result = self::_keepUntouchedNodes(
-                    self::_collapsePermissions($result, $registry),
+                    self::_collapsePermissions($result, $registry, $cur),
                     $cur,
                     array_merge($removed, array_diff($ePosted, $eBase))
                 );
@@ -584,12 +584,16 @@ class Role extends FOGController
      * 'tasktype.*' itself is in the list, it is stored alone, as the tab
      * stores it.
      *
+     * A node also stays as its actions when the caller may grant each action
+     * but not '<node>.*', which covers actions a later release adds.
+     *
      * @param array $list     an expanded list
      * @param array $registry node => actions
+     * @param array $cur      the rows stored now
      *
      * @return array
      */
-    private static function _collapsePermissions(array $list, array $registry)
+    private static function _collapsePermissions(array $list, array $registry, array $cur)
     {
         foreach ($registry as $node => $actions) {
             $actions = (array)$actions;
@@ -600,7 +604,9 @@ class Role extends FOGController
             foreach ($actions as $action) {
                 $names[] = "{$node}.{$action}";
             }
-            if (count(array_diff($names, $list))) {
+            if (count(array_diff($names, $list))
+                || !Authorization::mayGrant("{$node}.*", $cur)
+            ) {
                 continue;
             }
             $list = array_merge(array_diff($list, $names), ["{$node}.*"]);

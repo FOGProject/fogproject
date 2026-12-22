@@ -18537,7 +18537,7 @@ msgstr "No hay grupos en este servidor."
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
-msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
 msgstr ""
 
 msgid "The calling user's preferences."

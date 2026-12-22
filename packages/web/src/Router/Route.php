@@ -19425,13 +19425,15 @@ class Route extends FOGBase
                 );
             }
         }
-        // A role assignment is refused here, before the transaction: the
-        // rollback would discard the audit row of the refusal.
-        // A plugin's own mapping to a role can declare the same method.
+        // A grant the caller may not make is refused here, before the
+        // transaction: the rollback would discard the audit row of the
+        // refusal. A class with such a rule declares assertAssignable(), a
+        // plugin's class too. The name is checked first, as in edit().
         if (method_exists(self::qualify($classname), 'assertAssignable')) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
                 self::_requireFound($copy);
+                self::_assertEditName($copy, $classname, $vars);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 $copy->assertAssignable();
             }

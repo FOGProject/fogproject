@@ -5289,7 +5289,7 @@ class OpenAPI extends FOGBase
 
     /**
      * The grant rule of the classes that give a user a role or a role a
-     * permission (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * permission, and of a setting that names a role (Authorization::assertCanAssignRoles(), assertCanGrant()).
      * It starts with a space, to follow the text before it.
      *
      * @param string $class The class the operation writes.
@@ -5300,7 +5300,9 @@ class OpenAPI extends FOGBase
     {
         if ('rolepermission' === $class) {
             return ' ' . _('The caller must hold the permission. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'Only an administrator can grant `*`: for another caller '
+                . 'the answer is 406, or 422 on `/api/v1`.');
         }
         if ('setting' === $class) {
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '

@@ -4692,8 +4692,8 @@ class Authorization extends FOGBase
      * permission the role covers already is not a new grant: unticking one
      * action of 'host.*' stores the other actions as rows of their own.
      *
-     * With no signed-in user only '*' is refused, as before: there is
-     * nobody to compare with.
+     * With no signed-in user there is nobody to compare with. The name is
+     * still checked, and '*' is still refused.
      *
      * @param string $permName the permission string being granted
      * @param array  $have     the permissions the role holds already
@@ -4758,10 +4758,7 @@ class Authorization extends FOGBase
                 )
             );
         }
-        if (!self::_hasActor()
-            || self::_holds($have, $permName)
-            || self::_holds(self::getPermissions(), $permName)
-        ) {
+        if (self::mayGrant($permName, $have)) {
             return;
         }
         self::_auditRefusal(
@@ -4776,6 +4773,20 @@ class Authorization extends FOGBase
             ),
             $permName
         );
+    }
+    /**
+     * Is this permission the caller's to give, or the role's already?
+     *
+     * @param string $perm the permission string
+     * @param array  $have the permissions the role holds already
+     *
+     * @return bool true when there is no signed-in user to compare with
+     */
+    public static function mayGrant($perm, array $have = [])
+    {
+        return !self::_hasActor()
+            || self::_holds($have, $perm)
+            || self::_holds(self::getPermissions(), $perm);
     }
     /**
      * Is there a signed-in user whose own permissions limit a grant?
