@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
@@ -228,8 +229,64 @@ class Image extends FOGController
         // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
         // also deletes the image row; the trailing parent::destroy() is a
         // harmless no-op that preserves the audit-log/history entry.
+        //
+        // Checks the raw id before the cascade clears hostImage (#3299), as
+        // Group::destroy() does. deletemass() checks again over the ids it
+        // resolves.
+        self::assertDeleteInScope([$this->get('id')]);
         Route::deletemass('image', ['id' => $this->get('id')]);
         return parent::destroy($key);
+    }
+    /**
+     * Refuses an image delete when a host outside the scope uses the image.
+     *
+     * Deleting an image clears hostImage on every host that uses it, and
+     * cancels its tasks and boot PINs. Images carry no site, so a bounded
+     * caller must not delete an image that a host outside their sites uses
+     * (#3299). The refusal names only the count, as #2713 does. One query
+     * reads the hosts of all the ids; the scope is compared in PHP, as
+     * Group::assertDeleteInScope() does.
+     *
+     * @param array $ids the image ids about to be deleted
+     *
+     * @throws \Exception code 409 when a host outside the scope uses an image
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope($ids)
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return;
+        }
+        $q = self::$DB->link()->prepare(
+            'SELECT DISTINCT `hostID` FROM `hosts` WHERE `hostImage` IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $q->execute($ids);
+        $hosts = array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN));
+        $q->closeCursor();
+        $outside = count(
+            array_diff($hosts, array_map('intval', (array)$scope))
+        );
+        if ($outside < 1) {
+            return;
+        }
+        throw new \Exception(
+            sprintf(
+                ngettext(
+                    '%d host outside your sites uses this image.',
+                    '%d hosts outside your sites use this image.',
+                    $outside
+                ),
+                $outside
+            ),
+            \FOG\Router\HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Stores data into the database
