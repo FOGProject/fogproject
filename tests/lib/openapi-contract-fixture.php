@@ -420,6 +420,9 @@ function cfxOverrides($table)
             'imageEngine' => static function ($k) {
                 return 'partclone';
             },
+            'imageWimCompress' => static function ($k) {
+                return 'max';
+            },
         ],
         'hosts' => [
             'hostName' => static function ($k) {

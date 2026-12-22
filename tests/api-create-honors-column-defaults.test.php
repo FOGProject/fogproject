@@ -97,6 +97,17 @@ foreach ([$apply, $edit] as $entry) {
         $t->check($entry->getName() . ' rejects invalid engine ' . json_encode($invalid), $refused);
     }
 }
+foreach ([$apply, $edit] as $entry) {
+    foreach (['', null, 0, ['fast'], 'FAST', 'lzms'] as $invalid) {
+        $refused = false;
+        try {
+            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['wimCompress' => $invalid]);
+        } catch (\InvalidArgumentException $e) {
+            $refused = $e->getCode() === 400;
+        }
+        $t->check($entry->getName() . ' rejects invalid wimCompress ' . json_encode($invalid), $refused);
+    }
+}
 $image = new Image();
 $apply->invoke(null, $image, 'image', $imageVars, (object)['engine' => 'wim']);
 $t->check('API creation accepts the WIM engine', 'wim' === $image->get('engine'));
