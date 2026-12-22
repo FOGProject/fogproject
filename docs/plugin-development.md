@@ -1405,9 +1405,12 @@ Two independent switches, both required:
    writable by the web server (and relabels it for SELinux). `disable` and
    `status` do what they say.
 
-The upload route also needs the **`plugin.install`** permission, which is
-deliberately *not* part of `plugin.edit`: activating a plugin that is already
-on disk and adding new executable code to the server are different authorities.
+The upload route also needs **full access** (`*`) as well as the
+**`plugin.install`** permission: an archive is PHP that the server runs, so it
+can do anything a full-access user can. With `plugin.install` alone the form
+says that full access is needed. `plugin.install` is deliberately *not* part of `plugin.edit`: activating a plugin that is
+already on disk and adding new executable code to the server are different
+authorities.
 
 > **Understand what you are turning on.** A plugin is PHP that FOG autoloads
 > and runs as the web user. Making its directory web-writable means any
