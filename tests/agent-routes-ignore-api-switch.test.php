@@ -1,6 +1,6 @@
 <?php
 /**
- * The API switch must not switch off fog-agent.
+ * The API switch must not switch off fog-agent, or a plugin's sign-in pages.
  *
  * While FOG_API_ENABLED is off, Route answers with a 308 to the login page.
  * That check ran before anything else looked at the path, so it took
@@ -20,8 +20,11 @@
  * - enroll with the API off is not redirected;
  * - poll with the API off reaches the agent gate and gets its 401, which
  *   proves the request got past the switch and still needs a certificate;
- * - an ordinary API route with the API off is still redirected, so the
- *   switch still does its job.
+ * - a plugin route declared public (an OpenID Connect or Kerberos sign-in
+ *   page) with the API off is not redirected, on its exact path only;
+ * - an ordinary API route, a plugin route that needs a login and the
+ *   /api/v1 spelling of a public one are still redirected, so the switch
+ *   still does its job.
  *
  * The request statics are preset rather than fed through a CGI environment.
  * Route's dispatcher reads REQUEST_METHOD through filter_input(), which the
@@ -92,6 +95,20 @@ function apiSwitchRunChild($case)
     ) {
         FogTestHarness::setStatic('FOGBase', $property, $value);
     }
+    // What a plugin declares through API_PLUGIN_ROUTES, already validated.
+    $route = [
+        'method' => 'GET',
+        'handler' => 'phpversion',
+        'permission' => 'host.view'
+    ];
+    FogTestHarness::setStatic(
+        'Route',
+        '_pluginRoutes',
+        [
+            ['name' => 'signIn', 'path' => '/ext/demo/start', 'auth' => 'public'] + $route,
+            ['name' => 'data', 'path' => '/ext/demo/data', 'auth' => 'api'] + $route,
+        ]
+    );
     ob_start();
     register_shutdown_function(
         function () {
@@ -163,5 +180,22 @@ $t->check(
     "an API route with the API off is still redirected (got $code)",
     308 === $code
 );
+
+foreach (['/fog/ext/demo/start', '/fog/ext/demo/start/', '/fog/ext/demo/start?provider=1'] as $uri) {
+    list($code, $body) = apiSwitchChild('0', $uri);
+    $t->check(
+        "a public plugin route with the API off is not redirected: $uri (got $code $body)",
+        0 !== $code && ($code < 300 || $code >= 400)
+    );
+}
+$closed = [
+    'a plugin route that needs a login' => '/fog/ext/demo/data',
+    'a path under a public plugin route' => '/fog/ext/demo/start/more',
+    'the versioned spelling of a public plugin route' => '/fog/api/v1/ext/demo/start',
+];
+foreach ($closed as $what => $uri) {
+    list($code) = apiSwitchChild('0', $uri);
+    $t->check("$what is still redirected with the API off (got $code)", 308 === $code);
+}
 
 $t->finish();

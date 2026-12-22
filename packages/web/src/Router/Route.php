@@ -1720,7 +1720,22 @@ class Route extends FOGBase
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
+        /**
+         * Not a plugin route that declares itself public either. Those are
+         * the pages a browser signs in through (OpenID Connect, Kerberos),
+         * so the API switch must not take the sign-in with it. An exact path
+         * only (see _validatePluginRoute), and not its /api/v1 spelling. A
+         * plugin route that needs a login stays behind the switch.
+         */
+        $publicPluginPaths = [];
+        foreach (self::pluginRoutes() as $pluginRoute) {
+            if ('public' === $pluginRoute['auth']) {
+                $publicPluginPaths[] = $webrootbase . ltrim($pluginRoute['path'], '/');
+            }
+        }
+        $isPluginSignIn = !$apiVersion
+            && in_array(rtrim($requripath, '/'), $publicPluginPaths, true);
+        if (!self::$ajax && !self::$_enabled && !$isAgentRoute && !$isPluginSignIn) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -1833,12 +1848,7 @@ class Route extends FOGBase
          * carries no permission, so nothing in FOG's data is reachable
          * through it that the plugin did not deliberately expose.
          */
-        foreach (self::pluginRoutes() as $pluginRoute) {
-            if ('public' !== $pluginRoute['auth']) {
-                continue;
-            }
-            $unauthexact[] = $webrootbase . ltrim($pluginRoute['path'], '/');
-        }
+        $unauthexact = array_merge($unauthexact, $publicPluginPaths);
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
