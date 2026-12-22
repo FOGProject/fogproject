@@ -2306,6 +2306,19 @@ class IpxeBootMenu extends BootMenuBase
         // counted as a wrong PIN: the technician typed the right digits.
         list($row, $mac) = $found;
         list($requester, $session) = $this->_pinParties($row);
+        // A PIN acts with its requester's authority, so a disabled
+        // requester's PIN stops with the account (#3158 U5a). The
+        // technician reads the message a lost permission shows.
+        if ($requester->isValid() && $requester->isDisabled()) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester account is disabled',
+                'The account that requested this PIN may no longer start '
+                . 'multicast tasks.'
+            );
+            return;
+        }
         if (!$requester->isValid()
             || $requester->isAPIOnly()
             || !$requester->can('task.task')
@@ -2597,6 +2610,18 @@ class IpxeBootMenu extends BootMenuBase
         // counted as a wrong PIN.
         list($row, $mac) = $found;
         list($requester, $image) = $this->_pinImageParties($row);
+        // A disabled requester's PIN stops with the account (#3158 U5a).
+        if ($requester->isValid() && $requester->isDisabled()) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester account is disabled',
+                'The account that requested this PIN may no longer start '
+                . 'deploy tasks.',
+                BootPin::SCOPE_IMAGE
+            );
+            return;
+        }
         if (!$requester->isValid()
             || $requester->isAPIOnly()
             || !$requester->can('task.task')

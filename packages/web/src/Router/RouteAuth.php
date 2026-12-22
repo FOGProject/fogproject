@@ -1080,6 +1080,10 @@ final class RouteAuth extends FOGBase
         // failed sign-in limit -- the rule _testToken() applies to an absent
         // header. Auditing it would let one IP add audit rows without limit,
         // because nothing counts it toward the 429.
+        //
+        // A token whose owner is disabled says so in the row's text, and
+        // nowhere else: the answer below is the one an unknown token gets
+        // (#3158 U5a).
         if ('' !== $token) {
             Audit::record(
                 [
@@ -1087,6 +1091,7 @@ final class RouteAuth extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'authSource' => 'bearer',
+                    'text' => 'disabled' === $reason ? User::DISABLED_REASON : '',
                     'renderable' => 1
                 ]
             );
@@ -1126,7 +1131,10 @@ final class RouteAuth extends FOGBase
         $pwtoken = (new User())
             ->set('token', $usertoken)
             ->load('token');
-        if ($pwtoken->isValid() && $pwtoken->get('api')) {
+        // A disabled account's token is refused like a wrong one (#3158
+        // U5a): it falls through to basic auth and gets the same 401.
+        $userDisabled = $pwtoken->isValid() && $pwtoken->isDisabled();
+        if ($pwtoken->isValid() && $pwtoken->get('api') && !$userDisabled) {
             // Bind the token's owner as the acting user so role-based
             // authorization applies to token-authenticated requests.
             self::$FOGUser = $pwtoken;
@@ -1150,6 +1158,7 @@ final class RouteAuth extends FOGBase
                     'subjectID' => (int)$pwtoken->get('id'),
                     'subjectLabel' => (string)$pwtoken->get('name'),
                     'authSource' => 'user-token',
+                    'text' => $userDisabled ? User::DISABLED_REASON : '',
                     'renderable' => 1
                 ]
             );
