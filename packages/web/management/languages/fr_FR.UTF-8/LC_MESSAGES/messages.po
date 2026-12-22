@@ -343,6 +343,12 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+msgstr[1] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
