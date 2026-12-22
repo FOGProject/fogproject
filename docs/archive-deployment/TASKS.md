@@ -4,8 +4,8 @@
 |---|---|---|---|
 | T01 Upstream audit | Complete | Source and maintainer audit in Architecture. | |
 | T02 Architecture | Approved | #3187 records the review and decisions. | |
-| T03 Verified reconstruction | In progress | A records metadata and the source. B has a local rebuild and teardown primitive. Worker integration and verification at entry points are pending. | `RouteTasking` owns API task admission. `ImageVerify` owns preparation. |
-| T04 Lifecycle | In progress | A adds holds. B handles terminal states, cancel and sweep. | `RouteTasking` owns task cancel, `RouteImages` owns generation deletion, and `RouteEntityDelete` owns whole-image deletion. |
+| T03 Verified reconstruction | In progress | A records metadata and the source. B integrates the native worker and verifies the generation manifest before Ready. The Ready and root checks at the delivery entry points follow in C–E. | `RouteTasking` owns API task admission. `ImageVerify` owns preparation. |
+| T04 Lifecycle | In progress | A guards open sources. B reconciles terminal owners, signals canceled children and sweeps terminal trees. C and D connect the native task and session lifecycle and qualify teardown in delivery. | `RouteTasking` owns task cancel, `RouteImages` owns generation deletion, and `RouteEntityDelete` owns whole-image and storage-node deletion. |
 | T05 Unicast | Planned | C implements Web NFS and HTTPS. | `RouteTasking` owns API start. Native boot, check-in and HTTPS content handlers gate delivery. |
 | T06 Multicast | Planned | D binds the actual sender and preserves native admission. | `RouteTasking` covers API start and cancel. Native session services own sender and join logic. |
 | T07 Web UI | Planned | C and D add authorized selectors with Current as default. | `RouteImages` owns the API generation catalog. Native Web forms own selection. |
@@ -38,8 +38,8 @@ The numbers match the original review. Design is recorded for all twelve. The im
 
 | PR | Reference | Status |
 |---|---|---|
-| A | [Draft #3320](https://github.com/FOGProject/fogproject/pull/3320) | Maintainer head `d47d40a77c` adds page-delete and multicast session regression tests to the corrected parent-delete guard. A merge dry run succeeded against `18653172ec`. Keep Draft pending explicit status approval. |
-| B | [Draft #3325](https://github.com/FOGProject/fogproject/pull/3325) | Depends on A. Head `127d82deb9` contains A at `2e383a2061`. The later A commit adds tests only. FOGImageVerify preparation, result reporting and reconciliation are implemented. The native child and worker fixtures passed locally. The actual delivery handoffs and their LAB runs follow with C–E. |
+| A | [Draft #3320](https://github.com/FOGProject/fogproject/pull/3320) | Maintainer head `d47d40a77c` adds page-delete and multicast session regression tests to the corrected parent-delete guard. Local and GitHub checks passed. A merge dry run succeeded against `18653172ec`. Keep Draft pending explicit status approval. |
+| B | [Draft #3325](https://github.com/FOGProject/fogproject/pull/3325) | Depends on A. Head `127d82deb9` contains A at `2e383a2061`. The later A commit adds tests only. FOGImageVerify preparation, result reporting and reconciliation passed local and GitHub checks. The actual delivery handoffs and their LAB runs follow with C–E. |
 | C | Pending | Depends on B. |
 | D | Pending | Depends on B and shared C wiring. |
 | E | Pending | Depends on C. |
@@ -64,6 +64,11 @@ Maintainer commits `d24faa5d7d` and `f97785450f` keep an archive with NULL setti
 - Skipped — regenerate, release pin resolution, Composer vendor lock comparison and [auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51024336157).
 - The HTTP 409 guard and Recently Deleted follow-up at `a3ce13a97e` passed 17 local hold assertions and 60 route and recycle-bin assertions. The tests verify that the delete names the owner, leaves the task active, queues no files and restores archive rows without reviving a source. [Maintainer decision](https://github.com/FOGProject/fogproject/pull/3187#issuecomment-7945630408) · [CI for the follow-up](https://github.com/FOGProject/fogproject/actions/runs/51034651142)
 - The follow-up CI found that PDO on PHP 7.4 did not report transactions opened through SQL. Commit `ee8d23f697` uses FOG's transaction depth as well as native PDO tracking. Commit `2e383a2061` separates a failed Restore read from the case where the guard itself cannot read the archive table. The first case returns 500 and rolls back the Restore request and its new image. The second refuses the parent delete and leaves files and rows in place. The affected local Restore, recycle-bin, webhook and archive hold tests passed. [CI for the corrected A head](https://github.com/FOGProject/fogproject/actions/runs/51036581983)
-- Maintainer commit `d47d40a77c` exercises both image-page delete paths with file removal selected and tests the name of a multicast session in the HTTP 409. It adds regression coverage only. [Maintainer review](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7947603256) · [CI for the current A head](https://github.com/FOGProject/fogproject/actions/runs/51036842246)
+- Maintainer commit `d47d40a77c` exercises both image-page delete paths with file removal selected and tests the name of a multicast session in the HTTP 409. Its local run passed 65 recycle-bin and delete checks, 17 hold checks and 142 Restore checks. [Maintainer review](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7947603256) · [CI for the current A head](https://github.com/FOGProject/fogproject/actions/runs/51036842246)
+- Current A passed — change detection, PHPStan, schema plan, PHP 7.4, both upgrade jobs, MariaDB 10.5, MariaDB 11.8, MySQL 8.0.13 and the schema-leg summary.
+- Current A skipped — regenerate, release pin resolution, Composer vendor lock comparison and [auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51036839468).
 
 For B, the unchanged A base failed four assertions for signed result handling and the new Ready and reconciliation contract. The candidate passed 88 assertions in the signed-report and worker fixture, 15 in the native build and cancellation fixture, and 112 in the chunk-index suite. The worker fixture verified manifest selection, Ready and orphan cleanup dispatch. Existing local archive ingest, Restore and node-report Restore tests passed. [B-only changes](https://github.com/placix/fogproject/compare/2e383a20617c86d16bcebd1b93e24291bd1b1bce...127d82deb92d1395703d6c43de2019ba6b6cfae4) · [B CI](https://github.com/FOGProject/fogproject/actions/runs/51036670047)
+
+- B passed — change detection, PHPStan, schema plan, PHP 7.4, both upgrade jobs, MariaDB 10.5, MariaDB 11.8, MySQL 8.0.13 and the schema-leg summary.
+- B skipped — regenerate, release pin resolution, Composer vendor lock comparison and [auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51036669480).
