@@ -1265,7 +1265,28 @@ $checks = [
                 ],
             ],
         ],
-        'expectLine' => [' osid=0 osfamily= irqpoll '],
+        'expectLine' => [' osid= osfamily= irqpoll '],
+    ],
+    'getTasking sends an empty osid for a Debug task with no image (fos#300)' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'host' => [
+                'id' => 1,
+                'name' => 'testhost',
+                'task' => [
+                    'id' => 1,
+                    'typeID' => 3,
+                    'tasktype' => [
+                        'id' => 3,
+                        'imaging' => false,
+                        'initneeded' => true,
+                        'kernelArgs' => 'mode=onlydebug',
+                    ],
+                ],
+            ],
+        ],
+        'expectLine' => [' osid= osfamily= irqpoll '],
+        'refuteLine' => ['osid=0', 'Fatal error', 'Uncaught'],
     ],
     'getTasking sends an empty family for a task with no image' => [
         'scenario' => [

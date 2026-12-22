@@ -837,6 +837,7 @@ self::$HookManager->register('API_PLUGIN_ROUTES', function ($args) {
 | Route name is registered as `ext:<name>` | The name is what the permission layer keys on; without a prefix a route called `status` would inherit core's "no check" |
 | `auth` is `'public'` only when it is exactly that string | A typo, or a truthy value someone thought meant "needs auth", must not open a route |
 | A public route must be a literal path | The unauthenticated test is an exact string match, so a path with `[i:id]` in it cannot be expressed there |
+| A public route works with the REST API switched off (`FOG_API_ENABLED`) | It is a page a browser signs in through, not an API call. Its exact path only, and not the `/api/v1` spelling. Every other plugin route stays behind the switch |
 | No `permission` and not public → **403**, not 404 | The route still registers, so you get a log line telling you what to declare instead of a silent miss |
 
 Registered after every core route, so a core path always matches first.
@@ -927,10 +928,12 @@ do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
 
 Core refuses to assign a role that grants more than the signed-in user holds
-(`Authorization::assertCanAssignRoles()`, 403). A sign-in does not act for the
-account that still holds the browser session, so the check is off inside the
+(`Authorization::assertCanAssignRoles()`, 403). It also refuses to change the
+name, password, type, API fields or `authsource` of an account that holds more
+than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). A sign-in does not act for the
+account that still holds the browser session, so both checks are off inside the
 `USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
-your plugin stores directory grants anywhere else, wrap that write in
+your plugin writes an account at a sign-in anywhere else, wrap that write in
 `Authorization::asSignIn()`. Never wrap a write that a person asked for.
 
 A row that maps a directory group to a role is an assignment too. Declare a

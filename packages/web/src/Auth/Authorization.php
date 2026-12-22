@@ -1018,6 +1018,12 @@ class Authorization extends FOGBase
      */
     private static $_permCache = [];
     /**
+     * Users whose permissions could not be read, as keys.
+     *
+     * @var array
+     */
+    private static $_unreadablePerms = [];
+    /**
      * True while a directory sign-in stores roles; see asSignIn().
      *
      * @var bool
@@ -1789,14 +1795,22 @@ class Authorization extends FOGBase
             . 'JOIN `roleUserGroupAssoc` ON `rugGroupID` = `ugmGroupID` '
             . 'LEFT JOIN `rolePermissions` ON `rpRoleID` = `rugRoleID` '
             . 'WHERE `ugmUserID` = :usergroupid';
-        $rows = self::$DB
-            ->query(
-                $sql,
-                [],
-                ['userid' => $userID, 'usergroupid' => $userID]
-            )
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $res = self::$DB->query(
+            $sql,
+            [],
+            ['userid' => $userID, 'usergroupid' => $userID]
+        );
+        $rows = empty($res->error)
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : [];
+        // A failed read grants nothing, but it is not "holds nothing". The
+        // answer is not cached: the next read may succeed. A failed fetch
+        // sets the error too.
+        if (!empty($res->error)) {
+            self::$_unreadablePerms[$userID] = true;
+            return [];
+        }
+        unset(self::$_unreadablePerms[$userID]);
         if (!is_array($rows) || count($rows) < 1) {
             // Zero role assignments, direct or group-sourced, grants
             // nothing. This used to mean "implicit administrator" so that
@@ -5221,12 +5235,27 @@ class Authorization extends FOGBase
             && self::covers($held, $perm . '.*'));
     }
     /**
+     * Did the last permission read for this user fail?
+     *
+     * A check that asks whether a user holds MORE than another must refuse
+     * then, because the empty list fits inside every other list.
+     *
+     * @param int $userID the user id
+     *
+     * @return bool
+     */
+    public static function permissionsUnreadable($userID)
+    {
+        return isset(self::$_unreadablePerms[(int)$userID]);
+    }
+    /**
      * Runs work that a sign-in does, not the signed-in user.
      *
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
      * directory grants. Another account can still hold the browser session at
      * that moment, and its permissions say nothing about that grant. The role
-     * assignment check is off for the call only.
+     * assignment check and the check of the sign-in fields are off for the
+     * call only.
      *
      * @param callable $work the work to run
      *
@@ -5321,6 +5350,62 @@ class Authorization extends FOGBase
         self::assertCanAssignRoles(array_column($rows, 'value'));
     }
     /**
+     * Refuses to change how an account signs in, unless the caller holds
+     * everything the account holds.
+     *
+     * Whoever sets a password can sign in with it, so the change hands over
+     * the account. The rule is the one for issuing a token to another user
+     * (Identity::subsetRefusal()): permissions and sites both count. An
+     * account may change its own fields, but a token with a scope list
+     * changes them only when the list covers the whole account.
+     *
+     * No check at a sign-in, or with no signed-in user, as in
+     * assertCanAssignRoles().
+     *
+     * @param int  $userID          the account, 0 for a new one
+     * @param bool $needsFullAccess the change decides which directory person
+     *                              gets the account
+     *
+     * @throws \Exception code 403 when the caller may not make the change
+     *
+     * @return void
+     */
+    public static function assertCanChangeSignIn($userID, $needsFullAccess = false)
+    {
+        if (self::$_signIn || !self::_hasActor()) {
+            return;
+        }
+        $userID = (int)$userID;
+        $callerID = (int)self::$FOGUser->get('id');
+        $missing = '*';
+        if ($needsFullAccess) {
+            $why = self::can('*') ? '' : 'only an administrator may change the sign-in source';
+            $text = _('Only a user with full access can change the sign-in source of an account, or rename an account that has one.');
+        } elseif ($userID === $callerID) {
+            $held = self::getPermissions();
+            $lost = array_filter(
+                self::ownerPermissions($userID),
+                static function ($perm) use ($held) {
+                    return !self::_holds($held, $perm);
+                }
+            );
+            $missing = (string)reset($lost);
+            $why = count($lost) ? 'the token does not cover the account: ' . $missing : '';
+            if (self::permissionsUnreadable($userID)) {
+                $why = 'the permissions of the account could not be read';
+            }
+            $text = _('This token cannot change how its account signs in, because the account holds more than the token.');
+        } else {
+            $why = Identity::subsetRefusal($callerID, $userID);
+            $text = _('You cannot change how an account signs in when it has access that you do not have.');
+        }
+        if ('' === $why) {
+            return;
+        }
+        self::_auditRefusal('guard.signin', $why, 'user', [$userID]);
+        self::_throwForbidden($text, $missing);
+    }
+    /**
      * Rows for the assignment check. A read that fails throws, because an
      * empty answer would let the assignment through.
      *
@@ -5353,6 +5438,7 @@ class Authorization extends FOGBase
     public static function resetCache()
     {
         self::$_permCache = [];
+        self::$_unreadablePerms = [];
         // The allowed-networks union is per-request state of the same kind.
         User::resetNetworkCache();
         self::$_registry = null;

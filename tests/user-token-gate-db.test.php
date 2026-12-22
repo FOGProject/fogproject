@@ -231,7 +231,7 @@ $t->check(
 utgSeed($pdo);
 utgSignIn(2);
 list($status, $error) = utgPostToken(5, ['apienabled' => '1', 'apitoken' => '']);
-$t->check("legacy token: an apienabled-only post for a wider user is 202, with no DENIED row [$status $error]", 202 === $status && [] === utgDenied($pdo));
+$t->check("legacy token: a post that changes nothing for a wider user is 202, with no DENIED row [$status $error]", 202 === $status && [] === utgDenied($pdo));
 list($status, $error) = utgPostToken(5, ['apienabled' => '1', 'apitoken' => base64_encode('utgtoken-original-5')]);
 $t->check("legacy token: the stored token posted back by an old page is 202, with no DENIED row [$status $error]", 202 === $status && [] === utgDenied($pdo));
 $t->check('legacy token: those posts keep the stored token', 'sha256:' . hash('sha256', 'utgtoken-original-5') === utgToken($pdo, 5));
