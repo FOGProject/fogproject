@@ -556,9 +556,10 @@ class Image extends FOGController
      * Refuses a capture of a protected image: it would replace the files.
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
-     * so every way to start a capture has the check.
+     * so every way to start a capture has the check. Route calls it when an
+     * edit turns a task into one.
      *
-     * @throws \Exception code 409
+     * @throws \Exception code 400
      *
      * @return void
      */
@@ -567,7 +568,7 @@ class Image extends FOGController
         if ($this->get('protected')) {
             throw new \Exception(
                 _('Image is protected'),
-                HTTPResponseCodes::HTTP_CONFLICT
+                HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
     }

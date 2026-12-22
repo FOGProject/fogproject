@@ -12384,6 +12384,59 @@ class Route extends FOGBase
         }
     }
     /**
+     * What a task or a scheduled task would capture: its type, and its image
+     * or host. Read before the body is applied, for _assertCaptureAllowed().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return string '' for another class
+     */
+    private static function _captureKey($class, $classname)
+    {
+        $fields = [
+            'task' => ['typeID', 'imageID'],
+            'scheduledtask' => ['taskTypeID', 'hostID', 'isGroupTask']
+        ];
+        $key = [];
+        foreach ($fields[$classname] ?? [] as $field) {
+            $key[] = (int)$class->get($field);
+        }
+        return implode(':', $key);
+    }
+    /**
+     * Refuse a write that makes a task a capture of a protected image.
+     *
+     * createImagePackage() refuses such a task, so an edit must not make one
+     * either. An edit that leaves the type and the image alone passes: a
+     * capture that was queued before the image was protected goes on. A
+     * scheduled task has the check the host page has when it schedules one;
+     * a group schedule is refused when it runs.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param string $before    _captureKey() before that; '' on a create
+     *
+     * @throws \Exception code 400
+     *
+     * @return void
+     */
+    private static function _assertCaptureAllowed($class, $classname, $before)
+    {
+        if ($before === self::_captureKey($class, $classname)) {
+            return;
+        }
+        $scheduled = 'scheduledtask' === $classname;
+        $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
+            return;
+        }
+        $Image = $scheduled
+            ? (new Host((int)$class->get('hostID')))->getImage()
+            : new Image((int)$class->get('imageID'));
+        $Image->assertCapturable();
+    }
+    /**
      * The stored firmware policy of a hardware model, read before the body is
      * applied, for _assertFirmwarePolicyOf().
      *
@@ -13292,8 +13345,10 @@ class Route extends FOGBase
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
             $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+            $captureBefore = self::_captureKey($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, $captureBefore);
             self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledEditInScope(
@@ -13571,10 +13626,10 @@ class Route extends FOGBase
             }
             // A capture of a protected image (Image::assertCapturable()).
             // Nothing was created. A host answers it itself.
-            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+            if (HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()) {
                 self::setErrorMessage(
                     $e->getMessage(),
-                    HTTPResponseCodes::HTTP_CONFLICT
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
@@ -14304,6 +14359,7 @@ class Route extends FOGBase
                 self::_assertCreateRequired($class, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, '');
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
@@ -19462,8 +19518,10 @@ class Route extends FOGBase
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = self::_firmwarePolicyBefore($copy, $classname);
+                $captureBefore = self::_captureKey($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                self::_assertCaptureAllowed($copy, $classname, $captureBefore);
                 self::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
                 self::_assertScheduledEditInScope(

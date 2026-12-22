@@ -3,8 +3,9 @@
  * A capture never replaces the files of a protected image.
  *
  * Host::createImagePackage() and Group::createImagePackage() refuse it, so
- * every way to start a capture has the check: REST (409), the host list
- * (through a Group) and a scheduled task. A scheduled capture whose image was
+ * every way to start a capture has the check: REST (400), the host list
+ * (through a Group) and a scheduled task. A REST edit cannot turn a task into
+ * such a capture, and a REST create or edit cannot schedule one for a host. A scheduled capture whose image was
  * protected later is skipped with a log line, and the tasks after it still
  * run. A deploy of a protected image is not affected, and a capture that is
  * already queued keeps its task.
@@ -83,8 +84,8 @@ foreach (['/fog/host/1/task', '/fog/group/1/task', '/fog/api/v1/host/1/task', '/
     $seed(true);
     $r = wsafeRequest(__FILE__, $db, 'POST', $uri, json_encode(['taskTypeID' => 2]));
     $t->check(
-        "POST $uri: a capture of a protected image is 409 and makes no task, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
-        409 === $r['status'] && false !== strpos($r['body'], 'Image is protected') && '' === $tasks()
+        "POST $uri: a capture of a protected image is 400 and makes no task, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        400 === $r['status'] && false !== strpos($r['body'], 'Image is protected') && '' === $tasks()
     );
     $r = wsafeRequest(__FILE__, $db, 'POST', $uri, json_encode(['taskTypeID' => 1]));
     $t->check(
@@ -100,6 +101,71 @@ foreach (['/fog/host/1/task', '/fog/group/1/task', '/fog/api/v1/host/1/task', '/
 }
 $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
 $t->check('a capture that is queued when the flag is set keeps its task', '1:2' === $tasks());
+
+// --- REST edits of a task ------------------------------------------------------
+// Task 1: host 1, a deploy of the protected image 1. Task 2: host 2, a capture
+// of image 2, which is not protected.
+$seedTasks = static function () use ($pdo, $seed) {
+    $seed(true);
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
+        . " `taskNFSMemberID`) VALUES (1, 'dep', 1, 1, 1, 1, 1, 1), (2, 'cap', 2, 1, 2, 2, 1, 1)"
+    );
+};
+$rows = static function () use ($pdo) {
+    return implode(',', $pdo->query("SELECT CONCAT(`taskName`, ':', `taskTypeID`, ':', `taskImageID`) FROM `tasks` ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
+};
+$start = 'dep:1:1,cap:2:2';
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    $edit = static function ($path, array $body, $expect, $after, $label) use ($t, $db, $base, $rows) {
+        $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$path", json_encode($body));
+        $refused = 400 !== $expect || false !== strpos($r['body'], 'Image is protected');
+        $t->check(
+            "PUT $base/task/$path: $label, got " . $r['status'] . ' ' . $rows() . ' ' . substr($r['body'], 0, 200),
+            $expect === $r['status'] && $refused && $after === $rows()
+        );
+    };
+    $seedTasks();
+    foreach ([2, 16] as $type) {
+        $pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`, `ttIsAccess`) VALUES ($type, 't$type', 'c', 'up', 'host')");
+        $edit('1', ['name' => 'x', 'typeID' => $type], 400, $start, "a deploy cannot become type $type of a protected image");
+    }
+    $edit('2', ['imageID' => 1], 400, $start, 'a capture cannot take a protected image');
+    $edit('join', ['ids' => [2, 1], 'typeID' => 2], 400, $start, 'the bulk edit refuses the type');
+    $edit('join', ['ids' => [1, 2], 'name' => 'x', 'imageID' => 1], 400, $start, 'the bulk edit refuses the image and writes no row');
+    $edit('1', ['imageID' => 2, 'typeID' => 2], 200, 'dep:2:2,cap:2:2', 'a deploy may become a capture of another image');
+    $seedTasks();
+    $edit('1', ['name' => 'new'], 200, 'new:1:1,cap:2:2', 'a deploy of a protected image stays editable');
+    $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
+    $edit('2', ['name' => 'c2', 'typeID' => 2, 'imageID' => 2], 200, 'new:1:1,c2:2:2', 'a capture from before the flag stays editable');
+    $edit('join', ['ids' => [2], 'name' => 'c3'], 202, 'new:1:1,c3:2:2', 'also by the bulk edit');
+}
+
+// --- REST writes of a scheduled task --------------------------------------------
+$schedules = static function () use ($pdo) {
+    return implode(',', $pdo->query("SELECT CONCAT(`stName`, ':', `stTaskTypeID`, ':', `stGroupHostID`) FROM `scheduledTasks` ORDER BY `stID`")->fetchAll(\PDO::FETCH_COLUMN));
+};
+$body = ['name' => 's', 'type' => 'C', 'minute' => '0', 'hour' => '1', 'dayOfMonth' => '*', 'month' => '*', 'dayOfWeek' => '*', 'isGroupTask' => 0];
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    $write = static function ($verb, $path, array $body, array $expect, $after, $label) use ($t, $db, $base, $schedules) {
+        $r = wsafeRequest(__FILE__, $db, $verb, "$base/scheduledtask$path", json_encode($body));
+        $t->check(
+            "$verb $base/scheduledtask$path: $label, got " . $r['status'] . ' ' . $schedules() . ' ' . substr($r['body'], 0, 200),
+            in_array($r['status'], $expect, true) && $after === $schedules()
+            && ([400] !== $expect || false !== strpos($r['body'], 'Image is protected'))
+        );
+    };
+    $seed(true);
+    $write('POST', '', $body + ['taskTypeID' => 2, 'hostID' => 1], [400], '', 'a capture of a protected image is refused');
+    $write('POST', '', $body + ['taskTypeID' => 1, 'hostID' => 1], [200, 201], 's:1:1', 'a deploy is saved');
+    $id = (int)$pdo->query('SELECT MAX(`stID`) FROM `scheduledTasks`')->fetchColumn();
+    $write('PUT', "/$id", ['taskTypeID' => 2], [400], 's:1:1', 'it cannot become a capture');
+    $write('PUT', '/join', ['ids' => [$id], 'taskTypeID' => 2], [400], 's:1:1', 'nor by the bulk edit');
+    $write('PUT', "/$id", ['taskTypeID' => 2, 'hostID' => 2], [200], 's:2:2', 'a capture of another host is saved');
+    $write('PUT', "/$id", ['hostID' => 1], [400], 's:2:2', 'a capture cannot move to the host');
+    $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
+    $write('PUT', "/$id", ['name' => 'n'], [200], 'n:2:2', 'a capture from before the flag stays editable');
+}
 
 // --- the model, and the scheduler --------------------------------------------
 FogTestHarness::boot('protected-image-capture-db');

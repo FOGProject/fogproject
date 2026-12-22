@@ -3778,6 +3778,7 @@ class OpenAPI extends FOGBase
                             . 'that is not a whole number, such as "%". '
                             . 'Nothing is read or written.')
                         . self::_storageNodeMoveNote($class)
+                        . self::_protectedCaptureNote($class)
                     )
                     + self::_storageNodeMoveResponse($class)
                     + self::_errorResponse(
@@ -3921,13 +3922,14 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         '400',
                         self::_bodyNotObject() . self::_idempotencyKeyInvalid()
+                        . (in_array($class, ['host', 'group'], true)
+                            ? ' ' . _('A capture of a protected image also '
+                                . 'answers 400. Nothing was created.')
+                            : '')
                     )
                     + self::_errorResponse(
                         '409',
-                        (in_array($class, ['host', 'group'], true)
-                            ? _('A capture of an image that is protected. Nothing was created.')
-                            : '')
-                        . self::_idempotencyInProgress()
+                        ltrim(self::_idempotencyInProgress())
                     )
                     + self::_errorResponse('422', self::_idempotencyKeyReused())
                     + self::_errorResponse(
@@ -5230,7 +5232,8 @@ class OpenAPI extends FOGBase
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
             . self::_passwordRuleNote($class)
-            . self::_regProfileFormatNote($class);
+            . self::_regProfileFormatNote($class)
+            . self::_protectedCaptureNote($class);
     }
 
     /**
@@ -5245,7 +5248,28 @@ class OpenAPI extends FOGBase
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
-            . self::_storageNodeMoveNote($class);
+            . self::_storageNodeMoveNote($class)
+            . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The extra 400 cause of a write of a task or a scheduled task.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _protectedCaptureNote($class)
+    {
+        if ('task' === $class) {
+            return ' ' . _('Also answered when the write makes the task a '
+                . 'capture of a protected image. Nothing is written.');
+        }
+        if ('scheduledtask' === $class) {
+            return ' ' . _('Also answered when the write makes it a capture '
+                . 'of a host whose image is protected. Nothing is written.');
+        }
+        return '';
     }
 
     /**

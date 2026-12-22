@@ -2385,10 +2385,6 @@ class Host extends FOGController
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }
-            // A capture of a protected image (Image::assertCapturable()).
-            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
-                $errcode = HTTPResponseCodes::HTTP_CONFLICT;
-            }
             // The multicast port lock stayed busy (#2892). The lock is taken
             // before any write above, so nothing was created or canceled, and
             // the same request can succeed in a moment.
