@@ -320,16 +320,78 @@ final class V2Routes extends FOGBase
                 }
             }
         }
+        $plugin = [];
         foreach ($valid as $class) {
             $class = strtolower((string)$class);
-            if (isset($seen[$class]) || isset(Authorization::API_CLASS_ENTITIES[$class])) {
-                continue;
+            if (!isset($seen[$class]) && !isset(Authorization::API_CLASS_ENTITIES[$class])) {
+                $plugin[] = $class;
             }
-            $groups[self::PLUGIN_GROUP][$class] = self::PLUGIN_PREFIX
-                . $class . ('s' === substr($class, -1) ? '' : 's');
+        }
+        foreach (self::_pluginSegments($plugin) as $class => $segment) {
+            $groups[self::PLUGIN_GROUP][$class] = self::PLUGIN_PREFIX . $segment;
         }
 
         return $groups;
+    }
+    /**
+     * The path segment of each plugin class: the plural of its name, or the
+     * v2Path it declares through API_CLASS_POLICY.
+     *
+     * No class takes the segment of another. A default wins over a
+     * declaration, so a new plugin cannot move the path of an installed one.
+     *
+     * @param array $classes The lowercased classes.
+     *
+     * @return array class => segment, in the order of $classes
+     */
+    private static function _pluginSegments(array $classes)
+    {
+        $defaults = [];
+        $sorted = array_unique($classes);
+        sort($sorted);
+        foreach ($sorted as $class) {
+            $segment = V2Name::segment(self::_declaredName($class));
+            $defaults[$class] = in_array($segment, $defaults, true) ? $class : $segment;
+        }
+        $out = $defaults;
+        foreach ($sorted as $class) {
+            $declared = Route::apiClassPolicy($class)['v2Path'];
+            if ('' === $declared || $declared === $defaults[$class]) {
+                continue;
+            }
+            if (!V2Name::isSegment($declared)
+                || in_array($declared, $defaults, true)
+                || in_array($declared, $out, true)
+            ) {
+                error_log(
+                    sprintf(
+                        'FOG API v2: the v2Path of %s is not used: %s is not kebab-case, or another class has it.',
+                        $class,
+                        json_encode($declared)
+                    )
+                );
+                continue;
+            }
+            $out[$class] = $declared;
+        }
+
+        return array_replace(array_flip(array_unique($classes)), $out);
+    }
+    /**
+     * The name of a class as its file declares it. The route name is in
+     * lowercase, so it has no word breaks.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string The route name when no such class loads.
+     */
+    private static function _declaredName($class)
+    {
+        try {
+            return (new \ReflectionClass(self::qualify($class)))->getShortName();
+        } catch (\ReflectionException $e) {
+            return $class;
+        }
     }
     /**
      * The path of a class, or '' when it has none.

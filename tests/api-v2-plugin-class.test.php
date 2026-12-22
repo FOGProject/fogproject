@@ -28,9 +28,11 @@ function apiRouteRigHook($db)
         'class Widget extends \FOG\Base\FOGController {'
         . ' protected $databaseTable = "widget";'
         . ' protected $databaseFields = ["id" => "wID", "name" => "wName", "hostID" => "wHostID",'
-        . ' "on" => "wOn", "secret" => "wSecret", "when" => "wWhen", "ratio" => "wRatio"];'
+        . ' "on" => "wOn", "secret" => "wSecret", "when" => "wWhen", "ratio" => "wRatio", "madeby" => "wMadeBy"];'
         . ' protected $databaseFieldsRequired = ["name"]; }'
         . ' class WidgetManager extends \FOG\Base\FOGManagerController { public $tablename = "widget"; }'
+        . ' class WidgetBoxLink extends Widget {} class WidgetCopy extends Widget {}'
+        . ' class WidgetKey extends Widget {} class WidgetAddress extends Widget {}'
     );
     $hook = new class extends \FOG\Base\Hook {
         public $name = 'widget';
@@ -40,7 +42,14 @@ function apiRouteRigHook($db)
         }
         public function classes($arguments)
         {
-            $arguments['validClasses'][] = 'widget';
+            array_push($arguments['validClasses'], 'widget', 'widgetboxlink', 'widgetcopy', 'widgetkey', 'widgetaddress');
+        }
+        public function policy($arguments)
+        {
+            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy']];
+            $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
+            $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
+            $arguments['policies']['widgetkey'] = ['v2Path' => 'Widget_Key'];
         }
         public function secrets($arguments)
         {
@@ -50,6 +59,7 @@ function apiRouteRigHook($db)
     $manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
     $manager->register('API_VALID_CLASSES', [$hook, 'classes']);
     $manager->register('API_SENSITIVE_FIELDS', [$hook, 'secrets']);
+    $manager->register('API_CLASS_POLICY', [$hook, 'policy']);
 }
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
@@ -73,7 +83,7 @@ $pdo = wsafePdo($db);
 $pdo->exec(
     "CREATE TABLE `widget` (`wID` int AUTO_INCREMENT PRIMARY KEY, `wName` varchar(20) NOT NULL, `wHostID` int NULL, "
     . "`wOn` enum('0','1') NOT NULL DEFAULT '0', `wSecret` varchar(50) NOT NULL DEFAULT '', `wWhen` datetime NULL, "
-    . '`wRatio` decimal(6,2) NOT NULL DEFAULT 0)'
+    . "`wRatio` decimal(6,2) NOT NULL DEFAULT 0, `wMadeBy` varchar(20) NOT NULL DEFAULT 'fog')"
 );
 $pdo->exec(
     "INSERT INTO `widget` (`wName`, `wHostID`, `wOn`, `wSecret`, `wWhen`, `wRatio`) VALUES "
@@ -94,7 +104,7 @@ $call = static function ($method, $path, $body = null, array $env = []) use ($db
     return $r;
 };
 
-$row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'ratio' => 1.5];
+$row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'ratio' => 1.5, 'madeBy' => 'fog'];
 $r = $call('GET', '/ext/widgets/1');
 $t->check('one object is typed and has no secret: ' . $r['body'], $row === $r['json']);
 $r = $call('GET', '/ext/widgets');
@@ -107,6 +117,10 @@ $r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
 $t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
 $doc = $call('GET', '/openapi')['json'];
 $schema = $doc['components']['schemas']['Widget']['properties'] ?? [];
+foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a taken path is refused', '/ext/widget-keys' => 'a path that is not kebab-case is refused', '/ext/widget-addresses' => 'the default has word breaks'] as $path => $what) {
+    $t->check("$what: $path", isset($doc['paths'][$path]));
+}
+$t->check('a declared name cannot be another word', isset($schema['ratio']) && !isset($schema['factor']));
 $t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}']['patch']));
 $t->check(
     'and the types',

@@ -1249,6 +1249,15 @@ class Route extends FOGBase
      *                  today, so for a plugin class it is a 405 for
      *                  consistency.
      *
+     * Two more optional keys name the class on /api/v2 (ADR 0050):
+     *
+     *   v2Path         the path segment under /ext/, in kebab-case. The
+     *                  default is the plural of the class name. Checked by
+     *                  V2Routes, which knows the other paths.
+     *   v2Fields       the model's key => its v2 name, for a key whose words
+     *                  run together. Checked by V2Entity, which knows the
+     *                  model.
+     *
      * A class that declares nothing keeps the unmapped fallback: admin-only,
      * with the log line. A core class (a key of
      * Authorization::API_CLASS_ENTITIES) cannot be redeclared. The seam is
@@ -1258,7 +1267,8 @@ class Route extends FOGBase
      *
      * @param string $class The class name (any case).
      *
-     * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool]
+     * @return array ['adminOnly' => bool, 'readDeleteOnly' => bool,
+     *               'v2Path' => string, 'v2Fields' => array]
      */
     public static function apiClassPolicy($class)
     {
@@ -1288,13 +1298,15 @@ class Route extends FOGBase
                 $policies[$name] = [
                     'adminOnly' => true === ($policy['adminOnly'] ?? false),
                     'readDeleteOnly' => true === ($policy['readDeleteOnly'] ?? false),
+                    'v2Path' => is_string($policy['v2Path'] ?? null) ? $policy['v2Path'] : '',
+                    'v2Fields' => is_array($policy['v2Fields'] ?? null) ? $policy['v2Fields'] : [],
                 ];
             }
             self::$_classPolicies = $policies;
         }
         $class = strtolower(trim((string)$class));
         return self::$_classPolicies[$class]
-            ?? ['adminOnly' => false, 'readDeleteOnly' => false];
+            ?? ['adminOnly' => false, 'readDeleteOnly' => false, 'v2Path' => '', 'v2Fields' => []];
     }
     /**
      * The classes whose create, update, join and import routes are refused.

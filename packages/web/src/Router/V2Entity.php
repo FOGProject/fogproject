@@ -178,7 +178,13 @@ final class V2Entity extends FOGBase
                 $mode = self::READ_ONLY;
             }
             $definition = (string)self::columnType($table, (string)$column);
-            $fields[V2Name::field($key)] = [
+            $name = self::_name($class, $key);
+            if (isset($fields[$name])) {
+                // Only a plugin model can get here: a test pins the core names.
+                error_log(sprintf('FOG API v2: two fields of %s have the name %s. The second is %s.', $class, $name, strtolower($key)));
+                $name = strtolower($key);
+            }
+            $fields[$name] = [
                 'key' => $key,
                 'definition' => $definition,
                 'mode' => $mode,
@@ -192,6 +198,35 @@ final class V2Entity extends FOGBase
         }
 
         return self::$_fields[$class] = $fields;
+    }
+    /**
+     * The v2 name of a field: the one a plugin declares for it, else the one
+     * V2Name makes.
+     *
+     * @param string $class The lowercased class.
+     * @param string $key   The key of the model.
+     *
+     * @return string
+     */
+    private static function _name($class, $key)
+    {
+        $declared = Route::apiClassPolicy($class)['v2Fields'][$key] ?? null;
+        if (null === $declared) {
+            return V2Name::field($key);
+        }
+        if (is_string($declared) && V2Name::isFieldName($declared, $key)) {
+            return $declared;
+        }
+        error_log(
+            sprintf(
+                'FOG API v2: the v2Fields name of %s.%s is not used: %s does not have the letters of the key in camelCase.',
+                $class,
+                $key,
+                json_encode($declared)
+            )
+        );
+
+        return V2Name::field($key);
     }
     /**
      * The declared foreign keys of a table: column => [table, column].
@@ -355,12 +390,15 @@ final class V2Entity extends FOGBase
         $fields = self::fields($class);
 
         // A masked value would be readable from the order of the rows.
-        $hidden = array_map([V2Name::class, 'field'], RouteFieldPolicy::_hiddenValueFields($class));
+        $hidden = RouteFieldPolicy::_hiddenValueFields($class);
 
         return array_values(
             array_filter(
-                array_diff(self::readable($class), $hidden),
-                static function ($name) use ($fields) {
+                self::readable($class),
+                static function ($name) use ($fields, $hidden) {
+                    if (in_array($fields[$name]['key'], $hidden, true)) {
+                        return false;
+                    }
                     $definition = $fields[$name]['definition'];
 
                     return 'id' === $name
@@ -827,7 +865,7 @@ final class V2Entity extends FOGBase
                 if ('' === $old || isset($v2[$old])) {
                     continue;
                 }
-                $new = $names[$old] ?? V2Name::field($old);
+                $new = $names[$old] ?? self::_name($class, $old);
                 if (!is_array($entry)) {
                     $problem[$member][$i] = $new;
                     continue;
