@@ -319,6 +319,9 @@ class NodeRegisterEndpoint extends FOGBase
             $saved = $saving->save();
         } catch (DuplicateKey $e) {
             return [409, 'another storage node already has the name this node would register under'];
+        } catch (\Exception $e) {
+            // The model refused the record (StorageNode::assertAssignable()).
+            return [400, $e->getMessage()];
         }
         if (!$saved) {
             return [500, 'the main server did not save the new node record'];

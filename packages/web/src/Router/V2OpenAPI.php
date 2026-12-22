@@ -159,7 +159,19 @@ final class V2OpenAPI extends FOGBase
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
         }
-        $operation['responses'] = self::_responses($op, $name);
+        if ('uploadSnapinFiles' === $op) {
+            $files = ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'string', 'format' => 'binary']];
+            $operation['requestBody'] = [
+                'required' => true,
+                'content' => [
+                    // PHP reads a repeated field as a list only with the [].
+                    'multipart/form-data' => [
+                        'schema' => self::_object([V2Service::UPLOAD_FIELD . '[]' => $files], [V2Service::UPLOAD_FIELD . '[]']),
+                    ],
+                ],
+            ];
+        }
+        $operation['responses'] = self::_responses($op, $class, $name);
 
         return $operation;
     }
@@ -178,6 +190,10 @@ final class V2OpenAPI extends FOGBase
                 return 'getOpenApi';
             case 'startTask':
                 return 'start' . $name . 'Task';
+            case 'uploadSnapinFiles':
+                return 'uploadSnapinFiles';
+            case 'serverInformation':
+                return 'getServerInformation';
         }
 
         return $route['op'] . $name;
@@ -203,6 +219,12 @@ final class V2OpenAPI extends FOGBase
             'delete' => 'Delete an object.',
             'startTask' => 'Start a task.',
             'cancel' => 'Cancel. The answer is a 409 when nothing is active.',
+            'test' => 'Send a test event.',
+            'redeliver' => 'Send a delivery again.',
+            'verify' => 'Check every copy of an image.',
+            'install' => 'Install a plugin.',
+            'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
+            'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
 
         return $texts[$op];
@@ -210,12 +232,13 @@ final class V2OpenAPI extends FOGBase
     /**
      * The responses of an operation.
      *
-     * @param string $op   The operation.
-     * @param string $name The schema name of its class.
+     * @param string $op    The operation.
+     * @param string $class The lowercased class, or ''.
+     * @param string $name  The schema name of the class.
      *
      * @return array
      */
-    private static function _responses($op, $name)
+    private static function _responses($op, $class, $name)
     {
         $ref = static function ($schema) {
             return self::_json(['$ref' => '#/components/schemas/' . $schema]);
@@ -247,7 +270,9 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409', '412');
                 break;
             case 'delete':
-                $out = ['204' => ['description' => 'Deleted.']];
+                $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
+                    ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
+                    : ['204' => ['description' => 'Deleted.']];
                 array_push($errors, '404', '409', '412');
                 break;
             case 'startTask':
@@ -257,9 +282,32 @@ final class V2OpenAPI extends FOGBase
                 ];
                 array_push($errors, '400', '404', '409');
                 break;
+            case 'serverInformation':
+                $out = ['200' => ['description' => 'The facts. One the server does not know is null.', 'content' => $ref('ServerInformation')]];
+                break;
+            case 'test':
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref(OpenAPI::schemaName('webhookdelivery'))]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'redeliver':
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref($name)]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'verify':
+                $out = ['202' => ['description' => 'The storage nodes check their copies later.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'install':
+                $out = ['200' => ['description' => 'The installed plugin.', 'content' => $ref($name)]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'uploadSnapinFiles':
+                $out = ['204' => ['description' => 'The files are on the node.']];
+                array_push($errors, '400', '404', '409');
+                break;
             default:
                 $out = ['204' => ['description' => 'Canceled.']];
-                array_push($errors, '404', '409');
+                array_push($errors, '400', '404', '409');
         }
         $texts = [
             '400' => 'The body is not a JSON object, or the Idempotency-Key is not valid.',
@@ -337,7 +385,7 @@ final class V2OpenAPI extends FOGBase
                 . '. In a like, * matches any text. All tests must match.',
             'schema' => [
                 'type' => 'object',
-                'properties' => array_fill_keys($readable, new \stdClass()),
+                'properties' => array_fill_keys(V2Entity::filterable($class), new \stdClass()),
                 'additionalProperties' => false,
             ],
         ];
@@ -377,7 +425,7 @@ final class V2OpenAPI extends FOGBase
         $read = $create = $update = $replaced = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
         foreach (V2Entity::fields($class) as $field => $def) {
-            $schema = OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+            $schema = $def['schema'] ?? OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
             unset($schema['readOnly'], $schema['writeOnly'], $schema['nullable']);
             $answer = $schema;
             // A zero date answers null, and so does a masked setting value.
@@ -417,6 +465,12 @@ final class V2OpenAPI extends FOGBase
                     ? 'Every MAC address of the host. The first one is the primary.'
                     : 'The whole list. A write replaces it.',
             ];
+            if (V2Entity::READ_ONLY === ($relation['mode'] ?? '')) {
+                $list['description'] = 'Read-only. ' . V2Entity::READ_ONLY_LISTS[$class][$field];
+                $read[$field] = ['readOnly' => true] + $list;
+                $update[$field] = $list;
+                continue;
+            }
             $read[$field] = $create[$field] = $update[$field] = $list;
             $replaced[] = $field;
         }
@@ -431,12 +485,12 @@ final class V2OpenAPI extends FOGBase
                 ['data', 'page', 'links']
             ),
         ];
-        if (!in_array($class, Route::createEditClasses(), true)) {
-            return $schemas;
+        $ops = V2Routes::operations($class);
+        if (in_array('replace', $ops, true)) {
+            $schemas[$name . 'Replace'] = self::_object($update, $replaced);
+            $schemas[$name . 'Patch'] = self::_object($update, []);
         }
-        $schemas[$name . 'Replace'] = self::_object($update, $replaced);
-        $schemas[$name . 'Patch'] = self::_object($update, []);
-        if (!in_array($class, V2Routes::NOT_CREATED, true)) {
+        if (in_array('create', $ops, true)) {
             $required = array_keys(
                 array_filter(
                     V2Entity::fields($class),
@@ -450,7 +504,7 @@ final class V2OpenAPI extends FOGBase
                 array_values(array_intersect($required, array_keys($create)))
             );
         }
-        if ('host' === $class || 'group' === $class) {
+        if (in_array('startTask', $ops, true)) {
             $schemas[$name . 'TaskStart'] = self::_taskStart($class);
         }
 
@@ -552,6 +606,13 @@ final class V2OpenAPI extends FOGBase
                     'prevCursor' => $textOrNull,
                 ],
                 ['limit', 'returned', 'total', 'nextCursor', 'prevCursor']
+            ),
+            'ServerInformation' => self::_object(
+                array_fill_keys(
+                    array_keys(V2Service::SERVER_INFORMATION),
+                    ['type' => 'string', 'nullable' => true]
+                ),
+                array_keys(V2Service::SERVER_INFORMATION)
             ),
             'PageLinks' => self::_object(['next' => $textOrNull, 'prev' => $textOrNull], ['next', 'prev']),
             'StartedTasks' => self::_object(

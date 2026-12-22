@@ -104,10 +104,20 @@ class PrinterSnapshot extends FOGBase
         }
         $columns = $lock ? implode('`,`', $fields) : $fields[1];
         $sql = 'SELECT `' . $columns . '` FROM `' . $table . '` WHERE ' . $predicate;
+        // The lock has no ORDER BY; the rows are sorted here (#3327). An
+        // ORDER BY can make the server scan another index and lock the rows
+        // of other printers. The owner checks of the table before read
+        // without a lock, so on MariaDB 11.6+ any such row that another
+        // connection changed since raises error 1020.
         if ($lock) {
-            $sql .= ' ORDER BY `' . $fields[1] . '` FOR UPDATE';
+            $sql .= ' FOR UPDATE';
         }
         $rows = self::_rows($sql, $bind);
+        if ($lock) {
+            usort($rows, static function ($a, $b) use ($fields) {
+                return $a[$fields[1]] <=> $b[$fields[1]];
+            });
+        }
         foreach ($rows as $link) {
             self::_assertOwnerScope($definition['owner'][2], (int)$link[$fields[1]]);
         }

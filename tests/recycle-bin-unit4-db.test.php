@@ -514,13 +514,15 @@ $t->check(
 // --- Edge: a new image on the same path ------------------------------------
 $status('image 905: deleted with its files', 200, $pageDelete('image', 905));
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (906,'u4-new','u4same',1,1)");
+// On the same storage group: an image elsewhere does not keep this folder.
+$pdo->exec('INSERT INTO imageGroupAssoc (igaID,igaImageID,igaStorageGroupID,igaPrimary) VALUES (9061,906,801,1)');
 $status('image 905: purge', 200, $page('purge', 'remitems[]=' . $entry('image', 905)));
 $age();
 $run = $deleter();
 $t->check(
     'deleter: the folder a live image names is not deleted, and the log names that image (' . json_encode($run) . ')',
     [] === $run['deleted']
-    && false !== strpos($run['log'], 'Not deleting image folder u4same on u4-node: image u4-new (id 906) still names it.')
+    && false !== strpos($run['log'], 'Not deleting image folder u4same on u4-node: image u4-new (id 906) still uses it.')
 );
 
 // --- Edge: an old row with an empty path -----------------------------------

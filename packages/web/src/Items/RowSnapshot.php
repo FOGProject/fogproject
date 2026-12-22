@@ -411,7 +411,24 @@ class RowSnapshot extends FOGBase
             ) {
                 $kind = 'unrestorable';
             }
-            foreach (self::rows($selection['sql'] . ' FOR UPDATE', $selection['params']) as $dependent) {
+            // Lock without the ORDER BY, and sort the rows here (#3327).
+            // ORDER BY the primary key makes the server scan the whole key
+            // of a small table, so the lock reads the rows of other owners
+            // too. The guards' plain reads came first, so on MariaDB 11.6+
+            // any such row that another connection changed since raises
+            // error 1020, and an unrelated write failed the delete.
+            // A change to the tail _buildSql() writes must fail here, not
+            // silently bring the whole-key scan back.
+            $unordered = preg_replace('/ ORDER BY `[^`]+` ASC$/', '', $selection['sql'], 1, $stripped);
+            if (1 !== $stripped || !is_string($unordered)) {
+                throw new \LogicException('RouteQuery::_buildSql() no longer ends with the ORDER BY this strips');
+            }
+            $dependents = self::rows($unordered . ' FOR UPDATE', $selection['params']);
+            $key = $vars['databaseFields']['id'];
+            usort($dependents, static function ($a, $b) use ($key) {
+                return $a[$key] <=> $b[$key];
+            });
+            foreach ($dependents as $dependent) {
                 $owner = null === $column
                     ? (1 === count($pending) ? (int)key($pending) : 0)
                     : (int)($dependent[$column] ?? 0);

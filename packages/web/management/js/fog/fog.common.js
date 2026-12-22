@@ -2231,6 +2231,10 @@ $.deleteSelected = function(table, cb, opts) {
         }
       },
       error: function(res) {
+        // A server fault can come after the items are gone.
+        if (res.status >= 500 && table !== undefined) {
+          table.draw(false);
+        }
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res.responseJSON, res);
         if (cb && typeof(cb) === 'function') {

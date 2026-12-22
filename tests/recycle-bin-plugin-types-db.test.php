@@ -71,7 +71,8 @@ function pluginTypesFixtureHooks()
             'ldapgroupusergroupassociation',
             'oidcidentity',
             'subnetgroup',
-            'location'
+            'location',
+            'signinserver'
         );
     });
     $hooks->register('PERMISSION_REGISTRY_DATA', static function ($arguments) {
@@ -79,6 +80,7 @@ function pluginTypesFixtureHooks()
         $arguments['registry']['ldapgroup'] = ['view', 'create', 'edit', 'delete'];
         $arguments['registry']['oidcidentity'] = ['view', 'delete'];
         $arguments['registry']['subnetgroup'] = ['view', 'create', 'edit', 'delete'];
+        $arguments['registry']['signinserver'] = ['view', 'create', 'edit', 'delete'];
         $arguments['registry']['location'] = ['view', 'create', 'edit', 'delete'];
     });
     $hooks->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
@@ -197,15 +199,18 @@ $classes = [
     'OIDCIdentity' => ['oidcIdentity', ['id' => 'oiID', 'name' => 'oiSubject', 'userID' => 'oiUserID']],
     // A named object with one junction key (to groups): a type, not a link.
     'SubnetGroup' => ['subnetgroup', ['id' => 'sgID', 'name' => 'sgName', 'groupID' => 'sgGroupID']],
-    'Location' => ['location', ['id' => 'lID', 'name' => 'lName', 'storageNodeID' => 'lStorageNodeID']]
+    'Location' => ['location', ['id' => 'lID', 'name' => 'lName', 'storageNodeID' => 'lStorageNodeID']],
+    // Only full access may add one, and its model says so.
+    'SigninServer' => ['signinServer', ['id' => 'ssID', 'name' => 'ssName'], "    protected \$restoreNeedsAll = true;\n"]
 ];
-foreach ($classes as $name => list($table, $fields)) {
+foreach ($classes as $name => $class) {
+    list($table, $fields) = $class;
     file_put_contents(
         $items . '/' . $name . '.php',
         "<?php\nnamespace FOG\\Plugins\\LDAP\\Items;\n"
         . 'class ' . $name . " extends \\FOG\\Base\\FOGController\n{\n"
         . "    protected \$databaseTable = '" . $table . "';\n"
-        . '    protected $databaseFields = ' . var_export($fields, true) . ";\n}\n"
+        . '    protected $databaseFields = ' . var_export($fields, true) . ";\n" . ($class[2] ?? '') . "}\n"
     );
 }
 register_shutdown_function(static function () use ($plugRoot, $items, $classes) {
@@ -239,6 +244,10 @@ $pdo->exec(
     . ' lStorageNodeID INT NULL, PRIMARY KEY (lID),'
     . ' CONSTRAINT fk_location_lStorageNodeID FOREIGN KEY (lStorageNodeID)'
     . ' REFERENCES nfsGroupMembers (ngmID) ON DELETE SET NULL) ENGINE=InnoDB'
+);
+$pdo->exec(
+    'CREATE TABLE signinServer (ssID INT NOT NULL AUTO_INCREMENT, ssName VARCHAR(100) NOT NULL,'
+    . ' PRIMARY KEY (ssID)) ENGINE=InnoDB'
 );
 $pdo->exec(
     'CREATE TABLE ldapGroupRoleAssoc (lgraID INT NOT NULL AUTO_INCREMENT, lgraGroupID INT NOT NULL,'
@@ -646,12 +655,15 @@ $status('#3310: missing plugin table gives a conflict', 409, $restore('storageno
 $pdo->exec('RENAME TABLE missingLocation TO location');
 $pdo->exec('DELETE FROM location WHERE lID=874');
 $pdo->exec('UPDATE location SET lStorageNodeID=872 WHERE lID=875');
-$status('#3310: storagenode.create alone can restore the node', 200,
+$status('#3310: storagenode.create alone cannot restore the node', 403,
     $restore('storagenode', 871, ['BIN_GRANTS' => 'storagenode.create', 'BIN_DENY_LOCATION' => '876']));
-$t->check('#3310: restore points the in-scope Location row back without a location.edit grant',
+$status('#3310: full access restores the node', 200,
+    $restore('storagenode', 871, ['BIN_GRANTS' => '*', 'BIN_DENY_LOCATION' => '876']));
+$t->check('#3310: restore points the in-scope Location row back',
     1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID=871'));
-$t->check('#3310: restore skips the Location row hidden by its scope hook',
-    1 === $count('SELECT COUNT(*) FROM location WHERE lID=876 AND lStorageNodeID IS NULL'));
+// Only full access restores a node, and no scope hook limits full access.
+$t->check('#3310: restore points back the Location row that its scope hook hides from others',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=876 AND lStorageNodeID=871'));
 $t->check('#3310: restore leaves deleted and reassigned Location rows alone',
     0 === $count('SELECT COUNT(*) FROM location WHERE lID=874')
     && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=875 AND lStorageNodeID=872'));
@@ -696,5 +708,17 @@ $status('#3310: a key taken after a plain read in the restore answers 409', 409,
 $t->check('#3310: the read-then-lock race keeps the entry and the rival row',
     $entry('ldapgroup', 890) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=890')
     && 1 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=891'));
+
+// --- A type whose model says that only full access may add one ---------------
+$pdo->exec("INSERT INTO signinServer (ssID, ssName) VALUES (901, 'u6-signin')");
+$call('deletemass', ['BIN_CLASS' => 'signinserver', 'BIN_ID' => '901']);
+$held = $entry('signinserver', 901);
+$t->check('signin: the delete keeps a copy', $held > 0 && 0 === $count('SELECT COUNT(*) FROM signinServer'));
+$body = 'remitems[]=' . $held;
+$r = $call('restore', ['BIN_GRANTS' => 'signinserver.view,signinserver.create,signinserver.delete'], $body);
+$status('signin: a restore without full access is refused', 403, $r);
+$t->check('signin: and writes nothing', 0 === $count('SELECT COUNT(*) FROM signinServer'));
+$r = $call('restore', ['BIN_GRANTS' => '*'], $body);
+$t->check('signin: full access restores it, got ' . $r['status'], $r['status'] < 300 && 1 === $count('SELECT COUNT(*) FROM signinServer'));
 
 $t->finish();

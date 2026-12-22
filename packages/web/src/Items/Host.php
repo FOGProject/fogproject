@@ -2081,6 +2081,7 @@ class Host extends FOGController
                 // host's own capture task is not a conflict: re-tasking the
                 // same host stays "already a member of an active task".
                 if ($isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -2393,7 +2394,15 @@ class Host extends FOGController
                     $sourceNodeID = (int)$StorageNode->get('id');
                     $root = StoragePaths::resolve($Image, $StorageNode)['path'];
                     self::$DB->transaction(static function () use (
-                        $archives, $sourceImageID, $archiveGeneration, $sourceNodeID, $root, $Task, $Image, $cancelPrior, &$serverFault
+                        $archives,
+                        $sourceImageID,
+                        $archiveGeneration,
+                        $sourceNodeID,
+                        $root,
+                        $Task,
+                        $Image,
+                        $cancelPrior,
+                        &$serverFault
                     ): void {
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
                         $legacy = ImageArchiveManager::captureSettings($Image);

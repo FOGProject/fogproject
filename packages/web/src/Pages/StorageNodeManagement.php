@@ -733,6 +733,8 @@ class StorageNodeManagement extends FOGPage
             $sshPort = self::_postPort('sshport', _('SSH Port'));
             $ftpPort = self::_postPort('ftpport', _('FTP Port'));
             $imagingBudget = self::_postImagingBudget();
+            // Before the connection check: a refused user opens none.
+            (new StorageNode())->assertAssignable();
             $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
             $exists = (new StorageNodeManager())
                 ->exists($storagenode);
@@ -828,11 +830,7 @@ class StorageNodeManagement extends FOGPage
                 );
             }
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'STORAGENODE_ADD_FAIL';
             $msg = json_encode(
                 [
@@ -1752,7 +1750,25 @@ class StorageNodeManagement extends FOGPage
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
-        $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
+        $posted = clone $this->obj;
+        $posted
+            ->set('ip', $ip)
+            ->set('user', $user)
+            ->set('pass', $pass)
+            ->assertAssignable();
+        // An old page can post an old address that save() then skips. Without
+        // full access, only the stored node is contacted.
+        $stored = new StorageNode($this->obj->get('id'));
+        $contact = Authorization::can('*')
+            || [$ip, $user, $pass, $sshPort] == [
+                $stored->get('ip'),
+                $stored->get('user'),
+                $stored->get('pass'),
+                $stored->get('sshport')
+            ];
+        $warning = $contact
+            ? self::_connectionWarning($ip, $user, $pass, $sshPort)
+            : '';
         $bandwidth = trim(
             (string)filter_input(INPUT_POST, 'bandwidth')
         );
@@ -1974,6 +1990,8 @@ class StorageNodeManagement extends FOGPage
             'AND',
             'id'
         ) ?: [];
+        // NodeAddress::assertMayChange() refuses the rest.
+        $mayChange = Authorization::can('*');
         echo self::makeFormTag(
             '',
             'storagenode-addresses-form',
@@ -2015,9 +2033,13 @@ class StorageNodeManagement extends FOGPage
         foreach ((array)$rows as $row) {
             $row = (array)$row;
             echo '<tr>';
-            echo '<td><input type="checkbox" name="removeaddresses[]" value="'
-                . (int)($row['id'] ?? 0)
-                . '"' . self::fogNoField() . '/></td>';
+            echo '<td>';
+            if ($mayChange) {
+                echo '<input type="checkbox" name="removeaddresses[]" value="'
+                    . (int)($row['id'] ?? 0)
+                    . '"' . self::fogNoField() . '/>';
+            }
+            echo '</td>';
             echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
             echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
             echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
@@ -2025,6 +2047,15 @@ class StorageNodeManagement extends FOGPage
         }
         echo '</tbody>';
         echo '</table>';
+        if (!$mayChange) {
+            echo '<p class="text-muted">'
+                . _('Only a user with full access can change these addresses.')
+                . '</p>';
+            echo '</div>';
+            echo '</div>';
+            echo '</form>';
+            return;
+        }
         $labelClass = 'col-sm-3 col-form-label';
         echo self::formFields(
             [

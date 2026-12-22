@@ -169,7 +169,8 @@ class RecyclePolicy extends FOGBase
      * their rows. It counts them in `omitted`. A restored user has none of
      * them (D8): no API token, OAuth client, remember-me login, boot PIN or
      * external identity link. Its webhook endpoints, which hold a signing
-     * secret, are left out too (D7). The OIDC plugin links an account again
+     * secret, are left out too (D7). An open request to link an identity
+     * (oidcLinkRequest) is one too. The OIDC plugin links an account again
      * by its name at the next sign-in. The restore note in
      * RecycleBinManagement names these kinds in one translated sentence:
      * change it with this list.
@@ -178,7 +179,7 @@ class RecyclePolicy extends FOGBase
      */
     const CREDENTIAL_TABLES = [
         'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints',
-        'oidcIdentity'
+        'oidcIdentity', 'oidcLinkRequest'
     ];
 
     /**
@@ -438,7 +439,9 @@ class RecyclePolicy extends FOGBase
 
     /**
      * The permission a restore of this type needs (D3). With the copy, a
-     * plugin copy that brings back access needs '*' (_grantsAccess()).
+     * plugin copy that brings back access needs '*' (_grantsAccess()). A
+     * plugin model whose rows only full access may add declares
+     * `protected $restoreNeedsAll = true`.
      *
      * @param string     $type     the type
      * @param string     $node     its permission node
@@ -449,6 +452,7 @@ class RecyclePolicy extends FOGBase
     public static function restorePermission($type, $node, $snapshot = null)
     {
         if (in_array($type, self::restoreNeedsAll(), true)
+            || !empty(self::registry()[$type]['restoreNeedsAll'])
             || (is_array($snapshot) && self::_grantsAccess($type, $snapshot))
         ) {
             return '*';
@@ -502,13 +506,15 @@ class RecyclePolicy extends FOGBase
      * The types whose restore needs '*' rather than <node>.create (D3,
      * Tom 2026-12-21). Each one brings back who may sign in, or what they
      * may reach: an account, its roles and sites, a role's permissions, a
-     * site's members and grants.
+     * site's members and grants. A storage node too: a new node needs full
+     * access (StorageNode::assertAssignable()), and a restore makes one,
+     * with its address, paths, sign-in and node key.
      *
      * @return string[]
      */
     public static function restoreNeedsAll()
     {
-        return ['user', 'usergroup', 'role', 'site'];
+        return ['user', 'usergroup', 'role', 'site', 'storagenode'];
     }
 
     /**
@@ -784,7 +790,8 @@ class RecyclePolicy extends FOGBase
             'table' => $table,
             'key' => $key,
             'name' => (string)($vars['databaseFields']['name'] ?? $key),
-            'plugin' => self::_pluginOf($class)
+            'plugin' => self::_pluginOf($class),
+            'restoreNeedsAll' => !empty($vars['restoreNeedsAll'])
         ];
     }
 
