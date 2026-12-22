@@ -311,6 +311,13 @@ class RecycleBinManagement extends FOGPage
                 $notRepointed
             );
         }
+        // A registration profile makes its boot menu entry again (#3158).
+        if (!empty($report['remade'])) {
+            $skipped[] = _(
+                'The boot menu entry was made again, after Quick Registration. '
+                . 'Changes made by hand to the old entry, and its password and networks, are not kept.'
+            );
+        }
         $omitted = array_sum((array)($report['omitted'] ?? []));
         if ($omitted) {
             $skipped[] = sprintf(

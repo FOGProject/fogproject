@@ -38,7 +38,8 @@ use FOG\Webhook\EntityEvents;
  * only whether a password and networks were set.
  *
  * Not captured: an entry that a registration profile owns (the profile
- * makes it again), the rollback of a failed clone, and a schema step.
+ * makes it again, also when the profile is restored), the rollback of a
+ * failed clone, and a schema step.
  *
  * @category RecycleBin
  * @package  FOGProject
@@ -357,6 +358,7 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                $report['remade'] = RecyclePolicy::remakeGenerated($type, $objectID);
                 RowSnapshot::restoreExtra($type, $objectID, $snapshot);
                 EntityEvents::restored($type, $objectID);
             }
