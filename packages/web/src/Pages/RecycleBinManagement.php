@@ -15,6 +15,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RecycleBin;
+use FOG\Items\RecyclePolicy;
 
 /**
  * Lists and manages authorized recycle bin entries.
@@ -136,7 +137,9 @@ class RecycleBinManagement extends FOGPage
                 if ('' !== $filter && $type !== $filter) {
                     continue;
                 }
-                $restore = Authorization::can($entry['node'] . '.create');
+                // The permission the restore checks: '*' for a user, a role,
+                // a user group or a site (D3).
+                $restore = Authorization::can(RecyclePolicy::restorePermission($type, $entry['node']));
                 $purge = Authorization::can($entry['node'] . '.delete');
                 foreach (RecycleBin::listObjects($type) as $row) {
                     $rows[] = $row + [
@@ -331,7 +334,48 @@ class RecycleBinManagement extends FOGPage
         if (isset($canceledText[$report['canceledWork'] ?? ''])) {
             $skipped[] = $canceledText[$report['canceledWork']];
         }
-        $omitted = array_sum((array)($report['omitted'] ?? []));
+        // A user (#3158 unit 5b, D8): turned off, with no way in.
+        if (!empty($report['restoredAs'])) {
+            $skipped[] = _(
+                'The user is restored turned off, with no password and no API token. '
+                . 'Set a new password, then turn on Enabled on the General tab.'
+            );
+        }
+        // A flag another row holds now stays with it (D6).
+        $yieldedText = [
+            'storagenode' => _('It is restored as a normal node, because its storage group has another master node now.'),
+            'site' => _('It is restored without the catch-all flag, because another site is the catch-all now.')
+        ];
+        if (!empty($report['yielded']) && isset($yieldedText[$report['type'] ?? ''])) {
+            $skipped[] = $yieldedText[$report['type']];
+        }
+        // The rows a snapshot never keeps: the sign-in credentials, the
+        // webhook endpoints (D7), and the runtime rows.
+        $omittedRows = (array)($report['omitted'] ?? []);
+        $hooks = (int)($omittedRows['webhookEndpoints'] ?? 0);
+        unset($omittedRows['webhookEndpoints']);
+        $credentials = array_sum(array_intersect_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
+        if ($credentials) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
+                    $credentials
+                ),
+                $credentials
+            );
+        }
+        if ($hooks) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d webhook endpoint of the user was not kept. Create it again.',
+                    '%d webhook endpoints of the user were not kept. Create them again.',
+                    $hooks
+                ),
+                $hooks
+            );
+        }
+        $omitted = array_sum(array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
         if ($omitted) {
             $skipped[] = sprintf(
                 ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),

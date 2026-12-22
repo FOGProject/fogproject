@@ -397,6 +397,7 @@ class RowSnapshot extends FOGBase
                 $kind = 'omitted';
             } elseif (null === $column
                 || (!RecyclePolicy::isCoreTable($table) && !self::_declares($table, $column, $root))
+                || RecyclePolicy::unresolvedPoly($table)
             ) {
                 $kind = 'unrestorable';
             }
@@ -414,8 +415,9 @@ class RowSnapshot extends FOGBase
                     continue;
                 }
                 if (null !== $kind) {
-                    $pending[$owner]['state'][$kind][$table]
-                        = ($pending[$owner]['state'][$kind][$table] ?? 0) + 1;
+                    // Once: a row the foreign keys already counted, such
+                    // as a user's API token, is in the map too.
+                    self::_countOnce($table, $dependent, $kind, $pending[$owner]['state']);
                     continue;
                 }
                 $edge = [$column => [$root, $entry['key']]];
@@ -512,7 +514,26 @@ class RowSnapshot extends FOGBase
         $relations = self::_relations();
         self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
         $live = [];
-        // 1. Locks. The unique keys of the root first.
+        // D8: the columns a restore writes whatever the copy holds.
+        $restoredAs = RecyclePolicy::RESTORE_AS[$table] ?? [];
+        foreach ($restoredAs as $column => $value) {
+            $row[$column] = $value;
+        }
+        // 1. Locks. A flag that another row holds now stays with that row
+        // (YIELDS, D6), before the unique keys: siteCatchAll is one.
+        $yielded = false;
+        $yield = RecyclePolicy::YIELDS[$table] ?? null;
+        if (null !== $yield && $yield[1] === (string)($row[$yield[0]] ?? '')) {
+            $where = [$yield[0] => $yield[1]];
+            if (null !== $yield[3]) {
+                $where[$yield[3]] = $row[$yield[3]] ?? null;
+            }
+            if (self::matching($table, $where)) {
+                $row[$yield[0]] = $yield[2];
+                $yielded = true;
+            }
+        }
+        // The unique keys of the root.
         $keys = RecyclePolicy::uniqueKeys($table) ?: [[$entry['key']]];
         $holders = [];
         foreach ($keys as $columns) {
@@ -577,7 +598,9 @@ class RowSnapshot extends FOGBase
             'unrestorable' => (array)($snapshot['unrestorable'] ?? []),
             'nulled' => [],
             'repointed' => 0,
-            'notRepointed' => 0
+            'notRepointed' => 0,
+            'restoredAs' => [] !== $restoredAs,
+            'yielded' => $yielded
         ];
         foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
             list($ptable, , $value, $relation) = $parent;
@@ -617,6 +640,11 @@ class RowSnapshot extends FOGBase
             $column = (string)$affected['column'];
             $companions = RecyclePolicy::COMPANIONS[$affected['table']][$column] ?? [];
             foreach ($items as list($item, $current)) {
+                // A row the delete removed and the copy brought back, as a
+                // user's saved filter it also created: it is back as it was.
+                if (self::_holds($restored[$affected['table']] ?? [], $key, $item['id'])) {
+                    continue;
+                }
                 if (!is_array($current) || null !== $current[$column]
                     || !self::_visible($affected['table'], $item['id'])
                 ) {
@@ -712,12 +740,14 @@ class RowSnapshot extends FOGBase
                 || in_array($child, RecyclePolicy::CREDENTIAL_TABLES, true)
             ) {
                 $kind = 'omitted';
-            } elseif (!in_array($rel['class'], ['junction', 'satellite'], true)) {
+            } elseif (!in_array($rel['class'], ['junction', 'satellite'], true)
+                || RecyclePolicy::unresolvedPoly($child)
+            ) {
                 $kind = 'unrestorable';
             }
             if (null !== $kind) {
-                if ($rows) {
-                    $state[$kind][$child] = ($state[$kind][$child] ?? 0) + count($rows);
+                foreach ($rows as $dependent) {
+                    self::_countOnce($child, $dependent, $kind, $state);
                 }
                 continue;
             }
@@ -779,6 +809,27 @@ class RowSnapshot extends FOGBase
             $state['edges'][$table][$column] = $parent;
         }
         return true;
+    }
+
+    /**
+     * Counts a row that is not kept in `omitted` or `unrestorable`, once
+     * per table and primary key.
+     *
+     * @param string $table the table
+     * @param array  $row   the row
+     * @param string $kind  omitted or unrestorable
+     * @param array  $state the capture state
+     *
+     * @return void
+     */
+    private static function _countOnce($table, array $row, $kind, array &$state)
+    {
+        $identity = self::_identity($table, $row);
+        if (isset($state['counted'][$table][$identity])) {
+            return;
+        }
+        $state['counted'][$table][$identity] = true;
+        $state[$kind][$table] = ($state[$kind][$table] ?? 0) + 1;
     }
 
     /** The primary key of a row, or the whole row for a table with none known. */

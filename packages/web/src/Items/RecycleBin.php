@@ -454,6 +454,8 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                // The type, for the restore notes of a type (D6, D8).
+                $report['type'] = $type;
                 $report['remade'] = RecyclePolicy::remakeGenerated($type, $objectID);
                 RowSnapshot::restoreExtra($type, $objectID, $snapshot);
                 EntityEvents::restored($type, $objectID);

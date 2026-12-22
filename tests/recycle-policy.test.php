@@ -34,11 +34,8 @@ use FOG\Router\Route;
 $t = new FogChecks();
 $root = dirname(__DIR__);
 
-// The registered types that a later unit of Phase 3 turns on.
-$pending = [
-    'user' => 'unit 5b, after the disabled flag', 'usergroup' => 'unit 5b', 'role' => 'unit 5b',
-    'site' => 'unit 5b', 'storagenode' => 'unit 5b'
-];
+// Unit 5b turned on the last core types: no registered type waits for a
+// later unit.
 
 // --- A: the classification ---------------------------------------------------
 $nodes = Authorization::registry();
@@ -59,13 +56,12 @@ foreach ($deletable as $class) {
     $places += isset(RecyclePolicy::EXCLUDED[$class]) ? 1 : 0;
     $places += in_array($class, RecyclePolicy::CHILD, true) ? 1 : 0;
     $places += in_array($class, RecyclePolicy::RUNTIME, true) ? 1 : 0;
-    $places += isset($pending[$class]) ? 1 : 0;
     if (1 !== $places) {
         $unclassified[] = $class . ' (' . $places . ')';
     }
 }
 $t->check(
-    'A: every deletable class is activated, legacy, pending a unit, or listed with a reason, exactly once: '
+    'A: every deletable class is activated, legacy, or listed with a reason, exactly once: '
     . implode(', ', $unclassified),
     [] === $unclassified
 );
@@ -83,13 +79,35 @@ $unit2 = ['bundle', 'software', 'module', 'hardwaremodel', 'hardwaremanufacturer
     // Unit 3.
     'group', 'regprofile', 'storagegroup',
     // Unit 4.
-    'image', 'snapin'];
+    'image', 'snapin',
+    // Unit 5b.
+    'user', 'usergroup', 'role', 'site', 'storagenode'];
 sort($unit2);
 $manifest0 = require $root . '/packages/web/commons/schema-expected.php';
 $t->check(
-    'A: units 2 to 4 activate bundle, software, module, the hardware catalog, sync paths, five lookups,'
-    . ' groups, registration profiles, storage groups, images and snapins',
+    'A: units 2 to 5b activate bundle, software, module, the hardware catalog, sync paths, five lookups,'
+    . ' groups, registration profiles, storage groups, images, snapins, users, user groups, roles, sites'
+    . ' and storage nodes',
     $unit2 === $active
+);
+// Unit 5b: each column a restore writes (D8) and each yielding flag (D6)
+// names a column that exists.
+$columnsOk = true;
+foreach (RecyclePolicy::RESTORE_AS as $asTable => $asColumns) {
+    foreach (array_keys($asColumns) as $asColumn) {
+        $columnsOk = $columnsOk && isset($manifest0['tables'][$asTable]['columns'][$asColumn]);
+    }
+}
+foreach (RecyclePolicy::YIELDS as $yTable => $yield) {
+    $columnsOk = $columnsOk && isset($manifest0['tables'][$yTable]['columns'][$yield[0]])
+        && (null === $yield[3] || isset($manifest0['tables'][$yTable]['columns'][$yield[3]]));
+}
+$t->check('A: unit 5b: every column a restore writes or yields exists', $columnsOk);
+$t->check(
+    'A: D9: a table with an unresolved polymorphic column is not kept; bundleItems has a resolver',
+    RecyclePolicy::unresolvedPoly('ldapUserGrant') && RecyclePolicy::unresolvedPoly('oidcUserGrant')
+    && RecyclePolicy::unresolvedPoly('syncStates') && !RecyclePolicy::unresolvedPoly('bundleItems')
+    && !RecyclePolicy::unresolvedPoly('roleUserAssoc')
 );
 $registry = RecyclePolicy::registry();
 // Each held type names columns that exist: its path column on its own
@@ -126,7 +144,15 @@ sort($bin);
 $want = array_merge(RecyclePolicy::LEGACY, RecyclePolicy::ACTIVATED);
 sort($want);
 $t->check('A: the bin holds the legacy and the activated types, nothing pending', $want === $bin);
-$t->check('A: no restore needs * in unit 2 (D3 waits for unit 5)', [] === RecyclePolicy::restoreNeedsAll());
+$needsAll = RecyclePolicy::restoreNeedsAll();
+sort($needsAll);
+$t->check('A: D3: a restore of a user, role, user group or site needs *', ['role', 'site', 'user', 'usergroup'] === $needsAll);
+$t->check(
+    'A: D3: restorePermission() answers * for them, and <node>.create for the rest',
+    '*' === RecyclePolicy::restorePermission('user', 'user') && '*' === RecyclePolicy::restorePermission('site', 'site')
+    && '*' === RecyclePolicy::restorePermission('role', 'role') && '*' === RecyclePolicy::restorePermission('usergroup', 'usergroup')
+    && 'storagenode.create' === RecyclePolicy::restorePermission('storagenode', 'storagenode')
+);
 $t->check('A: a restore needs <node>.create', 'image.create' === RecyclePolicy::restorePermission('os', 'image'));
 $t->check(
     'A: the lookups keep the node they are governed by',
@@ -140,9 +166,12 @@ $t->check(
     && RecyclePolicy::scopedById(['class' => 'host', 'node' => 'host'])
 );
 $manifest = require $root . '/packages/web/commons/schema-expected.php';
+// A plugin's credential table is not in the core manifest; a declaration
+// names it (oidcIdentity, group oidc).
+$declaredChildren = array_column(require $root . '/packages/web/commons/schema-constraints.php', 'child');
 $t->check(
-    'A: every credential table and column names a core table',
-    [] === array_diff(RecyclePolicy::CREDENTIAL_TABLES, array_keys($manifest['tables']))
+    'A: every credential table names a core or declared table, and every credential column a core table',
+    [] === array_diff(RecyclePolicy::CREDENTIAL_TABLES, array_keys($manifest['tables']), $declaredChildren)
     && [] === array_diff(array_keys(RecyclePolicy::CREDENTIAL_COLUMNS), array_keys($manifest['tables']))
 );
 $t->check(
