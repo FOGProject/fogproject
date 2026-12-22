@@ -512,7 +512,7 @@ check(
 check(
     'getter() no longer strips -- that is what made getItem() and getList()'
     . ' disagree',
-    false === strpos($getterBody, 'self::stripSensitive(')
+    false === strpos($getterBody, '::stripSensitive(')
 );
 
 fogScopeSet('nestedClasses', []);

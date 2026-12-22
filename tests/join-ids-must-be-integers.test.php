@@ -102,7 +102,7 @@ $join = function ($body) use ($classVars, $db, $writes) {
                 FogTestHarness::callStatic(
                     'RouteJoining',
                     '_joiningUpdate',
-                    ['user', $classVars, (object)$body]
+                    [new \FOG\Router\ReadScope(), 'user', $classVars, (object)$body]
                 );
             }
         );
@@ -236,7 +236,7 @@ try {
             FogTestHarness::callStatic(
                 'RouteJoining',
                 '_joiningCreate',
-                ['group', new GroupManager(), (object)['names' => ['%']]]
+                [new \FOG\Router\ReadScope(), 'group', new GroupManager(), (object)['names' => ['%']]]
             );
         }
     );

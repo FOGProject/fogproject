@@ -227,10 +227,7 @@ final class RouteListing extends FOGBase
     /**
      * Returns the count of matching records directly as an int.
      *
-     * Wraps the count()/getData() pair callers repeat throughout the
-     * codebase: count() stashes ['total' => N] in Route::$data, getData()
-     * JSON-encodes it, and the caller decodes and plucks ->total.
-     *
+     * @param ReadScope $scope      The scope of the read.
      * @param string $class         The class to work with.
      * @param mixed  $whereItems    Any special things to search for.
      * @param bool   $inputoverride Ignored. An internal count never reads
@@ -242,6 +239,7 @@ final class RouteListing extends FOGBase
      * @return int
      */
     public static function getCount(
+        ReadScope $scope,
         $class,
         $whereItems = false,
         $inputoverride = false,
@@ -250,9 +248,8 @@ final class RouteListing extends FOGBase
     ) {
         // true, as getList() does: an internal count gets exactly the
         // filter it asked for, never one from the request body. GH-2203.
-        Route::count($class, $whereItems, true, $operator, $orderby);
-        $result = json_decode(RouteResponse::getData());
-        return (int)($result->total ?? 0);
+        $result = RouteRead::count($scope, $class, $whereItems, true, $operator, $orderby);
+        return (int)($result['total'] ?? 0);
     }
     /**
      * Presents the equivalent of a universal search.

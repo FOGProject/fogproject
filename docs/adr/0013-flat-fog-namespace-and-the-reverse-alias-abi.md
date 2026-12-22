@@ -68,7 +68,7 @@ a footgun more clearly is not the same as removing it.
 every derived name through `FOGBase::qualify()` (previous amendment), so there
 was exactly one place that had to learn a second map — and `qualify()` is also
 what `getClass()`'s ~520 literals, `getManager()`, `FOGPage::$childClass`,
-`Route::_newEntity()` and `Authorization::_scopeClassVars()` all go through.
+`RouteRead::_newEntity()` and `Authorization::_scopeClassVars()` all go through.
 Teaching that one function meant no call site changed, in core or in the
 plugins: the roughly 150 `self::getClass('LDAPGroupManager')` literals inside
 `fog-plugins` still read exactly as they did.
@@ -265,7 +265,7 @@ ADR freezes the plugin contract.
   `HTTPResponseCodes`.
 - `FOGBase::qualify()` translates a bare short name to its FQCN for the
   string-driven paths, which `use` cannot reach: `getClass()`'s ~350 literals,
-  `FOGController::getManager()`, `Route::_newEntity()` for `$validClasses`'
+  `FOGController::getManager()`, `RouteRead::_newEntity()` for `$validClasses`'
   52 lowercase strings, and `FOGPage`'s `$childClass`.
 - `fog-plugins` qualifies every reference to a core class — 574 across 163
   files, pinned by `tests/core-references-are-qualified.test.php`, which needs

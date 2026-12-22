@@ -41,6 +41,7 @@ final class RouteTasking extends FOGBase
     /**
      * Generates our task element.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      *
@@ -48,7 +49,7 @@ final class RouteTasking extends FOGBase
      *               createImagePackage() returned) and `had` (the task the
      *               target held before). taskHandles() reads it.
      */
-    public static function task($class, $id)
+    public static function task(ReadScope $scope, $class, $id)
     {
         $classname = strtolower($class);
         $class = RouteRead::_newEntity($class, $id);
@@ -107,8 +108,14 @@ final class RouteTasking extends FOGBase
                 );
             }
         }
-        Route::indiv('tasktype', $task->taskTypeID);
-        $TaskType = json_decode(RouteResponse::getData());
+        try {
+            $TaskType = json_decode(json_encode(
+                RouteRead::indiv($scope, 'tasktype', $task->taskTypeID),
+                JSON_UNESCAPED_UNICODE
+            ));
+        } catch (\Exception $e) {
+            throw RouteProblem::caught($e);
+        }
         // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
         // needs the Firmware Update permission, as the UI forms and the
         // generic task routes do. Checked here, outside the try below, so

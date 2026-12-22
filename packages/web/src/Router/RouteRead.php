@@ -2911,7 +2911,7 @@ final class RouteRead extends FOGBase
         // checked on the URL filter.
         //
         // SAPI-gated exactly like the sensitive-getField refusal below:
-        // sendResponse() exits, and a daemon that exits is a restart
+        // the answer to a throw exits, and a daemon that exits is a restart
         // loop. Off-request this returns no rows and logs, fail-closed.
         if ('setting' === $classname
             && is_array($whereItems)
@@ -2948,8 +2948,8 @@ final class RouteRead extends FOGBase
         // key -- which handleWhereItems() vets on the string form alone,
         // so only ever for request input -- getField reaches here from
         // the services and from FOGController's association helper,
-        // which passes it in a variable. sendResponse() exits, so
-        // answering unconditionally would turn a bad field into a dead
+        // which passes it in a variable. The answer to a throw exits, so
+        // refusing unconditionally would turn a bad field into a dead
         // daemon (cf. 2d199fa4b). Off-request, log and leave the
         // pre-existing rejected-query behavior alone.
         // $getField may be an array, in which case each row comes back as
@@ -2984,7 +2984,7 @@ final class RouteRead extends FOGBase
         // 'valid' hint below cannot advertise it.
         //
         // Gated on SAPI for the same reason the unknown-field branch
-        // below is: sendResponse() exits, and a daemon that exits is a
+        // below is: the answer to a throw exits, and a daemon that exits is a
         // systemd restart loop (cf. 2d199fa4b). Both arms refuse -- what
         // differs is how. Serving a request answers 400. Off-request the
         // call returns an EMPTY result and logs, which is fail-closed

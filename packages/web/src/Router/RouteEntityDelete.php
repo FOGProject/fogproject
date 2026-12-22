@@ -211,13 +211,12 @@ final class RouteEntityDelete extends FOGBase
             $vars = RouteRequest::_requestBody();
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
-            // until the delete is done (see ETag). deletemass() ends the
-            // request, so the lock is freed with the connection.
+            // until the delete is done (see ETag). The finally below frees it.
             $ifMatch = RouteEntityWrite::_ifMatch();
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
-            $count = RouteListing::getCount($classname, $whereItems);
+            $count = Route::getCount($classname, $whereItems);
             if (!$count) {
                 throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
@@ -672,7 +671,7 @@ final class RouteEntityDelete extends FOGBase
                 );
                 $sjIDs = [];
                 foreach ((array)$snapinjobIDs as &$sjID) {
-                    $jobCount = RouteListing::getCount(
+                    $jobCount = Route::getCount(
                         'snapintask',
                         ['jobID' => $sjID]
                     );

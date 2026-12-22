@@ -1,6 +1,6 @@
 <?php
 /**
- * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL. The read-scope state stays in Route.
+ * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL.
  *
  * Split out of Route (ADR 0066). Route keeps the public entry points
  * and the per-request state; this class holds the code.
@@ -23,7 +23,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
 
 /**
- * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL. The read-scope state stays in Route.
+ * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL.
  *
  * @category Route
  * @package  FOGProject
@@ -1351,7 +1351,7 @@ final class RouteQuery extends FOGBase
             //
             // Match nothing rather than drop the key, for the same reason as
             // the empty IN-set above -- dropping it broadens the query. Log
-            // rather than throw: the catch at the foot of this method calls
+            // rather than throw: the handler answers a throw with
             // sendResponse(), which exits, and in a CLI service that turns a
             // typo into a systemd restart loop (cf. 2d199fa4b).
             $unknownKeys = array_diff(

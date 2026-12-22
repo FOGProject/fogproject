@@ -130,7 +130,7 @@ final class RouteAgent extends FOGBase
         }
         $body = RouteRequest::_jsonBody();
         $refuse = function (int $status, string $code, string $reason) {
-            return new RouteProblem($status, json_encode(['error' => $reason, 'code' => $code]));
+            return RouteProblem::coded($status, $code, $reason);
         };
         $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
         $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';

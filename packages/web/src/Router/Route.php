@@ -16,8 +16,6 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
-use FOG\Items\Group;
-use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
@@ -1493,6 +1491,8 @@ class Route extends FOGBase
      * @param string $class     The class the path names.
      *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function captureOwnerScopeRead($routeName, $class)
     {
@@ -1541,8 +1541,6 @@ class Route extends FOGBase
      *                                checked the request's filter, so this
      *                                pass must not take it again.
      * @return mixed The normalized filter.
-     *
-     * @route-split-forwarder
      */
     public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
@@ -2569,8 +2567,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function userprefs()
     {
@@ -2602,8 +2598,6 @@ class Route extends FOGBase
      *
      * @param int $id the filter
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function savedfilter($id)
     {
@@ -2616,8 +2610,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function savedfiltertargets()
     {
@@ -2639,8 +2631,6 @@ class Route extends FOGBase
      *
      * @param string $key the preference key
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function userpref($key)
     {
@@ -2653,8 +2643,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function status()
     {
@@ -2768,8 +2756,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentEnrollments()
     {
@@ -2782,8 +2768,6 @@ class Route extends FOGBase
      * @param int    $id     the enrollment row
      * @param string $action approve or deny
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentEnrollmentDecide($id, $action)
     {
@@ -2797,8 +2781,6 @@ class Route extends FOGBase
      *
      * @param int $id the host
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentSeatRemove($id)
     {
@@ -2811,8 +2793,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentTokens()
     {
@@ -2823,8 +2803,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentTokenMint()
     {
@@ -2838,8 +2816,6 @@ class Route extends FOGBase
      *
      * @param int $id the token row
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentTokenRevoke($id)
     {
@@ -3043,8 +3019,6 @@ class Route extends FOGBase
      *
      * @param int $id the PIN row
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function bootPinRevoke($id)
     {
@@ -3133,8 +3107,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function webhookCreate()
     {
@@ -3161,8 +3133,6 @@ class Route extends FOGBase
      *
      * @param int $id The endpoint.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function webhookUpdate($id)
     {
@@ -3240,8 +3210,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function openapi()
     {
@@ -3252,8 +3220,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function openapiForUi()
     {
@@ -3357,8 +3323,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function settingsCacheFlush()
     {
@@ -3369,8 +3333,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function settingsCacheView()
     {
@@ -3381,8 +3343,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function settingsCacheRefresh()
     {
@@ -3399,8 +3359,6 @@ class Route extends FOGBase
      * @param string $orderby       How to order the returned values.
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function listem(
         $class,
@@ -3419,8 +3377,6 @@ class Route extends FOGBase
      *
      * @param array $pass_vars The resolved pagination request (start/length).
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function paginate($pass_vars)
     {
@@ -3451,8 +3407,6 @@ class Route extends FOGBase
      * @param string $orderby       How to order the returned values.
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function count(
         $class,
@@ -3477,8 +3431,6 @@ class Route extends FOGBase
      * @param string $operator      The operator for the SQL. AND is default.
      * @param string $orderby       How to order the returned values.
      * @return int
-     *
-     * @route-split-forwarder
      */
     public static function getCount(
         $class,
@@ -3487,7 +3439,9 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        return RouteListing::getCount($class, $whereItems, $inputoverride, $operator, $orderby);
+        return self::_answer(static function () use ($class, $whereItems, $inputoverride, $operator, $orderby) {
+            return RouteListing::getCount(self::_scope(), $class, $whereItems, $inputoverride, $operator, $orderby);
+        });
     }
     /**
      * Forwards to RouteListing::unisearch().
@@ -3496,8 +3450,6 @@ class Route extends FOGBase
      * @param string   $item  The "search" term.
      * @param bool|int $limit Limit the results?
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function unisearch($item = null, $limit = 0)
     {
@@ -3512,8 +3464,6 @@ class Route extends FOGBase
      * @param string $class The class to work with.
      * @param string $item  The "search".
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function search($class, $item)
     {
@@ -3531,10 +3481,14 @@ class Route extends FOGBase
      */
     public static function indiv($class, $id)
     {
-        self::$data = self::_answer(static function () use ($class, $id) {
-            return RouteRead::indiv(self::_scope(), $class, $id);
-        });
-        RouteResponse::sendEntityTag(self::_scope());
+        try {
+            self::$data = self::_answer(static function () use ($class, $id) {
+                return RouteRead::indiv(self::_scope(), $class, $id);
+            });
+        } finally {
+            // A PHP \Error passes _answer(), and its 500 keeps the tag.
+            RouteResponse::sendEntityTag(self::_scope());
+        }
     }
 
     /**
@@ -3546,10 +3500,14 @@ class Route extends FOGBase
      */
     public static function edit($class, $id)
     {
-        self::$data = self::_answer(static function () use ($class, $id) {
-            return RouteEntityWrite::edit(self::_scope(), $class, $id);
-        });
-        RouteResponse::sendEntityTag(self::_scope());
+        try {
+            self::$data = self::_answer(static function () use ($class, $id) {
+                return RouteEntityWrite::edit(self::_scope(), $class, $id);
+            });
+        } finally {
+            // A PHP \Error passes _answer(), and its 500 keeps the tag.
+            RouteResponse::sendEntityTag(self::_scope());
+        }
         // The body of an update is the saved object, shaped as a v1 read.
         RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
     }
@@ -3566,7 +3524,7 @@ class Route extends FOGBase
         // same key and request replays the first answer (see Idempotency).
         RouteEntityWrite::_idempotencyBegin();
         $result = self::_handle(static function () use ($class, $id) {
-            return RouteTasking::task($class, $id);
+            return RouteTasking::task(self::_scope(), $class, $id);
         });
         // v1 only (ADR 0050 section 9): the answer names the tasks. The
         // unversioned route keeps its 200 and the placeholder body.
@@ -3723,6 +3681,10 @@ class Route extends FOGBase
     }
     /**
      * The handler of RouteTasking::cancel() (ADR 0066).
+     *
+     * @param string $class The class to cancel tasks of.
+     * @param int    $id    The id of the item.
+     * @return void
      */
     public static function cancel($class, $id)
     {
@@ -3736,8 +3698,6 @@ class Route extends FOGBase
      *
      * @param string $class The class to get vars for/from.
      * @return array
-     *
-     * @route-split-forwarder
      */
     public static function getsearchbody($class)
     {
@@ -3751,8 +3711,6 @@ class Route extends FOGBase
      *
      * @param string $class The class to use.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function active($class)
     {
@@ -3768,8 +3726,6 @@ class Route extends FOGBase
      * @param int    $id    The id of class to remove.
      * @return object|null whatever deletemass() gave back; it is this
      *                     method's own return statement, not a side effect
-     *
-     * @route-split-forwarder
      */
     public static function delete($class, $id)
     {
@@ -3853,8 +3809,6 @@ class Route extends FOGBase
      * @param object $class     The class to work with.
      *
      * @return object|array|null
-     *
-     * @route-split-forwarder
      */
     public static function getter($classname, $class)
     {
@@ -3863,13 +3817,12 @@ class Route extends FOGBase
         });
     }
     /**
-     * Parses the ?expand=a,b,c[,all] query parameter into the static
-     * expansion state used by expandRelations()/enrichPluginItems().
-     *
-     * Called once at the entry of indiv()/listem(). Resets any prior state
-     * so a single PHP request that serves multiple entities stays clean.
+     * Parses the ?expand=a,b,c[,all] query parameter into the scope of the
+     * request.
      *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function parseExpand()
     {
@@ -3892,6 +3845,8 @@ class Route extends FOGBase
      * True when the client asked for any relation expansion.
      *
      * @return bool
+     *
+     * @route-split-forwarder
      */
     public static function expandRequested()
     {
@@ -3903,6 +3858,8 @@ class Route extends FOGBase
      * @param string $token The relation token to test.
      *
      * @return bool
+     *
+     * @route-split-forwarder
      */
     public static function wantsExpand($token)
     {
@@ -3996,12 +3953,12 @@ class Route extends FOGBase
      * @param array  $data      The serialized entity data.
      *
      * @return array
-     *
-     * @route-split-forwarder
      */
     public static function expandRelations($classname, $class, $data)
     {
-        return RouteRead::expandRelations(self::_scope(), $classname, $class, $data);
+        return self::_answer(static function () use ($classname, $class, $data) {
+            return RouteRead::expandRelations(self::_scope(), $classname, $class, $data);
+        });
     }
     /**
      * Forwards to RouteRead::enrichPluginItems().
@@ -4023,7 +3980,7 @@ class Route extends FOGBase
      * The handler of RouteSystem::bandwidth() (ADR 0066).
      *
      * @param string $dev The device to get bandwidth from.
-     * @return mixed
+     * @return void Prints and ends the request.
      */
     public static function bandwidth($dev)
     {
@@ -4041,8 +3998,6 @@ class Route extends FOGBase
      * @param string      $orderby    How to order the returned values.
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function ids(
         $class,
@@ -4307,8 +4262,6 @@ class Route extends FOGBase
      * @param string $orderby    The order the filter is applied in.
      * @param bool   $archiveTopLevel false only for internal rollback cleanup.
      * @return object|null the query result
-     *
-     * @route-split-forwarder
      */
     public static function deletemass(
         $class,
@@ -4332,8 +4285,6 @@ class Route extends FOGBase
      * @param string $orderby    How to order the returned values.
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function names(
         $class,
@@ -4355,7 +4306,7 @@ class Route extends FOGBase
     public static function joining($class)
     {
         self::_answer(static function () use ($class) {
-            RouteJoining::joining($class);
+            RouteJoining::joining(self::_scope(), $class);
         });
         self::sendResponse(
             'POST' === self::$reqmethod
@@ -4368,8 +4319,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function pendingmacs()
     {
@@ -4398,8 +4347,6 @@ class Route extends FOGBase
      *
      * @param mixed $channel Optional web catalog selection
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function availablekernels($channel = null)
     {
@@ -4411,8 +4358,6 @@ class Route extends FOGBase
      *
      * @param mixed $channel Optional web catalog selection
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function availableinitrds($channel = null)
     {
@@ -4424,8 +4369,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function logfiles($id)
     {
@@ -4438,8 +4381,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imagefiles($id)
     {
@@ -4450,8 +4391,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function snapinfiles($id)
     {
@@ -4484,8 +4423,6 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function whoami()
     {

@@ -171,8 +171,10 @@ check('the route replaces only for a group', 1 === preg_match('/\$class instance
 check('the route replace needs task.task', 1 === preg_match('/if \(\'replace\' === \$task->conflicts\) \{\s+try \{\s+Authorization::assertPermission\(\s+\'task\.task\',\s+_\(\'[^\']+\'\)\s+\);\s+\} catch \(\\\\Exception \$e\) \{\s+throw RouteProblem::caught\(\$e\);/', $task), $fails, $checks);
 check('the route replace collects only the cancelable ids', 1 === preg_match('/\$replaceTaskIDs = Group::replaceableTaskIDs\(\s+\$class->getTaskConflicts\(\(array\)\$TaskType->initIDs\)\s+\);/', $task), $fails, $checks);
 check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}[^}]*?\$class->createImagePackage\(\.\.\.\$packageArgs\);/', $task) && false === strpos($task, '->cancel('), $fails, $checks);
-$indiv = (int)strpos($task, "Route::indiv('tasktype'");
-check('the route checks outside the try, before the task type is read', $indiv > 0 && (int)strpos($task, "Authorization::assertPermission(") < $indiv && (int)strpos($task, 'HTTP_BAD_REQUEST') < $indiv && (int)strpos($task, 'try {', (int)strpos($task, 'Authorization::assertPermission(')) > $indiv, $fails, $checks);
+// The read has a try of its own, so the first one after the check is that one.
+$indiv = (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'");
+$readTry = (int)strrpos(substr($task, 0, $indiv), 'try {');
+check('the route checks outside the try, before the task type is read', $indiv > 0 && (int)strpos($task, "Authorization::assertPermission(") < $indiv && (int)strpos($task, 'HTTP_BAD_REQUEST') < $indiv && (int)strpos($task, 'try {', (int)strpos($task, 'Authorization::assertPermission(')) === $readTry, $fails, $checks);
 check('the route refuses an unknown conflicts value with 400', 1 === preg_match('/!in_array\(\$task->conflicts, \[\'exclude\', \'replace\'\], true\)\) \{\s+throw RouteProblem::caught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task), $fails, $checks);
 check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONFLICT'), $fails, $checks);
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);

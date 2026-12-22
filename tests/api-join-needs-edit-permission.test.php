@@ -83,7 +83,7 @@ function joinExisting(array $perms, $existing, $name = 'lab')
                 FogTestHarness::callStatic(
                     'RouteJoining',
                     '_joiningCreate',
-                    ['group', $existing, (object)['names' => [$name], 'hosts' => []]]
+                    [new \FOG\Router\ReadScope(), 'group', $existing, (object)['names' => [$name], 'hosts' => []]]
                 );
             }
         );
@@ -137,7 +137,7 @@ try {
             FogTestHarness::callStatic(
                 'RouteJoining',
                 '_joiningCreate',
-                ['group', $none, (object)['names' => ['newlab', ['x']], 'hosts' => []]]
+                [new \FOG\Router\ReadScope(), 'group', $none, (object)['names' => ['newlab', ['x']], 'hosts' => []]]
             );
         }
     );
