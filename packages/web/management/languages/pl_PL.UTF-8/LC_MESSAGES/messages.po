@@ -16957,6 +16957,9 @@ msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to p
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr "Preferencje wywołującego użytkownika."
 

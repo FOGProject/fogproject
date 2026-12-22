@@ -4460,12 +4460,13 @@ class Authorization extends FOGBase
      * administrator role. The caller's own list is the one the request runs
      * with, so an API token cannot assign more than its scopes.
      *
-     * With no signed-in user (the installer, a daemon, a directory sign-in)
-     * there is nobody to compare with, and the check does not apply.
+     * With no signed-in user (the installer, a daemon) there is nobody to
+     * compare with, and the check does not apply. asSignIn() turns it off.
      *
      * @param array $roleIDs the roles that a user is about to gain
      *
-     * @throws \Exception code 403 when a role grants more than the caller holds
+     * @throws \Exception code 403 when a role grants more than the caller
+     *                    holds, 500 when the grants cannot be read
      * @return void
      */
     public static function assertCanAssignRoles(array $roleIDs)
@@ -4503,9 +4504,9 @@ class Authorization extends FOGBase
                 'role',
                 [(int)$grant['id']]
             );
-            throw new \Exception(
+            self::_throwForbidden(
                 _('You cannot assign a role that grants a permission you do not hold.'),
-                HTTPResponseCodes::HTTP_FORBIDDEN
+                $perm
             );
         }
     }

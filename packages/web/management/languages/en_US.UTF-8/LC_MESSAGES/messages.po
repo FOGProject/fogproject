@@ -18437,6 +18437,9 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "There are no snapins on this server."
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr ""
 

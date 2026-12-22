@@ -2761,6 +2761,30 @@ abstract class FOGController extends FOGBase
         return new $man;
     }
     /**
+     * Will a save change one of these id fields, or make a new row?
+     *
+     * Compared by value: set() marks a field dirty even when a client sends
+     * back the value it read.
+     *
+     * @param array $fields the id fields to compare
+     *
+     * @return bool
+     */
+    protected function differsFromStored(array $fields)
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? self::getClass(self::shortName($this), $id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return true;
+        }
+        foreach ($fields as $field) {
+            if ((int)$this->get($field) !== (int)$stored->get($field)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * The links the next assocSetter() of this association will add.
      *
      * For a check that must refuse before save() writes the row.

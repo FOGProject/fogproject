@@ -77,10 +77,23 @@ class RoleUserGroupAssociation extends FOGController
         return new Role($this->get('roleID'));
     }
     /**
-     * Stores the link, refusing one that grants more than the caller holds.
+     * Refuses a link that gives a user more than the caller holds.
      *
-     * The check is here, and in the manager's insertBatch(), because every
-     * writer passes one of the two.
+     * A link saved again with the same two ends grants nothing new.
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        if ($this->differsFromStored(['roleID', 'usergroupID'])) {
+            Authorization::assertCanAssignRoles([$this->get('roleID')]);
+        }
+    }
+    /**
+     * Stores the link. The check is here, and in the manager's
+     * insertBatch(), because every writer passes one of the two.
      *
      * @throws \Exception code 403 when the caller may not assign the role
      *
@@ -88,12 +101,7 @@ class RoleUserGroupAssociation extends FOGController
      */
     public function save()
     {
-        if ((int)$this->get('id') < 1
-            || $this->isDirty('roleID')
-            || $this->isDirty('usergroupID')
-        ) {
-            Authorization::assertCanAssignRoles([$this->get('roleID')]);
-        }
+        $this->assertAssignable();
         return parent::save();
     }
 }

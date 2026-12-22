@@ -19401,6 +19401,20 @@ class Route extends FOGBase
                 );
             }
         }
+        // A role assignment is refused here, before the transaction: the
+        // rollback would discard the audit row of the refusal.
+        if (in_array(
+            $classname,
+            ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
+            true
+        )) {
+            foreach ($classes->data as $row) {
+                $copy = self::getClass($classname, $row->id);
+                self::_requireFound($copy);
+                self::_applyEditFields($copy, $classname, $classVars, $vars);
+                $copy->assertAssignable();
+            }
+        }
         // One transaction for every object (scorecard row 66): a clash, or
         // any other failure, on object N rolls back objects 1 to N-1, so a
         // 409 means nothing changed. The history and audit rows save() writes

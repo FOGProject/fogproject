@@ -168,6 +168,64 @@ $t->check(
     403 === $r['status'] && 0 === $count('roleUserAssoc', '`ruaID` = 50 AND `ruaRoleID` = 1')
 );
 
+// The other two links, moved to the admin role or the admin group.
+$pdo->exec('INSERT INTO `roleUserGroupAssoc` (`rugID`, `rugGroupID`, `rugRoleID`) VALUES (60, 2, 2)');
+$pdo->exec('INSERT INTO `userGroupMembers` (`ugmID`, `ugmGroupID`, `ugmUserID`) VALUES (70, 2, 1)');
+$r = $call('PUT', 'roleusergroupassociation/60', ['roleID' => 1], $held);
+$t->check('PUT moves no group to the admin role, got ' . $r['status'], 403 === $r['status']);
+$r = $call('PUT', 'usergroupmember/70', ['usergroupID' => 1], $held);
+$t->check('PUT moves no user to the admin group, got ' . $r['status'], 403 === $r['status']);
+$t->check(
+    'and both rows are unchanged',
+    1 === $count('roleUserGroupAssoc', '`rugID` = 60 AND `rugRoleID` = 2')
+    && 1 === $count('userGroupMembers', '`ugmID` = 70 AND `ugmGroupID` = 2')
+);
+// A client that sends back the link it read grants nothing new.
+$r = $call('PUT', 'roleuserassociation/51', ['name' => 'renamed', 'roleID' => 1, 'userID' => 2], $held);
+$t->check(
+    'PUT of an unchanged admin link is stored, got ' . $r['status'],
+    200 === $r['status'] && 1 === $count('roleUserAssoc', "`ruaID` = 51 AND `ruaName` = 'renamed'")
+);
+// The bulk edit runs in a transaction. A rollback must not take the audit
+// row of the refusal with it.
+foreach (
+    [
+        ['roleuserassociation', ['ids' => [50], 'roleID' => 1]],
+        ['roleusergroupassociation', ['ids' => [60], 'roleID' => 1]],
+        ['usergroupmember', ['ids' => [70], 'usergroupID' => 1]],
+    ] as list($class, $body)
+) {
+    $pdo->exec('DELETE FROM `auditLog`');
+    $r = $call('PUT', $class . '/join', $body, $held);
+    $t->check(
+        "PUT $class/join is 403 with its audit row, got " . $r['status'],
+        403 === $r['status'] && 1 === $count('auditLog', "`alType` = 'guard.assign'")
+    );
+}
+// A token of an administrator assigns only what its scopes cover, and the
+// answer names the missing scope (scorecard row 75).
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 1)');
+$pdo->prepare(
+    'INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)'
+)->execute(['narrow', hash('sha256', 'fog_assign_narrow'), '["role.*","host.view"]']);
+foreach ([1 => 403, 2 => 201] as $role => $want) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        'POST',
+        '/fog/api/v1/roleuserassociation',
+        json_encode(['roleID' => $role, 'userID' => 2]),
+        ['HTTP_AUTHORIZATION' => 'Bearer fog_assign_narrow'],
+        false
+    );
+    $json = json_decode($r['body'], true);
+    $header = (string)($r['headers']['www-authenticate'] ?? '');
+    $t->check("a narrow token assigns role $role: $want, got " . $r['status'] . ' ' . $header, $want === $r['status']);
+    if (403 === $want) {
+        $t->check('the v1 problem code is auth.forbidden', 'auth.forbidden' === ($json['code'] ?? ''));
+        $t->check('the header names the missing scope', false !== strpos($header, 'insufficient_scope'));
+    }
+}
 // The OIDC callback is a public route. The browser can still hold the session
 // of another account, whose permissions say nothing about the new grant.
 $reset();
