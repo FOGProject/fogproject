@@ -22,7 +22,13 @@
  *    before;
  *  - PUT /regprofile/1 with a bad slug or mask is 400, naming the field
  *    with the create's text, not the 406 save() answered;
- *  - /fog/api/v1/ answers the same body with 422.
+ *  - a scope or server-owned refusal still answers first, alone: a host
+ *    with a too-long kernelArgs, a pub_key and no name names only pub_key,
+ *    and writes nothing;
+ *  - /fog/api/v1/ answers the same body with 422;
+ *  - /fog/api/v1/ only: a host with a datetime without a zone and no name
+ *    is one 422 naming both; with only the date, the body is the one it
+ *    always was.
  *
  * Usage: php tests/api-regprofile-create-validation.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -249,6 +255,41 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
             && 'validation.invalid' === ($j['code'] ?? '')
             && ['kernelArgs' => 'validation.invalid'] === $fieldsOf($r)
     );
+    // A server-owned field is refused at once, before the collected
+    // problems are answered: only pub_key is named.
+    $r = $run($prefix . 'host', ['kernelArgs' => str_repeat('a', 251), 'pub_key' => 'x']);
+    $j = json_decode($r['body'], true);
+    $t->check(
+        "POST {$prefix}host with a long kernelArgs and a pub_key names only pub_key (got {$r['status']} {$r['body']})",
+        $refused === $r['status']
+            && 'pub_key is maintained by the server and cannot be set' === ($j['error'] ?? '')
+            && ['pub_key' => 'validation.invalid'] === $fieldsOf($r)
+    );
+    $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+
+    // v1 only: a datetime without a zone is collected with the others.
+    if ('/fog/api/v1/' === $prefix) {
+        $dateText = 'deployed must be a date and time with a zone, for example 2026-12-12T14:03:00Z';
+        $r = $run($prefix . 'host', ['deployed' => '2026-12-12 14:03:00']);
+        $t->check("POST {$prefix}host with a naive date and no name is 422 (got {$r['status']})", 422 === $r['status']);
+        $t->check(
+            "... and names deployed and name (got " . json_encode($fieldsOf($r)) . ')',
+            ['deployed' => 'validation.invalid', 'name' => 'validation.required'] === $fieldsOf($r)
+        );
+        $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+        // Only the date: one error, the body it always had.
+        $r = $run($prefix . 'host', ['name' => 'h1', 'deployed' => '2026-12-12 14:03:00']);
+        $j = json_decode($r['body'], true);
+        $t->check(
+            "POST {$prefix}host with only a naive date keeps its body (got {$r['status']} {$r['body']})",
+            422 === $r['status']
+                && $dateText === ($j['error'] ?? '')
+                && 'validation.invalid' === ($j['code'] ?? '')
+                && [['field' => 'deployed', 'code' => 'validation.invalid', 'message' => $dateText]]
+                    === ($j['errors'] ?? null)
+        );
+        $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+    }
 
     // PUT: a bad slug or mask is a refused field value, not a 406.
     $r = $run($uri . '/1', ['slug' => 'Bad Slug'], 'PUT');

@@ -13779,16 +13779,17 @@ class Route extends FOGBase
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        // Collected, so the create names every problem at once (#3294).
+        $problems = [];
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
-        // the checks below, which judge what is stored.
-        $vars = self::_v1NormalizeBody($classVars, $vars);
+        // the checks below, which judge what is stored. A date without a
+        // zone is collected too.
+        $vars = self::_v1NormalizeBody($classVars, $vars, $problems);
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
-        // Collected, so the create names every problem at once (#3294).
-        $problems = [];
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
@@ -13892,12 +13893,19 @@ class Route extends FOGBase
      * Returns a clone: the bulk edit applies one shared body to many
      * objects, and a second pass over a converted value would refuse it.
      *
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and left out of the returned body, so the create can name every
+     * problem in one answer (#3294). Without it the first problem is
+     * answered at once.
+     *
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @return object The body to use: the same object off v1, a clone on v1.
      */
-    private static function _v1NormalizeBody($classVars, $vars)
+    private static function _v1NormalizeBody($classVars, $vars, &$problems = null)
     {
         if (!Problem::$strict) {
             return $vars;
@@ -13919,6 +13927,16 @@ class Route extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
+                if (is_array($problems)) {
+                    $problems[$property] = self::_fieldProblem(
+                        (string)$property,
+                        'validation.invalid',
+                        $message
+                    )['errors'][0];
+                    // Not judged again by the checks that follow.
+                    unset($vars->$property);
+                    continue;
+                }
                 self::setErrorMessage(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -14041,14 +14059,21 @@ class Route extends FOGBase
     /**
      * Refuses a create that leaves a required column null.
      *
-     * Runs after the associations rather than straight after the field loop,
-     * because an arm such as host's `modules` sets a column of its own -- so
-     * a body that only names it there would otherwise be refused for a field
-     * it did in fact supply.
+     * create() calls it at two points. When _applyCreateFields() refused a
+     * field, it runs straight after the field loop, before the checks on the
+     * populated object and the associations, with those $problems: the
+     * create is refused there, so nothing after it runs. A scope or
+     * server-owned refusal in the field loop still answers first, alone.
+     * Otherwise it runs after the
+     * associations, with no $problems, because an arm such as host's
+     * `modules` sets a column of its own -- so a body that only names it
+     * there would otherwise be refused for a field it did in fact supply.
+     * At the early call such a field can be named missing beside the
+     * refused ones.
      *
-     * $problems are the fields _applyCreateFields() refused for length or
-     * type. They lead errors[], and a field among them is not also called
-     * missing.
+     * $problems are the fields _applyCreateFields() refused for length,
+     * type or (v1) a date without a zone. They lead errors[], and a field
+     * among them is not also called missing.
      *
      * @param object $class     The populated object, not yet saved.
      * @param array  $classVars The class's reflected variables.
