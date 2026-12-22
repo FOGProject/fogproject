@@ -318,8 +318,8 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit and delete rules
-     * read the host through it, as they read a stored hostID. Each value is
+     * association names a task (tasks.taskHostID). The create, edit and delete
+     * rules read the host through it, as they read a stored hostID. Each value is
      * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
@@ -11138,6 +11138,33 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a new name for a setting.
+     *
+     * FOG finds a setting by its name, so the name is its identity and not a
+     * label. The stored name is accepted, so a GET then PUT still works.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertSettingName($class, $classname, $vars)
+    {
+        if ('setting' !== $classname
+            || !isset($vars->name)
+            || self::_requestName($vars->name) === trim((string)$class->get('name'))
+        ) {
+            return;
+        }
+        $message = _('The name of a setting cannot be changed');
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('name', 'validation.invalid', $message)
+        );
+    }
+    /**
      * The scoped node a body field names, or null when it names none.
      *
      * @param string      $classname The lowercased class name.
@@ -11370,6 +11397,7 @@ class Route extends FOGBase
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
+        self::_assertSettingName($class, $classname, $vars);
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
@@ -12788,7 +12816,7 @@ class Route extends FOGBase
     /**
      * The hosts the jobs or tasks of a hop class name (#2708).
      *
-     * The edit and delete rules share this. The read loads each owner row by
+     * The create, edit and delete rules share this. The read loads each owner row by
      * its own id, with no site-scope fragment: a scoped read would drop
      * another site's job or task, and then nothing would refuse.
      *
@@ -12805,6 +12833,40 @@ class Route extends FOGBase
             $hosts[] = (int)self::_newEntity($owner, $id)->get('hostID');
         }
         return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a job or task a body names when its host is outside the
+     * caller's scope (#2708).
+     *
+     * For a hop class, on a create and on an edit that changes the field. An
+     * id that names no host is refused the same way, so the answer does not
+     * say whether the job or task exists. A caller with no bound passes.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param mixed  $id        the job or task id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when the host
+     *                    is out of scope
+     *
+     * @return void
+     */
+    private static function _assertHopInScope($classname, $id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        // The check casts to int; the column can round. So "5.9" is not an id.
+        if (!self::_isWholeId($id)) {
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $hosts = self::_hopHostIDs($classname, [$id]);
+        self::_assertReferencesInScope(
+            'host',
+            count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST]
+        );
     }
     /**
      * Refuses a change to a row whose stored host is outside the caller's
@@ -12862,11 +12924,12 @@ class Route extends FOGBase
             $hosts = self::_rowHosts($classname, $classVars, $class, false);
             // The one a changed hop field would move the row to counts too.
             $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop && isset($vars->$hop)) {
-                $hosts = array_merge(
-                    $hosts,
-                    self::_hopHostIDs($classname, [$vars->$hop])
-                );
+            if (null !== $hop
+                && isset($vars->$hop)
+                && !(is_scalar($vars->$hop)
+                && (string)$vars->$hop === (string)$class->get($hop))
+            ) {
+                self::_assertHopInScope($classname, $vars->$hop);
             }
             self::_assertReferencesInScope('host', $hosts);
             return;
@@ -13560,6 +13623,9 @@ class Route extends FOGBase
             $node = self::_referenceNode($classname, $key, $vars);
             if (null !== $node) {
                 self::_assertReferencesInScope($node, [$val]);
+            }
+            if ($key === (self::HOST_HOP_FIELDS[$classname][0] ?? null)) {
+                self::_assertHopInScope($classname, $val);
             }
             $class->set($key, $val);
             unset($key);
