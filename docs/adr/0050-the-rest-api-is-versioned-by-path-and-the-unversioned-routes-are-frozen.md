@@ -59,7 +59,7 @@ route that is not in it.
 | `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
-| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers |
+| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType` |
 
 **Covered by a v2 rule**
 
@@ -120,7 +120,11 @@ They do not go through the generic edit.
 - The `state` of a verification is the one v1 computes. A row whose image has a
   newer generation is `stale`, and an old one is `expired`. The stored text is
   not that value, so a filter or a sort by `state` is refused.
-- `events` of a webhook and `failures` of a verification are arrays.
+- `events` of a webhook is an array. `failures` of a verification is an object:
+  `items` has the first 200 files and `count` has the number of all of them, so
+  the cut is not silent.
+- `taskId` of a test event is null. The stored number is random and names no
+  task.
 - **`DELETE /image-generations/{id}` answers 202**, not 204. The image service
   removes the files later, and the row stays with the state `deleting` until
   then. A 204 would say it is gone.
@@ -148,7 +152,9 @@ parent writes it.
   one needs `delete`. The site scope, the audit row and the guard of the last
   administrator are the v1 ones. The whole write is one transaction. The new
   members go in first, so one administrator can replace another.
-- A member the caller may not see is not shown, and a write keeps it.
+- A member the caller may not see is not shown, and a write keeps it. This is
+  true of every id list, and of a boundary that a plugin gives only as SQL
+  (`API_SCOPE_WHERE`), which is the form the plugin guide prefers.
 - v1 keeps its refusal of `users` on a role.
 
 **A join row with data of its own stays a resource.**

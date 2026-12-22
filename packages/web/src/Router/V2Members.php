@@ -82,6 +82,32 @@ final class V2Members extends FOGBase
         }
     }
     /**
+     * Adds the members the caller may not see to the lists the edit service
+     * writes. That service replaces a list, so without them an edit removes
+     * members its caller never knew about.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     * @param object $edit  The body for the edit service.
+     *
+     * @return void
+     */
+    public static function keepHidden($class, $id, $edit)
+    {
+        foreach (V2Entity::relations($class) as $relation) {
+            $key = $relation['body'];
+            if (!isset($relation['node'], $edit->$key)) {
+                continue;
+            }
+            $stored = array_map(
+                'intval',
+                (array)Route::getIds($relation['class'], [$relation['owner'] => [(int)$id]], $relation['value'])
+            );
+            $hidden = array_diff($stored, V2Scope::visibleIds($relation['node'], $stored));
+            $edit->$key = array_values(array_unique(array_merge($edit->$key, $hidden)));
+        }
+    }
+    /**
      * Writes the changes. Call it in the transaction of the whole write.
      *
      * The new members go in first, so one administrator can replace another.
@@ -145,7 +171,7 @@ final class V2Members extends FOGBase
             }
             $stored = array_map('intval', $stored);
             $seen = isset($relation['node'])
-                ? RouteEntityWrite::_visibleMembers($relation['node'], array_values($stored))
+                ? V2Scope::visibleIds($relation['node'], $stored)
                 : $stored;
             $out[] = [
                 'class' => $relation['class'],

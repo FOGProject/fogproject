@@ -38,6 +38,7 @@
 require_once __DIR__ . '/lib/openapi-contract-fixture.php';
 require_once __DIR__ . '/lib/openapi-contract.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
+require_once __DIR__ . '/lib/api-v2-fixture.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     if ('' !== (string)getenv('CFW_PKI')) {
@@ -70,7 +71,13 @@ if (null === $validator) {
  */
 const V2W_REFUSED = [
     'DELETE /host-directories/{id}' => 'The only rows are the fixture\'s, and each host has a directory operation (409).',
+    'POST /storage-groups/{id}/snapin-files' => 'The files go to a storage node over SFTP, and this rig has none. The refusals are walked, and tests/api-duplicate-routes-db.test.php sends a file.',
+    'POST /plugins/{id}/actions/install' => 'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
+/**
+ * A delete that a service finishes later: the object stays, with this state.
+ */
+const V2W_LATER = ['/image-generations' => 'deleting'];
 /**
  * Fields the model rewrites on a save, so a write does not read back as sent.
  */
@@ -111,6 +118,7 @@ $canaries = cfxCanaries($pdo);
 // The first image has no operating system. The edit service reads such an
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
+v2fSeed($pdo);
 // The walk sends more requests a minute than one client may.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
 $timing = ['n' => 0, 'ms' => 0.0];
@@ -337,6 +345,12 @@ $writes = static function ($base, $class, array $verbs) use ($send, $names, $not
             ) {
                 $body['type'] = 'walk';
             }
+        } elseif (isset(V2W_LATER[$base])) {
+            $after = yield from $send('GET', $one, $row['id']);
+            if (202 !== $gone['status'] || V2W_LATER[$base] !== $gone['array']['state'] || $after['array'] !== $gone['array']) {
+                $note("$one: the delete answered " . $gone['status'] . ' ' . $gone['body']);
+            }
+            yield from $send('DELETE', $one, 999999);
         } elseif (204 !== $gone['status']) {
             if (!isset(V2W_REFUSED['DELETE ' . $one])) {
                 $note("$one: the delete answered " . $gone['status'] . ' ' . $gone['body']);
@@ -416,13 +430,47 @@ $tasks = static function () use ($send, $note, $pdo, $doc) {
     $pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` = 1');
     yield from $cancel('/multicast-sessions/{id}/actions/cancel', 1);
 };
+/** The other actions, and the object that is not a class. */
+$actions = static function () use ($send, $note) {
+    $info = yield from $send('GET', '/server-information');
+    if (200 !== $info['status'] || !is_string($info['array']['version'] ?? null)) {
+        $note('/server-information: ' . $info['status'] . ' ' . $info['body']);
+    }
+    $sent = yield from $send('POST', '/webhooks/{id}/actions/test', 1);
+    $read = yield from $send('GET', '/webhook-deliveries/{id}', (int)($sent['array']['id'] ?? 0));
+    if (202 !== $sent['status'] || $read['array'] !== $sent['array'] || 1 !== $sent['array']['endpointId']
+        || '/fog/api/v2/webhook-deliveries/' . $sent['array']['id'] !== ($sent['headers']['location'] ?? '')
+    ) {
+        $note('the test of a webhook answered ' . $sent['status'] . ' ' . $sent['body']);
+    }
+    $again = yield from $send('POST', '/webhook-deliveries/{id}/actions/redeliver', 1);
+    if (202 !== $again['status'] || 'pending' !== $again['array']['state']) {
+        $note('the redelivery answered ' . $again['status'] . ' ' . $again['body']);
+    }
+    $twice = yield from $send('POST', '/webhook-deliveries/{id}/actions/redeliver', 1);
+    if (409 !== $twice['status']) {
+        $note('the second redelivery answered ' . $twice['status']);
+    }
+    $asked = yield from $send('POST', '/images/{id}/actions/verify', 1);
+    $pending = yield from $send('GET', '/image-verifications', 0, '?filter[imageId]=1');
+    if (202 !== $asked['status'] || !in_array('pending', array_column($pending['array']['data'], 'state'), true)) {
+        $note('the verify answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
+    if (409 !== $made['status']) {
+        $note('the install of a plugin with no code answered ' . $made['status'] . ' ' . $made['body']);
+    }
+    $none = yield from $send('POST', '/storage-groups/{id}/snapin-files', 1);
+    if (422 !== $none['status']) {
+        $note('an upload with no file answered ' . $none['status']);
+    }
+    yield from $send('POST', '/storage-groups/{id}/snapin-files', 999999);
+};
 $readJobs = [];
-$keepJobs = [$tasks()];
+$keepJobs = [$tasks(), $actions()];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
-    if (isset($item['get']['responses']['200']['content']['application/json']['schema']['$ref'])
-        && false === strpos($template, '{id}')
-    ) {
+    if ('list' === substr((string)($item['get']['operationId'] ?? ''), 0, 4)) {
         $class = substr($item['get']['responses']['200']['content']['application/json']['schema']['$ref'], strlen('#/components/schemas/'), -strlen('List'));
         $verbs = array_merge(array_keys($item), array_keys($doc['paths'][$template . '/{id}'] ?? []));
         $readJobs[] = $reads($template, $class);

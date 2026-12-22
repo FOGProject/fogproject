@@ -3,6 +3,8 @@
  * The v2 route table and names, without a database (ADR 0050).
  *
  * - every core class v1 routes is in a resource group, or in V2R_PENDING;
+ * - every v1 route has a decision in V2R_DECISIONS: in v2, covered by a rule of
+ *   v2, or v1 only. A new v1 route fails until it has one;
  * - no path is there twice, and every path is plural kebab-case;
  * - an action sub-resource is one V2Routes::ACTIONS lists, with its reason;
  * - a class v1 does not write has no v2 write;
@@ -29,11 +31,46 @@ use FOG\Router\Route;
 use FOG\Router\V2Entity;
 use FOG\Router\V2Name;
 use FOG\Router\V2Routes;
+use FOG\Router\V2Service;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 /** Core classes with no v2 route yet. Empty before v2 is frozen. */
 const V2R_PENDING = [];
+/**
+ * Every v1 route by name: `v2` when a v2 operation has its permission, `rule`
+ * when another v2 path answers the same question, `v1` when it stays on v1.
+ * The path or the reason of each is in ADR 0050, "Every v1 route has a
+ * decision".
+ */
+const V2R_DECISIONS = [
+    'v2' => [
+        'list', 'indiv', 'create', 'update', 'delete', 'task', 'cancel', 'openapi', 'whoami',
+        'webhooklist', 'webhookget', 'webhookupdate', 'webhookdelete', 'webhooktest',
+        'webhookdeliveries', 'webhookredeliver',
+        'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
+        'imagegenerationdelete', 'imagegenerationupdate',
+        'uploadSnapinFiles', 'pluginInstall',
+    ],
+    'rule' => [
+        'status', 'openapiSwaggerAlias', 'count', 'names', 'ids', 'search', 'active',
+        'pendingmacs', 'snapinCreateWithFile', 'join', 'joinupdate',
+    ],
+    'v1' => [
+        'export', 'metrics', 'openapiForUi', 'oauthtoken', 'webhookcreate', 'webhookrotate',
+        'agentenroll', 'agentfeatures', 'agentidentitycheck', 'agentrejoinstart', 'agentpoll',
+        'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress',
+        'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
+        'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
+        'multicastsessionpin', 'imagepin', 'bootpinrevoke',
+        'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'agentpeerapproval',
+        'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
+        'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
+        'logfiles', 'classexport', 'classimport',
+        'settingsCacheView', 'settingsCacheFlush', 'settingsCacheRefresh',
+    ],
+];
 /** Files that read Problem::$strict, and how many times. ADR 0050, "How it is built". */
 const V2R_STRICT = [
     'OpenAPI.php' => 1,
@@ -65,6 +102,52 @@ $t->check('every core class is in a resource group: missing ' . implode(',', $mi
 $t->check('no group names a class v1 does not route', !array_diff($routed, $valid));
 $t->check('no class is in two groups', count($routed) === count(array_unique($routed)));
 $t->check('no pending class has a route', !array_intersect($routed, V2R_PENDING));
+
+// ---- every v1 route has a decision.
+$source = fogRouteSource();
+$start = strpos($source, 'protected static function defineRoutes(');
+$body = substr($source, $start, strpos($source, "\n    }", $start) - $start);
+preg_match_all('/\[__CLASS__,\s*\'\w+\'\]\s*,\s*\'(\w+)\'/', $body, $found);
+$t->check('every registration was read', count($found[1]) > 50 && count($found[1]) === substr_count($body, '[__CLASS__,'));
+$served = array_values(array_unique($found[1]));
+$decided = array_merge(...array_values(V2R_DECISIONS));
+$open = array_diff($served, $decided);
+$t->check('no v1 route is undecided: ' . implode(',', $open), !$open);
+$gone = array_diff($decided, $served);
+$t->check('every decision names a v1 route: ' . implode(',', $gone), !$gone);
+$t->check('no route has two decisions', count($decided) === count(array_unique($decided)));
+$used = array_values(array_unique(array_column(V2Routes::all(), 'route')));
+$wrong = array_merge(array_diff($used, V2R_DECISIONS['v2']), array_diff(V2R_DECISIONS['v2'], $used));
+$t->check('v2 has the routes the decisions say: ' . implode(',', $wrong), !$wrong);
+
+// ---- the service classes. Read by reflection, so the checks stay checks for
+// phpstan, which knows the value of a constant.
+$constant = static function ($class, $name) {
+    return (array)(new \ReflectionClass($class))->getConstant($name);
+};
+$services = $constant(V2Routes::class, 'SERVICES');
+$allowed = $constant(V2Service::class, 'SHOWN');
+$apiRoutes = $constant(\FOG\Auth\Authorization::class, 'API_ROUTE_PERMISSIONS');
+foreach ($services as $class => $service) {
+    $t->check("$class is not a generic class", !in_array($class, $valid, true) && !in_array($class, $routed, true));
+    $keys = array_keys((array)\FOG\Base\FOGCore::getClass($class, '', true)['databaseFields']);
+    $shown = array_keys($allowed[$class] ?? []);
+    $t->check("$class shows fields of its model", $shown && !array_diff($shown, $keys));
+    $secret = array_intersect($shown, \FOG\Router\RouteFieldPolicy::unfilterableFields($class));
+    $t->check("$class shows no secret: " . implode(',', $secret), !$secret);
+    $t->check("$class has a list and a read", isset($service['routes']['list'], $service['routes']['get']));
+    foreach ($service['routes'] as $op => $name) {
+        $t->check("$class.$op names a route with a permission", isset($apiRoutes[$name]));
+    }
+    foreach (array_keys(V2Service::computed($class)) as $key) {
+        $name = V2Name::field($key);
+        $t->check(
+            "$class.$name is no filter and no sort",
+            !in_array($name, V2Entity::filterable($class), true) && !in_array($name, V2Entity::sortable($class), true)
+        );
+    }
+}
+$t->check('no service without its fields', array_keys($services) === array_keys($allowed));
 
 // ---- one writer for each relation.
 $t->check('a join row of two ids has no route', !array_intersect($routed, $listOnly) && !array_diff($listOnly, $valid));
@@ -147,10 +230,10 @@ $t->check('and loses it', null === V2Routes::match('GET', '/ext/latecomers')[0])
 
 // ---- the names.
 $lines = [];
-foreach ($routed as $class) {
+foreach (array_merge($routed, array_keys(V2Routes::SERVICES)) as $class) {
     $vars = \FOG\Base\FOGCore::getClass($class, '', true);
     $names = [];
-    foreach (array_keys((array)$vars['databaseFields']) as $key) {
+    foreach (array_keys(V2Service::SHOWN[$class] ?? (array)$vars['databaseFields']) as $key) {
         $name = V2Name::field($key);
         $t->check("$class.$key: $name is camelCase", 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]*)*$/', $name) && 1 !== preg_match('/[A-Z]{2}/', $name));
         $names[] = $name;

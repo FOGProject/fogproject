@@ -176,38 +176,114 @@ final class V2Routes extends FOGBase
      */
     const NOT_CREATED = ['task', 'hostdirectory'];
     /**
-     * The action sub-resources: v2 path => class, v1 route and the reason no
-     * resource fits. Every other operation is a resource.
+     * The action sub-resources: v2 path => class, v1 route, operation and the
+     * reason no resource fits. Every other operation is a resource.
      */
     const ACTIONS = [
         '/tasks/{id}/actions/cancel' => [
-            'class' => 'task', 'route' => 'cancel',
+            'class' => 'task', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'A cancel keeps the task and moves it to a final state. It also cancels the snapin job and frees the multicast session, so it is not a write of stateId.',
         ],
         '/multicast-sessions/{id}/actions/cancel' => [
-            'class' => 'multicastsession', 'route' => 'cancel',
+            'class' => 'multicastsession', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'It cancels the tasks of every host in the session.',
         ],
         '/snapin-jobs/{id}/actions/cancel' => [
-            'class' => 'snapinjob', 'route' => 'cancel',
+            'class' => 'snapinjob', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'It cancels every snapin task of the job.',
         ],
         '/snapin-tasks/{id}/actions/cancel' => [
-            'class' => 'snapintask', 'route' => 'cancel',
+            'class' => 'snapintask', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'It can also finish the job the task belongs to.',
         ],
         '/file-deletions/{id}/actions/cancel' => [
-            'class' => 'filedeletequeue', 'route' => 'cancel',
+            'class' => 'filedeletequeue', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'The row stays, in the canceled state.',
         ],
         '/hosts/{id}/actions/cancel-task' => [
-            'class' => 'host', 'route' => 'cancel',
+            'class' => 'host', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'It cancels the active task of the host, whatever its id is.',
         ],
         '/groups/{id}/actions/cancel-tasks' => [
-            'class' => 'group', 'route' => 'cancel',
+            'class' => 'group', 'route' => 'cancel', 'op' => 'cancel',
             'why' => 'It cancels the active task of every host of the group in one step.',
         ],
+        '/webhooks/{id}/actions/test' => [
+            'class' => 'webhookendpoint', 'route' => 'webhooktest', 'op' => 'test',
+            'why' => 'It sends a test event to this webhook only. The server makes the event and the delivery, so a client has no fields to give. The answer is the delivery.',
+        ],
+        '/webhook-deliveries/{id}/actions/redeliver' => [
+            'class' => 'webhookdelivery', 'route' => 'webhookredeliver', 'op' => 'redeliver',
+            'why' => 'It puts a finished delivery back in the queue and starts the retries again. The answer is a 409 when the delivery is still pending.',
+        ],
+        '/images/{id}/actions/verify' => [
+            'class' => 'image', 'route' => 'imageverify', 'op' => 'verify',
+            'why' => 'It asks every storage node that holds the image to check its copy. The rows of /image-verifications show the results.',
+        ],
+        '/plugins/{id}/actions/install' => [
+            'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
+            'why' => 'It runs the schema steps of the plugin. A write of the installed field would not.',
+        ],
+    ];
+    /**
+     * The classes v1 serves by fixed routes: class => its group, its path and
+     * the v1 route of each operation, which gives the permission. V2Service
+     * holds their fields and their writes.
+     */
+    const SERVICES = [
+        'webhookendpoint' => [
+            'group' => 'webhooks',
+            'path' => 'webhooks',
+            'routes' => [
+                'list' => 'webhooklist', 'get' => 'webhookget',
+                'replace' => 'webhookupdate', 'patch' => 'webhookupdate', 'delete' => 'webhookdelete',
+            ],
+        ],
+        'webhookdelivery' => [
+            'group' => 'webhooks',
+            'path' => 'webhook-deliveries',
+            'routes' => ['list' => 'webhookdeliveries', 'get' => 'webhookdeliveries'],
+        ],
+        'webhookattempt' => [
+            'group' => 'webhooks',
+            'path' => 'webhook-attempts',
+            'routes' => ['list' => 'webhookdeliveries', 'get' => 'webhookdeliveries'],
+        ],
+        'webhookevent' => [
+            'group' => 'webhooks',
+            'path' => 'webhook-events',
+            'routes' => ['list' => 'webhookdeliveries', 'get' => 'webhookdeliveries'],
+        ],
+        'imagearchive' => [
+            'group' => 'images',
+            'path' => 'image-generations',
+            'routes' => [
+                'list' => 'imagegenerations', 'get' => 'imagegenerations',
+                'replace' => 'imagegenerationupdate', 'patch' => 'imagegenerationupdate',
+                'delete' => 'imagegenerationdelete',
+            ],
+        ],
+        'imagerestore' => [
+            'group' => 'images',
+            'path' => 'image-restores',
+            'routes' => ['list' => 'imagegenerations', 'get' => 'imagegenerations', 'create' => 'imagerestore'],
+        ],
+        'imageverification' => [
+            'group' => 'images',
+            'path' => 'image-verifications',
+            'routes' => ['list' => 'imageintegrity', 'get' => 'imageintegrity'],
+        ],
+    ];
+    /**
+     * The method of each operation on a class, and whether its path has an id.
+     */
+    const OPERATIONS = [
+        'list' => ['GET', false],
+        'get' => ['GET', true],
+        'create' => ['POST', false],
+        'replace' => ['PUT', true],
+        'patch' => ['PATCH', true],
+        'delete' => ['DELETE', true],
     ];
     /**
      * An id in a path: a whole number above 0, written one way.
@@ -277,7 +353,10 @@ final class V2Routes extends FOGBase
      */
     private static function _build()
     {
-        $routes = [self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta')];
+        $routes = [
+            self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta'),
+            self::_entry('GET', '/server-information', 'whoami', '', 'serverInformation', 'server')
+        ];
         $create = Route::createEditClasses();
         $write = Route::writableClasses();
         foreach (self::groups() as $group => $classes) {
@@ -298,15 +377,59 @@ final class V2Routes extends FOGBase
                 if ('host' === $class || 'group' === $class) {
                     $routes[] = self::_entry('POST', $one . '/tasks', 'task', $class, 'startTask', $group);
                 }
-                foreach (self::ACTIONS as $path => $action) {
-                    if ($action['class'] === $class) {
-                        $routes[] = self::_entry('POST', $path, $action['route'], $class, 'cancel', $group);
-                    }
+                if ('storagegroup' === $class) {
+                    $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
                 }
+                $routes = array_merge($routes, self::_actions($class, $group));
+            }
+        }
+        foreach (self::SERVICES as $class => $service) {
+            foreach ($service['routes'] as $op => $route) {
+                list($method, $hasId) = self::OPERATIONS[$op];
+                $path = '/' . $service['path'] . ($hasId ? '/{id}' : '');
+                $routes[] = self::_entry($method, $path, $route, $class, $op, $service['group']);
+            }
+            $routes = array_merge($routes, self::_actions($class, $service['group']));
+        }
+
+        return $routes;
+    }
+    /**
+     * The entries of the actions of one class.
+     *
+     * @param string $class The lowercased class.
+     * @param string $group Its resource group.
+     *
+     * @return array
+     */
+    private static function _actions($class, $group)
+    {
+        $routes = [];
+        foreach (self::ACTIONS as $path => $action) {
+            if ($action['class'] === $class) {
+                $routes[] = self::_entry('POST', $path, $action['route'], $class, $action['op'], $group);
             }
         }
 
         return $routes;
+    }
+    /**
+     * The operations of a class.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function operations($class)
+    {
+        $ops = [];
+        foreach (self::all() as $route) {
+            if ($route['class'] === $class) {
+                $ops[] = $route['op'];
+            }
+        }
+
+        return $ops;
     }
     /**
      * The routed classes by group, plugin classes included: group => class
@@ -420,6 +543,9 @@ final class V2Routes extends FOGBase
      */
     public static function pathOf($class)
     {
+        if (isset(self::SERVICES[$class])) {
+            return '/' . self::SERVICES[$class]['path'];
+        }
         foreach (self::groups() as $classes) {
             if (isset($classes[$class])) {
                 return $classes[$class];

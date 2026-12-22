@@ -139,7 +139,8 @@ class ProblemCode extends FOGBase
     {
         return '' !== $class
             && (in_array($class, (array)Route::$validClasses, true)
-                || in_array($class, self::EXTRA_ENTITIES, true));
+                || in_array($class, self::EXTRA_ENTITIES, true)
+                || isset(V2Routes::SERVICES[$class]));
     }
     /**
      * Whether $code is an entity not-found code, `<class>.not_found`.

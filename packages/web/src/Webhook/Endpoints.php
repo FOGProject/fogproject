@@ -348,10 +348,6 @@ class Endpoints extends FOGBase
     private static function _shape(array $row)
     {
         $events = json_decode((string)$row['events'], true);
-        $expires = (string)$row['prevSecretExpires'];
-        $overlap = '' !== (string)$row['prevSecretEnc']
-            && '' !== $expires
-            && $expires > self::storageNow();
         return [
             'id' => (int)$row['id'],
             'ownerID' => (int)$row['ownerID'],
@@ -361,10 +357,25 @@ class Endpoints extends FOGBase
             'enabled' => (int)$row['enabled'],
             'paused' => (int)$row['paused'],
             'deadCount' => (int)$row['deadCount'],
-            'prevSecretExpires' => $overlap ? $expires : null,
+            'prevSecretExpires' => self::overlapUntil($row['prevSecretEnc'], $row['prevSecretExpires']),
             'createdTime' => (string)$row['createdTime'],
             'createdBy' => (string)$row['createdBy']
         ];
+    }
+
+    /**
+     * When the previous secret stops working, or null when none works now.
+     *
+     * @param mixed $sealed  The stored previous secret.
+     * @param mixed $expires Its stored end.
+     *
+     * @return string|null
+     */
+    public static function overlapUntil($sealed, $expires)
+    {
+        return '' !== (string)$sealed && (string)$expires > self::storageNow()
+            ? (string)$expires
+            : null;
     }
 
     /**

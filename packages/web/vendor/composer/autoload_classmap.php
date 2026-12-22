@@ -554,6 +554,7 @@ return array(
     'FOG\\Router\\V2Router' => $baseDir . '/src/Router/V2Router.php',
     'FOG\\Router\\V2Routes' => $baseDir . '/src/Router/V2Routes.php',
     'FOG\\Router\\V2Scope' => $baseDir . '/src/Router/V2Scope.php',
+    'FOG\\Router\\V2Service' => $baseDir . '/src/Router/V2Service.php',
     'FOG\\Service\\AgentReleaseSync' => $baseDir . '/src/Service/AgentReleaseSync.php',
     'FOG\\Service\\ApiArchiveWrites' => $baseDir . '/src/Service/ApiArchiveWrites.php',
     'FOG\\Service\\ArchiveWrites' => $baseDir . '/src/Service/ArchiveWrites.php',

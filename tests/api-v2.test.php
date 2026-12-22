@@ -19,6 +19,7 @@
 require_once __DIR__ . '/lib/api-route-cgi.php';
 require_once __DIR__ . '/lib/openapi-contract-fixture.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
+require_once __DIR__ . '/lib/api-v2-fixture.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -492,6 +493,140 @@ $mine = $call('GET', $team)['headers']['etag'] ?? '';
 $call('PATCH', $team, ['roleIds' => [3]]);
 $refused('a changed member list changes the tag', $call('PATCH', $team, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
 $refused('a create with members needs create', $call('POST', '/user-groups', ['name' => 'v2 no', 'userIds' => [3]], $perms('usergroup.view,user.view')), 403, 'auth.forbidden');
+
+// ---- the classes v1 serves by fixed routes.
+v2fSeed($pdo);
+// Webhook 1 is the caller's. The others belong to someone else. Delivery 1 is
+// of webhook 1, delivery 2 is not.
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepOwnerID` = IF(`wepID` = 1, 1, 3), `wepPaused` = 0, `wepDeadCount` = 0');
+$pdo->exec('UPDATE `webhookDeliveries` SET `wdlEndpointID` = IF(`wdlID` = 1, 1, 2)');
+$pdo->exec('UPDATE `webhookEvents` SET `wevTaskID` = -5 WHERE `wevID` = (SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 1)');
+$pdo->exec('DELETE FROM `webhookAttempts`');
+$pdo->exec("INSERT INTO `webhookAttempts` (`watID`, `watDeliveryID`, `watTime`, `watStatus`, `watResponse`, `watError`) VALUES"
+    . " (1, 1, '2026-10-01 12:00:00', 500, 'inside text', 'inside error'), (2, 2, '2026-10-01 12:00:00', 500, 'x', 'y')");
+$own = $perms('webhook.view');
+$mayEdit = $perms('webhook.view,webhook.edit,webhook.delete');
+$event = (int)$one('SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 1');
+$other = (int)$one('SELECT `wdlEventID` FROM `webhookDeliveries` WHERE `wdlID` = 2');
+foreach (['/webhooks' => [1, 2], '/webhook-deliveries' => [1, 2], '/webhook-attempts' => [1, 2], '/webhook-events' => [$event, $other]] as $path => list($mine, $theirs)) {
+    $r = $call('GET', $path, null, $own);
+    $t->check("$path of an owner: " . $r['body'], [$mine] === array_column((array)($r['json']['data'] ?? []), 'id') && 1 === ($r['json']['page']['total'] ?? null));
+    $t->check("$path/$mine is readable", 200 === $call('GET', "$path/$mine", null, $own)['status']);
+    $r = $call('GET', "$path/$theirs", null, $own);
+    $t->check("$path/$theirs of another owner is a missing one", 404 === $r['status'] && $r['json']['code'] === $call('GET', "$path/999999", null, $own)['json']['code']);
+    $t->check("$path of an administrator holds both", 1 < ($call('GET', $path)['json']['page']['total'] ?? 0));
+    $refused("$path without webhook.view", $call('GET', $path, null, $perms('host.view')), 403, 'auth.forbidden');
+}
+$t->check('a test event names no task', null === $call('GET', '/webhook-events/' . $event)['json']['taskId']);
+$refused('no change of another owner\'s webhook', $call('PATCH', '/webhooks/2', ['name' => 'x'], $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no delete of it', $call('DELETE', '/webhooks/2', null, $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEdit), 404, 'webhookendpoint.not_found');
+$refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhookdelivery.not_found');
+$refused('webhook.view changes nothing', $call('PATCH', '/webhooks/1', ['name' => 'x'], $own), 403, 'auth.forbidden');
+$refused('and tests nothing', $call('POST', '/webhooks/1/actions/test', null, $own), 403, 'auth.forbidden');
+// A webhook is made on v1, where the secret is answered.
+$refused('v2 makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 405, 'request.method_not_allowed');
+$refused('which a caller without the view is not told', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
+// The text a webhook answered.
+$r = $call('GET', '/webhook-attempts/1', null, $own)['json'];
+$t->check('the answer of a webhook needs webhook.edit: ' . json_encode($r), null === $r['response'] && null === $r['error'] && 500 === $r['status']);
+$r = $call('GET', '/webhook-attempts/1', null, $mayEdit)['json'];
+$t->check('and is there with it', 'inside text' === $r['response'] && 'inside error' === $r['error']);
+foreach (
+    [
+        '/webhook-attempts?filter[error][like]=in*', '/webhook-attempts?filter[response][like]=in*', '/webhook-attempts?sort=error',
+        '/webhooks?filter[secretHash]=x', '/webhooks?filter[events][like]=*', '/webhook-events?filter[payload][like]=*',
+        '/image-verifications?filter[state]=verified', '/image-verifications?sort=state', '/image-generations?filter[pendingPath][like]=*'
+    ] as $path
+) {
+    $refused($path, $call('GET', $path, null, $path[1] === 'w' ? $own : []), 422, 'validation.unknown_field');
+}
+// The writes of a webhook.
+$r = $call('GET', '/webhooks/1', null, $mayEdit);
+$t->check('a webhook shows no secret: ' . $r['body'], !array_filter(array_keys($r['json']), static function ($name) {
+    return false !== stripos($name, 'secret') && 'prevSecretExpires' !== $name;
+}));
+$tag = $r['headers']['etag'] ?? '';
+$r = $call('PATCH', '/webhooks/1', ['name' => 'v2 hook', 'events' => ['task.completed'], 'enabled' => false], $mayEdit + ['HTTP_IF_MATCH' => $tag]);
+$t->check('a change is stored: ' . $r['body'], 200 === $r['status'] && 'v2 hook' === $r['json']['name'] && ['task.completed'] === $r['json']['events'] && false === $r['json']['enabled']);
+$refused('the old tag does not match', $call('PATCH', '/webhooks/1', ['name' => 'late'], $mayEdit + ['HTTP_IF_MATCH' => $tag]), 412, 'request.precondition_failed');
+$refused('nor for a delete', $call('DELETE', '/webhooks/1', null, $mayEdit + ['HTTP_IF_MATCH' => $tag]), 412, 'request.precondition_failed');
+foreach (['paused' => true, 'events' => ['no.such'], 'url' => 'http://127.0.0.1/', 'ownerId' => 3] as $field => $value) {
+    $r = $call('PATCH', '/webhooks/1', [$field => $value], $mayEdit);
+    $t->check("$field is refused by name: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
+}
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 5 WHERE `wepID` = 1');
+$r = $call('PATCH', '/webhooks/1', ['paused' => false], $mayEdit);
+$t->check('a paused webhook starts again', 200 === $r['status'] && false === $r['json']['paused'] && 0 === $r['json']['deadCount']);
+$pdo->exec("UPDATE `webhookEndpoints` SET `wepPrevSecretEnc` = 'x', `wepPrevSecretExpires` = '2026-01-01 00:00:00' WHERE `wepID` = 1");
+$t->check('an overlap that ended is not shown', null === $call('GET', '/webhooks/1')['json']['prevSecretExpires']);
+$key = $mayEdit + ['HTTP_IDEMPOTENCY_KEY' => 'v2-hook-test'];
+$first = $call('POST', '/webhooks/1/actions/test', null, $key);
+$again = $call('POST', '/webhooks/1/actions/test', null, $key);
+$t->check('one key sends one test: ' . $first['body'], 202 === $first['status'] && $first['body'] === $again['body']);
+$t->check('a delete removes it', 204 === $call('DELETE', '/webhooks/1', null, $mayEdit)['status'] && 404 === $call('GET', '/webhooks/1')['status']);
+
+// The generations of an image.
+$r = $call('GET', '/image-generations/1');
+$t->check('a generation shows no internal column: ' . $r['body'], 200 === $r['status'] && false === strpos($r['body'], 'v2-hidden'));
+$r = $call('PATCH', '/image-generations/1', ['protected' => true, 'label' => 'keep']);
+$t->check('a generation is protected: ' . $r['body'], 200 === $r['status'] && true === $r['json']['protected'] && 'keep' === $r['json']['label']);
+$refused('a protected one is not deleted', $call('DELETE', '/image-generations/1'), 409, 'request.conflict');
+$r = $call('PATCH', '/image-generations/1', ['label' => "a\tb"]);
+$t->check('a bad label is refused by name', 422 === $r['status'] && 'label' === ($r['json']['errors'][0]['field'] ?? ''));
+$refused('image.view protects nothing', $call('PATCH', '/image-generations/2', ['protected' => true], $perms('image.view')), 403, 'auth.forbidden');
+$refused('image.edit deletes nothing', $call('DELETE', '/image-generations/2', null, $perms('image.view,image.edit')), 403, 'auth.forbidden');
+$t->check('each change is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM `auditLog` WHERE `alSubjectType` = 'image' AND `alText` = 'generation 1'"));
+$refused('a restore needs image.create', $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $perms('image.view,image.edit')), 403, 'auth.forbidden');
+foreach (['sourceImageId' => ['sourceImageId' => 99999, 'generation' => 2], 'generation' => ['sourceImageId' => 1, 'generation' => 99]] as $field => $body) {
+    $r = $call('POST', '/image-restores', $body);
+    $t->check("a restore of no such $field names it: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
+}
+$r = $call('POST', '/image-restores', new \stdClass());
+$t->check('a restore needs both', 422 === $r['status'] && ['sourceImageId', 'generation'] === array_column((array)$r['json']['errors'], 'field'));
+
+// A generation, a restore and a verification are as visible as their image.
+$blind = ['SNAP_HIDE' => 'image:1'] + $perms('image.view,image.create,image.edit,image.delete');
+foreach (['/image-generations', '/image-restores', '/image-verifications'] as $path) {
+    $t->check("$path has rows of image 1", 200 === $call('GET', "$path/2")['status']);
+    $r = $call('GET', $path, null, $blind);
+    $t->check("$path hides those of a hidden image: " . $r['body'], 200 === $r['status'] && [] === $r['json']['data'] && 0 === $r['json']['page']['total']);
+    $r = $call('GET', "$path/2", null, $blind);
+    $t->check("$path/2 reads as a missing one", 404 === $r['status'] && $r['json']['code'] === $call('GET', "$path/999999", null, $blind)['json']['code']);
+}
+$refused('no change of a hidden generation', $call('PATCH', '/image-generations/2', ['label' => 'x'], $blind), 404, 'imagearchive.not_found');
+$refused('no delete of it', $call('DELETE', '/image-generations/2', null, $blind), 404, 'imagearchive.not_found');
+$refused('no verify of the image', $call('POST', '/images/1/actions/verify', null, $blind), 404, 'image.not_found');
+$r = $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $blind);
+$absent = $call('POST', '/image-restores', ['sourceImageId' => 99999, 'generation' => 2], $blind);
+$t->check(
+    'a restore of a hidden image reads like one of a missing image: ' . $r['body'],
+    422 === $r['status'] && str_replace('99999', '1', (string)$absent['json']['errors'][0]['message']) === $r['json']['errors'][0]['message']
+);
+
+// The same boundary on a list of a parent: a hidden member is not shown, and a
+// write of the list keeps it.
+$pdo->exec('DELETE FROM `snapinAssoc` WHERE `saHostID` = 1');
+$pdo->exec('INSERT INTO `snapinAssoc` (`saHostID`, `saSnapinID`) VALUES (1, 1), (1, 2)');
+$blind = ['SNAP_HIDE' => 'snapin:1'] + $scoped;
+$t->check('a hidden snapin is not in the list of its host', [2] === $call('GET', '/hosts/1', null, $blind)['json']['snapinIds']);
+$refused('a list that names the hidden one', $call('PATCH', '/hosts/1', ['snapinIds' => [1, 2]], $blind), 422, 'validation.invalid');
+$r = $call('PATCH', '/hosts/1', ['snapinIds' => []], $blind);
+$t->check('and an edit keeps it: ' . $r['status'], 200 === $r['status'] && [] === $r['json']['snapinIds']
+    && [1] === array_map('intval', $pdo->query('SELECT `saSnapinID` FROM `snapinAssoc` WHERE `saHostID` = 1')->fetchAll(\PDO::FETCH_COLUMN)));
+
+// The computed state of a verification, and its tag.
+$states = array_column((array)$call('GET', '/image-verifications')['json']['data'], null, 'id');
+$t->check('a copy checked before the last capture is stale', 'stale' === $states[1]['state']);
+$t->check('a failed file is an object: ' . json_encode($states[4]['failures']), ['count' => 1, 'items' => [['path' => 'd1p1.img', 'problem' => 'hash']]] === $states[4]['failures']);
+$tag = $call('GET', '/image-verifications/2')['headers']['etag'] ?? '';
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 6 WHERE `imageID` = 1');
+$r = $call('GET', '/image-verifications/2', null, ['HTTP_IF_NONE_MATCH' => $tag]);
+$t->check('a new capture changes the state and the tag: ' . $r['status'], 200 === $r['status'] && 'stale' === ($r['json']['state'] ?? ''));
+
+$refused('the install needs plugin.install', $call('POST', '/plugins/1/actions/install', null, $perms('plugin.view,plugin.edit')), 403, 'auth.forbidden');
+$refused('the server information needs a token', $call('GET', '/server-information', null, $none), 401, 'auth.unauthenticated');
+$t->check('and no permission', 200 === $call('GET', '/server-information', null, $perms('host.view'))['status']);
 
 // ---- Idempotency-Key.
 $key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-key-1'];

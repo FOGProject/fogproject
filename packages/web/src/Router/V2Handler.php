@@ -97,7 +97,10 @@ final class V2Handler extends FOGBase
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'create':
-                $newId = self::_create($class, V2Entity::body($class, RouteRequest::_requestObject()));
+                $body = V2Entity::body($class, RouteRequest::_requestObject());
+                $newId = isset(V2Routes::SERVICES[$class])
+                    ? V2Service::create($class, $body)
+                    : self::_create($class, $body);
 
                 return [
                     HTTPResponseCodes::HTTP_CREATED,
@@ -108,6 +111,9 @@ final class V2Handler extends FOGBase
             case 'patch':
                 return self::_update($scope, $class, $id, 'replace' === $route['op']);
             case 'delete':
+                if (isset(V2Routes::SERVICES[$class])) {
+                    return self::_deleteService($class, $id);
+                }
                 V2Scope::assertVisible($class, $id);
                 RouteEntityDelete::delete($class, $id);
 
@@ -119,9 +125,65 @@ final class V2Handler extends FOGBase
                 RouteTasking::cancel($class, $id);
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
+            case 'serverInformation':
+                return [HTTPResponseCodes::HTTP_SUCCESS, V2Service::serverInformation(), []];
         }
 
-        throw new \LogicException('no v2 operation ' . $route['op']);
+        return V2Service::action($route['op'], self::_load($class, $id));
+    }
+    /**
+     * Deletes an object of a service class, under its lock.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return array
+     */
+    private static function _deleteService($class, $id)
+    {
+        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        try {
+            $entity = self::_load($class, $id);
+            self::_requireMatch($class, $entity);
+
+            return V2Service::delete($class, $entity);
+        } finally {
+            ETag::unlock($lock);
+        }
+    }
+    /**
+     * Refuses with 412 when If-Match names another version. The generic
+     * services do this themselves.
+     *
+     * @param string $class  The lowercased class.
+     * @param object $entity The stored object.
+     *
+     * @return void
+     */
+    private static function _requireMatch($class, $entity)
+    {
+        $ifMatch = RouteEntityWrite::_ifMatch();
+        if ('' !== $ifMatch) {
+            RouteEntityWrite::_requirePrecondition($entity, $class, $ifMatch);
+        }
+    }
+    /**
+     * Refuses a row the caller may not see, with the 404 of a missing one.
+     *
+     * @param string $class  The lowercased class.
+     * @param object $entity The object as it was read.
+     * @param int    $id     The id.
+     *
+     * @return void
+     */
+    private static function _assertVisible($class, $entity, $id)
+    {
+        // V2Scope alone holds the rule of a service class.
+        if (!isset(V2Routes::SERVICES[$class])) {
+            // A row on another site's host or group reads as missing (#2719).
+            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+        }
+        V2Scope::assertVisible($class, $id);
     }
     /**
      * Makes an object, with its member lists.
@@ -159,9 +221,7 @@ final class V2Handler extends FOGBase
     {
         $entity = RouteRead::_newEntity($class, $id);
         RouteTasking::_requireFound($entity);
-        // A row on another site's host or group reads as missing (#2719).
-        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
-        V2Scope::assertVisible($class, $id);
+        self::_assertVisible($class, $entity, $id);
 
         return $entity;
     }
@@ -185,9 +245,8 @@ final class V2Handler extends FOGBase
         // between the two reads then gives an old tag, which If-Match
         // refuses. The other order gives an old body with a new tag.
         $entity = RouteRead::_newEntity($class, $id);
-        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
-        V2Scope::assertVisible($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class);
+        self::_assertVisible($class, $entity, $id);
+        RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
         $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only);
@@ -296,7 +355,7 @@ final class V2Handler extends FOGBase
         }
         // Read again, so the body and the tag describe the same object.
         $entity = RouteRead::_newEntity($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class);
+        RouteEntityWrite::_recordETag($scope, $entity, $class, 'update');
 
         return [HTTPResponseCodes::HTTP_SUCCESS, V2Entity::one($class, $entity), []];
     }
@@ -313,9 +372,18 @@ final class V2Handler extends FOGBase
      */
     private static function _write(ReadScope $scope, $class, $id, $before, $body)
     {
+        if (isset(V2Routes::SERVICES[$class])) {
+            self::_requireMatch($class, $before);
+            if ((array)$body) {
+                V2Service::update($class, $before, $body);
+            }
+
+            return;
+        }
         $oldPrimary = isset($body->primac) ? (string)$before->get('mac') : '';
         $edit = clone $body;
         $lists = V2Members::take($class, $edit);
+        V2Members::keepHidden($class, $id, $edit);
         RouteRequest::useBody($edit);
         if (count($lists)) {
             V2Members::authorize($class, $id, $lists);
@@ -559,7 +627,7 @@ final class V2Handler extends FOGBase
             throw self::_refuse('filter', _('Write a filter as filter[field]=value or filter[field][operator]=value.'));
         }
         $fields = V2Entity::fields($class);
-        $valid = V2Entity::readable($class);
+        $valid = V2Entity::filterable($class);
         $out = [];
         foreach ($filter as $name => $test) {
             if (!in_array((string)$name, $valid, true)) {
