@@ -16,9 +16,14 @@
 
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Items\Role;
 use FOG\Items\RoleUserAssociation;
 use FOG\Items\User;
+use FOG\Items\UserGroup;
 use FOG\Items\UserGroupMember;
+use FOG\Managers\RoleUserAssociationManager;
+use FOG\Managers\RoleUserGroupAssociationManager;
+use FOG\Managers\UserGroupMemberManager;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -167,11 +172,58 @@ FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 
 // A read that fails refuses, whichever table it is.
 foreach (['siteUserMembers' => $assign, 'siteUserGroupGrants' => $join, 'siteRoleGrants' => $assign] as $table => $save) {
+    $written = $save === $join ? 'userGroupMembers' : 'roleUserAssoc';
     $reset();
     $pdo->exec("RENAME TABLE `$table` TO `hidden`");
     $got = $code($save);
     $pdo->exec("RENAME TABLE `hidden` TO `$table`");
-    $t->check("an unreadable $table refuses, got $got", 0 !== $got && 0 === $count('roleUserAssoc', '1'));
+    $t->check("an unreadable $table refuses, got $got", 0 !== $got && 0 === $count($written, '1'));
+}
+
+// The other writers of the same links: the managers' bulk insert, and the
+// Users and Roles tabs of a role and of a user group. Role 3 and group 3
+// grant site B, role 2 and group 2 the caller's site A.
+$writers = [
+    'RoleUserAssociationManager::insertBatch()' => ['roleUserAssoc', static function ($id) {
+        (new RoleUserAssociationManager())->insertBatch(['roleID', 'userID'], [[$id, 2]]);
+    }],
+    'RoleUserGroupAssociationManager::insertBatch()' => ['roleUserGroupAssoc', static function ($id) {
+        (new RoleUserGroupAssociationManager())->insertBatch(['roleID', 'usergroupID'], [[$id, 1]]);
+    }],
+    'UserGroupMemberManager::insertBatch()' => ['userGroupMembers', static function ($id) {
+        (new UserGroupMemberManager())->insertBatch(['usergroupID', 'userID'], [[$id, 2]]);
+    }],
+    'Role::save() with a user' => ['roleUserAssoc', static function ($id) {
+        (new Role($id))->set('name', 'renamed')->set('users', [2])->save();
+    }],
+    'Role::save() with a user group' => ['roleUserGroupAssoc', static function ($id) {
+        (new Role($id))->set('name', 'renamed')->set('usergroups', [1])->save();
+    }],
+    'UserGroup::save() with a user' => ['userGroupMembers', static function ($id) {
+        (new UserGroup($id))->set('name', 'renamed')->set('users', [2])->save();
+    }],
+    'UserGroup::save() with a role' => ['roleUserGroupAssoc', static function ($id) {
+        (new UserGroup(1))->set('name', 'renamed')->set('roles', [$id])->save();
+    }],
+];
+foreach ($writers as $label => list($table, $write)) {
+    $reset();
+    $pdo->exec('DELETE FROM `roleUserGroupAssoc`');
+    $got = $code(static function () use ($write) {
+        $write(3);
+    });
+    $t->check(
+        "$label: another site is refused, got $got",
+        403 === $got && 0 === $count($table, '1') && 1 === $count('auditLog', "`alType` = 'guard.assign'")
+        // The check runs before the row itself is written.
+        && 0 === $count('roles', "`rName` = 'renamed'") && 0 === $count('userGroups', "`ugName` = 'renamed'")
+    );
+    $got = $code(static function () use ($write) {
+        $write(2);
+    });
+    $t->check("$label: the caller's own site is stored, got $got", 0 === $got && 1 === $count($table, '1'));
+    $pdo->exec("UPDATE `roles` SET `rName` = CONCAT('r', `rID`)");
+    $pdo->exec("UPDATE `userGroups` SET `ugName` = CONCAT('g', `ugID`)");
 }
 
 $t->finish();
