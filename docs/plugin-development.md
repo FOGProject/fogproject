@@ -933,6 +933,14 @@ account that still holds the browser session, so the check is off inside the
 your plugin stores directory grants anywhere else, wrap that write in
 `Authorization::asSignIn()`. Never wrap a write that a person asked for.
 
+A row that maps a directory group to a role is an assignment too. Declare a
+public `assertAssignable()` on its model that calls the same check, and call it
+from `save()`: the bulk edit asks it before its transaction. Make the check in
+the manager's `insertBatch()` too, because an association tab writes there. Name
+a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
+FOG Settings and in the REST API. Your own page must check before it calls
+`setSetting()`, which does not ask.
+
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
 has to downgrade them next time. That needs an answer to "which of this user's

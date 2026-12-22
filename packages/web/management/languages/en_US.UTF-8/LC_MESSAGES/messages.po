@@ -1454,6 +1454,9 @@ msgstr ""
 msgid "A plugin is unavailable to restore saved data."
 msgstr ""
 
+msgid "A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. The caller must hold every permission of that role. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "A plugin table required by the saved copy is missing."
 msgstr ""
 
@@ -19865,6 +19868,9 @@ msgstr "There are no snapins on this server."
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
+msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
+msgstr ""
+
 msgid "The caller's own trace id, when the request sent a valid W3C traceparent (its trace-id) or an X-Request-Id of 1 to 128 characters from A-Z a-z 0-9 . _ : -. The server log writes it as trace=<id> beside the server's own id. An invalid value is ignored and the request runs as usual."
 msgstr ""
 
@@ -24995,6 +25001,10 @@ msgstr ""
 
 msgid "You cannot disable your own account."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "You cannot grant a permission you do not hold: %s"
+msgstr "No connection to the database"
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
