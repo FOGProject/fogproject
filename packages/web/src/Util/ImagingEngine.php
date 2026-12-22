@@ -12,6 +12,7 @@
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Net\ContentToken;
 use FOG\Net\UploadToken;
@@ -198,7 +199,7 @@ final class ImagingEngine
             );
         } catch (\Throwable $e) {
             // Fail closed, and leave the cause where an admin can find it.
-            error_log('FOG WIM boot guard: ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('FOG WIM boot guard: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
             return _('WIM imaging could not read the storage node settings.');
         }
     }

@@ -1426,6 +1426,20 @@ class Route
 class FOGBase
 {
     /**
+     * A class name without its namespace, as the real FOGBase::shortName()
+     * gives it: the WIM boot guard logs a failed read with it (#3029 U2).
+     *
+     * @param object|string $class an object or a class name
+     *
+     * @return string
+     */
+    public static function shortName($class)
+    {
+        $name = is_object($class) ? get_class($class) : (string)$class;
+        $pos = strrpos($name, '\\');
+        return false === $pos ? $name : substr($name, $pos + 1);
+    }
+    /**
      * The database handle, for the real DeployPolicy (#2429): a VerifyDb.
      *
      * @var VerifyDb|null

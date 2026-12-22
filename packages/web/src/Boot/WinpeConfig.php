@@ -100,7 +100,7 @@ final class WinpeConfig
             list($url, $arg) = FosTlsPin::kernelWeb($web, $io);
         } catch (\Throwable $e) {
             // Fail closed, and leave the cause where an admin can find it.
-            error_log('FOG WinPE config: ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('FOG WinPE config: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
             return $refused;
         }
         $pin = self::barePin((string)$arg);
