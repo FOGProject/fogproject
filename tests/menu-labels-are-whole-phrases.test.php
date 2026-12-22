@@ -156,6 +156,43 @@ foreach ($nodes as $node => $noun) {
 }
 
 /*
+ * The list page takes its title from the menu's list entry. It was the class
+ * name with an `s`: "All Softwares", "All Storagegroups", "All Oidcs". Every
+ * core node that FOGPage::index() lists needs its phrase here.
+ */
+foreach (['bundle', 'hardwaremodel', 'regprofile', 'syncpath'] as $node) {
+    if (!isset(MenuProbe::strings($node)['list'])) {
+        $fails[] = "node '$node' has no written-out list label for its title";
+    }
+}
+if (false === strpos((string)liftMethod($text, 'index'), '$this->title = $this->_listTitle();')) {
+    $fails[] = 'FOGPage::index() no longer takes its title from _listTitle()';
+}
+eval('class TitleProbe {
+    public $node; public $name = "Page Name";
+    public static $menu = [];
+    private static function _buildSubMenuItems($node) { return self::$menu[$node] ?? []; }
+    ' . liftMethod($text, '_listTitle') . '
+    public function title($node) { $this->node = $node; return $this->_listTitle(); }
+}');
+TitleProbe::$menu = [
+    'software' => MenuProbe::strings('software'),
+    // What the plugin's SUB_MENULINK_DATA listener set.
+    'oidc' => ['list' => 'List All OpenID Connect Providers'],
+];
+$probe = new TitleProbe();
+foreach ([
+    'software' => 'List All Software',
+    'oidc' => 'List All OpenID Connect Providers',
+    'ipxe' => 'All Boot Menu Items',
+    'nolist' => 'Page Name'
+] as $node => $want) {
+    if ($want !== $probe->title($node)) {
+        $fails[] = "the list page of '$node' is titled '" . $probe->title($node) . "', not '$want'";
+    }
+}
+
+/*
  * Plugins are NOT in the switch and must keep the composed fallback: a
  * plugin's node name is not knowable from core, and a plugin ships its own
  * catalog. A `default:` arm added to the switch would break every one of them.

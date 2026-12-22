@@ -1583,6 +1583,23 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * The title of this node's list page: the label of its list entry in the
+     * menu. That is a whole phrase, which a plugin sets for its own nodes
+     * with SUB_MENULINK_DATA. Never the class name with an `s`, which gave
+     * "All Oidcs" and "All Softwares".
+     *
+     * @return string
+     */
+    private function _listTitle()
+    {
+        if ('ipxe' === $this->node) {
+            return _('All Boot Menu Items');
+        }
+        return self::_buildSubMenuItems($this->node)['list']
+            ?? (string)$this->name;
+    }
+
+    /**
      * Creates the sub menu items.
      *
      * @param string $refNode The node to "append"
@@ -1986,11 +2003,7 @@ abstract class FOGPage extends FOGBase
                 echo self::stripGridPayload($data);
                 exit;
             }
-            if ($node == 'ipxe') {
-                $this->title = _('All Boot Menu Items');
-            } else {
-                $this->title = sprintf(_('All %s'), $this->childClass . 's');
-            }
+            $this->title = $this->_listTitle();
             $this->indexDivDisplay();
         } else {
             $vals = function ($value, $key) {
