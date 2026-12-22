@@ -327,6 +327,15 @@ class Route extends FOGBase
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
+     * The fields that put a task in a multicast session: class => field. A
+     * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
+     * write of one follows the site rule of the session.
+     */
+    const SESSION_FIELDS = [
+        'multicastsessionassociation' => 'msID',
+        'task' => 'multicastSessionID',
+    ];
+    /**
      * The host id _rowHosts() names for a row it cannot trace to any host: a
      * group task whose group is deleted or empty, a session with no task
      * host. No site holds it (member tables are int(11)), so a bounded
@@ -11165,6 +11174,38 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuses a value for the key of the entity tags.
+     *
+     * The server makes that key (ETag::key()). On an edit and on a create, so
+     * a deleted key cannot come back with a chosen value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param mixed  $name      The name of the setting.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertTagKeyUnset($classname, $name, $vars)
+    {
+        // The column compares without case.
+        if ('setting' !== $classname
+            || !isset($vars->value)
+            || !is_scalar($name)
+            || 0 !== strcasecmp(trim((string)$name), ETag::KEY_SETTING)
+        ) {
+            return;
+        }
+        $message = sprintf(
+            _('%s is maintained by the server and cannot be set'),
+            ETag::KEY_SETTING
+        );
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('value', 'validation.invalid', $message)
+        );
+    }
+    /**
      * The scoped node a body field names, or null when it names none.
      *
      * @param string      $classname The lowercased class name.
@@ -11398,6 +11439,7 @@ class Route extends FOGBase
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
         self::_assertSettingName($class, $classname, $vars);
+        self::_assertTagKeyUnset($classname, $class->get('name'), $vars);
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
@@ -12855,18 +12897,55 @@ class Route extends FOGBase
         if (null === Authorization::scopedObjectIDs('host')) {
             return;
         }
-        // The check casts to int; the column can round. So "5.9" is not an id.
+        self::_assertWholeId($id);
+        $hosts = self::_hopHostIDs($classname, [$id]);
+        self::_assertReferencesInScope(
+            'host',
+            count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST]
+        );
+    }
+    /**
+     * Refuses a multicast session a body names, unless every host in it is in
+     * the caller's scope.
+     *
+     * For the SESSION_FIELDS, on a create and on an edit that changes the
+     * field. A session with no task host is refused too, as its own edit and
+     * delete are. A caller with no bound passes.
+     *
+     * @param mixed $id the session id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when a host is
+     *                    out of scope
+     *
+     * @return void
+     */
+    private static function _assertSessionInScope($id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        self::_assertReferencesInScope('host', self::_sessionHostIDs((int)$id));
+    }
+    /**
+     * Refuses a value that is not a whole number. A check casts to int and
+     * the column can round, so "5.9" would be judged as one id and stored as
+     * another.
+     *
+     * @param mixed $id the id the body names
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertWholeId($id)
+    {
         if (!self::_isWholeId($id)) {
             throw new \Exception(
                 _('A referenced id must be a whole number.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        $hosts = self::_hopHostIDs($classname, [$id]);
-        self::_assertReferencesInScope(
-            'host',
-            count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST]
-        );
     }
     /**
      * Refuses a change to a row whose stored host is outside the caller's
@@ -12930,6 +13009,14 @@ class Route extends FOGBase
                 && (string)$vars->$hop === (string)$class->get($hop))
             ) {
                 self::_assertHopInScope($classname, $vars->$hop);
+            }
+            $session = self::SESSION_FIELDS[$classname] ?? null;
+            if (null !== $session
+                && isset($vars->$session)
+                && !(is_scalar($vars->$session)
+                && (string)$vars->$session === (string)$class->get($session))
+            ) {
+                self::_assertSessionInScope($vars->$session);
             }
             self::_assertReferencesInScope('host', $hosts);
             return;
@@ -13590,6 +13677,7 @@ class Route extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
@@ -13626,6 +13714,9 @@ class Route extends FOGBase
             }
             if ($key === (self::HOST_HOP_FIELDS[$classname][0] ?? null)) {
                 self::_assertHopInScope($classname, $val);
+            }
+            if ($key === (self::SESSION_FIELDS[$classname] ?? null)) {
+                self::_assertSessionInScope($val);
             }
             $class->set($key, $val);
             unset($key);
