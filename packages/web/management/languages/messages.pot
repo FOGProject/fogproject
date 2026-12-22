@@ -214,6 +214,10 @@ msgid "%1$s on %2$s: %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
+msgstr ""
+
+#, php-format
 msgid "%1$s via %2$s"
 msgstr ""
 
@@ -1060,6 +1064,9 @@ msgid "A bundle name cannot be longer than 250 characters."
 msgstr ""
 
 msgid "A capture is queued or running"
+msgstr ""
+
+msgid "A capture of a protected image also answers 400. Nothing was created."
 msgstr ""
 
 msgid "A client ID is required"
@@ -2432,6 +2439,12 @@ msgstr ""
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
+msgstr ""
+
 msgid "Also deletes its deliveries and attempts."
 msgstr ""
 
@@ -2454,6 +2467,9 @@ msgid "Also reachable as /list and /all. Filter with ?filter= or the trailing pa
 msgstr ""
 
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
+msgstr ""
+
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
 msgstr ""
 
 msgid "Always `no-store`."
@@ -2664,7 +2680,7 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr ""
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
@@ -2821,6 +2837,9 @@ msgid "Approve Pending Agents"
 msgstr ""
 
 msgid "Approve Pending Hosts"
+msgstr ""
+
+msgid "Approve Sign-in Link"
 msgstr ""
 
 msgid "Approve all matching"
@@ -4132,6 +4151,9 @@ msgstr ""
 msgid "City or locality (L)"
 msgstr ""
 
+msgid "Claimed Name"
+msgstr ""
+
 msgid "Class"
 msgstr ""
 
@@ -4411,6 +4433,9 @@ msgid "Confirm you would like to download a new initrd"
 msgstr ""
 
 msgid "Confirm you would like to download a new kernel"
+msgstr ""
+
+msgid "Confirm your FOG account"
 msgstr ""
 
 msgid "Confirmed"
@@ -5580,6 +5605,9 @@ msgstr ""
 msgid "Disks with an issue"
 msgstr ""
 
+msgid "Dismiss"
+msgstr ""
+
 msgid "Display Name Attribute"
 msgstr ""
 
@@ -6349,6 +6377,9 @@ msgstr ""
 msgid "FOG Version Information"
 msgstr ""
 
+msgid "FOG account"
+msgstr ""
+
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr ""
 
@@ -6408,6 +6439,9 @@ msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
+msgstr ""
+
+msgid "FOG password"
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -7045,6 +7079,9 @@ msgstr ""
 msgid "From address"
 msgstr ""
 
+msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
+msgstr ""
+
 msgid "Full"
 msgstr ""
 
@@ -7054,7 +7091,7 @@ msgstr ""
 msgid "Full access"
 msgstr ""
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -8045,6 +8082,15 @@ msgstr ""
 msgid "Identity Provider"
 msgstr ""
 
+msgid "Identity Provider Link"
+msgstr ""
+
+msgid "Identity Provider Link Fail"
+msgstr ""
+
+msgid "Identity Provider Links"
+msgstr ""
+
 msgid "Identity mismatch, conflict or unresolved live identity. host_id is 0."
 msgstr ""
 
@@ -8062,6 +8108,9 @@ msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+msgstr ""
+
+msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
 #, php-format
@@ -8347,6 +8396,9 @@ msgid "Image is not valid"
 msgstr ""
 
 msgid "Image is protected"
+msgstr ""
+
+msgid "Image is protected and cannot be deleted"
 msgstr ""
 
 msgid "Image name"
@@ -9596,6 +9648,9 @@ msgstr ""
 msgid "Link Slack Account Success"
 msgstr ""
 
+msgid "Link and sign in"
+msgstr ""
+
 msgid "Link ntfy Topic"
 msgstr ""
 
@@ -9609,6 +9664,12 @@ msgid "Link software"
 msgstr ""
 
 msgid "Link speed"
+msgstr ""
+
+msgid "Linked Identities"
+msgstr ""
+
+msgid "Linked On"
 msgstr ""
 
 msgid "Linux"
@@ -10683,6 +10744,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
+msgstr ""
+
 msgid "No FOS release is published for this selection."
 msgstr ""
 
@@ -11450,11 +11514,11 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 #, php-format
-msgid "Not deleting image folder %1$s on %2$s: could not check whether an image names it: %3$s"
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
 msgstr ""
 
 #, php-format
-msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still names it."
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
 msgstr ""
 
 #, php-format
@@ -11733,6 +11797,9 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was selected"
+msgstr ""
+
 msgid "Nothing you can delete matches the request."
 msgstr ""
 
@@ -11970,6 +12037,12 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgstr ""
+
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11980,6 +12053,45 @@ msgid "Only a software item can have a state."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
+msgstr ""
+
+msgid "Only a user with full access can add an LDAP server or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
+msgstr ""
+
+msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr ""
+
+msgid "Only a user with full access can change how an account is linked to an identity provider."
+msgstr ""
+
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
+
+msgid "Only a user with full access can change these addresses."
+msgstr ""
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
+msgstr ""
+
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -12184,6 +12296,10 @@ msgid "Other Tag #1"
 msgstr ""
 
 msgid "Other Tag #2"
+msgstr ""
+
+#, php-format
+msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
 msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
@@ -12725,7 +12841,7 @@ msgstr ""
 msgid "Plugins"
 msgstr ""
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"
@@ -13066,6 +13182,9 @@ msgstr ""
 msgid "Provider Groups"
 msgstr ""
 
+msgid "Provider Subject"
+msgstr ""
+
 msgid "Provider added!"
 msgstr ""
 
@@ -13076,6 +13195,10 @@ msgid "Provider group update failed!"
 msgstr ""
 
 msgid "Provider group updated!"
+msgstr ""
+
+#, php-format
+msgid "Provider subject: %s"
 msgstr ""
 
 msgid "Provider update failed!"
@@ -13407,6 +13530,9 @@ msgid "Refused: tried to clear the catch-all site"
 msgstr ""
 
 msgid "Refused: tried to delete the catch-all site"
+msgstr ""
+
+msgid "Refused: tried to delete the last site"
 msgstr ""
 
 msgid "Refused: tried to set the catch-all site"
@@ -15254,6 +15380,9 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
+msgid "Sign-in Link Requests"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr ""
 
@@ -15589,6 +15718,9 @@ msgstr ""
 msgid "Snapin files with a hash"
 msgstr ""
 
+msgid "Snapin is protected and cannot be deleted"
+msgstr ""
+
 msgid "Snapin jobs"
 msgstr ""
 
@@ -15717,6 +15849,9 @@ msgid "Some hosts would slow the multicast down"
 msgstr ""
 
 msgid "Some nice description, should be short."
+msgstr ""
+
+msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
 msgstr ""
 
 msgid "Source"
@@ -16298,6 +16433,9 @@ msgstr ""
 msgid "System version"
 msgstr ""
 
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
+
 msgid "TCP/IP Port Printer"
 msgstr ""
 
@@ -16813,10 +16951,16 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
-msgid "The FOG account could not be created"
+msgid "The FOG account changed during the sign-in; please start again"
+msgstr ""
+
+msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The FOG account for this identity no longer exists"
+msgstr ""
+
+msgid "The FOG account no longer exists"
 msgstr ""
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
@@ -16990,6 +17134,16 @@ msgstr ""
 msgid "The access token."
 msgstr ""
 
+#, php-format
+msgid "The account also keeps its sign-in through %s."
+msgstr ""
+
+msgid "The account could not be read."
+msgstr ""
+
+msgid "The account could not be updated"
+msgstr ""
+
 msgid "The account disabled flags could not be read, so this change is refused."
 msgstr ""
 
@@ -17044,6 +17198,9 @@ msgid "The answer carries `secret`, the plaintext signing secret, once. Only its
 msgstr ""
 
 msgid "The approval could not be saved."
+msgstr ""
+
+msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
 msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
@@ -17189,7 +17346,10 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -17299,6 +17459,9 @@ msgstr ""
 msgid "The created object."
 msgstr ""
 
+msgid "The credentials of the account could not be removed"
+msgstr ""
+
 msgid "The current local approval, bound to this query."
 msgstr ""
 
@@ -17309,6 +17472,9 @@ msgid "The cursor is not valid for this request."
 msgstr ""
 
 msgid "The cursor parameter cannot be used with start."
+msgstr ""
+
+msgid "The database could not be read"
 msgstr ""
 
 msgid "The database did not store the change. The FOG fault log has the details."
@@ -17563,6 +17729,9 @@ msgstr ""
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
+msgid "The form was out of date; please try again"
+msgstr ""
+
 msgid "The free space on the storage node could not be read"
 msgstr ""
 
@@ -17698,6 +17867,12 @@ msgstr ""
 msgid "The idempotency store is not available."
 msgstr ""
 
+msgid "The identity is linked. The person can now sign in with the identity provider."
+msgstr ""
+
+msgid "The identity is unlinked."
+msgstr ""
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -17710,6 +17885,12 @@ msgstr ""
 
 #, php-format
 msgid "The identity provider returned no ID token (%s)"
+msgstr ""
+
+msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
+msgstr ""
+
+msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The identity provider sent an unreadable response"
@@ -17939,7 +18120,13 @@ msgstr ""
 msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<window seconds>` (draft-ietf-httpapi-ratelimit-headers). Sent on every limited response, a success included. A request on /agent/v1/ or with a session cookie is not limited and carries neither header."
 msgstr ""
 
+msgid "The link could not be removed. Load the page again."
+msgstr ""
+
 msgid "The link could not be saved."
+msgstr ""
+
+msgid "The link could not be stored"
 msgstr ""
 
 msgid "The list could not be refreshed. FOG tries again."
@@ -18327,6 +18514,9 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+msgid "The password is not correct for this FOG account"
+msgstr ""
+
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
 msgstr ""
@@ -18407,9 +18597,6 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
-msgstr ""
-
-msgid "The permissions of the role could not be read."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -18603,7 +18790,13 @@ msgstr ""
 msgid "The request for %1$s failed: %2$s"
 msgstr ""
 
+msgid "The request is dismissed."
+msgstr ""
+
 msgid "The request is too large"
+msgstr ""
+
+msgid "The request or the link no longer exists. Load the page again."
 msgstr ""
 
 msgid "The request was refused"
@@ -18951,6 +19144,9 @@ msgstr ""
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
@@ -19419,6 +19615,12 @@ msgstr ""
 msgid "These hosts have an inventory and no model. Select a host and press Create rule from selected to open a rule with the strings of the host filled in. Select hosts and press Assign model to selected to give them a model by hand."
 msgstr ""
 
+msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -19459,6 +19661,9 @@ msgid "This account already has a token called \"%s\". Pick a different name."
 msgstr ""
 
 msgid "This account is for API access only and cannot sign in."
+msgstr ""
+
+msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
 msgstr ""
 
 msgid "This action is not known."
@@ -19684,6 +19889,9 @@ msgstr ""
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr ""
 
+msgid "This identity can no longer sign in to this account. A session that is open now stays open."
+msgstr ""
+
 msgid "This identity is linked to a different FOG account"
 msgstr ""
 
@@ -19834,6 +20042,9 @@ msgid "This is what MokManager's own View key screen shows after enrolling from 
 msgstr ""
 
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
+msgstr ""
+
+msgid "This links the identity to the account."
 msgstr ""
 
 msgid "This location does not exist."
@@ -20111,6 +20322,9 @@ msgstr ""
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -20156,6 +20370,9 @@ msgstr ""
 msgid "This would leave no account able to sign in and administer FOG."
 msgstr ""
 
+msgid "This would leave no administrator who can sign in to FOG. Make sure that another administrator can sign in first."
+msgstr ""
+
 msgid "Those images should be activated with the associated"
 msgstr ""
 
@@ -20192,7 +20409,13 @@ msgstr ""
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
 
+msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "To get started please select an item from the menu."
+msgstr ""
+
+msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
@@ -20715,6 +20938,9 @@ msgid "Unlink"
 msgstr ""
 
 msgid "Unlink Fail"
+msgstr ""
+
+msgid "Unlink Identity"
 msgstr ""
 
 msgid "Unlink Success"
@@ -21477,6 +21703,9 @@ msgstr ""
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr ""
 
+msgid "What the role or the user group grants could not be read."
+msgstr ""
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr ""
 
@@ -21755,7 +21984,16 @@ msgstr ""
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr ""
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
 msgid "You cannot disable your own account."
@@ -21763,6 +22001,9 @@ msgstr ""
 
 #, php-format
 msgid "You cannot grant a permission you do not hold: %s"
+msgstr ""
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

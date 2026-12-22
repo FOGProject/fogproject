@@ -11,7 +11,8 @@
  *    password, its API token, a remember-me login, a boot PIN, an OAuth
  *    client or a webhook secret (D7, D8).
  *  - A caller without '*' restores an account, a role, a user group or a
- *    site, and with it who may sign in or what they may reach (D3).
+ *    site, and with it who may sign in or what they may reach (D3), or a
+ *    storage node, which only '*' may create.
  *  - A restored storage node comes back with a changed password or key, or
  *    without its approved node key; or as a second master of its group
  *    (D6). A restored site takes the catch-all flag from the site that
@@ -22,8 +23,7 @@
  *
  * The guard inputs:
  *  - who asks: '*' restores; a caller with <node>.create but not '*' is
- *    refused for the four D3 types, and the list says so; a caller with
- *    storagenode.create restores a node;
+ *    refused for the five D3 types, and the list says so;
  *  - edge input: a master node whose group has a master now, a catch-all
  *    site whose flag another site holds now, and both with the flag free.
  *
@@ -410,8 +410,12 @@ $t->check(
     && 0 === $count('SELECT COUNT(*) FROM nodeIdentities WHERE niNodeID=741')
 );
 $nodeGrants = ['BIN_GRANTS' => 'storagenode.view,storagenode.create,storagenode.delete'];
-$r = $page('restore', 'remitems[]=' . $entry('storagenode', 741), $nodeGrants);
-$status('storagenode 741: storagenode.create restores it', 200, $r);
+$status('D3: storagenode.create without * cannot restore a storage node', 403,
+    $page('restore', 'remitems[]=' . $entry('storagenode', 741), $nodeGrants));
+$t->check('D3: the refused restore keeps the entry of the node', $entry('storagenode', 741) > 0
+    && 0 === $count('SELECT COUNT(*) FROM nodeAddresses WHERE naID=7033'));
+$r = $page('restore', 'remitems[]=' . $entry('storagenode', 741));
+$status('storagenode 741: * restores it', 200, $r);
 $t->check(
     'storagenode 741: the row is identical, the sealed password and key the same ciphertext, still the master',
     $nodeBefore === $rows('nfsGroupMembers', 'ngmID=741')
@@ -427,10 +431,10 @@ $t->check(
     && false !== strpos($r['body'], 'no declared key ties')
 );
 $t->check(
-    'storagenode 741: audited, and the restore under storagenode.create',
+    'storagenode 741: audited, and the restore under *',
     1 === $audits('storagenode.deleted', 741)
     && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='storagenode.restored' AND alSubjectID=741"
-        . " AND alPermission='storagenode.create'")
+        . " AND alPermission='*'")
 );
 // D6: the group gains a master while its old master is in the bin.
 $status('storagenode 743: REST DELETE', 200, $api('storagenode', 743));

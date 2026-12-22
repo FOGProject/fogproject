@@ -29,6 +29,7 @@ use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
@@ -1257,7 +1258,9 @@ final class RouteEntityDelete extends FOGBase
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
         $entered = false;
-        // Set when this call holds the last-administrator guard lock.
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
         $adminLocked = false;
         try {
             if (empty($operator)) {
@@ -1272,9 +1275,12 @@ final class RouteEntityDelete extends FOGBase
             // #3346: the lockout guard and the DELETE it judges run under one
             // named lock, on both arms, so two deletes of the last two
             // administrators cannot each see the other one. Taken before the
-            // ids are read; released in the finally below.
-            if (self::$_deleteDepth < 1
-                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            // ids are read, and before the archive transaction opens;
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || (self::$_deleteDepth < 1
+                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true))
             ) {
                 Authorization::lockAdminGuard();
                 $adminLocked = true;
@@ -1282,6 +1288,16 @@ final class RouteEntityDelete extends FOGBase
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            if ('site' === $classname && !$archive && !self::$DB->hasActiveTransaction()) {
+                // #3377: the catch-all check and the DELETE see the same
+                // locked rows. The archive arm has its own transaction; this
+                // is a cascade of a class that is not archived.
+                return self::$DB->transaction(
+                    static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
+                        return self::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
+                    }
+                );
+            }
             $archivePrinters = $archive && 'printer' === $classname;
             // Only the top-level delete of a type that holds files queues
             // them; the cascade below never does.
@@ -1327,6 +1343,11 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
+                }
                 // Only a bundle delete is judged here. The row classes
                 // (bundleitem and the two grants) are deleted in the cascade
                 // of a software or snapin delete, which a scoped caller may
@@ -1356,14 +1377,10 @@ final class RouteEntityDelete extends FOGBase
                 $siteWhere = count($whereItems ?: []) < 1
                     ? RouteListing::getsearchbody($classname)
                     : $whereItems;
+                // A transaction is open here, so this read locks the rows, and
+                // a read that fails refuses (#3377).
                 $catchAllDeleted = Site::assertCatchAllDeletable(
-                    (array)Route::getIds(
-                        $classname,
-                        $siteWhere,
-                        'id',
-                        $operator,
-                        $orderby
-                    )
+                    self::_adminRowIds($classVars, $siteWhere, $operator)
                 );
             }
             self::$_deleteDepth++;

@@ -1183,7 +1183,7 @@ class Authorization extends FOGBase
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),
             'report' => _('Reports'),
-            'plugin' => _('Plugins (install uploads executable code to the server)'),
+            'plugin' => _('Plugins (uploading a plugin needs full access)'),
             'webhook' => _('Webhooks'),
             'oauthclient' => _('OAuth Clients'),
             'savedfilter' => _('Global Saved Filters (appear in every user\'s filter picker)'),
@@ -1944,6 +1944,26 @@ class Authorization extends FOGBase
                 ? (string)$message
                 : _('You do not have permission to perform this action.');
             self::_throwForbidden($text, $perm);
+        }
+    }
+    /**
+     * assertPermission() for a rule that a model's save() enforces.
+     *
+     * A daemon, the installer or a machine request saves the same models with
+     * no signed-in user, so there is nobody to refuse. The same exception as
+     * assertCanAssignRoles().
+     *
+     * @param string $perm    the permission ('host.delete')
+     * @param string $message the refusal the user reads
+     *
+     * @throws \Exception code 403 when a signed-in user lacks the permission
+     *
+     * @return void
+     */
+    public static function assertActorPermission($perm, $message)
+    {
+        if (self::_hasActor()) {
+            self::assertPermission($perm, $message);
         }
     }
     /**
@@ -4640,6 +4660,9 @@ class Authorization extends FOGBase
     /**
      * Takes ADMIN_GUARD_LOCK, or refuses (#3346).
      *
+     * Also taken around the delete of a site, for the last-site check
+     * (Route::deletemass()).
+     *
      * Call it before the guard reads, and call unlockAdminGuard() in a
      * finally after the DELETE. A second delete then waits, and its guard
      * reads the rows the first one left. The lock belongs to the database
@@ -4680,8 +4703,8 @@ class Authorization extends FOGBase
             );
             throw new \Exception(
                 _(
-                    'Another change to administrator access is in progress, '
-                    . 'so this change is refused. Try again.'
+                    'Another change to administrator access or to the sites is '
+                    . 'in progress, so this change is refused. Try again.'
                 ),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
@@ -5282,6 +5305,9 @@ class Authorization extends FOGBase
      * With no signed-in user (the installer, a daemon) there is nobody to
      * compare with, and the check does not apply. asSignIn() turns it off.
      *
+     * A role can also grant sites, which are no permission, so they are
+     * checked after the permissions (_assertCanGiveSites()).
+     *
      * @param array $roleIDs the roles that a user is about to gain
      *
      * @throws \Exception code 403 when a role grants more than the caller
@@ -5327,14 +5353,21 @@ class Authorization extends FOGBase
                 $perm
             );
         }
+        self::_assertCanGiveSites(
+            'SELECT `srgRoleID` AS `id`, `srgSiteID` AS `value` FROM `siteRoleGrants` WHERE `srgRoleID` IN (%s)',
+            $roleIDs,
+            'role',
+            _('You cannot assign a role that grants a site you do not belong to.')
+        );
     }
     /**
-     * The same check for user groups: a new member gains the group's roles.
+     * The same check for user groups: a new member gains the group's roles
+     * and the sites granted to the group.
      *
      * @param array $groupIDs the user groups that a user is about to join
      *
-     * @throws \Exception code 403 when a role of a group grants more than the
-     *                    caller holds
+     * @throws \Exception code 403 when a group, or a role of a group, grants
+     *                    more than the caller holds
      * @return void
      */
     public static function assertCanJoinUserGroups(array $groupIDs)
@@ -5348,6 +5381,55 @@ class Authorization extends FOGBase
             $groupIDs
         );
         self::assertCanAssignRoles(array_column($rows, 'value'));
+        self::_assertCanGiveSites(
+            'SELECT `suggGroupID` AS `id`, `suggSiteID` AS `value` FROM `siteUserGroupGrants` WHERE `suggGroupID` IN (%s)',
+            $groupIDs,
+            'usergroup',
+            _('You cannot add a user to a user group that grants a site you do not belong to.')
+        );
+    }
+    /**
+     * Refuses to give a user a site that the caller is not in.
+     *
+     * Not limited: a sign-in, a run with no signed-in user, full access, a
+     * member of the catch-all site, and a server that uses no site. A read
+     * that fails refuses: sitesInUse() then answers true, isUnscoped() false,
+     * userSiteIDs() an empty list, and _grantRows() throws.
+     *
+     * @param string $sql     as for _grantRows()
+     * @param array  $ids     the roles or user groups, positive integers
+     * @param string $subject what the ids are, for the audit row
+     * @param string $message the refusal the user reads
+     *
+     * @throws \Exception code 403 when one grants a site the caller is not in
+     * @return void
+     */
+    private static function _assertCanGiveSites($sql, array $ids, $subject, $message)
+    {
+        if (self::$_signIn
+            || !self::_hasActor()
+            || self::isUnrestricted()
+            || !SiteScope::sitesInUse()
+        ) {
+            return;
+        }
+        $userID = (int)self::$FOGUser->get('id');
+        if (SiteScope::isUnscoped($userID)) {
+            return;
+        }
+        $own = SiteScope::userSiteIDs($userID);
+        foreach (self::_grantRows($sql, $ids) as $grant) {
+            if (in_array((int)$grant['value'], $own, true)) {
+                continue;
+            }
+            self::_auditRefusal(
+                'guard.assign',
+                'the ' . $subject . ' grants a site the caller is not in: ' . (int)$grant['value'],
+                $subject,
+                [(int)$grant['id']]
+            );
+            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
+        }
     }
     /**
      * Refuses to change how an account signs in, unless the caller holds
@@ -5423,7 +5505,7 @@ class Authorization extends FOGBase
             : null;
         if (!is_array($rows)) {
             throw new \Exception(
-                _('The permissions of the role could not be read.'),
+                _('What the role or the user group grants could not be read.'),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }

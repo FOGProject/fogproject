@@ -324,78 +324,56 @@ class FileDeleter extends FOGService
                         self::outall(_('Skipping unsafe queued delete path'));
                         continue;
                     }
-                    if ('image' === strtolower((string)$filedelete->pathtype)) {
-                        // A live image may name this folder (#3158): one
-                        // made with the same path while the deleted image
-                        // sat in Recently Deleted, or a restored one that
-                        // shares it. Deleting the folder would take its
-                        // files. The row is still completed below.
-                        try {
-                            $owner = Image::pathNamedBy($queued);
-                        } catch (\Throwable $e) {
-                            // Fail closed: no check, no delete.
-                            self::outall(
-                                sprintf(
-                                    _('Not deleting image folder %1$s on %2$s: could not check whether an image names it: %3$s'),
-                                    $queued,
-                                    $StorageNode->name,
-                                    $e->getMessage()
-                                )
-                            );
-                            $unfinished = true;
-                            continue;
-                        }
-                        if (null !== $owner) {
-                            self::outall(
-                                sprintf(
-                                    _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still names it.'),
-                                    $queued,
-                                    $StorageNode->name,
-                                    $owner['name'],
-                                    $owner['id']
-                                )
-                            );
-                            continue;
-                        }
-                    }
-                    if ('snapin' === strtolower((string)$filedelete->pathtype)) {
-                        // Another snapin may name this file on this node
-                        // (#2949). Deleting it would leave that snapin with
-                        // no file. The queue row carries no snapin id, so
-                        // every snapin row counts as another one. The row
-                        // is still completed below: skipping is the answer.
-                        try {
-                            $other = Snapin::fileNamedByOtherAt(
+                    // Another snapin may name this file on this node (#2949),
+                    // or another image use this folder. Deleting it would
+                    // leave that one with no file. The queue row carries no
+                    // object id, so every row counts as another one. The row
+                    // is still completed below: skipping is the answer.
+                    $isSnapin = 'snapin' === strtolower((string)$filedelete->pathtype);
+                    try {
+                        $other = $isSnapin
+                            ? Snapin::fileNamedByOtherAt(
                                 $queued,
                                 0,
                                 (int)$filedelete->storagegroupID,
                                 (string)$StorageNode->ip,
                                 trim((string)$StorageNode->snapinpath, '/')
+                            )
+                            : Image::folderUsedAt(
+                                $queued,
+                                (int)$filedelete->storagegroupID,
+                                (string)$StorageNode->ip,
+                                (string)$StorageNode->ftppath
                             );
-                        } catch (\Throwable $e) {
-                            // Fail closed: no check, no delete.
-                            self::outall(
-                                sprintf(
-                                    _('Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s'),
-                                    $queued,
-                                    $StorageNode->name,
-                                    $e->getMessage()
-                                )
-                            );
-                            continue;
-                        }
-                        if (null !== $other) {
-                            self::outall(
-                                sprintf(
-                                    _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.'),
-                                    $queued,
-                                    $StorageNode->name,
-                                    $other['name'],
-                                    $other['id']
-                                )
-                            );
-                            continue;
-                        }
+                    } catch (\Throwable $e) {
+                        // Fail closed: no check, no delete.
+                        self::outall(
+                            sprintf(
+                                $isSnapin
+                                    ? _('Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s')
+                                    : _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
+                                $queued,
+                                $StorageNode->name,
+                                $e->getMessage()
+                            )
+                        );
+                        // An image row is tried again (#3158).
+                        $unfinished = $unfinished || !$isSnapin;
+                        continue;
+                    }
+                    if (null !== $other) {
+                        self::outall(
+                            sprintf(
+                                $isSnapin
+                                    ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.')
+                                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                                $queued,
+                                $StorageNode->name,
+                                $other['name'],
+                                $other['id']
+                            )
+                        );
+                        continue;
                     }
                     $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
                     $ip = $StorageNode->ip;

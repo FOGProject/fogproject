@@ -1,0 +1,32 @@
+<?php
+/**
+ * The refusal of a capture of a protected image.
+ *
+ * PHP version 7.4+
+ *
+ * @category ImageProtected
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Exception;
+
+/**
+ * The error Image::assertCapturable() throws, code 400.
+ *
+ * Route::task() answers it with 400. Any other exception of a group task is
+ * a 500 there, whatever its code, so the code alone cannot tell the two.
+ *
+ * @category ImageProtected
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class ImageProtected extends \Exception
+{
+}

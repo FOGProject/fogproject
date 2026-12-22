@@ -169,7 +169,8 @@ class RecyclePolicy extends FOGBase
      * their rows. It counts them in `omitted`. A restored user has none of
      * them (D8): no API token, OAuth client, remember-me login, boot PIN or
      * external identity link. Its webhook endpoints, which hold a signing
-     * secret, are left out too (D7). The OIDC plugin links an account again
+     * secret, are left out too (D7). An open request to link an identity
+     * (oidcLinkRequest) is one too. The OIDC plugin links an account again
      * by its name at the next sign-in. The restore note in
      * RecycleBinManagement names these kinds in one translated sentence:
      * change it with this list.
@@ -178,7 +179,7 @@ class RecyclePolicy extends FOGBase
      */
     const CREDENTIAL_TABLES = [
         'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints',
-        'oidcIdentity'
+        'oidcIdentity', 'oidcLinkRequest'
     ];
 
     /**
@@ -505,13 +506,15 @@ class RecyclePolicy extends FOGBase
      * The types whose restore needs '*' rather than <node>.create (D3,
      * Tom 2026-12-21). Each one brings back who may sign in, or what they
      * may reach: an account, its roles and sites, a role's permissions, a
-     * site's members and grants.
+     * site's members and grants. A storage node too: a new node needs full
+     * access (StorageNode::assertAssignable()), and a restore makes one,
+     * with its address, paths, sign-in and node key.
      *
      * @return string[]
      */
     public static function restoreNeedsAll()
     {
-        return ['user', 'usergroup', 'role', 'site'];
+        return ['user', 'usergroup', 'role', 'site', 'storagenode'];
     }
 
     /**

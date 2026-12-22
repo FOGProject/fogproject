@@ -15,8 +15,10 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
@@ -544,28 +546,58 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * The lowest image that names a folder (#3158). FOGFileDeleter asks it
-     * before it deletes an image folder: a live image with the same path
-     * keeps the folder. Every image row counts, in any group or site. A
-     * failed read throws, so the caller refuses (fails closed).
+     * Refuses a capture of a protected image: it would replace the files.
      *
-     * @param string $path the folder the delete would remove, relative
+     * Host::createImagePackage() and Group::createImagePackage() call it,
+     * so every way to start a capture has the check. Route calls it when an
+     * edit turns a task into one.
      *
-     * @return array|null ['id' => int, 'name' => string], or null
+     * @throws ImageProtected code 400
+     *
+     * @return void
      */
-    public static function pathNamedBy(string $path): ?array
+    public function assertCapturable()
     {
-        $statement = self::$DB->link()->prepare(
-            "SELECT `imageID`, `imageName` FROM `images` WHERE TRIM(BOTH '/' FROM `imagePath`) = :path"
-            . ' ORDER BY `imageID` LIMIT 1'
-        );
-        $statement->execute([':path' => trim($path, '/')]);
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
-        $statement->closeCursor();
-        if (!$row) {
-            return null;
+        if ($this->get('protected')) {
+            throw new ImageProtected(
+                _('Image is protected'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
-        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
+    }
+    /**
+     * Finds an image that uses a folder at a node's location, or a folder
+     * in it.
+     *
+     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * The image can be a new one with the path of an image in Recently Deleted,
+     * or a restored one that shares the folder (#3158).
+     * StorageNode::itemsAt() says which images count: disabled ones and those
+     * of any site do. Letter case does not matter: see plainPath().
+     *
+     * @param string $folder  the folder the delete would remove
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's image path (ftppath)
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest match,
+     *                    or null
+     */
+    public static function folderUsedAt(
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $path
+    ): ?array {
+        $folder = StorageNode::plainPath($folder) . '/';
+        foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            if (0 === strpos($row['path'] . '/', $folder)) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
+        }
+        return null;
     }
     /**
      * Loads hosts

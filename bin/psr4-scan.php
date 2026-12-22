@@ -679,6 +679,9 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // The refusal of a capture of a protected image. No class it extends is
+    // placed by RULES.
+    'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column

@@ -11184,10 +11184,8 @@ class HostManagement extends FOGPage
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
-                if ($TaskType->isCapture
-                    && $Image->get('protected')
-                ) {
-                    throw new \Exception(_('Image is protected'));
+                if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                 }
             }
 

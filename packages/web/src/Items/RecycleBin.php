@@ -273,7 +273,8 @@ class RecycleBin extends FOGBase
      * held by their Recently Deleted entries (#3158). The delete calls it in
      * its transaction, after captureDependents() and before the storage
      * group links go. A row with no path queues nothing: a snapin with no
-     * file. A write that fails refuses the whole delete.
+     * file. A path that would leave the storage folder, or a write that
+     * fails, refuses the whole delete.
      *
      * @param string $type the type
      * @param array  $rows the locked root rows
@@ -298,7 +299,8 @@ class RecycleBin extends FOGBase
             if ($doID < 1) {
                 throw new \RuntimeException(_('The files could not be kept in Recently Deleted, so nothing was deleted.'));
             }
-            $path = trim((string)($row[$spec['path']] ?? ''));
+            // An object can be stored with a slash in front.
+            $path = trim((string)($row[$spec['path']] ?? ''), "/ \t\n\r");
             if ('' === $path) {
                 continue;
             }
@@ -306,9 +308,19 @@ class RecycleBin extends FOGBase
                 'SELECT DISTINCT `' . $group . '` AS `g` FROM `' . $table . '` WHERE `' . $owner . '` = :id',
                 [':id' => $id]
             );
+            // No row means the lowest group, as for the object itself.
+            $groups = $groups ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups` HAVING `g` > 0');
             foreach ($groups as $g) {
-                // false: the queue refuses the path, so the file is kept.
-                FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                try {
+                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                } catch (\PDOException $e) {
+                    throw $e;
+                } catch (\Exception $e) {
+                    // The path is refused. Many items can be selected.
+                    throw new \Exception(
+                        \Initiator::e($row[RecyclePolicy::registry()[$type]['name']]) . ': ' . $e->getMessage()
+                    );
+                }
             }
         }
     }

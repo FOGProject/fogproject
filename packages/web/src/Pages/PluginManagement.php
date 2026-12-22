@@ -300,6 +300,13 @@ class PluginManagement extends FOGPage
      */
     public function installArchive()
     {
+        // plugin.install opens this form; the upload needs full access.
+        if (!Authorization::can('*')) {
+            echo '<div class="alert alert-warning mb-0">'
+                . \Initiator::e(_('Only a user with full access can upload a plugin.'))
+                . '</div>';
+            exit;
+        }
         $blocked = self::uploadsBlocked();
         if ('' !== $blocked) {
             echo '<div class="alert alert-warning mb-0">'
@@ -409,11 +416,7 @@ class PluginManagement extends FOGPage
             $hook = 'PLUGIN_ARCHIVE_STAGED';
             $msg = json_encode($staged);
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_ARCHIVE_FAIL';
             $msg = json_encode(
                 [
@@ -487,11 +490,7 @@ class PluginManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_ARCHIVE_FAIL';
             $msg = json_encode(
                 [
