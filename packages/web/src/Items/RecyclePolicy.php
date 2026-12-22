@@ -223,12 +223,21 @@ class RecyclePolicy extends FOGBase
     const MAX_KEPT_LINKS = 25000;
 
     /**
+     * The most bytes of a copy that holds identity links, for the same
+     * reason. A copy that fills the column (16 MB) needs 121 MB of memory.
+     *
+     * @var int
+     */
+    const MAX_LINK_COPY_BYTES = 8388608;
+
+    /**
      * The columns that prove an account is the one a saved identity link
-     * names. A user ID alone does not: a new account can have it by now.
+     * names. A user ID alone does not: a new account can have it by now, and
+     * the same name and source too. The creation date tells the two apart.
      *
      * @var string[]
      */
-    const ACCOUNT_PROOF = ['uName', 'uAuthSource'];
+    const ACCOUNT_PROOF = ['uName', 'uAuthSource', 'uCreateDate'];
 
     /**
      * Credential columns, stripped from any row a snapshot keeps. Restore

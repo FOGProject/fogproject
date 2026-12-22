@@ -338,12 +338,20 @@ class RecycleBinManagement extends FOGPage
         }
         // A user (#3158 unit 5b, D8): turned off, with no way in. One
         // sentence per type, as for the yielded flag below.
+        // The sign-in sentence is left out when a sign-in ID did not come
+        // back: the notes below say why.
+        $noSignIn = array_sum(array_diff_key((array)($report['links'] ?? []), ['linked' => 0]))
+            + array_sum(array_intersect_key((array)($report['omitted'] ?? []), RecyclePolicy::IDENTITY_LINKS));
+        $externalText = $noSignIn
+            ? _('The user is restored and turned off, with no API token. Turn on Enabled on the General tab.')
+            : _(
+                'The user is restored and turned off, with no API token. '
+                . 'They sign in through their OIDC provider or LDAP server, as before. '
+                . 'Turn on Enabled on the General tab.'
+            );
         $restoredAsText = [
             'user' => !empty($report['external'])
-                ? _(
-                    'The user is restored and turned off, with no API token. '
-                    . 'Their directory still checks their password. Turn on Enabled on the General tab.'
-                )
+                ? $externalText
                 : _(
                     'The user is restored and turned off, with no password and no API token. '
                     . 'Set a new password, then turn on Enabled on the General tab.'
@@ -369,8 +377,8 @@ class RecycleBinManagement extends FOGPage
         if ($credentials) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored.',
-                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored.',
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
                     $credentials
                 ),
                 $credentials
@@ -393,8 +401,8 @@ class RecycleBinManagement extends FOGPage
         if ($unkept) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link was not kept, so its account has no link to that sign-in provider.',
-                    '%d identity links were not kept, so their accounts have no link to that sign-in provider.',
+                    '%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server.',
                     $unkept
                 ),
                 $unkept
@@ -404,8 +412,8 @@ class RecycleBinManagement extends FOGPage
         if ($noProvider) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link was left out: its sign-in provider is gone, or is not the same one now.',
-                    '%d identity links were left out: their sign-in provider is gone, or is not the same one now.',
+                    '%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now.',
                     $noProvider
                 ),
                 $noProvider
@@ -415,8 +423,8 @@ class RecycleBinManagement extends FOGPage
         if ($noAccount) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link was left out: its account is gone, or is not the same one now.',
-                    '%d identity links were left out: their accounts are gone, or are not the same ones now.',
+                    '%d sign-in ID was left out: its account is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their accounts are gone, or are not the same ones now.',
                     $noAccount
                 ),
                 $noAccount
@@ -426,8 +434,8 @@ class RecycleBinManagement extends FOGPage
         if ($linked) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link was left out: its account has a link to that sign-in provider now.',
-                    '%d identity links were left out: their accounts have a link to that sign-in provider now.',
+                    '%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server.',
                     $linked
                 ),
                 $linked
@@ -437,8 +445,8 @@ class RecycleBinManagement extends FOGPage
         if ($moved) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link is not back yet: its account or its sign-in provider is still in Recently Deleted. The link comes back when that is restored.',
-                    '%d identity links are not back yet: their accounts or their sign-in provider are still in Recently Deleted. The links come back when those are restored.',
+                    '%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too.',
+                    '%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too.',
                     $moved
                 ),
                 $moved
@@ -448,8 +456,8 @@ class RecycleBinManagement extends FOGPage
         if ($taken) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d identity link was left out: that identity is linked to another account now.',
-                    '%d identity links were left out: those identities are linked to other accounts now.',
+                    '%d sign-in ID was left out: it belongs to another account now.',
+                    '%d sign-in IDs were left out: they belong to other accounts now.',
                     $taken
                 ),
                 $taken

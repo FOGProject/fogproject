@@ -309,9 +309,9 @@ $status('user 705: REST DELETE', 200, $api('user', 705));
 $r = $page('restore', 'remitems[]=' . $entry('user', 705));
 $status('user 705: * restores it', 200, $r);
 $t->check(
-    'user 705: back turned off, and the note says the directory checks the password, not to set one',
+    'user 705: back turned off, and the note says how they sign in, not to set a password',
     1 === $count("SELECT COUNT(*) FROM users WHERE uId=705 AND uDisabled=1 AND uAuthSource='ldap'")
-    && false !== strpos($r['body'], 'Their directory still checks their password')
+    && false !== strpos($r['body'], 'They sign in through their OIDC provider or LDAP server, as before.')
     && false === strpos($r['body'], 'Set a new password')
 );
 
@@ -509,13 +509,13 @@ $linked = static function ($label, callable $between) use ($pdo, $api, $page, $e
 };
 $oidc = 'Subject-A linked 2026-01-02 03:04:05';
 $ldap = 'GUID-A linked 2026-01-02 03:04:05';
-$gone = 'its sign-in provider is gone, or is not the same one now.';
-$taken = 'that identity is linked to another account now.';
+$gone = 'its OIDC provider or LDAP server is gone, or is not the same one now.';
+$taken = 'it belongs to another account now.';
 $nothing = static function () {
 };
 list($has, $body, $id) = $linked('links', $nothing);
 $t->check("links: both are back, unchanged, and no note names one: $has", "$oidc, $ldap" === $has
-    && false === strpos($body, 'identity link') && false === strpos($body, 'sign-in credential'));
+    && false === strpos($body, 'sign-in ID') && false === strpos($body, 'sign-in credential'));
 $t->check('links: the account is still off, with no password', 1 === $count(
     "SELECT COUNT(*) FROM users WHERE uId=$id AND uDisabled=1 AND uPass='' AND uAPIToken=''"
 ));
@@ -550,8 +550,9 @@ foreach (
     $t->check(
         "links, $label: '$has' " . substr($body, 0, 600),
         $want === $has && ('' === $note
-            ? false === strpos($body, 'identity link')
-            : false !== strpos($body, '1 identity link was left out: ' . $note))
+            ? false === strpos($body, 'sign-in ID')
+            : false !== strpos($body, '1 sign-in ID was left out: ' . $note))
+        && ('' === $note) === (false !== strpos($body, 'They sign in through their OIDC provider or LDAP server'))
     );
     if ('' !== $undo) {
         $pdo->exec($undo);
@@ -563,7 +564,19 @@ list($has, $body) = $linked('links, the user has one on that server', static fun
     $pdo->exec("INSERT INTO ldapIdentity VALUES (7105,'stale',62,'GUID-B',$id,'2026-01-02 03:04:05')");
 });
 $t->check("links, the user has one on that server: $has", "$oidc, GUID-B stale 2026-01-02 03:04:05" === $has
-    && false !== strpos($body, "1 identity link was left out: $taken"));
+    && false !== strpos($body, "1 sign-in ID was left out: its account already has one for that OIDC provider or LDAP server.")
+    && false === strpos($body, 'another account')
+    && false !== strpos($body, 'They sign in through'));
+// The same for a provider, whose table has no key of a user and a provider.
+list($has, $body) = $linked('links, the user has one on that provider', static function ($id) use ($pdo) {
+    $pdo->exec('ALTER TABLE oidcIdentity DROP FOREIGN KEY fk_oidcIdentity_oiUserID');
+    $pdo->exec("INSERT INTO oidcIdentity VALUES (7105,'stale',61,'Subject-B',$id,'2026-01-02 03:04:05')");
+});
+$t->check("links, the user has one on that provider: $has", "Subject-B stale 2026-01-02 03:04:05, $ldap" === $has
+    && false !== strpos($body, '1 sign-in ID was left out: its account already has one')
+    && false === strpos($body, 'another account'));
+$pdo->exec('ALTER TABLE oidcIdentity ADD CONSTRAINT fk_oidcIdentity_oiUserID FOREIGN KEY (oiUserID)'
+    . ' REFERENCES users (uId) ON DELETE CASCADE');
 $pdo->exec('ALTER TABLE ldapIdentity ADD CONSTRAINT fk_ldapIdentity_liUserID FOREIGN KEY (liUserID)'
     . ' REFERENCES users (uId) ON DELETE CASCADE');
 // A copy from before links were kept: it counts them, and holds none.
@@ -575,14 +588,14 @@ list($has, $body) = $linked('links, an old copy', static function ($id, $doID) u
     $pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($copy), $doID]);
 });
 $t->check("links, an old copy: none is back, and the note says so: $has", '' === $has
-    && false !== strpos($body, '1 identity link was not kept, so its account has no link to that sign-in provider.')
+    && false !== strpos($body, '1 sign-in ID was not in the saved copy, so its account cannot sign in')
     && false === strpos($body, 'runtime row') && false === strpos($body, 'sign-in credential'));
 // A copy with a link of another user, or with no proof of the provider.
 list($has, $body) = $linked('links, no proof', static function ($id, $doID) use ($pdo) {
     $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(doSnapshot, '\"providers\"', '\"other\"') WHERE doID=$doID");
 });
 $t->check("links, no proof of the provider: $has", '' === $has
-    && false !== strpos($body, '2 identity links were left out: their sign-in provider is gone'));
+    && false !== strpos($body, '2 sign-in IDs were left out: their OIDC provider or LDAP server is gone'));
 $pdo->exec('DELETE FROM oidcIdentity');
 $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES (799,'u5b-forged','','')");
 $pdo->exec("INSERT INTO oidcIdentity VALUES (7106,'x',61,'Subject-C',799,NOW())");
@@ -594,7 +607,7 @@ $t->check('links: and nothing is written', 0 === $count('SELECT COUNT(*) FROM oi
     && 0 === $count('SELECT COUNT(*) FROM users WHERE uId=799'));
 // Only a user or a provider has links. A link in the copy of anything else is
 // left out, also when an account has the same number.
-$pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES (797,'u5b-same-number','','')");
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken,uCreateDate) VALUES (797,'u5b-same-number','','','2026-01-02 03:04:05')");
 $pdo->exec("INSERT IGNORE INTO snapins (sID,sName) VALUES (797,'u5b-same-number')");
 $pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (797,'u5b-same-number')");
 foreach (['snapin', 'usergroup'] as $type) {
@@ -605,12 +618,12 @@ foreach (['snapin', 'usergroup'] as $type) {
     $copy['tables']['oidcIdentity'] = [['oiID' => 7107, 'oiName' => 'x', 'oiProviderID' => 61,
         'oiSubject' => 'Subject-D', 'oiUserID' => 797, 'oiCreatedTime' => '2026-01-02 03:04:05']];
     $copy['providers']['OIDCProviders'][61] = '{"opClientID":"fog","opIssuer":"https://idp.example.test/"}';
-    $copy['accounts'][797] = '{"uAuthSource":"","uName":"u5b-same-number"}';
+    $copy['accounts'][797] = '{"uAuthSource":"","uCreateDate":"2026-01-02 03:04:05","uName":"u5b-same-number"}';
     $pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($copy), $entry($type, 797)]);
     $r = $page('restore', 'remitems[]=' . $entry($type, 797));
     $status("links in the copy of a $type: the restore works", 200, $r);
     $t->check("links in the copy of a $type: the link is left out, and the note says so",
-        0 === $count('SELECT COUNT(*) FROM oidcIdentity') && false !== strpos((string)$r['body'], '1 identity link was not kept'));
+        0 === $count('SELECT COUNT(*) FROM oidcIdentity') && false !== strpos((string)$r['body'], '1 sign-in ID was not in the saved copy'));
 }
 // Bytes that are not text must not block the delete.
 foreach (['oidcIdentity' => ['oiSubject', 'VARCHAR(255)', $ldap], 'ldapIdentity' => ['liExternalID', 'VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_bin', $oidc]] as $table => list($column, $type, $want)) {
@@ -621,7 +634,7 @@ foreach (['oidcIdentity' => ['oiSubject', 'VARCHAR(255)', $ldap], 'ldapIdentity'
     });
     $pdo->exec("ALTER TABLE $table MODIFY $column $type NOT NULL");
     $t->check("links, $table is not text: only that link is left out: $has",
-        $want === $has && false !== strpos($body, '1 identity link was not kept, so its account'));
+        $want === $has && false !== strpos($body, '1 sign-in ID was not in the saved copy, so its account'));
 }
 // The plugin, or its table, is gone.
 foreach (['oidcIdentity' => $ldap, 'ldapIdentity' => $oidc] as $table => $want) {
@@ -631,7 +644,7 @@ foreach (['oidcIdentity' => $ldap, 'ldapIdentity' => $oidc] as $table => $want) 
     $pdo->exec("RENAME TABLE away TO $table");
     $t->check(
         "links, no $table table: '$has'",
-        $want === $has && false !== strpos($body, "1 identity link was left out: $gone")
+        $want === $has && false !== strpos($body, "1 sign-in ID was left out: $gone")
     );
 }
 

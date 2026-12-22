@@ -25,8 +25,11 @@
  *  - A restored provider or LDAP server comes back without the identity
  *    links of its accounts, so nobody can sign in with it; or a link comes
  *    back to a new account that has the old user ID, or a second time.
- *  - A provider has so many accounts that its copy does not fit, and its
- *    delete is refused.
+ *  - A provider has so many accounts that its copy does not fit, or needs
+ *    more memory than a request has, and its delete is refused.
+ *  - A user and their provider are restored at the same time. InnoDB ends
+ *    one of the two, and it answers 500, or its audit row, history row or
+ *    webhook event is written twice.
  *
  * The guard inputs:
  *  - who asks: '*'; a caller with ldap.create and ldap.delete; a caller
@@ -135,6 +138,18 @@ if ('1' === getenv('SNAP_CHILD')) {
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     pluginTypesFixtureHooks();
+    if (getenv('SNAP_BARRIER')) {
+        $barrier = (string)getenv('SNAP_BARRIER');
+        touch($barrier . '.ready.' . getmypid());
+        $until = microtime(true) + 20;
+        while (!is_file($barrier . '.go') && microtime(true) < $until) {
+            usleep(1000);
+        }
+    }
+    if ('1' === getenv('BIN_NESTED')) {
+        // A caller that has its own transaction open.
+        FogTestHarness::getStatic('PDODB', '_link')->beginTransaction();
+    }
     if ('1' === getenv('BIN_SCOPED_TOKEN')) {
         // The Recently Deleted page is a management endpoint. Bind a real
         // token's scope as the router would, then call that endpoint.
@@ -158,7 +173,7 @@ if ('1' === getenv('SNAP_CHILD')) {
         };
         $before = $sent();
         register_shutdown_function(static function () use ($sent, $before) {
-            file_put_contents((string)getenv('BIN_QUESTIONS'), $sent() - $before);
+            file_put_contents((string)getenv('BIN_QUESTIONS'), ($sent() - $before) . ' ' . memory_get_peak_usage(true));
         });
     }
     $_SESSION['_csrf_token'] = 'test-token';
@@ -781,9 +796,9 @@ $kinds = [
         "INSERT INTO LDAPServers (lsID,lsName,lsAddress) VALUES (911,'u6-dir','192.0.2.91')"]
 ];
 $gone = 'its account is gone, or is not the same one now.';
-$again = 'its account has a link to that sign-in provider now.';
-$taken = 'that identity is linked to another account now.';
-$later = '1 identity link is not back yet: its account or its sign-in provider is still in Recently Deleted.';
+$again = 'its account already has one for that OIDC provider or LDAP server.';
+$taken = 'it belongs to another account now.';
+$later = '1 sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted.';
 $counted = (string)tempnam(sys_get_temp_dir(), 'fog-bin-count-');
 register_shutdown_function(static function () use ($counted) {
     @unlink($counted);
@@ -804,7 +819,8 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         $pdo->exec('DELETE FROM users WHERE uId BETWEEN 921 AND 9999');
         $pdo->exec($make);
         foreach ([921, 922, 923] as $id) {
-            $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource) VALUES ($id,'link-$id','','','ldap')");
+            $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource,uCreateDate)"
+                . " VALUES ($id,'link-$id','','','ldap','2026-01-02 03:04:05')");
             $pdo->exec("INSERT INTO `$table` (`$owner`,`$external`,`$user`,`$name`) VALUES (911,'Subject-$id',$id,'n$id')");
         }
     };
@@ -828,7 +844,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $copy = $copyOf($type, 911);
     $t->check("$type links: the copy holds the three links and what proves their accounts, and counts none",
         '' === $links() && 3 === count((array)($copy['tables'][$table] ?? []))
-        && '{"uAuthSource":"ldap","uName":"link-921"}' === ($copy['accounts'][921] ?? null)
+        && '{"uAuthSource":"ldap","uCreateDate":"2026-01-02 03:04:05","uName":"link-921"}' === ($copy['accounts'][921] ?? null)
         && !isset($copy['omitted'][$table]) && !isset($copy['unrestorable'][$table]));
     $r = $call('restore', ['BIN_GRANTS' => "$type.view,$type.create,$type.delete,user.view,user.create"],
         'remitems[]=' . $entry($type, 911));
@@ -843,7 +859,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $pdo->exec("DELETE FROM `$ptable` WHERE `$pkey`=911");
     $body = $back("$type links", $type, 911);
     $t->check("$type links: full access brings all three back as they were, with no note: " . $links(),
-        $all === $links() && false === strpos($body, 'identity link'));
+        $all === $links() && false === strpos($body, 'sign-in ID'));
 
     // The links that must stay out. Each case leaves the other two alone.
     $two = '911 Subject-922 922 n922, 911 Subject-923 923 n923';
@@ -852,6 +868,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         ['the account is gone', ['DELETE FROM users WHERE uId=921'], $two, $gone],
         ['a new account has the user ID', ["UPDATE users SET uName='other' WHERE uId=921"], $two, $gone],
         ['a new account of another source has the ID and the name', ["UPDATE users SET uAuthSource='' WHERE uId=921"], $two, $gone],
+        ['a new account has the ID, the name and the source', ["UPDATE users SET uCreateDate='2026-01-02 03:04:06' WHERE uId=921"], $two, $gone],
         ['the account has a link by now', [$stale . "(911,'Other',921,'new')"], "911 Other 921 new, $two", $again],
         ['the same link is there by now', [$stale . "(911,'Subject-921',921,'new')"], "911 Subject-921 921 new, $two", $again],
         ['another account has the identity', [$stale . "(911,'Subject-921',924,'new')"], "$two, 911 Subject-921 924 new", $taken]
@@ -874,8 +891,8 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         $body = $back("$type, $label", $type, 911);
         $t->check("$type, $label: the notes say so, and the other links are back: " . $links(),
             $want === $links() && ('' === $note
-                ? false === strpos($body, 'identity link')
-                : false !== strpos($body, "1 identity link was left out: $note")));
+                ? false === strpos($body, 'sign-in ID')
+                : false !== strpos($body, "1 sign-in ID was left out: $note")));
         $pdo->exec("ALTER TABLE `$table` ADD CONSTRAINT `fk_{$table}_{$owner}` FOREIGN KEY (`$owner`)"
             . " REFERENCES `$ptable` (`$pkey`) ON DELETE CASCADE");
     }
@@ -894,10 +911,10 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
             // that one is restored first, the link waits in the other.
             $waits = $deleted[0] === $restored[0];
             $t->check("$label: the first restore " . ($waits ? 'says that the link waits' : 'has nothing to say'),
-                $waits === (false !== strpos($first, $later)) && $waits === (false !== strpos($first, 'identity link')));
+                $waits === (false !== strpos($first, $later)) && $waits === (false !== strpos($first, 'sign-in ID')));
             $second = $back($label, $restored[1], $ids[$restored[1]]);
             $t->check("$label: after both, each link is there once: " . $links(),
-                $all === $links() && false === strpos($second, 'identity link')
+                $all === $links() && false === strpos($second, 'sign-in ID')
                 && 0 === $count('SELECT COUNT(*) FROM deletedObjects'));
         }
     }
@@ -909,7 +926,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $drop("$type, renamed", 'user', 921);
     $body = $back("$type, renamed", $type, 911);
     $t->check("$type: a link does not move to the entry of another account with that ID",
-        $two === $links() && false !== strpos($body, "1 identity link was left out: $gone")
+        $two === $links() && false !== strpos($body, "1 sign-in ID was left out: $gone")
         && !isset($copyOf('user', 921)['tables'][$table]));
     $fresh();
     $drop("$type, changed", 'user', 921);
@@ -918,7 +935,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $drop("$type, changed", $type, 911);
     $body = $back("$type, changed", 'user', 921);
     $t->check("$type: a link does not move to the entry of another provider with that ID",
-        false !== strpos($body, '1 identity link was left out: its sign-in provider is gone')
+        false !== strpos($body, '1 sign-in ID was left out: its OIDC provider or LDAP server is gone')
         && 2 === count((array)($copyOf($type, 911)['tables'][$table] ?? [])));
 
     // A copy from before FOG kept the links, and a link table that is gone.
@@ -930,14 +947,14 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $rewrite($type, 911, $copy);
     $body = $back("$type, old copy", $type, 911);
     $t->check("$type, old copy: the provider is back with no link, and the notes count them",
-        '' === $links() && false !== strpos($body, '3 identity links were not kept, so their accounts'));
+        '' === $links() && false !== strpos($body, '3 sign-in IDs were not in the saved copy, so their accounts'));
     $fresh();
     $drop("$type, no table", $type, 911);
     $pdo->exec("RENAME TABLE `$table` TO `parked`");
     $body = $back("$type, no table", $type, 911);
     $pdo->exec("RENAME TABLE `parked` TO `$table`");
     $t->check("$type, no table: the provider is back, and the notes count the links",
-        false !== strpos($body, '3 identity links were not kept, so their accounts'));
+        false !== strpos($body, '3 sign-in IDs were not in the saved copy, so their accounts'));
     $fresh();
     $drop("$type, forged", $type, 911);
     $copy = $copyOf($type, 911);
@@ -957,7 +974,7 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $pdo->exec("ALTER TABLE `$table` MODIFY `$name` LONGTEXT NULL");
     $body = $back("$type, not text", $type, 911);
     $t->check("$type, not text: only that link is left out, and the note says so: " . $links(),
-        $two === $links() && false !== strpos($body, '1 identity link was not kept, so its account'));
+        $two === $links() && false !== strpos($body, '1 sign-in ID was not in the saved copy, so its account'));
 
     // More accounts than a copy keeps: the delete does not read the links.
     $fresh();
@@ -973,8 +990,28 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
     $body = $back("$type, too many", $type, 911);
     $t->check("$type, too many: the delete works, the copy counts the links once, and the notes say so",
         $many === ($copy['omitted'][$table] ?? 0) && !isset($copy['tables'][$table]) && '' === $links()
-        && false !== strpos($body, "$many identity links were not kept"));
+        && false !== strpos($body, "$many sign-in IDs were not in the saved copy"));
     $pdo->exec('DELETE FROM users WHERE uId>=1000');
+
+    // The most links a copy keeps, near the size limit and far over it. The
+    // memory limit of a request is 128 MB: each request stays below 100 MB.
+    foreach ('oidc' === $type ? [['x', 140, true], ['é', 1000, false]] : [] as list($char, $length, $keeps)) {
+        $fresh();
+        $pdo->exec('INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource)'
+            . " SELECT n,CONCAT('link-',n),'','','ldap' FROM (SELECT 1000+a.d+10*b.d+100*c.d+1000*e.d+10000*f.d n"
+            . " FROM $digits a, $digits b, $digits c, $digits e, $digits f) x WHERE n < 997+" . RecyclePolicy::MAX_KEPT_LINKS);
+        $pdo->exec("INSERT INTO `$table` (`$owner`,`$external`,`$user`,`$name`) SELECT 911,uName,uId,'n' FROM users WHERE uId>=1000");
+        $pdo->exec("UPDATE `$table` SET `$name`=REPEAT('$char',$length)");
+        $label = "$type, " . RecyclePolicy::MAX_KEPT_LINKS . " links with names of $length characters";
+        $drop($label, $type, 911, ['BIN_QUESTIONS' => $counted]);
+        $peak = [(int)explode(' ', file_get_contents($counted))[1]];
+        $back($label, $type, 911, ['BIN_QUESTIONS' => $counted]);
+        $peak[] = (int)explode(' ', file_get_contents($counted))[1];
+        $t->check("$label: the memory of the delete and the restore: " . json_encode($peak),
+            max($peak) < 100 * 1048576
+            && ($keeps ? RecyclePolicy::MAX_KEPT_LINKS : 0) === $count("SELECT COUNT(*) FROM `$table`"));
+        $pdo->exec('DELETE FROM users WHERE uId>=1000');
+    }
 
     // Many accounts: the same number of statements, but for a few batches.
     $sent = [];
@@ -1001,8 +1038,8 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         && $sent[1503][0] - $sent[3][0] <= 3 && $sent[1503][1] - $sent[3][1] <= 6);
 
     // A copy that does not fit: the column first, then the server's packet.
-    $big = static function ($bytes) use ($pdo, $table, $name) {
-        $pdo->exec("UPDATE `$table` SET `$name`=REPEAT('x',$bytes)");
+    $big = static function ($bytes, $char = 'x') use ($pdo, $table, $name) {
+        $pdo->exec("UPDATE `$table` SET `$name`=REPEAT('$char',$bytes)");
     };
     $tooLarge = static function ($label) use ($drop, $back, $type, $copyOf, $table, $t, $links, $count, $ptable, $pkey) {
         $drop($label, $type, 911);
@@ -1011,14 +1048,18 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         $t->check("$label: the delete works, the copy counts the links, and the notes say so",
             3 === ($copy['omitted'][$table] ?? 0) && !isset($copy['tables'][$table]) && !isset($copy['accounts'])
             && '' === $links() && 1 === $count("SELECT COUNT(*) FROM `$ptable` WHERE `$pkey`=911")
-            && false !== strpos($body, '3 identity links were not kept, so their accounts'));
+            && false !== strpos($body, '3 sign-in IDs were not in the saved copy, so their accounts'));
     };
     $fresh();
-    $big(6000000);
-    $tooLarge("$type, larger than the column");
+    $big(2796203);
+    $tooLarge("$type, links larger than a copy");
+    // JSON writes each quote as two bytes: the links fit, their copy does not.
+    $fresh();
+    $big(1400000, '"');
+    $tooLarge("$type, larger than a copy as JSON");
     $packet = $count('SELECT @@GLOBAL.max_allowed_packet');
     try {
-        $pdo->exec('SET GLOBAL max_allowed_packet=8388608');
+        $pdo->exec('SET GLOBAL max_allowed_packet=4194304');
     } catch (\PDOException $e) {
         echo "SKIP $type: the packet checks need the right to set max_allowed_packet\n";
         continue;
@@ -1027,20 +1068,108 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         $pdo->exec("SET GLOBAL max_allowed_packet=$packet");
     });
     $fresh();
-    $big(3000000);
+    $big(1000000, '"');
     $tooLarge("$type, larger than the packet");
     // The other entry has no room for the link.
-    foreach ([['user', 921, $type, 911, 'its sign-in provider is gone'], [$type, 911, 'user', 921, $gone]] as list($first, $firstID, $last, $lastID, $note)) {
+    foreach ([['user', 921, $type, 911, 'its OIDC provider or LDAP server is gone'], [$type, 911, 'user', 921, $gone]] as list($first, $firstID, $last, $lastID, $note)) {
         $fresh();
         $drop("$type, no room in $last", $first, $firstID);
         $drop("$type, no room in $last", $last, $lastID);
-        $rewrite($last, $lastID, $copyOf($last, $lastID) + ['pad' => str_repeat('x', 8323000)]);
+        $rewrite($last, $lastID, $copyOf($last, $lastID) + ['pad' => str_repeat('x', 4128700)]);
         $body = $back("$type, no room in $last", $first, $firstID);
         $t->check("$type: a link does not move to an entry with no room, and the restore works",
-            false !== strpos($body, "1 identity link was left out: $note")
+            false !== strpos($body, "1 sign-in ID was left out: $note")
             && (int)('user' === $last ? 0 : 2) === count((array)($copyOf($last, $lastID)['tables'][$table] ?? [])));
     }
     $pdo->exec("SET GLOBAL max_allowed_packet=$packet");
 }
+
+// --- A restore that loses a race ---------------------------------------------
+// A trigger answers as the server does for the first $times runs. The variable
+// is of the connection, so a rollback keeps its count.
+$lose = static function ($table, $when, $code, $times) use ($pdo) {
+    $pdo->exec('DROP TRIGGER IF EXISTS binLose');
+    if ($times) {
+        $pdo->exec("CREATE TRIGGER binLose BEFORE $when ON `$table` FOR EACH ROW BEGIN"
+            . ' SET @lost = IFNULL(@lost, 0) + 1;'
+            . " IF @lost <= $times THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO=$code, MESSAGE_TEXT='lost'; END IF; END");
+    }
+};
+$written = static function () use ($count) {
+    return [
+        $count("SELECT COUNT(*) FROM auditLog WHERE alType LIKE '%.restored'"),
+        $count("SELECT COUNT(*) FROM history WHERE hText LIKE '%was restored from Recently Deleted%'"),
+        $count('SELECT COUNT(*) FROM webhookEvents')
+    ];
+};
+$pdo->exec("INSERT IGNORE INTO imageTypes (imageTypeID,imageTypeName) VALUES (1,'u6-type')");
+$pdo->exec("INSERT IGNORE INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName) VALUES (1,'u6-part')");
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (931,'u6-race','u6race',1,1)");
+foreach ([['deletedObjects', 'DELETE', 1213, 1, 200], ['deletedObjects', 'DELETE', 1020, 1, 200], ['webhookEvents', 'INSERT', 1213, 1, 200],
+    ['deletedObjects', 'DELETE', 1213, 2, 409], ['deletedObjects', 'DELETE', 1020, 2, 409], ['deletedObjects', 'DELETE', 1205, 1, 500]
+] as list($table, $when, $code, $times, $want)) {
+    $label = "race: $code on $table, $times time(s)";
+    if (!$entry('image', 931)) {
+        $status("$label: delete image 931", 200, $call('deletemass', ['BIN_CLASS' => 'image', 'BIN_ID' => '931']));
+    }
+    $before = $written();
+    $lose($table, $when, $code, $times);
+    $r = $call('restore', [], 'remitems[]=' . $entry('image', 931));
+    $lose('', '', 0, 0);
+    $status($label, $want, $r);
+    $more = array_map(static function ($now, $was) {
+        return $now - $was;
+    }, $written(), $before);
+    $done = 200 === $want;
+    $t->check("$label: " . ($done ? 'the image is back, with one row of each log' : 'nothing is written, and the entry stays')
+        . ': ' . json_encode($more),
+        ($done ? [1, 1, 1] : [0, 0, 0]) === $more
+        && ($done ? 1 : 0) === $count('SELECT COUNT(*) FROM images WHERE imageID=931')
+        && $done === !$entry('image', 931)
+        && (409 !== $want || false !== strpos($r['body'], 'Try again.')));
+}
+// The caller's own work is gone with the rollback, so no second run.
+$lose('deletedObjects', 'DELETE', 1213, 1);
+$r = $call('restore', ['BIN_NESTED' => '1'], 'remitems[]=' . $entry('image', 931));
+$lose('', '', 0, 0);
+$status('race: inside a transaction of the caller there is no second run', 500, $r);
+
+// Two connections, for real: a user and their provider at the same time.
+$deadlocks = static function () use ($pdo) {
+    return (int)$pdo->query("SELECT `COUNT` FROM information_schema.INNODB_METRICS WHERE NAME='lock_deadlocks'")->fetchColumn();
+};
+$start = $deadlocks();
+foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $user, $name, $make)) {
+    $bad = [];
+    for ($round = 0; $round < 12; $round++) {
+        $pdo->exec('DELETE FROM deletedObjects');
+        $pdo->exec("DELETE FROM `$ptable` WHERE `$pkey`=911");
+        $pdo->exec('DELETE FROM users WHERE uId BETWEEN 921 AND 9999');
+        $pdo->exec($make);
+        $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource) VALUES (921,'link-921','','','ldap')");
+        $pdo->exec("INSERT INTO `$table` (`$owner`,`$external`,`$user`,`$name`) VALUES (911,'Subject-921',921,'n921')");
+        $order = $round % 2 ? [['user', 921], [$type, 911]] : [[$type, 911], ['user', 921]];
+        foreach ($order as list($class, $id)) {
+            $call('deletemass', ['BIN_CLASS' => $class, 'BIN_ID' => (string)$id]);
+        }
+        $was = $written();
+        $requests = [];
+        foreach ($order as list($class, $id)) {
+            $requests[] = ['POST', '/fog/management/index.php', 'remitems[]=' . $entry($class, $id), [
+                'BIN_ACTION' => 'restore', 'BIN_PLUGIN_DIR' => $plugRoot, 'HTTP_X_CSRF_TOKEN' => 'test-token'
+            ]];
+        }
+        $two = wsafeConcurrent(__FILE__, $db, $requests, ['CONTENT_TYPE' => 'application/x-www-form-urlencoded']);
+        $now = $written();
+        $got = [$two[0]['status'], $two[1]['status'], $count('SELECT COUNT(*) FROM deletedObjects'),
+            $count("SELECT COUNT(*) FROM `$table` WHERE `$owner`=911 AND `$user`=921"), $now[0] - $was[0], $now[1] - $was[1]];
+        if ([200, 200, 0, 1, 2, 2] !== $got) {
+            $bad[] = $got + ['body' => substr($two[0]['body'] . $two[1]['body'], 0, 200)];
+        }
+    }
+    $t->check("race: a user and their $type provider at once, 12 times: both are back, with the link, each logged once "
+        . json_encode($bad), [] === $bad);
+}
+echo 'deadlocks in the real races: ' . ($deadlocks() - $start) . "\n";
 
 $t->finish();

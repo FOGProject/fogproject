@@ -383,42 +383,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
-msgid "%d identity link is not back yet: its account or its sign-in provider is still in Recently Deleted. The link comes back when that is restored."
-msgid_plural "%d identity links are not back yet: their accounts or their sign-in provider are still in Recently Deleted. The links come back when those are restored."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
-msgid "%d identity link was left out: its account has a link to that sign-in provider now."
-msgid_plural "%d identity links were left out: their accounts have a link to that sign-in provider now."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
-msgid "%d identity link was left out: its account is gone, or is not the same one now."
-msgid_plural "%d identity links were left out: their accounts are gone, or are not the same ones now."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
-msgid "%d identity link was left out: its sign-in provider is gone, or is not the same one now."
-msgid_plural "%d identity links were left out: their sign-in provider is gone, or is not the same one now."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
-msgid "%d identity link was left out: that identity is linked to another account now."
-msgid_plural "%d identity links were left out: those identities are linked to other accounts now."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
-msgid "%d identity link was not kept, so its account has no link to that sign-in provider."
-msgid_plural "%d identity links were not kept, so their accounts have no link to that sign-in provider."
-msgstr[0] ""
-msgstr[1] ""
-
-#, php-format
 msgid "%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
 msgid_plural "%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole."
 msgstr[0] ""
@@ -536,8 +500,44 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link an identity are not restored."
+msgid "%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too."
+msgid_plural "%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: it belongs to another account now."
+msgid_plural "%d sign-in IDs were left out: they belong to other accounts now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their accounts are gone, or are not the same ones now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -11827,6 +11827,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
+msgstr ""
+
 msgid "Nothing was saved. Fix the rows marked."
 msgstr ""
 
@@ -19474,7 +19477,10 @@ msgstr ""
 msgid "The uploaded file was only partially uploaded"
 msgstr ""
 
-msgid "The user is restored and turned off, with no API token. Their directory still checks their password. Turn on Enabled on the General tab."
+msgid "The user is restored and turned off, with no API token. They sign in through their OIDC provider or LDAP server, as before. Turn on Enabled on the General tab."
+msgstr ""
+
+msgid "The user is restored and turned off, with no API token. Turn on Enabled on the General tab."
 msgstr ""
 
 msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."

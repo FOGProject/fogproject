@@ -330,12 +330,9 @@ class RowSnapshot extends FOGBase
         // would use up the memory of the request, and refuse the delete.
         foreach (RecyclePolicy::IDENTITY_LINKS as $child => $link) {
             if ($table === $link['provider'] && self::_tableExists($child)) {
-                $count = (int)self::rows(
-                    'SELECT COUNT(*) AS `n` FROM ' . self::_identifier($child)
-                    . ' WHERE ' . self::_identifier($link['owner']) . ' = :id',
-                    [':id' => $row[$entry['key']]]
-                )[0]['n'];
-                if ($count > RecyclePolicy::MAX_KEPT_LINKS) {
+                $size = self::_linkCopySize($child, $link, (int)$row[$entry['key']]);
+                $count = $size[0];
+                if ($count > RecyclePolicy::MAX_KEPT_LINKS || $size[1] > self::_linkCopyLimit()) {
                     $state['omitted'][$child] = $count;
                     $state['tooMany'][$child] = true;
                 }
@@ -838,14 +835,48 @@ class RowSnapshot extends FOGBase
     }
 
     /**
+     * Counts the identity links of a provider, and about how many bytes
+     * their JSON text needs, without reading them. JSON writes a character
+     * outside ASCII as six bytes, and this counts six or more for it.
+     *
+     * @param string $child the link table
+     * @param array  $link  its RecyclePolicy::IDENTITY_LINKS entry
+     * @param int    $id    the provider's id
+     *
+     * @return int[] [links, bytes]
+     */
+    private static function _linkCopySize($child, array $link, $id): array
+    {
+        $from = ' FROM ' . self::_identifier($child) . ' AS `l`';
+        $where = ' WHERE `l`.' . self::_identifier($link['owner']) . ' = :id';
+        $first = self::rows('SELECT `l`.*' . $from . $where . ' LIMIT 1', [':id' => $id])[0] ?? null;
+        if (null === $first) {
+            return [0, 0];
+        }
+        $bytes = [];
+        foreach (['l' => array_keys($first), 'u' => RecyclePolicy::ACCOUNT_PROOF] as $alias => $columns) {
+            foreach ($columns as $column) {
+                $value = "`$alias`." . self::_identifier($column);
+                $bytes[] = strlen($column) . " + IFNULL(LENGTH($value) + 4 * (LENGTH($value) - CHAR_LENGTH($value)), 0)";
+            }
+        }
+        $size = self::rows(
+            'SELECT COUNT(*) AS `n`, SUM(' . implode(' + ', $bytes) . ') AS `bytes`' . $from
+            . ' LEFT JOIN `users` AS `u` ON `u`.`uId` = `l`.' . self::_identifier($link['user']) . $where,
+            [':id' => $id]
+        )[0];
+        return [(int)$size['n'], (int)$size['bytes']];
+    }
+
+    /**
      * The largest copy that may hold identity links. The server refuses a
-     * statement larger than max_allowed_packet, which can be less than the
-     * column holds. The margin is for the rest of the statement.
+     * statement larger than max_allowed_packet, which can be less. The
+     * margin is for the rest of the statement.
      */
     private static function _linkCopyLimit(): int
     {
         $packet = (int)(self::rows('SELECT @@max_allowed_packet AS `size`')[0]['size'] ?? 0);
-        return min(RecyclePolicy::MAX_SNAPSHOT_BYTES, $packet - 65536);
+        return min(RecyclePolicy::MAX_LINK_COPY_BYTES, $packet - 65536);
     }
 
     /**
@@ -931,6 +962,14 @@ class RowSnapshot extends FOGBase
             $held = array_flip(array_column($holders, $link['external']));
             foreach ($ready as $row) {
                 $external = (string)($row[$link['external']] ?? '');
+                if ($ofUser) {
+                    // A table without its foreign key can still have the
+                    // user's old link: it is not another account's.
+                    $linked = self::matching(
+                        $child,
+                        [$link['owner'] => (int)$row[$link['owner']], $link['user'] => $id]
+                    ) ? [$id => true] : [];
+                }
                 if (isset($linked[$row[$link['user']]])) {
                     $left['linked']++;
                     continue;
