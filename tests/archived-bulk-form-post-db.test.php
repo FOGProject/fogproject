@@ -1,6 +1,7 @@
 <?php
 /**
- * Native host-list Unicast form admission against a disposable MySQL database.
+ * Native host-list and single-host Unicast form admission against a disposable
+ * MySQL database.
  * The form enters through php-cgi and the real page dispatcher. No worker,
  * client, Wake-on-LAN, or remote storage service is started by the fixture.
  */
@@ -38,6 +39,7 @@ if ('cgi-fcgi' === PHP_SAPI) {
 
         public function connect(): bool
         {
+            error_log('bulk-form boot-file connect');
             return false;
         }
     });
@@ -91,7 +93,8 @@ nodeReportRigNode($db, 1, 1, true, '192.0.2.1');
 $db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1');
 nodeReportRigImage($db, 10, 4);
 nodeReportRigImage($db, 11, 6);
-$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
+$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES
+    (1, 'Single disk', 'n'), (2, 'Multiple disk', 'mpa')");
 $db->exec('UPDATE images SET imageOSID = 1');
 $db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (10, 1, 1), (11, 1, 1)');
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'bulk-form')");
@@ -99,9 +102,13 @@ $db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (1, 'Deploy', 'ar
 $db->exec("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon) VALUES (1, 'Queued', 'queued', 1, 'queued')");
 $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState) VALUES
     (12, 10, 0, 1, 'archived'), (13, 11, 0, 1, 'archived')");
+// Generation 1 was captured as a multiple-disk image, generation 2 was not.
+$db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES
+    (14, 10, 1, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":2}'),
+    (15, 10, 2, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1}')");
 
-$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0): array {
-    return webPageFormPost(__FILE__, ['node' => 'host', 'sub' => 'deployMulti', 'type' => 1], $fields, [
+$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0, array $route = ['sub' => 'deployMulti']): array {
+    return webPageFormPost(__FILE__, ['node' => 'host', 'type' => 1] + $route, $fields, [
         'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
         'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
         'FOG_TEST_PASS' => (string)getenv('FOG_TEST_PASS'),
@@ -173,8 +180,28 @@ try {
     $db->exec('DROP TRIGGER bulk_form_fault');
 }
 
+// The single-host form.
+$single = static function (array $fields) use ($post): array {
+    return $post($fields + ['scheduleType' => 'instant', 'archiveImageID' => 10], false, 0, ['sub' => 'deploy', 'id' => 101]);
+};
+$denied('single host: the form showed another image', $single(['archiveGeneration' => 'archive:0', 'archiveImageID' => 11]),
+    400, 'no longer uses');
+$denied('single host: the disk choice with a multiple-disk generation',
+    $single(['archiveGeneration' => 'archive:1', 'diskselect' => '1']), 400, 'multiple-disk');
+$db->exec('UPDATE images SET imageTypeID = 2 WHERE imageID = 10');
+$result = $single(['archiveGeneration' => 'archive:2', 'diskselect' => '1']);
+$checks->check('single host: a single-disk generation takes the disk choice when Current is multiple-disk; got '
+    . $result['status'] . ' ' . substr($result['body'], 0, 240) . ' ' . substr($result['log'], -400),
+    201 === $result['status'] && 1 === (int)$db->query('SELECT COUNT(*) FROM tasks JOIN imageDeploySources ON idsOwnerID = taskID
+        WHERE taskHostID = 101 AND taskArchiveGeneration = 2 AND taskDiskSelect = 1 AND idsArchiveID = 15')->fetchColumn());
+$db->exec('UPDATE images SET imageTypeID = 1 WHERE imageID = 10');
+$db->exec('DELETE FROM imageDeploySources');
+$db->exec('DELETE FROM tasks');
+
 $db->exec('UPDATE images SET imageProtect = 1 WHERE imageID = 10');
 $result = $post($archiveForm);
+$checks->check('an archived batch opens one boot-file connection, not one for each host',
+    1 === substr_count($result['log'], 'bulk-form boot-file connect'));
 $checks->check('archived deploy of a protected image responds 201; got ' . $result['status'] . ' ' . substr($result['body'], 0, 240),
     201 === $result['status']);
 $checks->check('archived selection creates two task-owned Preparing sources for its exact archive',

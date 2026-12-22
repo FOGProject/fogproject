@@ -1140,10 +1140,11 @@ abstract class BootMenuBase extends FOGBase
                         $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
                     }
                     // A recorded null is the generation's own unset OS: send
-                    // osid=0, as an image with no OS gets, not the current OS.
+                    // an empty osid, as an image with no OS gets (fos#300),
+                    // not the current OS.
                     if (array_key_exists('osID', $settings)) {
-                        $osid = (int)$settings['osID'];
-                        $osfamily = $osid > 0 ? (new \FOG\Items\OS($osid))->get('family') : '';
+                        $osid = (int)$settings['osID'] ?: '';
+                        $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
                     }
                     $imgFormat = array_key_exists('format', $settings) ? (int)$settings['format'] : $imgFormat;
                     $image_PIGZ = array_key_exists('compress', $settings) ? $settings['compress'] : $image_PIGZ;

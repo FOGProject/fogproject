@@ -1939,7 +1939,11 @@ class Host extends FOGController
                 $diskImage = $chosenImageID > 0
                     ? new Image($chosenImageID)
                     : $this->getImage();
-                if ($diskImage->getImageType()->get('type') === 'mpa') {
+                // An archived generation has its own image type. It is
+                // checked below, with the settings recorded for it.
+                if (null === $archiveGeneration
+                    && $diskImage->getImageType()->get('type') === 'mpa'
+                ) {
                     throw new DeployRefused(
                         _('Choosing the target disk at the client does not support a multiple-disk image')
                     );
@@ -2408,6 +2412,7 @@ class Host extends FOGController
                         $Task,
                         $Image,
                         $cancelPrior,
+                        $diskSelectMode,
                         &$serverFault
                     ): void {
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
@@ -2417,6 +2422,16 @@ class Host extends FOGController
                             : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
                         if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
                             throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
+                        }
+                        // FOS ignores the disk choice for a multiple-disk
+                        // image, so the type the boot line sends decides.
+                        $imageTypeID = (int)($settings['imageTypeID'] ?? $legacy['imageTypeID']);
+                        if (1 === $diskSelectMode
+                            && 'mpa' === (new ImageType($imageTypeID))->get('type')
+                        ) {
+                            throw new DeployRefused(
+                                _('Choosing the target disk at the client does not support a multiple-disk image')
+                            );
                         }
                         $cancelPrior();
                         if (!$Task->save()) {
@@ -2637,8 +2652,9 @@ class Host extends FOGController
             }
             return $queued;
         });
+        // One SSH session for the batch, as a group task does.
+        UbootTftpSync::materializeMany($hostIDs);
         foreach ($queued as $host) {
-            UbootTftpSync::materialize($host);
             if ($options['wol']) {
                 try {
                     $host->wakeOnLAN();

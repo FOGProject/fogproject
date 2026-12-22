@@ -11006,7 +11006,8 @@ class HostManagement extends FOGPage
             // debug Deploy reads the disk through the same FOS path.
             if ($TaskType->isDeploy && !$TaskType->isMulticast) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true);
+                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true)
+                    . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11234,6 +11235,14 @@ class HostManagement extends FOGPage
                 self::requestParam('archiveGeneration', 'current'),
                 $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType
             );
+            // The generation belongs to the image the form showed. The host
+            // can have another image by now.
+            if (null !== $archiveGeneration
+                && (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT)
+                    !== (int)$this->obj->get('imageID')
+            ) {
+                throw new \Exception(_('The host no longer uses the selected image'));
+            }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
                     _('Choosing the target disk at the client needs an instant task')
