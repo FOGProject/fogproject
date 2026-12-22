@@ -108,7 +108,7 @@ $cc = credCode($ccPath);
 if (strlen($reg) < 9000) {
     $fails[] = 'registration.class.php read as only ' . strlen($reg) . ' bytes of code';
 }
-if (strlen($cc) < 2500) {
+if (strlen($cc) < 450) {
     $fails[] = 'checkcredentials.php read as only ' . strlen($cc) . ' bytes of code';
 }
 

@@ -24,6 +24,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImagingEngine;
 
 /**
  * Hostinfo returns the host information
@@ -110,6 +111,14 @@ try {
     $Task->set('host', FOGCore::$Host);
     $TaskType = $Task->getTaskType();
     $Image = $Task->getImage();
+    // FOS or the FOG WinPE script (#3029). A WIM task gets its reply, and
+    // so its tokens, only for the WinPE runner; a Partclone task only for
+    // FOS. A refusal comes before any token is minted.
+    $runner = ImagingEngine::RUNNER_FOS;
+    if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
+        $runner = ImagingEngine::runnerFromRequest();
+        ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+    }
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
@@ -133,6 +142,7 @@ try {
                 $MulticastSession,
                 $Image
             );
+            ImagingEngine::assertAllowed($Image, true, $runner);
             if ($Image !== $TaskImage) {
                 $Task->save();
             }
@@ -443,7 +453,8 @@ try {
             $Image,
             $StorageNode ?? null,
             $MulticastSession ?? null,
-            ''
+            '',
+            $runner
         )
     );
     foreach ((array)preg_split('#\s+#', trim($taskArgs)) as $token) {

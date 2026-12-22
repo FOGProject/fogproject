@@ -243,23 +243,23 @@ if (false !== getenv('BCS_CHILD_DB')) {
             } elseif ('restput' === $spec['kind']) {
                 // The PUT route's own scope check, with the body it would read.
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteEntityWrite',
                     '_assertEditReferences',
                     [
-                        FogTestHarness::callStatic('Route', '_newEntity', [$spec['class'], (int)$spec['id']]),
+                        FogTestHarness::callStatic('RouteRead', '_newEntity', [$spec['class'], (int)$spec['id']]),
                         $spec['class'],
-                        FogTestHarness::callStatic('Route', '_classVars', [$spec['class']]),
+                        FogTestHarness::callStatic('RouteRead', '_classVars', [$spec['class']]),
                         (object)$spec['body'],
                     ]
                 );
             } elseif ('restschedput' === $spec['kind']) {
                 // A scheduled task PUT: apply the body, then the group-task
                 // edit rule, as Route::edit() does.
-                $row = FogTestHarness::callStatic('Route', '_newEntity', ['scheduledtask', (int)$spec['id']]);
-                $vars = FogTestHarness::callStatic('Route', '_classVars', ['scheduledtask']);
-                $before = FogTestHarness::callStatic('Route', '_scheduledKey', [$row, 'scheduledtask', $vars]);
-                FogTestHarness::callStatic('Route', '_applyEditFields', [$row, 'scheduledtask', $vars, (object)$spec['body']]);
-                FogTestHarness::callStatic('Route', '_assertScheduledEditInScope', [$row, 'scheduledtask', $vars, $before]);
+                $row = FogTestHarness::callStatic('RouteRead', '_newEntity', ['scheduledtask', (int)$spec['id']]);
+                $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['scheduledtask']);
+                $before = FogTestHarness::callStatic('RouteEntityWrite', '_scheduledKey', [$row, 'scheduledtask', $vars]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_applyEditFields', [$row, 'scheduledtask', $vars, (object)$spec['body']]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_assertScheduledEditInScope', [$row, 'scheduledtask', $vars, $before]);
             } elseif ('restdecide' === $spec['kind']) {
                 Route::agentEnrollmentDecide((int)$spec['id'], $spec['action']);
             } else {

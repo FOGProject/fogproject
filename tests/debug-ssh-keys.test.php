@@ -457,6 +457,9 @@ function debugKeyRestDelete(array $ids, $failSql = false)
         8 => ['settingID' => 8, 'settingKey' => 'FOG_OTHER',
             'settingDesc' => '', 'settingValue' => 'a',
             'settingCategory' => 'General'],
+        9 => ['settingID' => 9, 'settingKey' => 'FOG_WEB_LOGO',
+            'settingDesc' => '', 'settingValue' => '',
+            'settingCategory' => 'Rebranding'],
     ];
     $db->responder = function ($sql, $params) use ($rows, $ids, $failSql, $db) {
         debugKeyQueries([$sql, $params]);
@@ -482,7 +485,7 @@ function debugKeyRestDelete(array $ids, $failSql = false)
         $out = [];
         foreach ($ids as $id) {
             if (false !== stripos($flat, '`settingKey` = ')
-                && 'FOG_DEBUG_SSH_KEYS' !== $rows[$id]['settingKey']
+                && !in_array($rows[$id]['settingKey'], (array)$params, true)
             ) {
                 continue;
             }
@@ -529,6 +532,8 @@ $t->check(
 );
 list($texts, $deleted) = debugKeyRestDelete([7, 8]);
 $t->check('a mass delete that includes the key row writes one audit row', 1 === count($texts));
+list($texts, $deleted) = debugKeyRestDelete([7, 9]);
+$t->check('a mass delete that includes the logo row refuses the whole deletion', !$deleted && array() === $texts);
 list($texts, $deleted) = debugKeyRestDelete([8]);
 $t->check('REST delete of another setting runs the DELETE and writes no audit row', $deleted && array() === $texts);
 list($texts, $deleted) = debugKeyRestDelete([7], true);

@@ -189,20 +189,4 @@ class UserGroup extends FOGController
         );
         $this->set('roles', (array)$roleids);
     }
-    /**
-     * Destroy this group.
-     *
-     * @param string $key the key to destroy for match
-     *
-     * @return bool
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel cleanup through the cascade authority (the usergroup case
-        // in Route::deletemass removes the userGroupMembers and
-        // roleUserGroupAssoc rows). Members lose only the group-sourced
-        // roles; their direct role assignments are untouched.
-        Route::deletemass('usergroup', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
 }

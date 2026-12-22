@@ -33,7 +33,7 @@ $pdo = $GLOBALS['pdo']; // left by directory-db.php
 directoryTestBindPdodb($pdo);
 $t = new FogChecks();
 
-$guard = new \ReflectionMethod(FOG\Router\Route::class, '_assertNoDirectoryReview');
+$guard = new \ReflectionMethod('FOG\Router\RouteEntityDelete', '_assertNoDirectoryReview');
 $guard->setAccessible(true);
 /** The code the delete guard refuses with, or 0 when it allows the delete. */
 $refusal = static function ($class, array $ids) use ($guard) {

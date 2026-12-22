@@ -39,6 +39,7 @@ use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 /**
  * The stored rows, table => id => columns.
@@ -279,7 +280,7 @@ if (isset($_GET['mode'])) {
     };
     $line = 'ALLOWED';
     $cap = function () {
-        $v = FogTestHarness::getStatic('Route', '_ownerScopeClass');
+        $v = fogScopeGet('ownerClass');
         return null === $v ? 'none' : $v;
     };
     // The statements run since a mark: query() ones, then prepared ones.

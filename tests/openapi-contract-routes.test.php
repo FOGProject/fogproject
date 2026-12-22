@@ -26,7 +26,7 @@
  *    parameter appears in the template.
  *  - Every declared in:query parameter is one the router does not refuse by
  *    itself. sort, fields and filter go through the router's own key checks
- *    (Route::_checkedKeyList(), Route::_assertFilterKeys(), the 400
+ *    (RouteQuery::_checkedKeyList(), RouteQuery::_assertFilterKeys(), the 400
  *    request.unknown_filter) with a key the class declares. Any other name
  *    has to be read by Route.php (queryParam() or INPUT_GET).
  *  - Every operationId is unique, and every operation has a 2xx or 3xx
@@ -45,6 +45,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('openapi-contract-routes');
 FogTestHarness::fakeDb();
@@ -108,13 +109,16 @@ const CONTRACT_UNVERSIONED_REFUSED = [
 ];
 
 /**
- * Routes that exist on /api/v1 only (ADR 0055, D3): the handler answers 404
+ * Routes that exist on /api/v1 only (ADR 0055 D3, ADR 0067 D1): the handler answers 404
  * on the unversioned prefix, so the unversioned document does not list them.
  * The v1 document does.
  */
 const CONTRACT_V1_ONLY = [
     'GET imagetransferlist' => true,
     'POST imagetransfergrant' => true,
+    'GET peerversioninformation' => true,
+    'POST agentpeerapproval' => true,
+    'GET metrics' => true,
 ];
 
 /**
@@ -127,8 +131,8 @@ const CONTRACT_QUERY_ALLOWED = [];
 /**
  * Asks the router's own key checks whether it accepts a sort, fields or
  * filter parameter on a class, with the first key the class declares. The
- * checks are Route::_checkedKeyList() (sort, fields) and
- * Route::_assertFilterKeys() (filter, 400 request.unknown_filter). Not a
+ * checks are RouteQuery::_checkedKeyList() (sort, fields) and
+ * RouteQuery::_assertFilterKeys() (filter, 400 request.unknown_filter). Not a
  * parallel list: the same private methods the route calls, through
  * reflection, with sendResponse() turned into an exception.
  *
@@ -137,7 +141,7 @@ const CONTRACT_QUERY_ALLOWED = [];
 function contractQueryRefusal($param, $class)
 {
     $call = static function ($method, array $args) {
-        $m = new \ReflectionMethod(\FOG\Router\Route::class, $method);
+        $m = new \ReflectionMethod(fogRouteClassOf($method), $method);
         $m->setAccessible(true);
         return $m->invokeArgs(null, $args);
     };
@@ -185,7 +189,7 @@ function contractExampleRefusal($param, $value, $class)
         if ('filter' === $param) {
             \FOG\Router\Route::handleWhereItems((string)$value, $class, true);
         } else {
-            $m = new \ReflectionMethod(\FOG\Router\Route::class, '_checkedKeyList');
+            $m = new \ReflectionMethod(\FOG\Router\RouteQuery::class, '_checkedKeyList');
             $m->setAccessible(true);
             $m->invokeArgs(null, [(string)$value, $class, 'sort' === $param]);
         }
@@ -233,7 +237,7 @@ $dispatcher = \FOG\Router\Route::newDispatcher(
 $registered = $recording->recorded;
 $parser = new \FOG\Router\LongestFirstRouteParser();
 
-$routeSource = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$routeSource = fogRouteSource();
 $verbs = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options'];
 $t = new FogChecks();
 $counts = [];

@@ -284,7 +284,7 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $status) {
             'a client-set owner' => [['url' => $endpointUrl, 'ownerID' => 2], 'validation.unknown_field', 'ownerID'],
             'a paused create' => [['url' => $endpointUrl, 'paused' => true], 'validation.unknown_field', 'paused'],
             'a missing url' => [['name' => 'x'], 'validation.required', 'url'],
-            'an event that is not offered' => [['url' => $endpointUrl, 'events' => ['host.created']], 'validation.invalid', 'events'],
+            'an event that is not offered' => [['url' => $endpointUrl, 'events' => ['host.rebooted']], 'validation.invalid', 'events'],
             'events that are not a list' => [['url' => $endpointUrl, 'events' => 'task.failed'], 'validation.invalid', 'events'],
             'enabled that is not a boolean' => [['url' => $endpointUrl, 'enabled' => 'yes'], 'validation.invalid', 'enabled'],
         ] as $name => $case

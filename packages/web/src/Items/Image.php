@@ -21,6 +21,7 @@ use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
+use FOG\Util\ImagingEngine;
 
 /**
  * The image object
@@ -94,7 +95,8 @@ class Image extends FOGController
         // step 565, #2331). NULL inherits IMAGEARCHIVEGENERATIONS, 0 turns
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
-        'archiveKeep' => 'imageArchiveKeep'
+        'archiveKeep' => 'imageArchiveKeep',
+        'engine' => 'imageEngine'
     ];
     /**
      * The required fields
@@ -210,34 +212,32 @@ class Image extends FOGController
         return sprintf('%d-byte logical sectors', $bytes);
     }
     /**
-     * Removes the item from the database
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // DESTROY_IMAGE is fired by Route::deletemass(), not here, for the same
-        // reason DESTROY_HOST moved: the REST delete path never builds an
-        // Image, so this override -- and the event with it -- never ran there.
-        //
-        // Funnel cleanup through the single cascade authority: the image case in
-        // Route::deletemass already resets HostManager imageID=0 and removes
-        // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
-        // also deletes the image row; the trailing parent::destroy() is a
-        // harmless no-op that preserves the audit-log/history entry.
-        Route::deletemass('image', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
-    /**
      * Stores data into the database
      *
      * @return bool|object
      */
     public function save()
     {
+        if (array_key_exists('engine', $this->dirty)) {
+            $engine = $this->data['engine'];
+            ImagingEngine::assertValue($engine);
+            if ((int)$this->get('id') > 0
+                && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The imaging engine cannot change after an image is created.'),
+                    400
+                );
+            }
+        }
+        if (ImagingEngine::WIM === $this->get('engine')
+            && (int)$this->get('allowRemotePull') === 1
+        ) {
+            throw new \InvalidArgumentException(
+                _('WIM images cannot be offered for remote pull yet.'),
+                400
+            );
+        }
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
         // changed name may not have a control character.
@@ -445,26 +445,28 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
+     * The lowest image that names a folder (#3158). FOGFileDeleter asks it
+     * before it deletes an image folder: a live image with the same path
+     * keeps the folder. Every image row counts, in any group or site. A
+     * failed read throws, so the caller refuses (fails closed).
      *
-     * @return bool
+     * @param string $path the folder the delete would remove, relative
+     *
+     * @return array|null ['id' => int, 'name' => string], or null
      */
-    public function deleteFile()
+    public static function pathNamedBy(string $path): ?array
     {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Image is protected and cannot be deleted'));
+        $statement = self::$DB->link()->prepare(
+            "SELECT `imageID`, `imageName` FROM `images` WHERE TRIM(BOTH '/' FROM `imagePath`) = :path"
+            . ' ORDER BY `imageID` LIMIT 1'
+        );
+        $statement->execute([':path' => trim($path, '/')]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $statement->closeCursor();
+        if (!$row) {
+            return null;
         }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('path'))
-                ->set('pathtype', 'Image')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
-        return true;
+        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
     }
     /**
      * Loads hosts

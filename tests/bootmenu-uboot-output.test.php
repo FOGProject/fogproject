@@ -342,6 +342,17 @@ foreach (['task-deploy', 'task-capture', 'host-kernel-override'] as $name) {
     }
 }
 
+$wim = $scenarios['task-deploy'];
+$wim['host']['task']['image']['engine'] = 'wim';
+$wimOutput = renderScenario($renderer, $wim, $classFile);
+// A WIM task boots WinPE through wimboot, which is x86 only (#3029).
+if (false === strpos($wimOutput, 'WIM imaging needs an x86_64 client')
+    || false === strpos($wimOutput, 'localboot 0')
+    || false !== strpos($wimOutput, 'type=down')
+) {
+    $fails[] = 'WIM task: expected a refusal and local boot with no imaging arguments';
+}
+
 if ($fails) {
     foreach ($fails as $f) {
         fwrite(STDERR, "\nFAIL: $f\n");

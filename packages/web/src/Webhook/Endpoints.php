@@ -52,7 +52,16 @@ class Endpoints extends FOGBase
     const WIRE_NAMES = [
         Outbox::TASK_COMPLETED,
         Outbox::TASK_FAILED,
-        Outbox::TASK_CANCELED
+        Outbox::TASK_CANCELED,
+        EntityEvents::HOST_CREATED,
+        EntityEvents::HOST_UPDATED,
+        EntityEvents::HOST_DELETED,
+        EntityEvents::IMAGE_CREATED,
+        EntityEvents::IMAGE_UPDATED,
+        EntityEvents::IMAGE_DELETED,
+        EntityEvents::SNAPIN_CREATED,
+        EntityEvents::SNAPIN_UPDATED,
+        EntityEvents::SNAPIN_DELETED
     ];
 
     /**
@@ -498,7 +507,8 @@ class Endpoints extends FOGBase
     {
         $invalid = new WebhookProblem(
             _('The events must be a list of task.completed, task.failed, '
-                . 'task.canceled or task.*.'),
+                . 'task.canceled, task.*, or a host, image or snapin event '
+                . 'such as host.created, image.updated or snapin.deleted.'),
             400,
             'validation.invalid',
             'events'
@@ -952,6 +962,103 @@ class Endpoints extends FOGBase
                 'request.conflict'
             );
         }
+    }
+
+    /**
+     * Puts several dead or delivered deliveries of ONE endpoint back to pending.
+     *
+     * The grid's "Redeliver selected". Every id has to belong to the named
+     * endpoint, which the caller can see: a crafted id of another endpoint's
+     * delivery answers 404 and nothing at all is changed, the same as an id
+     * that does not exist. It is all or nothing for the same reason delete is
+     * (the answer names one problem, not a half-done list): a delivery that is
+     * still pending answers 409 and nothing is changed.
+     *
+     * @param int[] $deliveryIDs The delivery ids.
+     * @param int   $endpointID  The endpoint they must all belong to.
+     *
+     * @throws WebhookProblem 404 for an endpoint the caller cannot see, an
+     *                        empty list, or any id that is not one of that
+     *                        endpoint's; 409 for one that is still pending.
+     *
+     * @return int How many deliveries were put back.
+     */
+    public static function redeliverMany(array $deliveryIDs, $endpointID)
+    {
+        self::findOrFail((int)$endpointID);
+        $ids = array_values(
+            array_unique(
+                array_filter(
+                    array_map('intval', $deliveryIDs),
+                    function ($id) {
+                        return $id > 0;
+                    }
+                )
+            )
+        );
+        if ([] === $ids) {
+            throw self::notFound();
+        }
+        $bind = [':endpoint' => (int)$endpointID];
+        $marks = [];
+        foreach ($ids as $i => $id) {
+            $marks[] = ':d' . $i;
+            $bind[':d' . $i] = $id;
+        }
+        $in = implode(', ', $marks);
+        $found = self::$DB->query(
+            'SELECT `wdlID` AS `id`, `wdlState` AS `state` '
+            . 'FROM `webhookDeliveries` WHERE `wdlEndpointID` = :endpoint '
+            . 'AND `wdlID` IN (' . $in . ')',
+            [],
+            $bind
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $found = is_array($found) ? $found : [];
+        if (count($found) !== count($ids)) {
+            throw new WebhookProblem(
+                _('No such delivery.'),
+                404,
+                'webhook.not_found'
+            );
+        }
+        foreach ($found as $row) {
+            if (!in_array((string)$row['state'], ['dead', 'delivered'], true)) {
+                throw self::_stillPending();
+            }
+        }
+        // One transaction, so a delivery that moved between the read and the
+        // write rolls the others back too: all or nothing.
+        $bind[':at'] = self::storageNow();
+        self::$DB->transaction(
+            function () use ($in, $bind, $ids) {
+                self::$DB->query(
+                    'UPDATE `webhookDeliveries` SET `wdlState` = \'pending\', '
+                    . '`wdlAttempts` = 0, `wdlNextAttempt` = :at '
+                    . 'WHERE `wdlEndpointID` = :endpoint AND `wdlID` IN (' . $in . ') '
+                    . 'AND `wdlState` IN (\'dead\', \'delivered\')',
+                    [],
+                    $bind
+                );
+                if (self::$DB->affectedRows() < count($ids)) {
+                    throw self::_stillPending();
+                }
+            }
+        );
+        return count($ids);
+    }
+
+    /**
+     * The refusal for a delivery that has not settled.
+     *
+     * @return WebhookProblem
+     */
+    private static function _stillPending(): WebhookProblem
+    {
+        return new WebhookProblem(
+            _('The delivery is still pending.'),
+            409,
+            'request.conflict'
+        );
     }
 
     /**

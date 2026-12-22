@@ -137,8 +137,9 @@ class HardwareManufacturer extends FOGController
      *
      * A rule names its manufacturer with a RESTRICT key. The answer here is
      * a 409 that names the count, where the database would answer with a
-     * foreign key error. Route::deletemass() and destroy() both call this, so
-     * the REST delete and the model delete hold the same rule.
+     * foreign key error. Route::deletemass() calls this, and the REST delete
+     * and the model destroy() both reach it (#3158), so both hold the same
+     * rule.
      *
      * @param int[] $ids the manufacturers being deleted
      *
@@ -171,23 +172,6 @@ class HardwareManufacturer extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-    }
-    /**
-     * Removes the manufacturer. Its aliases go with it.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        self::assertNoRulesLeft([(int)$this->get('id')]);
-        $result = parent::destroy($key);
-        // FOGController::destroy() answers false for a delete that failed.
-        if (false !== $result) {
-            self::dropOrphanAliases();
-        }
-        return $result;
     }
     /**
      * Removes the aliases whose manufacturer is gone.

@@ -40,6 +40,7 @@
 use FOG\Router\V1Shape;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 FogTestHarness::boot('api-v1-shape');
 FogTestHarness::fakeDb();
@@ -289,7 +290,7 @@ $t->check('operand: another column is not judged', $ok && 'abc' === $stored);
 // A host with an expanded image: the image's own columns are shaped by the
 // images table, the host's by hosts. `deployed` is on both and a datetime on
 // both; `isEnabled` exists only on the image and `pending` only on the host.
-FogTestHarness::setStatic('Route', 'nestedClasses', ['host' => ['image' => 'image', 'groups' => 'group']]);
+fogScopeSet('nestedClasses', ['host' => ['image' => 'image', 'groups' => 'group']]);
 $host = [
     'id' => 1,
     'pending' => '1',
@@ -299,12 +300,12 @@ $host = [
         ['id' => 8, 'autoSpeedSplit' => '1', 'createdTime' => '2026-09-09 01:02:03', 'isEnabled' => '1'],
     ],
 ];
-$shaped = FogTestHarness::callStatic('Route', '_v1Entity', ['host', $host, $utcCtx]);
+$shaped = FogTestHarness::callStatic('RoutePrefixShim', '_v1Entity', [fogRequestScope(), 'host', $host, $utcCtx]);
 $t->check('nested: the host is shaped by hosts', true === $shaped['pending'] && '2026-12-12T14:03:00Z' === $shaped['createdTime']);
 $t->check('nested: the image is shaped by images', false === $shaped['image']['isEnabled'] && null === $shaped['image']['deployed'] && '2026-11-01T09:15:30Z' === $shaped['image']['createdTime']);
 $t->check('nested: a key the image has no column for is untouched', '1' === $shaped['image']['pending']);
 $t->check('nested: a to-many relation is shaped row by row, by groups', true === $shaped['groups'][0]['autoSpeedSplit'] && '2026-09-09T01:02:03Z' === $shaped['groups'][0]['createdTime'] && '1' === $shaped['groups'][0]['isEnabled']);
-FogTestHarness::setStatic('Route', 'nestedClasses', []);
+fogScopeSet('nestedClasses', []);
 
 // ------------------------------------------------- a broken epoch fails closed
 

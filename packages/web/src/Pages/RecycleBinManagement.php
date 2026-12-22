@@ -1,0 +1,371 @@
+<?php
+/**
+ * Recently Deleted management page.
+ *
+ * PHP version 7.4+
+ *
+ * @category RecycleBinManagement
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Pages;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGPage;
+use FOG\Items\RecycleBin;
+
+/**
+ * Lists and manages authorized recycle bin entries.
+ */
+class RecycleBinManagement extends FOGPage
+{
+    /** The node this page answers for. */
+    public $node = 'recyclebin';
+
+    /** The grid supplies its own actions, so omit the generic delete button. */
+    public $selectable = false;
+
+    /** The filter value of the entries whose type FOG no longer has. */
+    const UNAVAILABLE = '_unavailable';
+
+    /**
+     * Initializes the Recently Deleted page.
+     *
+     * @param string $name the page title
+     */
+    public function __construct($name = '')
+    {
+        $this->name = $name ?: _('Recently Deleted');
+        parent::__construct($this->name);
+    }
+
+    /**
+     * Shows the shared recycle bin. The iPXE node keeps its detailed view.
+     *
+     * @param mixed ...$args unused page arguments
+     *
+     * @return void
+     */
+    public function index(...$args)
+    {
+        $this->title = _('Recently Deleted');
+        $this->headerData = [
+            _('Object type'), _('Name'), _('Deleted at'), _('Deleted by'), _('Retention remaining')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $options = '<option value="">' . _('All types') . '</option>';
+        // One option per type the user may view, by name.
+        $labels = [];
+        foreach (RecycleBin::types() as $type => $entry) {
+            if (Authorization::can($entry['node'] . '.view')) {
+                $labels[$type] = $entry['label'];
+            }
+        }
+        natcasesort($labels);
+        foreach ($labels as $type => $label) {
+            $options .= '<option value="' . \Initiator::e($type) . '">'
+                . \Initiator::e($label) . '</option>';
+        }
+        // The entries of a removed plugin are for an administrator only.
+        if (Authorization::can('*')) {
+            $options .= '<option value="' . self::UNAVAILABLE . '">'
+                . _('Unavailable types') . '</option>';
+        }
+        $filter = '<label for="recycleBinType">' . _('Object type') . '</label>'
+            . ' <select id="recycleBinType" class="form-select form-select-sm w-auto d-inline-block">'
+            . $options . '</select>';
+        $buttons = self::makeButton(
+            'recycleBinPurge',
+            _('Delete permanently'),
+            'btn btn-danger float-start',
+            'disabled'
+        ) . self::makeButton(
+            'recycleBinRestore',
+            _('Restore'),
+            'btn btn-primary float-end',
+            'disabled'
+        );
+        $modal = self::makeModal(
+            'recycleBinPurgeModal',
+            _('Confirm delete'),
+            '<p>' . _('The selected item will be deleted permanently.') . '</p>',
+            self::makeButton(
+                'cancelRecycleBinPurge',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ) . self::makeButton(
+                'confirmRecycleBinPurge',
+                _('Delete {0} {node}'),
+                'btn btn-outline-secondary float-end'
+            ),
+            '',
+            'danger'
+        );
+        echo $this->_box(
+            $this->title,
+            $filter . $this->process(12, 'dataTable', $buttons, 'display table table-bordered table-striped', false),
+            ['footer' => $modal]
+        );
+    }
+
+    /**
+     * Serves the metadata grid through the same gate on GET and POST.
+     *
+     * @return void
+     */
+    public function recyclebinlist()
+    {
+        $this->recyclebinlistPost();
+    }
+
+    /**
+     * Returns only metadata for object types the actor may view.
+     *
+     * @return void
+     */
+    public function recyclebinlistPost()
+    {
+        self::checkAuthAndCSRF();
+        $filter = (string)filter_input(INPUT_POST, 'type');
+        $rows = [];
+        try {
+            foreach (RecycleBin::types() as $type => $entry) {
+                if ('' !== $filter && $type !== $filter) {
+                    continue;
+                }
+                $restore = Authorization::can($entry['node'] . '.create');
+                $purge = Authorization::can($entry['node'] . '.delete');
+                foreach (RecycleBin::listObjects($type) as $row) {
+                    $rows[] = $row + [
+                        'node' => $entry['node'],
+                        'restore' => $restore,
+                        'purge' => $purge
+                    ];
+                }
+            }
+            // A removed plugin's entries: '*' may purge them, nobody can
+            // restore them until the plugin is back.
+            if ('' === $filter || self::UNAVAILABLE === $filter) {
+                foreach (RecycleBin::listUnavailable() as $row) {
+                    $rows[] = $row + ['node' => '*', 'restore' => false, 'purge' => true];
+                }
+            }
+        } catch (\Exception $e) {
+            $this->_jsonExit(500, ['error' => _('Unable to read Recently Deleted.')]);
+        }
+        $this->_jsonExit(200, ['data' => $rows]);
+    }
+
+    /**
+     * Refuses a restore sent without POST.
+     *
+     * @return void
+     */
+    public function recyclebinrestore()
+    {
+        $this->_jsonExit(405, [
+            'error' => _('This endpoint only accepts POST.'),
+            'title' => _('Restore Failed')
+        ]);
+    }
+
+    /**
+     * Refuses a permanent deletion sent without POST.
+     *
+     * @return void
+     */
+    public function recyclebinpurge()
+    {
+        $this->_jsonExit(405, [
+            'error' => _('This endpoint only accepts POST.'),
+            'title' => _('Delete Failed')
+        ]);
+    }
+
+    /**
+     * Restores an item selected in the shared grid.
+     *
+     * @return void
+     */
+    public function recyclebinrestorePost()
+    {
+        $this->_changeRecycleBinObject(true);
+    }
+
+    /**
+     * Permanently removes a snapshot selected in the shared grid.
+     *
+     * @return void
+     */
+    public function recyclebinpurgePost()
+    {
+        $this->_changeRecycleBinObject(false);
+    }
+
+    /**
+     * Applies the selected action after authentication and CSRF validation.
+     *
+     * @param bool $restore whether to restore the object
+     *
+     * @return void
+     */
+    private function _changeRecycleBinObject($restore)
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        $ids = filter_input(INPUT_POST, 'remitems', FILTER_VALIDATE_INT, FILTER_REQUIRE_ARRAY);
+        if (!is_array($ids) || count($ids) !== 1 || (int)reset($ids) < 1) {
+            $this->_jsonExit(400, ['error' => _('Select one deleted item.')]);
+        }
+        try {
+            $report = RecycleBin::changeObject((int)reset($ids), $restore);
+        } catch (\Throwable $e) {
+            $status = (int)$e->getCode();
+            if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
+                $this->_jsonExit($status, ['error' => $e->getMessage()]);
+            }
+            self::error('Recycle bin: ' . self::stripQueryDebug($e->getMessage()));
+            $this->_jsonExit(500, ['error' => _('The recycle bin operation failed.')]);
+        }
+        // One whole sentence per type and reason: a sentence built from
+        // translated fragments cannot be translated.
+        $skippedText = [
+            'host' => [
+                'missing' => _('Host #%d was not restored: it no longer exists.'),
+                'scope' => _('Host #%d was not restored: it is outside your sites.')
+            ],
+            'group' => [
+                'missing' => _('Group #%d was not restored: it no longer exists.'),
+                'scope' => _('Group #%d was not restored: it is outside your sites.')
+            ],
+            'bundle' => [
+                'missing' => _('Bundle #%d was not restored: it no longer exists.'),
+                'scope' => _('Bundle #%d was not restored: it is outside your sites.'),
+                'assigned' => _('Bundle #%d was not restored: it already holds this printer.')
+            ]
+        ];
+        $defaultOffText = [
+            'host' => _('Host #%d (%s) was restored without the default printer flag.'),
+            'group' => _('Group #%d (%s) was restored without the default printer flag.')
+        ];
+        // A pair with no sentence of its own still gets a line, so no
+        // skipped link disappears from the notes.
+        $skipped = [];
+        foreach ($report['skipped'] as $item) {
+            $format = $skippedText[$item['type']][$item['reason']]
+                ?? null;
+            if (!$format && 'parent' === $item['reason']) {
+                $skipped[] = sprintf(
+                    _('A saved %1$s row (#%2$d) was not restored: the row it belongs to was not restored.'),
+                    $item['type'],
+                    $item['id']
+                );
+                continue;
+            }
+            $skipped[] = $format
+                ? sprintf($format, $item['id'])
+                : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
+        }
+        // The generic engine (#3158): parents it cleared, rows it could not
+        // keep, and surviving rows it pointed back (D10).
+        foreach ((array)($report['nulled'] ?? []) as $item) {
+            $skipped[] = sprintf(
+                _('The %1$s #%2$d it named no longer exists or is outside your scope, so that field is now empty.'),
+                $item['type'],
+                $item['id']
+            );
+        }
+        $unrestorable = array_sum((array)($report['unrestorable'] ?? []));
+        if ($unrestorable) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d related row was not kept, because no declared key ties it to the item.',
+                    '%d related rows were not kept, because no declared key ties them to the item.',
+                    $unrestorable
+                ),
+                $unrestorable
+            );
+        }
+        $repointed = (int)($report['repointed'] ?? 0);
+        if ($repointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item now names it again.',
+                    '%d rows that named the item now name it again.',
+                    $repointed
+                ),
+                $repointed
+            );
+        }
+        $notRepointed = (int)($report['notRepointed'] ?? 0);
+        if ($notRepointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item was left as it is: it changed since, or it is outside your scope.',
+                    '%d rows that named the item were left as they are: they changed since, or they are outside your scope.',
+                    $notRepointed
+                ),
+                $notRepointed
+            );
+        }
+        // A registration profile makes its boot menu entry again (#3158).
+        if (!empty($report['remade'])) {
+            $skipped[] = _(
+                'The boot menu entry was made again, after Quick Registration. '
+                . 'Changes made by hand to the old entry, and its password and networks, are not kept.'
+            );
+        }
+        // An image or a snapin (#3158): the files it held, and the work its
+        // delete canceled, which a restore does not bring back.
+        $filesKept = (int)($report['filesKept'] ?? 0);
+        if ($filesKept) {
+            $skipped[] = _('FOG kept its files and canceled the file delete queued with it.');
+        }
+        $canceledText = [
+            'image' => _('Tasks and boot PINs that the delete canceled stay canceled.'),
+            'snapin' => _('Snapin tasks and jobs that the delete canceled stay canceled.')
+        ];
+        if (isset($canceledText[$report['canceledWork'] ?? ''])) {
+            $skipped[] = $canceledText[$report['canceledWork']];
+        }
+        $omitted = array_sum((array)($report['omitted'] ?? []));
+        if ($omitted) {
+            $skipped[] = sprintf(
+                ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),
+                $omitted
+            );
+        }
+        $state = array_sum((array)($report['omittedState'] ?? []));
+        if ($state) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row of agent-reported data was left out. The agent sends it again.',
+                    '%d rows of agent-reported data were left out. The agent sends them again.',
+                    $state
+                ),
+                $state
+            );
+        }
+        $defaultOff = [];
+        foreach ($report['defaultOff'] as $item) {
+            $format = $defaultOffText[$item['type']]
+                ?? _('Assignment #%d (%s) was restored without the default printer flag.');
+            $defaultOff[] = sprintf($format, $item['id'], $item['name']);
+        }
+        $this->_jsonExit(
+            200,
+            [
+                'msg' => $restore ? _('Item restored.') : _('Item permanently deleted.'),
+                // title heads the success toast; notesTitle heads the
+                // warning toast that lists what the restore left out.
+                'title' => $restore ? _('Restore Success') : _('Delete Success'),
+                'notesTitle' => _('Restore notes'),
+                'skipped' => $skipped,
+                'defaultOff' => $defaultOff
+            ]
+        );
+    }
+}
