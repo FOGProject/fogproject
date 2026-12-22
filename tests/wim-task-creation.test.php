@@ -278,6 +278,23 @@ function wimTaskType($id)
 }
 
 /**
+ * An edit of stored task 9 on image $imageID that sets only $field.
+ */
+function wimTaskEdit(int $imageID, string $field, $value): callable
+{
+    return function () use ($imageID, $field, $value) {
+        $Task = (new Task())->set('id', 9)->set('typeID', 1)->set('hostID', 1)
+            ->set('imageID', $imageID)->set('stateID', 1);
+        $dirty = new \ReflectionProperty($Task, 'dirty');
+        if (PHP_VERSION_ID < 80100) {
+            $dirty->setAccessible(true);
+        }
+        $dirty->setValue($Task, []);
+        $Task->set($field, $value)->save();
+    };
+}
+
+/**
  * Run $fn; return [the exception message or '', the tables it inserted into].
  */
 function wimAttempt(callable $fn)
@@ -350,28 +367,18 @@ foreach ($taskCases as [$label, $fields, $expect]) {
 
 // An edit of a stored WIM task (PUT /task/{id}) cannot add what creation
 // refuses: the stored row is task 9, with nothing pending.
-// The same edits of a Partclone task still save.
 foreach ([
-    ['diskselect', 1, 7, $disk],
-    ['firmwareFirst', 1, 7, $fw],
-    ['tokenHash', str_repeat('b', 64), 7, $host],
-    ['diskselect', 1, 6, ''],
-    ['firmwareFirst', 1, 6, ''],
-] as [$field, $value, $imageID, $expect]) {
-    [$error, $wrote] = wimAttempt(function () use ($field, $value, $imageID) {
-        $Task = (new Task())->set('id', 9)->set('typeID', 1)->set('hostID', 1)
-            ->set('imageID', $imageID)->set('stateID', 1);
-        $dirty = new \ReflectionProperty($Task, 'dirty');
-        if (PHP_VERSION_ID < 80100) {
-            $dirty->setAccessible(true);
-        }
-        $dirty->setValue($Task, []);
-        $Task->set($field, $value)->save();
-    });
-    $t->check(
-        "task: an edit of image $imageID that sets $field " . ('' === $expect ? 'saves' : 'is refused by name') . " (got '$error')",
-        $expect === $error && ('' === $expect || [] === $wrote)
-    );
+    ['diskselect', 1, $disk],
+    ['firmwareFirst', 1, $fw],
+    ['tokenHash', str_repeat('b', 64), $host],
+] as [$field, $value, $expect]) {
+    [$error, $wrote] = wimAttempt(wimTaskEdit(7, $field, $value));
+    $t->check("task: an edit that sets $field is refused by name (got '$error')", $expect === $error && [] === $wrote);
+}
+// The same edits of a Partclone task (image 6) still save.
+foreach (['diskselect', 'firmwareFirst'] as $field) {
+    [$error] = wimAttempt(wimTaskEdit(6, $field, 1));
+    $t->check("task: a Partclone edit that sets $field saves (got '$error')", '' === $error);
 }
 
 // 4. ScheduledTask::save(): the scheduler.
