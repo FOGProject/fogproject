@@ -574,6 +574,8 @@ $expected = [
     'OIDCGroups.ogProviderID',
     'oidcIdentity.oiProviderID',
     'oidcIdentity.oiUserID',
+    'oidcLinkRequest.olrProviderID',
+    'oidcLinkRequest.olrUserID',
     'oidcGroupRoleAssoc.ograGroupID',
     'oidcGroupRoleAssoc.ograRoleID',
     'oidcGroupUserGroupAssoc.ogugGroupID',
