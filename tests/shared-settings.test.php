@@ -150,9 +150,9 @@ $t->check(
     && !SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '2')
 );
 $t->check(
-    'int: the sample values 0 and 250 are accepted for FOG_DATA_RETURNED, which the page saves as a number, and are numeric',
+    'int: the sample values 0 and 250 are accepted for FOG_DATA_RETURNED, which the page saves as a number',
     array_filter(['0', '250'], static function (string $value) {
-        return !SharedSettings::valid('FOG_DATA_RETURNED', $value) || !is_numeric($value);
+        return !SharedSettings::valid('FOG_DATA_RETURNED', $value);
     }) === []
 );
 $t->finish();
