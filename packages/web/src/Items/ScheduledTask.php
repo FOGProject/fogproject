@@ -14,7 +14,9 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Router\Route;
 use FOG\Util\FOGCron;
+use FOG\Util\ImagingEngine;
 use FOG\Util\Timer;
 
 /**
@@ -102,6 +104,41 @@ class ScheduledTask extends FOGController
     {
         return new Image($this->get('imageID'));
     }
+    /**
+     * A schedule and its eventual task must both admit the imaging engine.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if (!$this->isActive()
+            && ((int)$this->get('id') > 0 || isset($this->dirty['isActive']))
+        ) {
+            return parent::save();
+        }
+        $type = $this->getTaskType();
+        if (!$type->isImagingTask() && !$type->isMulticast()) {
+            return parent::save();
+        }
+        $imageID = (int)$this->get('imageID');
+        if ($imageID > 0) {
+            ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
+        }
+        if ($imageID < 1 || $type->isCapture()) {
+            if ($this->isGroupBased()) {
+                $hosts = (array)$this->getGroup()->get('hosts');
+                if ($hosts) {
+                    $imageID = self::minId(Route::getIds('host', ['id' => $hosts], 'imageID'));
+                    ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
+                }
+            } else {
+                $imageID = (int)$this->getHost()->get('imageID');
+                ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
+            }
+        }
+        return parent::save();
+    }
+
     /**
      * Get's the timer (specific to cron really.
      *

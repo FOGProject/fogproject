@@ -2112,7 +2112,7 @@ foreach ($classes as $class => $model) {
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
         'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
-        'User' => ['password', 'password_name']
+        'User' => ['password', 'password_name', 'enabled']
     ][$class] ?? [] as $name) {
         $t->check(
             "$class: a render drew the $name opt-out, and none declares it",

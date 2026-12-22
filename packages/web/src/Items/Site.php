@@ -1191,19 +1191,4 @@ class Site extends FOGController
             (string)($info['text'] ?? _('Cleared the catch-all site (site deleted)'))
         );
     }
-    /**
-     * Destroy this particular object.
-     *
-     * @param string $key the key to destroy for match
-     *
-     * @return bool
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel through the single cascade authority so a single-site
-        // delete clears the same membership tables the REST delete does,
-        // instead of keeping a second copy of the map here.
-        Route::deletemass('site', ['id' => $this->get('id')]);
-        return parent::destroy($key);
-    }
 }

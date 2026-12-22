@@ -1,0 +1,390 @@
+# fogwinpe.Tests.ps1 - the pure parts of the FOG WinPE script (#3029 U4).
+#
+# Plain asserts, no Pester, so nothing is installed. Run by
+# tests/winpe-script.test.sh, which passes:
+#   FOGWINPE_SCRIPT     packages/web/service/winpe/fogwinpe.ps1
+#   FOGWINPE_FIXTURES   tests/fixtures/winpe (three certificates)
+#   FOGWINPE_PINS       JSON: certificate file -> FosTlsPin's pin of it
+#   FOGWINPE_HOSTINFO   a reply printed with hostinfo.php's own printf
+#   FOGWINPE_HOSTINFO_WANT  JSON: the values that reply was printed from
+#
+# The script is dot-sourced: it defines its functions and runs nothing.
+# Each disk-wiping guard gets its four inputs: who asks (the script, for
+# its own machine), two at once, fails open, and edge input.
+#
+# Exit status 0 = pass, 1 = fail.
+
+$ErrorActionPreference = 'Stop'
+$script:Fails = 0
+$script:Count = 0
+
+function Check {
+    param([string]$Label, [bool]$Ok)
+    $script:Count++
+    if ($Ok) {
+        Write-Output "ok    $Label"
+    } else {
+        Write-Output "FAIL  $Label"
+        $script:Fails++
+    }
+}
+
+$scriptPath = $env:FOGWINPE_SCRIPT
+if (-not $scriptPath -or -not (Test-Path -LiteralPath $scriptPath)) {
+    Write-Output "FAIL  the script is missing: $scriptPath"
+    exit 1
+}
+
+# ----- the file itself
+
+$tokens = $null
+$errors = $null
+[void][Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
+Check 'the script parses with no error' (0 -eq @($errors).Count)
+$bytes = [IO.File]::ReadAllBytes($scriptPath)
+Check 'the script is ASCII (PowerShell 5.1 reads a BOM-less file as ANSI)' (0 -eq @($bytes | Where-Object { $_ -gt 127 }).Count)
+
+. $scriptPath
+Check 'dot-sourcing runs nothing (no task info was fetched)' ($script:FogInfo -is [hashtable] -and 0 -eq $script:FogInfo.Count)
+Check 'dot-sourcing defines the main function' ($null -ne (Get-Command Invoke-FogMain -ErrorAction SilentlyContinue))
+
+# ----- fog.ini
+
+$ini = ConvertFrom-FogIni "[other]`r`nweb=http://x/`r`n[fog]`r`nweb=https://fog.example/fog/`r`npin=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`r`n; note`r`nprotocol=1`r`nip=10.0.0.5`r`n"
+Check 'fog.ini: the [fog] values, CRLF, other sections ignored' (
+    'https://fog.example/fog/' -eq $ini['web'] -and '1' -eq $ini['protocol'] -and '10.0.0.5' -eq $ini['ip'] -and 4 -eq $ini.Count)
+
+# ----- TLS pin guard: fog.ini
+
+$good = @{ web = 'https://fog.example/fog/'; pin = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; protocol = '1' }
+Check 'pin guard: a complete fog.ini is accepted' ('' -eq (Get-FogConfigRefusal $good))
+$c = $good.Clone(); $c.pin = ''
+Check 'pin guard (fails open): an https address with an empty pin stops' ((Get-FogConfigRefusal $c) -like '*no TLS pin*')
+$c = $good.Clone(); $c.Remove('pin')
+Check 'pin guard (fails open): no pin key stops' ((Get-FogConfigRefusal $c) -like '*no TLS pin*')
+$c = $good.Clone(); $c.pin = 'AAAA'
+Check 'pin guard (edge): a malformed pin stops' ((Get-FogConfigRefusal $c) -like '*no TLS pin*')
+$c = $good.Clone(); $c.pin = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`n"
+Check 'pin guard (edge): a pin with a trailing newline stops' ((Get-FogConfigRefusal $c) -like '*no TLS pin*')
+$c = $good.Clone(); $c.web = 'http://fog.example/fog/'
+Check 'pin guard: a plain http address stops' ((Get-FogConfigRefusal $c) -like '*https*')
+$c = $good.Clone(); $c.protocol = '2'
+Check 'an unknown protocol stops' ((Get-FogConfigRefusal $c) -like '*protocol*')
+Check 'no fog.ini stops' ('' -ne (Get-FogConfigRefusal @{}))
+Check 'a null fog.ini stops' ('' -ne (Get-FogConfigRefusal $null))
+
+# ----- the server address when WinPE cannot resolve its name
+
+$no = { param($n) $false }
+$yes = { param($n) $true }
+$r = Get-FogWebTarget 'https://fogserver/fog/' '10.0.0.5' $yes
+Check 'web target: a name that resolves is used as is' ('https://fogserver/fog/' -eq $r.Base -and '' -eq $r.HostHeader -and '' -eq $r.Error)
+$r = Get-FogWebTarget 'https://fogserver/fog/' '10.0.0.5' $no
+Check 'web target: a name that does not resolve goes to ip=, Host keeps the name' (
+    'https://10.0.0.5/fog/' -eq $r.Base -and 'fogserver' -eq $r.HostHeader -and '' -eq $r.Error)
+$r = Get-FogWebTarget 'https://fogserver:8443/apps/fog/' 'fd00::5' $no
+Check 'web target: IPv6 is bracketed and the port is kept' ('https://[fd00::5]:8443/apps/fog/' -eq $r.Base -and 'fogserver:8443' -eq $r.HostHeader)
+$r = Get-FogWebTarget 'https://fogserver/fog/' '' $no
+Check 'web target: no name and no ip= stops' ('' -eq $r.Base -and $r.Error -like '*cannot resolve fogserver*')
+$r = Get-FogWebTarget 'https://fogserver/fog/' 'not-an-ip' $no
+Check 'web target: a malformed ip= stops' ('' -eq $r.Base -and '' -ne $r.Error)
+$asked = $false
+$r = Get-FogWebTarget 'https://10.0.0.1/fog/' '10.0.0.5' { param($n) $script:asked = $true; $false }
+Check 'web target: an IP literal is never looked up or replaced' ('https://10.0.0.1/fog/' -eq $r.Base -and -not $asked)
+
+# ----- the hostinfo.php reply
+
+$reply = [IO.File]::ReadAllText($env:FOGWINPE_HOSTINFO)
+$want = Get-Content -Raw -LiteralPath $env:FOGWINPE_HOSTINFO_WANT | ConvertFrom-Json
+$got = ConvertFrom-FogHostInfo $reply
+$same = $true
+foreach ($p in $want.PSObject.Properties) {
+    if (-not $got.ContainsKey($p.Name) -or $got[$p.Name] -cne [string]$p.Value) {
+        $same = $false
+        Write-Output "      $($p.Name): want $(ConvertTo-Json ([string]$p.Value)) got $(ConvertTo-Json $got[$p.Name])"
+    }
+}
+Check "hostinfo: every value of hostinfo.php's own printf comes back ($(@($want.PSObject.Properties).Count) values, a quote and a newline among them)" ($same -and @($want.PSObject.Properties).Count -eq $got.Count)
+$h = ConvertFrom-FogHostInfo ("[[ -z `$a ]] && export a='1'`n[[ -z `$b ]] && export c='2'`n[[ -z `$d ]] && export d='3'`n")
+Check 'hostinfo: a statement whose two names differ is skipped' ('1' -eq $h['a'] -and -not $h.ContainsKey('c') -and '3' -eq $h['d'])
+$h = ConvertFrom-FogHostInfo ("[[ -z `$a ]] && export a='1'`n[[ -z `$b ]] && export b='cut`n[[ -z `$c ]] && export c='3'`n")
+Check 'hostinfo: an unfinished value ends the parse; nothing after it is read as a statement' ('1' -eq $h['a'] -and -not $h.ContainsKey('b') -and -not $h.ContainsKey('c'))
+$h = ConvertFrom-FogHostInfo ("[[ -z `$a ]] && export a='1'; rm -rf /`n[[ -z `$b ]] && export b='2'`n")
+Check 'hostinfo: text after the value drops the statement' (-not $h.ContainsKey('a') -and '2' -eq $h['b'])
+$h = ConvertFrom-FogHostInfo ("[[ -z `$a ]] && export a=''`n[[ -z `$a ]] && export a='x'`n[[ -z `$a ]] && export a='y'`n")
+Check 'hostinfo: shell semantics, the first non-empty value wins' ('x' -eq $h['a'])
+$h = ConvertFrom-FogHostInfo ("[[ -z `$a ]] && export a='1'`r`n[[ -z `$A ]] && export A='2'`r`n")
+Check 'hostinfo: CRLF line ends, and names are case-sensitive' ('1' -eq $h['a'] -and '2' -eq $h['A'])
+$h = ConvertFrom-FogHostInfo 'Invalid tasking!'
+Check 'hostinfo: a refusal text gives no values' (0 -eq $h.Count)
+
+# ----- TLS pin guard: the SPKI pin, golden against FosTlsPin
+
+$pins = Get-Content -Raw -LiteralPath $env:FOGWINPE_PINS | ConvertFrom-Json
+$ders = @{}
+foreach ($p in $pins.PSObject.Properties) {
+    $pem = [IO.File]::ReadAllText((Join-Path $env:FOGWINPE_FIXTURES $p.Name))
+    $b64 = ($pem -replace '-----[^-]+-----', '') -replace '\s', ''
+    $der = [Convert]::FromBase64String($b64)
+    $ders[$p.Name] = $der
+    Check "pin: $($p.Name) gives FosTlsPin's pin" ([string]$p.Value -ceq (Get-FogSpkiPin $der))
+}
+Check 'pin: the golden set holds an RSA v3, an EC and a v1 (no version field) certificate' (3 -eq $ders.Count)
+$rsa = $ders['rsa-v3.pem']
+$ec = $ders['ec-p256.pem']
+Check 'pin guard: the right pin matches' (Test-FogPin ([string]$pins.'rsa-v3.pem') $rsa)
+Check 'pin guard (two at once): the master pin does not match the node key' (-not (Test-FogPin ([string]$pins.'rsa-v3.pem') $ec))
+Check 'pin guard (fails open): an empty expected pin never matches' (-not (Test-FogPin '' $rsa))
+Check 'pin guard (edge): a malformed expected pin never matches' (-not (Test-FogPin 'x' $rsa))
+$cut = New-Object byte[] 200
+[Array]::Copy($rsa, $cut, 200)
+Check 'pin guard (fails open): a cut certificate never matches' (-not (Test-FogPin ([string]$pins.'rsa-v3.pem') $cut))
+$threw = $false
+try { [void](Get-FogSpkiPin $cut) } catch { $threw = $true }
+Check 'pin: a cut certificate throws, never a pin of part of it' $threw
+$threw = $false
+try { [void](Get-FogSpkiPin ([byte[]]@(1, 2, 3))) } catch { $threw = $true }
+Check 'pin: three bytes throw' $threw
+
+# ----- disk guard: Select-FogDisk
+
+function Disk {
+    param([int]$Number, [long]$Size, [string]$Bus = 'SATA', [string]$Serial = '', [string]$Id = '', [bool]$ReadOnly = $false, [bool]$Boot = $false)
+    [pscustomobject]@{
+        Number = $Number; Size = $Size; BusType = $Bus; SerialNumber = $Serial; UniqueId = $Id
+        IsReadOnly = $ReadOnly; IsBoot = $Boot; FriendlyName = "disk$Number"
+    }
+}
+$G = 1073741824
+$r = Select-FogDisk @((Disk 1 (500 * $G) 'NVMe' 'S2'), (Disk 0 (100 * $G) 'SATA' 'S1')) ''
+Check 'disk (who asks): no Host Primary Disk takes the first internal disk by number' (0 -eq $r.Disk.Number -and '' -eq $r.Error)
+$r = Select-FogDisk @((Disk 0 (32 * $G) 'USB' 'U1'), (Disk 1 (100 * $G) 'SATA' 'S1')) ''
+Check 'disk: an internal disk wins over a USB disk with a lower number' (1 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (32 * $G) 'USB' 'U1')) ''
+Check 'disk (edge): one USB disk only is used (FOS parity, #778)' (0 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 0 'SATA' 'Z'), (Disk 1 (100 * $G) 'SATA' 'S1')) ''
+Check 'disk (edge): a 0-byte disk is never chosen' (1 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'R' '' $true), (Disk 1 (100 * $G) 'SATA' 'S1')) ''
+Check 'disk: a read-only disk is never chosen' (1 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'B' '' $false $true), (Disk 1 (100 * $G) 'SATA' 'S1')) ''
+Check 'disk: the WinPE boot disk is never chosen' (1 -eq $r.Disk.Number)
+$r = Select-FogDisk @() ''
+Check 'disk (fails open): no disk stops' ($null -eq $r.Disk -and $r.Error -like 'No disk*')
+$r = Select-FogDisk @((Disk 0 0 'SATA'), (Disk 1 (9 * $G) 'SATA' '' '' $true)) ''
+Check 'disk (fails open): only 0-byte and read-only disks stops' ($null -eq $r.Disk -and '' -ne $r.Error)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1')) '/dev/sda'
+Check 'disk (fails open): a Linux Host Primary Disk stops' ($null -eq $r.Disk -and $r.Error -like '*Linux device*')
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1')) '/dev/nvme0n1'
+Check 'disk: /dev/nvme0n1 stops too' ($null -eq $r.Disk -and $r.Error -like '*Linux device*')
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1')) 'S1,/dev/sdb'
+Check 'disk: a list holding a Linux device stops' ($null -eq $r.Disk -and $r.Error -like '*Linux device*')
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1'), (Disk 1 (100 * $G) 'SATA' 'S2')) 'S1,S2'
+Check 'disk: two specs stop (a WIM deploy writes one disk)' ($null -eq $r.Disk -and $r.Error -like '*more than one*')
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1'), (Disk 1 (100 * $G) 'SATA' 'WD-123   ')) 'wd-123'
+Check 'disk: a serial matches trimmed and in any case' (1 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1' '5000C500A1B2C3D4'), (Disk 1 (100 * $G) 'SATA' 'S2' '5000C500FFFFFFFF')) '0x5000c500a1b2c3d4'
+Check 'disk: a FOS WWN (0x...) matches the Windows UniqueId' (0 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' ''), (Disk 1 (100 * $G) 'SATA' '')) 'S9'
+Check 'disk (edge): disks with no serial and a serial Host Primary Disk stop' ($null -eq $r.Disk -and $r.Error -like '*matches no disk*')
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'SAME'), (Disk 1 (100 * $G) 'SATA' 'SAME')) 'SAME'
+Check 'disk (edge): two identical disks named by Host Primary Disk stop; no guess' ($null -eq $r.Disk -and $r.Error -like '*matches 2 disks*')
+$r = Select-FogDisk @((Disk 1 (100 * $G) 'SATA' 'SAME'), (Disk 0 (100 * $G) 'SATA' 'SAME')) ''
+Check 'disk (edge): two identical disks with no Host Primary Disk take the lower number' (0 -eq $r.Disk.Number)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' 'S1' '' $true)) 'S1'
+Check 'disk: Host Primary Disk never names a read-only disk' ($null -eq $r.Disk)
+$r = Select-FogDisk @((Disk 0 (100 * $G) 'SATA' '' '')) ''
+Check 'disk: an empty spec never matches an empty serial' ('' -eq $r.Error -and 0 -eq $r.Disk.Number)
+$a = Disk 0 (100 * $G) 'SATA' 'S1' 'ID1'
+Check 'disk (two at once): the same disk read again passes' (Test-FogSameDisk $a (Disk 0 (100 * $G) 'SATA' 'S1' 'ID1'))
+Check 'disk (two at once): another disk under the same number stops' (-not (Test-FogSameDisk $a (Disk 0 (100 * $G) 'USB' 'U9' 'ID9')))
+Check 'disk (two at once): a changed size stops' (-not (Test-FogSameDisk $a (Disk 0 (99 * $G) 'SATA' 'S1' 'ID1')))
+Check 'disk (fails open): a disk that is gone stops' (-not (Test-FogSameDisk $a $null))
+Check 'disk (fails open): no first read stops' (-not (Test-FogSameDisk $null $a))
+
+# ----- size guard
+
+$img = @{ WimBytes = 5 * $G; AppliedBytes = 12 * $G }
+$uefiNeed = (260 + 16) * 1048576 + 12 * $G + (5 * $G + $G) + $G
+$r = Get-FogDeployPlan 'UEFI' $uefiNeed $img
+Check 'size (edge): a UEFI disk of exactly the needed size fits' ('' -eq $r.Error -and 6144 -eq $r.StagingMiB)
+$r = Get-FogDeployPlan 'UEFI' ($uefiNeed - 1) $img
+Check 'size: one byte less stops, with both numbers' ($r.Error -like "*$($uefiNeed - 1) bytes*$uefiNeed*")
+$biosNeed = 100 * 1048576 + 12 * $G + (5 * $G + $G) + $G
+Check 'size (edge): a BIOS disk of exactly the needed size fits' ('' -eq (Get-FogDeployPlan 'BIOS' $biosNeed $img).Error)
+Check 'size: BIOS needs less than UEFI' ('' -ne (Get-FogDeployPlan 'BIOS' ($biosNeed - 1) $img).Error)
+Check 'size (edge): applied size 0 stops' ('' -ne (Get-FogDeployPlan 'UEFI' (999 * $G) @{ WimBytes = $G; AppliedBytes = 0 }).Error)
+Check 'size (fails open): no image.json stops' ('' -ne (Get-FogDeployPlan 'UEFI' (999 * $G) $null).Error)
+Check 'size (fails open): an unknown firmware stops' ('' -ne (Get-FogDeployPlan 'ARM' (999 * $G) $img).Error)
+$r = Get-FogDeployPlan 'UEFI' (999 * $G) @{ WimBytes = 1; AppliedBytes = 1 }
+Check 'size: the staging partition rounds up to whole MiB' (1025 -eq $r.StagingMiB)
+
+$r = ConvertFrom-FogImageJson '{"format":1,"wim_bytes":5368709120,"applied_bytes":12884901888,"edition":"Pro"}'
+Check 'image.json: a good file is read' ('' -eq $r.Error -and 5368709120 -eq $r.Image.WimBytes -and 12884901888 -eq $r.Image.AppliedBytes)
+foreach ($bad in @('', 'not json', '[1,2]', '{"format":2,"wim_bytes":1,"applied_bytes":1}', '{"format":1,"wim_bytes":1,"applied_bytes":0}',
+        '{"format":1,"wim_bytes":"5","applied_bytes":1}', '{"format":1,"wim_bytes":1.5,"applied_bytes":1}', '{"format":1,"applied_bytes":1}',
+        '{"format":1,"wim_bytes":-1,"applied_bytes":1}', '{"format":true,"wim_bytes":1,"applied_bytes":1}')) {
+    $r = ConvertFrom-FogImageJson $bad
+    Check "image.json (fails open): $bad stops before the disk is changed" ($null -eq $r.Image -and $r.Error -like '*disk was not changed*')
+}
+$j = New-FogImageJson 100 200 300 'UEFI' 'Professional' '10.0.26100'
+$r = ConvertFrom-FogImageJson $j
+Check 'image.json: what a capture writes, a deploy reads' ('' -eq $r.Error -and 100 -eq $r.Image.WimBytes -and 200 -eq $r.Image.AppliedBytes)
+$o = $j | ConvertFrom-Json
+Check 'image.json: it records the used bytes, firmware, edition, version and protocol' (
+    300 -eq $o.used_bytes -and 'UEFI' -eq $o.source_firmware -and 'Professional' -eq $o.edition -and '10.0.26100' -eq $o.version -and 1 -eq $o.script_protocol)
+
+# ----- diskpart
+
+$want = @('select disk 2', 'clean', 'convert gpt', 'create partition efi size=260', 'format quick fs=fat32 label="System"', 'assign letter=S',
+    'create partition msr size=16', 'create partition primary', 'shrink minimum=6144', 'format quick fs=ntfs label="Windows"', 'assign letter=W',
+    'create partition primary', 'format quick fs=ntfs label="FOG staging"', 'assign letter=T', 'exit') -join "`r`n"
+Check 'diskpart: the UEFI layout (ESP, MSR, Windows, staging at the end)' (($want + "`r`n") -ceq (New-FogDiskpartScript 2 'UEFI' 6144))
+$want = @('select disk 0', 'clean', 'convert mbr', 'create partition primary size=100', 'format quick fs=ntfs label="System"', 'assign letter=S', 'active',
+    'create partition primary', 'shrink minimum=1025', 'format quick fs=ntfs label="Windows"', 'assign letter=W',
+    'create partition primary', 'format quick fs=ntfs label="FOG staging"', 'assign letter=T', 'exit') -join "`r`n"
+Check 'diskpart: the BIOS layout (active system, Windows, staging at the end)' (($want + "`r`n") -ceq (New-FogDiskpartScript 0 'BIOS' 1025))
+foreach ($case in @(@(0, 'ARM', 10), @(0, 'UEFI', 0), @(-1, 'UEFI', 10))) {
+    $threw = $false
+    try { [void](New-FogDiskpartScript $case[0] $case[1] $case[2]) } catch { $threw = $true }
+    Check "diskpart (fails open): disk $($case[0]), $($case[1]), staging $($case[2]) MiB throws" $threw
+}
+Check 'diskpart: the finish removes the staging volume and extends Windows' (
+    "select volume=T`r`ndelete volume`r`nselect volume=W`r`nextend`r`nexit`r`n" -ceq (New-FogDiskpartFinish))
+
+# ----- DISM
+
+Check 'dism: a progress bar gives its percent' (45.0 -eq (ConvertFrom-FogDismProgress '[==========================45.0%                          ]'))
+Check 'dism: 100 %' (100 -eq (ConvertFrom-FogDismProgress '[==========================100.0%==========================] '))
+Check 'dism: a decimal comma' (45.5 -eq (ConvertFrom-FogDismProgress '[===== 45,5% =====]'))
+Check 'dism: a line with no bar gives nothing' ($null -eq (ConvertFrom-FogDismProgress 'Image Version: 10.0.26100.1'))
+Check 'dism: 101 % gives nothing' ($null -eq (ConvertFrom-FogDismProgress '[=== 101.0% ===]'))
+$info = ConvertFrom-FogWimInfo @('Details for image : T:\image.wim', '', 'Index : 1', 'Name : FOG image', 'Size : 12,884,901,888 bytes',
+    'WIM Bootable : No', 'Architecture : x64', 'Version : 10.0.26100', 'Edition : Professional', 'The operation completed successfully.')
+Check 'dism: Get-WimInfo gives the size, version and edition' (12884901888 -eq $info.Bytes -and '10.0.26100' -eq $info.Version -and 'Professional' -eq $info.Edition)
+Check 'dism: a size with dots as group marks' (1234567 -eq (ConvertFrom-FogWimInfo @('Size : 1.234.567 bytes')).Bytes)
+Check 'dism: no size gives 0' (0 -eq (ConvertFrom-FogWimInfo @('Error: 87')).Bytes)
+
+# ----- capture safety guard
+
+function Bytes([string]$s) { , [Text.Encoding]::ASCII.GetBytes($s) }
+foreach ($sig in 'hibr', 'HIBR', 'wake', 'WAKE') {
+    Check "hibernation: $sig is a hibernation image" (Test-FogHibernated (Bytes ($sig + 'xxxx')))
+}
+foreach ($sig in 'RSTR', 'Hibr', "`0`0`0`0") {
+    Check "hibernation: $(ConvertTo-Json $sig) is not" (-not (Test-FogHibernated (Bytes ($sig + 'xxxx'))))
+}
+Check 'hibernation: 3 bytes are not' (-not (Test-FogHibernated (Bytes 'hib')))
+Check 'hibernation: nothing is not' (-not (Test-FogHibernated $null))
+$ntfs = New-Object byte[] 512
+[Array]::Copy(([byte[]](0xEB, 0x52, 0x90) + (Bytes 'NTFS    ')), $ntfs, 11)
+$fve = New-Object byte[] 512
+[Array]::Copy(([byte[]](0xEB, 0x58, 0x90) + (Bytes '-FVE-FS-')), $fve, 11)
+Check 'BitLocker: -FVE-FS- in the first sector' (Test-FogBitLocker $fve)
+$low = New-Object byte[] 512
+[Array]::Copy((Bytes '-fve-fs-'), 0, $low, 100, 8)
+Check 'BitLocker: any case, anywhere in the sector (FOS greps -ie)' (Test-FogBitLocker $low)
+Check 'BitLocker: an NTFS boot sector is not' (-not (Test-FogBitLocker $ntfs))
+Check 'BitLocker: nothing is not' (-not (Test-FogBitLocker $null))
+
+$vols = @(@{ Name = 'p1'; Head = $ntfs }, @{ Name = 'p2'; Head = $ntfs })
+$clean = @{ Exists = $true; Head = (Bytes "`0`0`0`0") }
+$r = Get-FogCaptureRefusal $vols $clean $false $false
+Check 'capture safety (who asks): a clean disk captures' ('' -eq $r.Error -and -not $r.DeleteHiberfil)
+$r = Get-FogCaptureRefusal $vols @{ Exists = $false; Head = $null } $false $false
+Check 'capture safety: no hiberfil.sys captures' ('' -eq $r.Error)
+$r = Get-FogCaptureRefusal @(@{ Name = 'p1'; Head = $ntfs }, @{ Name = 'disk 0 partition 4'; Head = $fve }) $clean $false $false
+Check 'capture safety (edge): BitLocker on a volume that is not the Windows volume stops' ($r.Error -like '*BitLocker*partition 4*' -or $r.Error -like '*partition 4*BitLocker*')
+$r = Get-FogCaptureRefusal @(@{ Name = 'p1'; Head = $fve }) $clean $true $false
+Check 'capture safety: bitlockerbypass=1 skips the BitLocker test, as for FOS' ('' -eq $r.Error)
+$r = Get-FogCaptureRefusal @(@{ Name = 'p2'; Head = $null }) $clean $false $false
+Check 'capture safety (fails open): an unreadable first sector stops' ($r.Error -like '*Could not read the first sector of p2*')
+$r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = $null } $false $false
+Check 'capture safety (fails open): a hiberfil.sys that cannot be read stops' ($r.Error -like '*hiberfil.sys exists but could not be read*')
+$r = Get-FogCaptureRefusal $vols $null $false $false
+Check 'capture safety (fails open): no hiberfil.sys answer stops' ('' -ne $r.Error)
+$r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Bytes 'HIBR') } $false $false
+Check 'capture safety: a Fast Startup shutdown stops with the fix' ($r.Error -like '*Fast Startup*shutdown /s /t 0*')
+$r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Bytes 'hibr') } $false $true
+Check 'capture safety: ignorepg=1 deletes the hibernation file instead (FOS parity)' ('' -eq $r.Error -and $r.DeleteHiberfil)
+$r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Bytes 'wake') } $true $true
+Check 'capture safety: bitlockerbypass does not skip the hibernation test' ($r.DeleteHiberfil)
+Check 'capture space: 70 % of the used bytes free captures' ('' -eq (Get-FogCaptureSpaceRefusal 70 100))
+Check 'capture space: less stops with the numbers' ((Get-FogCaptureSpaceRefusal 69 100) -like '*69 bytes free*needs 70*')
+Check 'capture safety (who asks): no offline files captures' ('' -eq (Get-FogOfflineRefusal @()))
+Check 'capture safety (fails open): dir printing nothing but blank lines captures' ('' -eq (Get-FogOfflineRefusal @('', '  ')))
+$r = Get-FogOfflineRefusal @('C:\Users\a\OneDrive\Documents\x.pptx', 'C:\Users\b\OneDrive\y.docx')
+Check 'capture safety (edge): OneDrive placeholders stop, with the count and a path' ($r -like '2 files*only in the cloud*C:\Users\a\OneDrive\Documents\x.pptx*capture again.')
+Check 'capture safety (two at once): a text line from dir is not counted as a file' ((Get-FogOfflineRefusal @('File Not Found', 'C:\x')) -like '1 files*')
+Check 'capture: the exclusion list leaves out the capture folders' ("[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n" -ceq (New-FogDismExclusion))
+
+# ----- integrity guard: the manifest
+
+function Manifest([object[]]$Files) {
+    , [Text.Encoding]::UTF8.GetBytes((@{ generation = 3; files = $Files } | ConvertTo-Json -Compress -Depth 4))
+}
+$hexA = 'a' * 64
+$okFiles = @(@{ path = 'image.json'; size = 120; sha256 = $hexA }, @{ path = 'image.wim'; size = 5368709120; sha256 = $hexA })
+$body = Manifest $okFiles
+$sha = Get-FogSha256Hex $body
+$r = Test-FogManifest $body $sha
+Check 'manifest: a manifest with its hash gives its files' ('' -eq $r.Error -and 5368709120 -eq $r.Files['image.wim'].Size -and $hexA -eq $r.Files['image.json'].Sha256)
+Check 'manifest: the hash from hostinfo may be uppercase' ('' -eq (Test-FogManifest $body $sha.ToUpperInvariant()).Error)
+$r = Test-FogManifest $body ('0' * 64)
+Check 'integrity (fails open): a manifest whose SHA-256 differs from fogcontentmanifest stops' ($r.Error -like '*does not match the hash*' -and $null -eq $r.Files)
+Check 'integrity (fails open): no fogcontentmanifest stops' ('' -ne (Test-FogManifest $body '').Error)
+Check 'integrity (fails open): no body stops' ('' -ne (Test-FogManifest $null $sha).Error)
+foreach ($bad in '../image.wim', 'a/b', '.hidden', 'image.wim.part', '', ('x' * 129)) {
+    $f = @(@{ path = 'image.json'; size = 1; sha256 = $hexA }, @{ path = 'image.wim'; size = 1; sha256 = $hexA }, @{ path = $bad; size = 1; sha256 = $hexA })
+    $b = Manifest $f
+    $r = Test-FogManifest $b (Get-FogSha256Hex $b)
+    Check "integrity (edge): the name $(ConvertTo-Json $bad) stops (NAME_PATTERN)" ($r.Error -like '*does not read*')
+}
+$b = Manifest @(@{ path = 'image.wim'; size = 1; sha256 = $hexA })
+Check 'integrity: a manifest with no image.json stops (not a WIM image)' ((Test-FogManifest $b (Get-FogSha256Hex $b)).Error -like '*no image.json*')
+$b = Manifest @(@{ path = 'image.json'; size = 1; sha256 = $hexA }, @{ path = 'image.wim'; size = 1; sha256 = ('A' * 64) })
+Check 'integrity: an uppercase file hash stops (the server writes lowercase)' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
+$b = Manifest @(@{ path = 'image.json'; size = 1; sha256 = $hexA }, @{ path = 'image.wim'; size = -1; sha256 = $hexA })
+Check 'integrity: a negative size stops' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
+$b = Manifest @(@{ path = 'image.json'; size = 1; sha256 = $hexA }, @{ path = 'image.json'; size = 1; sha256 = $hexA }, @{ path = 'image.wim'; size = 1; sha256 = $hexA })
+Check 'integrity: a name listed twice stops' ((Test-FogManifest $b (Get-FogSha256Hex $b)).Error -like '*twice*')
+$b = [Text.Encoding]::UTF8.GetBytes('{"generation":1}')
+Check 'integrity: a manifest with no files stops' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
+$b = [Text.Encoding]::UTF8.GetBytes('not json')
+Check 'integrity: a body that is not JSON stops' ('' -ne (Test-FogManifest $b (Get-FogSha256Hex $b)).Error)
+$w = @{ Size = 3; Sha256 = $hexA }
+Check 'integrity: a file of the manifest size and hash is used' ('' -eq (Get-FogFileRefusal 'image.wim' $w 3 $hexA))
+Check 'integrity (fails open): a file whose hash differs stops before dism' ((Get-FogFileRefusal 'image.wim' $w 3 ('b' * 64)) -like '*does not match the manifest hash*')
+Check 'integrity (edge): an uppercase copy of the right hash stops' ('' -ne (Get-FogFileRefusal 'image.wim' $w 3 $hexA.ToUpperInvariant()))
+Check 'integrity (fails open): a short file stops' ((Get-FogFileRefusal 'image.wim' $w 2 $hexA) -like '*2 bytes*')
+Check 'integrity (fails open): a file the manifest does not list stops' ('' -ne (Get-FogFileRefusal 'image.wim' $null 3 $hexA))
+Check 'sha256: the empty string' ('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' -eq (Get-FogSha256Hex ([byte[]]@())))
+
+# ----- a commit that timed out
+
+Check 'commit: a whole, unlocked .part means commit again' ('recommit' -eq (Get-FogCommitVerdict 200 0))
+Check 'commit: .part gone means upload again (a rename and a mismatch look alike)' ('gone' -eq (Get-FogCommitVerdict 409 200))
+Check 'commit: .part present and locked means wait' ('wait' -eq (Get-FogCommitVerdict 409 409))
+Check 'commit (fails open): a 500 is unknown' ('unknown' -eq (Get-FogCommitVerdict 500 0))
+Check 'commit (fails open): a probe that did not answer is unknown' ('unknown' -eq (Get-FogCommitVerdict 409 0))
+
+# ----- progress, end action, form
+
+$o = (New-FogProgressBody 'aa:bb:cc:dd:ee:ff' 'tok' 50 200 10 0) | ConvertFrom-Json
+Check 'progress: the numbers' (50 -eq $o.bytes_done -and 200 -eq $o.bytes_total -and 5 -eq $o.rate_bps -and 30 -eq $o.remaining_s -and 25 -eq $o.percent)
+Check 'progress: no partition_bytes on a deploy' ($null -eq $o.PSObject.Properties['partition_bytes'])
+$o = (New-FogProgressBody 'm' 't' 300 200 0 999) | ConvertFrom-Json
+Check 'progress: done is held to total, no rate at 0 s, partition_bytes on a capture' (200 -eq $o.bytes_done -and 0 -eq $o.rate_bps -and 999 -eq $o.partition_bytes)
+Check 'end: X-FOG-Shutdown 1 shuts down' ('shutdown' -eq (Get-FogEndAction '1' ''))
+Check 'end: X-FOG-Shutdown 0 reboots, whatever the task said' ('reboot' -eq (Get-FogEndAction '0' '1'))
+Check 'end: no header follows the task shutdown=1' ('shutdown' -eq (Get-FogEndAction '' '1'))
+Check 'end: no header and no shutdown reboots' ('reboot' -eq (Get-FogEndAction '' ''))
+$f = [ordered]@{ mac = 'aa:bb|cc:dd'; text = 'a=b&c d' }
+Check 'form: values are URL-encoded' ('mac=aa%3Abb%7Ccc%3Add&text=a%3Db%26c%20d' -eq (ConvertTo-FogForm $f))
+
+Write-Output ''
+if ($script:Fails -gt 0) {
+    Write-Output "FAIL ($script:Fails of $script:Count)"
+    exit 1
+}
+Write-Output "ok  $script:Count checks passed"
+exit 0

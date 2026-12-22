@@ -18,6 +18,7 @@ use FOG\Net\NodeRecordRules;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
+use FOG\Util\StoragePaths;
 
 /**
  * Creates or updates nodes.
@@ -41,7 +42,7 @@ use FOG\Service\NodeRegisterClient;
 // installer has always sent them, now plain text with no base64):
 //
 //   newNode    name path ftppath snapinpath sslpath ip maxClients user pass
-//              interface bandwidth webroot storagegroupID
+//              interface bandwidth webroot storagegroupID filesystemUUID
 //   nodePass   ip user pass
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
@@ -237,7 +238,12 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
 function registerNewNode(array $stripped)
 {
     $ip = $stripped['ip'] ?? '';
+    $uuid = (string)($stripped['filesystemUUID'] ?? '');
+    $path = (string)($stripped['path'] ?? '');
     if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
         return [200, ''];
     }
     $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
@@ -264,6 +270,9 @@ function registerNewNode(array $stripped)
         // No posted value in the reason: $ip is not validated here, and a
         // '<' in the body reads to the installer as an interception.
         return [500, 'failed: the master did not save the new node record'];
+    }
+    if ('' !== $uuid) {
+        StoragePaths::recordInstallerUuid($ip, $path, $uuid);
     }
     return [200, ''];
 }

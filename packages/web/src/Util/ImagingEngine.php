@@ -1,0 +1,294 @@
+<?php
+/**
+ * The server's imaging-engine admission rules.
+ *
+ * PHP version 7.4+
+ *
+ * @category ImagingEngine
+ * @package  FOGProject
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Util;
+
+use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
+use FOG\Net\ContentToken;
+use FOG\Net\UploadToken;
+
+/**
+ * Image engine and task compatibility.
+ */
+final class ImagingEngine
+{
+    const PARTCLONE = 'partclone';
+    const WIM = 'wim';
+    /**
+     * The client that runs a task: FOS for Partclone, the FOG WinPE script
+     * for WIM (#3029 phase 2).
+     */
+    const RUNNER_FOS = 'fos';
+    const RUNNER_WINPE = 'winpe';
+    /**
+     * The WinPE script protocol versions this server speaks (`winpever`).
+     */
+    const WINPE_PROTOCOLS = ['1'];
+
+    /**
+     * The runner a machine request declares.
+     *
+     * WinPE only for a POST `engine` that is exactly "wim". Anything else,
+     * the query string included, is FOS, which is what FOS sends: no engine.
+     * A declared WinPE must also name a protocol this server speaks, or the
+     * request is refused, so the script can report why.
+     *
+     * @param array|null $post The POST body; null reads the boot-sanitized
+     *                         $_POST
+     *
+     * @throws \InvalidArgumentException A WinPE protocol this server lacks
+     * @return string RUNNER_FOS or RUNNER_WINPE
+     */
+    public static function runnerFromRequest(?array $post = null): string
+    {
+        $post = $post ?? $_POST;
+        if (self::WIM !== ($post['engine'] ?? null)) {
+            return self::RUNNER_FOS;
+        }
+        $version = $post['winpever'] ?? null;
+        if (!is_string($version) || !in_array($version, self::WINPE_PROTOCOLS, true)) {
+            throw new \InvalidArgumentException(
+                _('This server does not support the WinPE script protocol version sent.'),
+                400
+            );
+        }
+        return self::RUNNER_WINPE;
+    }
+
+    /**
+     * Validate an explicitly supplied engine before applying defaults.
+     *
+     * @param mixed $engine The supplied value
+     *
+     * @return void
+     */
+    public static function assertValue($engine): void
+    {
+        if (!in_array($engine, [self::PARTCLONE, self::WIM], true)) {
+            throw new \InvalidArgumentException(
+                _('Imaging engine must be partclone or wim.'),
+                400
+            );
+        }
+    }
+
+    /**
+     * The common admission decision for imaging paths.
+     *
+     * Task creation and the boot menu pass no runner, so they keep the FOS
+     * rule, which refuses every WIM task. Only the machine endpoints the
+     * WinPE script calls pass the runner its request declared.
+     *
+     * @param mixed  $image     The effective image
+     * @param bool   $multicast Whether this is a multicast path
+     * @param string $runner    RUNNER_FOS or RUNNER_WINPE
+     *
+     * @return string An empty string when the engine can run
+     */
+    public static function refusal(
+        $image,
+        bool $multicast = false,
+        string $runner = self::RUNNER_FOS
+    ): string {
+        if (!in_array($runner, [self::RUNNER_FOS, self::RUNNER_WINPE], true)) {
+            return _('Unknown imaging runner.');
+        }
+        if (!is_object($image)) {
+            return _('Image is not valid');
+        }
+        $engine = $image->get('engine');
+        // Partial legacy image objects have no engine field. A full row has
+        // the non-null schema default, and explicit writes are validated.
+        if (in_array($engine, [self::PARTCLONE, '', null], true)) {
+            return self::RUNNER_WINPE === $runner
+                ? _('This task is a Partclone image; it boots FOS, not WinPE.')
+                : '';
+        }
+        if (self::WIM !== $engine) {
+            return _('Unknown imaging engine.');
+        }
+        if ($multicast) {
+            return _('WIM images do not support multicast.');
+        }
+        return self::RUNNER_WINPE === $runner
+            ? ''
+            : _('WIM imaging through WinPE is not available yet.');
+    }
+
+    /**
+     * Refuse a task before creating or executing it.
+     *
+     * @param mixed  $image     The effective image
+     * @param bool   $multicast Whether this is a multicast path
+     * @param string $runner    RUNNER_FOS or RUNNER_WINPE
+     *
+     * @return void
+     */
+    public static function assertAllowed(
+        $image,
+        bool $multicast = false,
+        string $runner = self::RUNNER_FOS
+    ): void {
+        $reason = self::refusal($image, $multicast, $runner);
+        if ('' !== $reason) {
+            throw new \InvalidArgumentException($reason, 400);
+        }
+    }
+
+    /**
+     * Why a WIM task cannot boot WinPE over this transport, '' when it can.
+     *
+     * WIM has no NFS fallback, and the WinPE script wipes a disk before a
+     * transfer can fail. So the boot menu asks this before anything is
+     * written, with the same tests that service/hostinfo.php makes later
+     * before it gives the script a token (#3029 phase 2, U2):
+     *
+     *  - the boot has an https web address and a pin, the test FOS makes
+     *    before it asks for content (contentUpWanted());
+     *  - the node is enabled and is the task's node;
+     *  - the node has "Serve images over HTTPS";
+     *  - capture: "Accept captures over HTTPS", and the FTP path is the root
+     *    path, then UploadToken::offer();
+     *  - deploy: a pin (ContentToken::nodeConnection()) and a verified copy
+     *    of the image's current generation (ContentToken::nodeOffer()).
+     *
+     * The first failing test, in that order, is the answer. It is a pure
+     * read: a refusal writes nothing. A read that throws refuses (fails
+     * closed), so a node setting that cannot be read never admits a task.
+     * hostinfo.php still makes its own tests, so a setting that changes
+     * after the boot stops the script before it writes.
+     *
+     * @param object      $Task        the task, with the boot's node set
+     * @param object      $TaskType    isCapture(), isMulticast()
+     * @param object      $Image       the image: id, generation
+     * @param object|null $StorageNode the node the boot chose
+     * @param string      $web         the web address the boot gives WinPE
+     * @param string      $pin         the bare pin of that address
+     * @param array       $io          seams: rows, isLocal, livePin
+     *
+     * @return string
+     */
+    public static function wimTransportRefusal(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode,
+        string $web,
+        string $pin,
+        array $io = []
+    ): string {
+        try {
+            return self::_wimTransportRefusal(
+                $Task,
+                $TaskType,
+                $Image,
+                $StorageNode,
+                $web,
+                $pin,
+                $io + ContentToken::defaultIo()
+            );
+        } catch (\Throwable $e) {
+            // Fail closed, and leave the cause where an admin can find it.
+            error_log('FOG WIM boot guard: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
+            return _('WIM imaging could not read the storage node settings.');
+        }
+    }
+
+    /**
+     * The body of wimTransportRefusal(), without the failure guard.
+     *
+     * @param object      $Task        the task
+     * @param object      $TaskType    the task type
+     * @param object      $Image       the image
+     * @param object|null $StorageNode the node
+     * @param string      $web         the web address
+     * @param string      $pin         the pin
+     * @param array       $io          the seams, defaults filled
+     *
+     * @return string
+     */
+    private static function _wimTransportRefusal(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode,
+        string $web,
+        string $pin,
+        array $io
+    ): string {
+        if ($TaskType->isMulticast()) {
+            return _('WIM images do not support multicast.');
+        }
+        if ('https' !== strtolower((string)parse_url($web, PHP_URL_SCHEME))
+            || !FosTlsPin::isPin($pin)
+        ) {
+            return _('WIM imaging needs an https web address with a TLS pin for the FOG server.');
+        }
+        if (!is_object($StorageNode)
+            || (int)$StorageNode->get('id') < 1
+            || 1 !== (int)$StorageNode->get('isEnabled')
+            || (int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')
+        ) {
+            return _('WIM imaging found no usable storage node for this task.');
+        }
+        $name = (string)$StorageNode->get('name');
+        if (1 !== (int)$StorageNode->get('serveHttps')) {
+            return sprintf(
+                _('WIM imaging needs "Serve images over HTTPS" on the storage node %s.'),
+                $name
+            );
+        }
+        $noPin = sprintf(
+            _('WIM imaging needs a TLS pin for the storage node %s.'),
+            $name
+        );
+        // Both offers need the node's address; name that cause, not the pin.
+        $ip = trim((string)$StorageNode->get('ip'));
+        if ('' === $ip) {
+            return sprintf(
+                _('WIM imaging needs an IP address for the storage node %s.'),
+                $name
+            );
+        }
+        if ($TaskType->isCapture()) {
+            if (1 !== (int)$StorageNode->get('acceptUpload')) {
+                return sprintf(
+                    _('WIM capture needs "Accept captures over HTTPS" on the storage node %s.'),
+                    $name
+                );
+            }
+            // Trimmed, as UploadToken::_offer() compares them.
+            if (rtrim((string)$StorageNode->get('ftppath'), '/')
+                !== rtrim((string)$StorageNode->get('path'), '/')
+            ) {
+                return sprintf(
+                    _('WIM capture needs the FTP path of the storage node %s to be its image path.'),
+                    $name
+                );
+            }
+            return null === UploadToken::offer($Task, $TaskType, $StorageNode, $io)
+                ? $noPin
+                : '';
+        }
+        if (null === ContentToken::nodeConnection($StorageNode, $ip, $io)) {
+            return $noPin;
+        }
+        if (null === ContentToken::nodeOffer($Image, $StorageNode, $io)) {
+            return sprintf(
+                _('WIM deploy needs a verified copy of the image on the storage node %s.'),
+                $name
+            );
+        }
+        return '';
+    }
+}

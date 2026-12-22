@@ -171,8 +171,14 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $prefix => $invalid) {
         "$prefix another task in a mixed session: " . $r['status'],
         404 === $r['status'] && 9009 === (int)$one('SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msaID` = 904')
     );
-    $r = $call('PUT', '/task/9009', ['multicastSessionID' => 0], $scoped);
-    $t->check("$prefix 0 takes a task out: " . $r['status'], 200 === $r['status'] && !(int)$one('SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = 9009'));
+    foreach ([0, ''] as $none) {
+        $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = 904 WHERE `taskID` = 9009');
+        $r = $call('PUT', '/task/9009', ['multicastSessionID' => $none], $scoped);
+        $t->check(
+            "$prefix " . json_encode($none) . ' takes a task out: ' . $r['status'],
+            200 === $r['status'] && !(int)$one('SELECT `taskMulticastSessionID` FROM `tasks` WHERE `taskID` = 9009')
+        );
+    }
     $pdo->exec('UPDATE `tasks` SET `taskMulticastSessionID` = 901 WHERE `taskID` = 9009');
     $pdo->exec('DELETE FROM `multicastSessionsAssoc`');
 

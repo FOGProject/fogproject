@@ -15,6 +15,7 @@ namespace FOG\Service;
 
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Webhook\EntityEvents;
 use FOG\Webhook\Matcher;
 use FOG\Webhook\RetrySchedule;
 use FOG\Webhook\SecretBox;
@@ -325,7 +326,8 @@ class WebhookSender extends FOGService
     public static function fanOut()
     {
         $events = self::$DB->query(
-            'SELECT `wevID`,`wevWireName`,`wevPayload` FROM `webhookEvents`'
+            'SELECT `wevID`,`wevWireName`,`wevPayload`,`wevAudience`'
+            . ' FROM `webhookEvents`'
             . " WHERE `wevFannedOut` = 0 AND `wevWireName` <> 'webhook.test'"
             . ' ORDER BY `wevID` LIMIT ' . self::MAX_PER_PASS
         )->fetch('', 'fetch_all')->get();
@@ -353,11 +355,17 @@ class WebhookSender extends FOGService
                 if (!Matcher::eventMatches(is_array($list) ? $list : [], $wire)) {
                     continue;
                 }
-                $key = (int)$endpoint['wepOwnerID'] . ':' . (int)$hostID;
+                // An image or snapin event has no host, so the key also
+                // names the class and the object (#3216).
+                $key = (int)$endpoint['wepOwnerID'] . ':'
+                    . self::_objectKey($wire, $payload, $event['wevAudience'])
+                    . ':' . (int)$hostID;
                 if (!isset($may[$key])) {
-                    $may[$key] = Matcher::ownerMayReceive(
+                    $may[$key] = Matcher::ownerMayReceiveEvent(
                         (int)$endpoint['wepOwnerID'],
-                        null === $hostID ? null : (int)$hostID
+                        $wire,
+                        is_array($payload) ? $payload : null,
+                        $event['wevAudience']
                     );
                 }
                 if (!$may[$key]) {
@@ -401,7 +409,7 @@ class WebhookSender extends FOGService
         $now = self::niceDate()->format('Y-m-d H:i:s');
         $due = self::$DB->query(
             'SELECT d.`wdlID`,d.`wdlAttempts`,d.`wdlEndpointID`,'
-            . 'e.`wevUuid`,e.`wevWireName`,e.`wevPayload`,'
+            . 'e.`wevUuid`,e.`wevWireName`,e.`wevPayload`,e.`wevAudience`,'
             . 'p.`wepOwnerID`,p.`wepURL`,p.`wepSecretEnc`,p.`wepPrevSecretEnc`,'
             . 'p.`wepPrevSecretExpires`'
             . ' FROM `webhookDeliveries` d'
@@ -445,9 +453,13 @@ class WebhookSender extends FOGService
                 // because the fan-out may be minutes or retries old.
                 $host = self::_hostOf($row);
                 $key = (int)$row['wepOwnerID'] . ':' . $row['wevWireName']
-                    . ':' . $host;
+                    . ':' . $host . ':' . self::_objectKey(
+                        (string)$row['wevWireName'],
+                        json_decode((string)$row['wevPayload'], true),
+                        $row['wevAudience']
+                    );
                 if (!isset($may[$key])) {
-                    $may[$key] = self::_ownerMay($row, $host);
+                    $may[$key] = self::_ownerMay($row);
                 }
                 if (!$may[$key]) {
                     self::_refuseOwner($row);
@@ -497,21 +509,44 @@ class WebhookSender extends FOGService
     }
 
     /**
+     * The class and id of the object of a host, image or snapin event, for
+     * the owner-answer cache key. Empty for any other event. A `*.deleted`
+     * event also names its stored audience, because the answer depends on it.
+     *
+     * @param string      $wire     The wire name.
+     * @param mixed       $payload  The decoded payload.
+     * @param string|null $audience The wevAudience column.
+     *
+     * @return string For example image:12.
+     */
+    private static function _objectKey($wire, $payload, $audience = null)
+    {
+        $subject = EntityEvents::subjectOf((string)$wire, $payload);
+        if (null === $subject) {
+            return '';
+        }
+        return $subject[0] . ':' . $subject[1] . (
+            EntityEvents::isDeleted((string)$wire)
+                ? ':' . md5((string)$audience)
+                : ''
+        );
+    }
+
+    /**
      * May the endpoint's owner still receive this delivery's event.
      *
-     * @param array  $row  The delivery row from drain().
-     * @param string $host The host id from _hostOf(), '' when hostless.
+     * @param array $row The delivery row from drain().
      *
      * @return bool
      */
-    private static function _ownerMay(array $row, $host)
+    private static function _ownerMay(array $row)
     {
-        if ('webhook.test' === (string)$row['wevWireName']) {
-            return Matcher::ownerMayReceiveTest((int)$row['wepOwnerID']);
-        }
-        return Matcher::ownerMayReceive(
+        $payload = json_decode((string)$row['wevPayload'], true);
+        return Matcher::ownerMayReceiveEvent(
             (int)$row['wepOwnerID'],
-            '' === $host ? null : (int)$host
+            (string)$row['wevWireName'],
+            is_array($payload) ? $payload : null,
+            $row['wevAudience']
         );
     }
 

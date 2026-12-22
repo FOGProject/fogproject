@@ -39,6 +39,7 @@ use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
+use FOG\Util\ImagingEngine;
 
 /**
  * The queue handling system for FOG's checkin/checkout processes.
@@ -194,6 +195,13 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         try {
+            // FOS or the FOG WinPE script (#3029): a WIM task checks in only
+            // for the WinPE runner, a Partclone task only for FOS.
+            $runner = ImagingEngine::RUNNER_FOS;
+            if ($this->imagingTask) {
+                $runner = ImagingEngine::runnerFromRequest();
+                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+            }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
              * state has already left the literal queued state has been
@@ -211,6 +219,8 @@ class TaskQueue extends TaskingElement
                 if (!$MulticastSession->isValid()) {
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
+                $sessionImage = $MulticastSession->getImage();
+                ImagingEngine::assertAllowed($sessionImage, true, $runner);
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -226,10 +236,9 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                // Off loads nothing: the image is read only when asked.
                 if (DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
-                        $MulticastSession->getImage(),
+                        $sessionImage,
                         $this->StorageNode,
                         true
                     );
@@ -1296,6 +1305,15 @@ class TaskQueue extends TaskingElement
             die('##');
         }
         try {
+            // A WIM task completes only for the WinPE runner, a Partclone
+            // task only for FOS (#3029), as at check-in.
+            if ($this->imagingTask) {
+                ImagingEngine::assertAllowed(
+                    $this->Image,
+                    $this->Task->isMulticast(),
+                    ImagingEngine::runnerFromRequest()
+                );
+            }
             Audit::record([
                 'type' => 'task.complete',
                 'authSource' => Audit::SOURCE_ANONYMOUS,

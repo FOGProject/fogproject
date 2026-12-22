@@ -106,10 +106,10 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
 const PINNED = [
     'printer add' => '5b2f582a5ba6be3944d3b1b629bab32aa6443be7:6294:0',
     'printer addModal' => 'dea669cf8d75bad64fc4216e9016f5631131722f:5959:0',
-    // The two image pages are re-pinned for the Allow remote pull box (ADR
-    // 0055, D2), the only change: a checkbox, unticked, with its help text.
-    'image add' => '16cc72dceb15ffedb40c2f274127383951a94ece:6215:0',
-    'image addModal' => '8d7ad5e182fb8baf24792e9a550df40fce9c8eb2:5886:0',
+    // Both create views now include the imaging engine row, locked to
+    // Partclone until WIM imaging runs (#3029).
+    'image add' => 'cd2cc2153a6fed173a88e1235b959317327b0853:6525:0',
+    'image addModal' => '4a3bbf18ea09d4810e27f4c7ba091aacf8a8bdac:6196:0',
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
@@ -118,8 +118,9 @@ const PINNED = [
     // carry before (#3293).
     'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
     'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
-    'storagenode add' => 'fab88b1cd73c1b9d94628bc0653279c94f1104ca:7905:0',
-    'storagenode addModal' => '0088fce9f0302ec0d186e59e17c74282bfd3b98f:7557:0',
+    // Both create views now include the External storage checkbox (#3257).
+    'storagenode add' => '31146ab577d0812864191b674cd55a3fc5be50a7:8178:0',
+    'storagenode addModal' => '3eb7a8cbd3ff7773b6a93dcd6bd181d864802e7c:7830:0',
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',
