@@ -196,13 +196,15 @@ $seed = static function () use ($pdo) {
     $pdo->exec('DELETE FROM `siteUserMembers`');
     $pdo->exec('DELETE FROM `sites`');
     $pdo->exec('DELETE FROM `auditLog`');
-    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteCatchAll`) VALUES (1, 'race-catchall', 1), (2, 'race-site', NULL)");
+    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteCatchAll`) VALUES (1, 'race-catchall', 1), (2, 'race-site', NULL), (3, 'race-other', NULL)");
     $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+    // Site 3 keeps site 2 from being the last ordinary site, which only a
+    // user with full access may delete (b35079c3e3). It is not checked below.
 };
 // site id => flag, as ints. A driver may return either as a string.
 $sites = static function () use ($pdo) {
     $out = [];
-    foreach ($pdo->query('SELECT `siteID`, `siteCatchAll` FROM `sites` ORDER BY 1')->fetchAll(\PDO::FETCH_NUM) as $row) {
+    foreach ($pdo->query('SELECT `siteID`, `siteCatchAll` FROM `sites` WHERE `siteID` IN (1, 2) ORDER BY 1')->fetchAll(\PDO::FETCH_NUM) as $row) {
         $out[(int)$row[0]] = (int)$row[1];
     }
     return $out;
