@@ -33,13 +33,18 @@
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
+ * FOG_TEST_SERIAL: a rival database connection takes a key between the
+ * restore's locked preflight and its insert.
  *
  * Usage: FOG_TEST_DSN=... php tests/recycle-bin-plugin-types-db.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Auth\Authorization;
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGController;
 use FOG\Base\FOGCore;
+use FOG\Items\APIToken;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
 use FOG\Items\User;
@@ -65,7 +70,8 @@ function pluginTypesFixtureHooks()
             'ldapgrouproleassociation',
             'ldapgroupusergroupassociation',
             'oidcidentity',
-            'subnetgroup'
+            'subnetgroup',
+            'location'
         );
     });
     $hooks->register('PERMISSION_REGISTRY_DATA', static function ($arguments) {
@@ -73,6 +79,14 @@ function pluginTypesFixtureHooks()
         $arguments['registry']['ldapgroup'] = ['view', 'create', 'edit', 'delete'];
         $arguments['registry']['oidcidentity'] = ['view', 'delete'];
         $arguments['registry']['subnetgroup'] = ['view', 'create', 'edit', 'delete'];
+        $arguments['registry']['location'] = ['view', 'create', 'edit', 'delete'];
+    });
+    $hooks->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+        if (('ldapgroup' === $arguments['node'] && (int)$arguments['id'] === (int)getenv('BIN_DENY_GROUP'))
+            || ('location' === $arguments['node'] && (int)$arguments['id'] === (int)getenv('BIN_DENY_LOCATION'))
+        ) {
+            $arguments['allowed'] = false;
+        }
     });
     // The real plugin's LDAPDeleteMassItems, for its own two classes.
     $hooks->register('DELETEMASS_API', static function ($arguments) {
@@ -97,6 +111,21 @@ if ('1' === getenv('SNAP_CHILD')) {
     $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
     pluginTypesFixtureHooks();
+    if ('1' === getenv('BIN_SCOPED_TOKEN')) {
+        // The Recently Deleted page is a management endpoint. Bind a real
+        // token's scope as the router would, then call that endpoint.
+        $token = APIToken::lookup(WSAFE_BEARER);
+        if (null === $token) {
+            throw new \RuntimeException('Fixture API token was rejected');
+        }
+        TokenScope::bind(1, $token->scopes());
+        if (Authorization::can('ldapgroup.view') || !Authorization::can('ldapgroup.create')) {
+            throw new \RuntimeException('Fixture API token does not have exactly the required access');
+        }
+    }
+    if ('1' === getenv('BIN_READ_COMMITTED')) {
+        FogTestHarness::getStatic('PDODB', '_link')->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    }
     $_SESSION['_csrf_token'] = 'test-token';
     $action = (string)getenv('BIN_ACTION');
     if ('registry' === $action) {
@@ -162,7 +191,8 @@ $classes = [
     // A credential table: a type of its own would bring back a way in.
     'OIDCIdentity' => ['oidcIdentity', ['id' => 'oiID', 'name' => 'oiSubject', 'userID' => 'oiUserID']],
     // A named object with one junction key (to groups): a type, not a link.
-    'SubnetGroup' => ['subnetgroup', ['id' => 'sgID', 'name' => 'sgName', 'groupID' => 'sgGroupID']]
+    'SubnetGroup' => ['subnetgroup', ['id' => 'sgID', 'name' => 'sgName', 'groupID' => 'sgGroupID']],
+    'Location' => ['location', ['id' => 'lID', 'name' => 'lName', 'storageNodeID' => 'lStorageNodeID']]
 ];
 foreach ($classes as $name => list($table, $fields)) {
     file_put_contents(
@@ -191,11 +221,19 @@ $pdo = wsafePdo($db);
 
 $pdo->exec(
     'CREATE TABLE LDAPServers (lsID INT NOT NULL AUTO_INCREMENT, lsName VARCHAR(250) NOT NULL,'
-    . ' lsBindPwd TEXT NULL, PRIMARY KEY (lsID), UNIQUE KEY name (lsID, lsName)) ENGINE=InnoDB'
+    . ' lsBindPwd TEXT NULL, PRIMARY KEY (lsID), UNIQUE KEY name (lsName)) ENGINE=InnoDB'
 );
 $pdo->exec(
     'CREATE TABLE LDAPGroups (lgID INT NOT NULL AUTO_INCREMENT, lgServerID INT NOT NULL,'
-    . ' lgName VARCHAR(250) NOT NULL, PRIMARY KEY (lgID), UNIQUE KEY server_name (lgServerID, lgName)) ENGINE=InnoDB'
+    . ' lgName VARCHAR(250) NOT NULL, lgAlias VARCHAR(250) NULL, lgGlobal VARCHAR(250) NULL,'
+    . ' PRIMARY KEY (lgID), UNIQUE KEY server_name (lgServerID, lgName),'
+    . ' UNIQUE KEY server_alias (lgServerID, lgAlias(6)), UNIQUE KEY global_name (lgGlobal)) ENGINE=InnoDB'
+);
+$pdo->exec(
+    "CREATE TABLE location (lID INT NOT NULL, lName VARCHAR(100) NOT NULL DEFAULT '',"
+    . ' lStorageNodeID INT NULL, PRIMARY KEY (lID),'
+    . ' CONSTRAINT fk_location_lStorageNodeID FOREIGN KEY (lStorageNodeID)'
+    . ' REFERENCES nfsGroupMembers (ngmID) ON DELETE SET NULL) ENGINE=InnoDB'
 );
 $pdo->exec(
     'CREATE TABLE ldapGroupRoleAssoc (lgraID INT NOT NULL AUTO_INCREMENT, lgraGroupID INT NOT NULL,'
@@ -291,6 +329,7 @@ $pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName) VALUES (831,821,'u6-
     . "(833,822,'u6-lone'),(834,822,'u6-renamed')");
 $pdo->exec('INSERT INTO ldapGroupRoleAssoc (lgraID,lgraGroupID,lgraRoleID) VALUES (841,831,801),(842,833,802),(843,834,801)');
 $pdo->exec('INSERT INTO ldapGroupUserGroupAssoc (lgugID,lgugGroupID,lgugUserGroupID) VALUES (851,832,811)');
+$pdo->exec("UPDATE LDAPGroups SET lgGlobal='same-across-servers' WHERE lgID=831");
 $pdo->exec("INSERT INTO oidcIdentity (oiID,oiUserID,oiSubject) VALUES (861,1,'u6-subject')");
 $bindBefore = $digest(821);
 
@@ -375,6 +414,14 @@ $t->check(
     && 0 === $count('SELECT COUNT(*) FROM ldapGroupRoleAssoc WHERE lgraID=841')
 );
 
+$pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (830,822,'dependent-holder','same-across-servers')");
+$r = $call('restore', [], 'remitems[]=' . $entry('ldap', 821));
+$status('#3310: a dependent plugin conflict refuses the restore after inserting the root', 409, $r);
+$t->check('#3310: the dependent holder is named and rollback keeps the exact archive',
+    false !== strpos($r['body'], 'dependent-holder') && $saved === $snapshot('ldap', 821)
+    && 0 === $count('SELECT COUNT(*) FROM LDAPServers WHERE lsID=821')
+    && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID IN (831,832)'));
+$pdo->exec('DELETE FROM LDAPGroups WHERE lgID=830');
 $r = $call('restore', [], 'remitems[]=' . $entry('ldap', 821));
 $status('server 821: * restores it', 200, $r);
 $t->check(
@@ -455,6 +502,11 @@ $pdo->exec("INSERT IGNORE INTO LDAPGroups (lgID,lgServerID,lgName) VALUES (835,8
 $r = $call('restore', [], 'remitems[]=' . $entry('ldapgroup', 834));
 $status('group 834: a live group that took its name refuses the restore', 409, $r);
 $t->check(
+    '#3310: the composite plugin key conflict names its live holder and columns',
+    false !== strpos($r['body'], '#835') && false !== strpos($r['body'], 'u6-renamed')
+    && false !== strpos($r['body'], 'lgServerID, lgName')
+);
+$t->check(
     'group 834: the refused restore keeps the entry and writes nothing',
     $entry('ldapgroup', 834) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=834')
     && 0 === $count('SELECT COUNT(*) FROM ldapGroupRoleAssoc WHERE lgraID=843')
@@ -486,5 +538,138 @@ $t->check(
     0 === $count('SELECT COUNT(*) FROM oidcIdentity WHERE oiID=861')
     && 0 === $count("SELECT COUNT(*) FROM deletedObjects WHERE BINARY doType='oidcidentity'")
 );
+
+$delete = static function ($class, $id) use ($call) {
+    return $call('deletemass', ['BIN_CLASS' => $class, 'BIN_ID' => (string)$id]);
+};
+$restore = static function ($class, $id, array $env = []) use ($call, $entry) {
+    return $call('restore', $env, 'remitems[]=' . $entry($class, $id));
+};
+$genericConflict = 'A live record conflicts with this snapshot.';
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Caller site'),(20,'Other site')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)');
+$pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgAlias) VALUES (836,821,'scope-name','prefix-first')");
+$status('#3310: archive the LDAP group without a role mapping', 200, $delete('ldapgroup', 836));
+$pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName) VALUES (837,821,'scope-name')");
+$createOnly = ['BIN_GRANTS' => 'ldapgroup.create'];
+$r = $restore('ldapgroup', 836, $createOnly);
+$status('#3310: a site-scoped caller can reach a holder of an LDAP key', 409, $r);
+$t->check('#3310: this plugin has no site rule for the holder, so its id and name are reported',
+    false !== strpos($r['body'], '#837') && false !== strpos($r['body'], 'scope-name'));
+$pdo->exec("UPDATE apiTokens SET atScopes='[\"ldapgroup.create\"]'");
+$r = $restore('ldapgroup', 836, ['BIN_SCOPED_TOKEN' => '1']);
+$status('#3310: a create-only API token reaches the LDAP conflict without a view grant', 409, $r);
+$t->check('#3310: the create-only token can identify the in-scope holder',
+    false !== strpos($r['body'], '#837') && false !== strpos($r['body'], 'scope-name'));
+$r = $restore('ldapgroup', 836, $createOnly + ['BIN_DENY_GROUP' => '837']);
+$status('#3310: a plugin object scope hook hides the LDAP holder', 409, $r);
+$t->check('#3310: the hidden holder response has no live id, name, or key columns',
+    ['error' => $genericConflict] === json_decode($r['body'], true));
+
+// Inject a query failure only when production reads STATISTICS, inside the
+// transaction. Uniqueness still holds at INSERT and the response stays generic.
+$metadataFailure = [
+    'SNAP_RACE_MATCH' => '/information_schema.*STATISTICS/',
+    'SNAP_RACE_SQL' => 'SELECT * FROM fixture_missing_metadata_table'
+];
+$r = $restore('ldapgroup', 836, $metadataFailure);
+$status('#3310: a metadata query failure leaves the conflict to the database', 409, $r);
+$t->check('#3310: a metadata failure returns the generic conflict', ['error' => $genericConflict] === json_decode($r['body'], true));
+
+$pdo->exec("UPDATE LDAPGroups SET lgName='other-name', lgAlias='prefix-second' WHERE lgID=837");
+$r = $restore('ldapgroup', 836);
+$status('#3310: distinct full values with the same prefix conflict', 409, $r);
+$t->check('#3310: a prefix conflict omits the holder details', ['error' => $genericConflict] === json_decode($r['body'], true));
+$pdo->exec('UPDATE LDAPGroups SET lgAlias=NULL WHERE lgID=837');
+$pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgAlias) VALUES (838,821,'nullable-name',NULL)");
+$status('#3310: archive a row with a NULL unique index part', 200, $delete('ldapgroup', 838));
+$status('#3310: a second NULL in the same composite key permits restore', 200, $restore('ldapgroup', 838));
+
+// The built-in site boundary still masks the conflict of an out-of-site
+// holder. The snapshot retains the archived group's own site assignments.
+$pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (880,'site-collision')");
+$pdo->exec('INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (10,880)');
+$pdo->exec('ALTER TABLE siteGroupMembers ADD CONSTRAINT fk_siteGroupMembers_sgmGroupID'
+    . ' FOREIGN KEY (sgmGroupID) REFERENCES `groups` (groupID) ON DELETE CASCADE');
+$status('#3310: archive a group at the caller site', 200, $delete('group', 880));
+$pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (881,'site-collision')");
+$pdo->exec('INSERT INTO siteGroupMembers (sgmSiteID,sgmGroupID) VALUES (20,881)');
+$r = $restore('group', 880, ['BIN_GRANTS' => 'group.create']);
+$status('#3310: the out-of-site core holder still blocks the write', 409, $r);
+$t->check('#3310: the core site boundary masks the holder',
+    ['error' => 'Not restored: the saved id or a saved unique value is already in use.'] === json_decode($r['body'], true));
+
+// READ COMMITTED permits the second connection to occupy a key that the
+// preflight did not find. The fixture injects the competing write after
+// preflight, immediately before preparing the restore's real INSERT.
+$pdo->exec("INSERT INTO LDAPServers (lsID,lsName) VALUES (850,'race-holder')");
+$status('#3310: archive the LDAP server before the competing insert', 200, $delete('ldap', 850));
+$beforeRace = $snapshot('ldap', 850);
+$r = $restore('ldap', 850, [
+    'BIN_READ_COMMITTED' => '1',
+    'SNAP_RACE_MATCH' => '/^INSERT INTO `LDAPServers` /',
+    'SNAP_RACE_SQL' => "INSERT INTO LDAPServers (lsID,lsName) VALUES (852,'race-holder')",
+    'SNAP_RACE_OWN_CONN' => '1'
+]);
+$status('#3310: a racing 1062 at the INSERT returns HTTP 409', 409, $r);
+$t->check('#3310: the race preserves the competing row and the unchanged archive',
+    ['error' => $genericConflict] === json_decode($r['body'], true) && $beforeRace === $snapshot('ldap', 850)
+    && 0 === $count('SELECT COUNT(*) FROM LDAPServers WHERE lsID=850')
+    && 1 === $count("SELECT COUNT(*) FROM LDAPServers WHERE lsID=852 AND lsName='race-holder'"));
+
+// A storage node clears links to Location rows without deleting the rows.
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (870,'plugin-keys-storage')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmUser)"
+    . " VALUES (871,'plugin-keys-node',870,'/images','/images','node-a.example.test','fixture'),"
+    . " (872,'plugin-keys-other',870,'/images','/images','node-b.example.test','fixture')");
+$pdo->exec('INSERT INTO location (lID,lStorageNodeID) VALUES (873,871),(874,871),(875,871),(876,871)');
+$status('#3310: storage node delete', 200, $delete('storagenode', 871));
+$t->check('#3310: the database clears all four links', 4 === $count('SELECT COUNT(*) FROM location WHERE lStorageNodeID IS NULL'));
+$beforeDrift = $snapshot('storagenode', 871);
+$t->check('#3310: D10 preserves the original key spelling in the archive',
+    'lID' === (json_decode($beforeDrift, true)['affected'][0]['key']['column'] ?? null));
+$pdo->exec('ALTER TABLE location MODIFY lID BIGINT NOT NULL');
+$r = $restore('storagenode', 871);
+$status('#3310: changed primary key type refuses the restore', 409, $r);
+$t->check('#3310: changed key keeps the archive and all links clear',
+    $beforeDrift === $snapshot('storagenode', 871)
+    && 0 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=871')
+    && 4 === $count('SELECT COUNT(*) FROM location WHERE lStorageNodeID IS NULL'));
+$pdo->exec('ALTER TABLE location MODIFY lID INT NOT NULL');
+$pdo->exec('RENAME TABLE location TO missingLocation');
+$status('#3310: missing plugin table gives a conflict', 409, $restore('storagenode', 871));
+$pdo->exec('RENAME TABLE missingLocation TO location');
+$pdo->exec('DELETE FROM location WHERE lID=874');
+$pdo->exec('UPDATE location SET lStorageNodeID=872 WHERE lID=875');
+$status('#3310: storagenode.create alone can restore the node', 200,
+    $restore('storagenode', 871, ['BIN_GRANTS' => 'storagenode.create', 'BIN_DENY_LOCATION' => '876']));
+$t->check('#3310: restore points the in-scope Location row back without a location.edit grant',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID=871'));
+$t->check('#3310: restore skips the Location row hidden by its scope hook',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=876 AND lStorageNodeID IS NULL'));
+$t->check('#3310: restore leaves deleted and reassigned Location rows alone',
+    0 === $count('SELECT COUNT(*) FROM location WHERE lID=874')
+    && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=875 AND lStorageNodeID=872'));
+
+$status('#3310: archive the node again for the metadata fallback', 200, $delete('storagenode', 871));
+$status('#3310: the metadata error skips point-back while the root restores', 200, $restore('storagenode', 871, $metadataFailure));
+$t->check('#3310: a metadata error leaves the plugin link clear',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
+
+$pdo->exec('UPDATE location SET lStorageNodeID=871 WHERE lID=873');
+$status('#3310: archive the node again for the old-format copy', 200, $delete('storagenode', 871));
+$legacy = json_decode($snapshot('storagenode', 871), true);
+unset($legacy['affected']);
+$pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($legacy), $entry('storagenode', 871)]);
+$status('#3310: an old archive restores the node', 200, $restore('storagenode', 871));
+$t->check('#3310: an old archive does not reconstruct the plugin link',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
+
+$pdo->exec('ALTER TABLE location ADD COLUMN lPart INT NOT NULL DEFAULT 1, DROP PRIMARY KEY, ADD PRIMARY KEY (lID,lPart)');
+$pdo->exec('UPDATE location SET lStorageNodeID=871 WHERE lID=873');
+$status('#3310: archive a node linked by a plugin row with a composite primary key', 200, $delete('storagenode', 871));
+$status('#3310: D10 does not extend to composite primary keys', 200, $restore('storagenode', 871));
+$t->check('#3310: the unsupported row is not pointed back',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
 
 $t->finish();
