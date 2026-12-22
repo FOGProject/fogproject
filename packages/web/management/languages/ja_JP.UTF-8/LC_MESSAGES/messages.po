@@ -7269,6 +7269,9 @@ msgstr "スナップイン別の失敗件数"
 msgid "Family"
 msgstr ""
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 #, fuzzy
 msgid "Field"
 msgstr "DMI フィールド"
@@ -11009,6 +11012,9 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "最大クライアント数"
+
+msgid "Maximum (LZX)"
+msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "クラスごとの最大行数です。0 または未指定の場合は上限なしです。"
@@ -23320,12 +23326,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "圧縮"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "HTTPS 経由のネットワークブートを強制"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format
@@ -25778,9 +25791,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Comma separated relations to inline. Forces the page size to EXPAND_MAX_ITEMS, so an expanded page can come back smaller than the length asked for."
 #~ msgstr "インライン展開する関連項目をカンマ区切りで指定します。ページサイズは EXPAND_MAX_ITEMS に制限されるため、展開後に返される項目数が指定した件数より少なくなる場合があります。"
-
-#~ msgid "Compression"
-#~ msgstr "圧縮"
 
 #~ msgid "Configuration"
 #~ msgstr "構成"

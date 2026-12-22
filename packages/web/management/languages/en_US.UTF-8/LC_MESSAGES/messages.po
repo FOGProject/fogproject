@@ -2596,10 +2596,6 @@ msgstr ""
 msgid "All"
 msgstr "All"
 
-#, fuzzy, php-format
-msgid "All %s"
-msgstr "All Hosts"
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -7107,6 +7103,10 @@ msgid "Export Image"
 msgstr "Export Images"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Export"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "Host Location"
 
@@ -7745,6 +7745,9 @@ msgid "Failures by snapin"
 msgstr "Failed to add/update snapin file"
 
 msgid "Family"
+msgstr ""
+
+msgid "Fast (XPRESS)"
 msgstr ""
 
 msgid "Field"
@@ -9886,6 +9889,10 @@ msgid "Import Image"
 msgstr "Import Images"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "Import Images"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "Host Location"
 
@@ -11178,10 +11185,6 @@ msgstr ""
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
 
-#, fuzzy
-msgid "List"
-msgstr "Host List"
-
 #, fuzzy, php-format
 msgid "List %s"
 msgstr "List All %s"
@@ -11865,6 +11868,9 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "Max Clients"
+
+msgid "Maximum (LZX)"
+msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
@@ -24811,12 +24817,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "Image Association"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "Reboot"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format
@@ -27228,6 +27241,10 @@ msgstr[1] "Not a number"
 #~ msgid "Alias removed!"
 #~ msgstr "Removed"
 
+#, fuzzy, php-format
+#~ msgid "All %s"
+#~ msgstr "All Hosts"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "All Storage Groups"
 
@@ -27773,6 +27790,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Link and sign in"
 #~ msgstr "CPU Version"
+
+#, fuzzy
+#~ msgid "List"
+#~ msgstr "Host List"
 
 #, fuzzy
 #~ msgid "Login accepted"

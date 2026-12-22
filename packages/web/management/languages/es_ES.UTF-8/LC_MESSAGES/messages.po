@@ -7774,6 +7774,9 @@ msgstr "No se pudo crear Complemento de empleo"
 msgid "Family"
 msgstr ""
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -11922,6 +11925,9 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "Clientela"
+
+msgid "Maximum (LZX)"
+msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
@@ -24897,12 +24903,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "Asociación para la imagen"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "Reiniciar"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format

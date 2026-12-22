@@ -6825,6 +6825,9 @@ msgstr ""
 msgid "Family"
 msgstr ""
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -10317,6 +10320,9 @@ msgid "Max reboot re-runs: how many times a task may reboot the host and run aga
 msgstr ""
 
 msgid "Max wait"
+msgstr ""
+
+msgid "Maximum (LZX)"
 msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
@@ -21568,12 +21574,18 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+msgid "WIM Compression"
+msgstr ""
+
 #, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr ""
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, php-format

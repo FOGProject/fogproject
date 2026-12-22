@@ -7296,6 +7296,9 @@ msgstr "Błędy według pakietów"
 msgid "Family"
 msgstr "Rodzina adresów"
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 #, fuzzy
 msgid "Field"
 msgstr "Pole DMI"
@@ -11017,6 +11020,10 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "Maksymalna liczba klientów"
+
+#, fuzzy
+msgid "Maximum (LZX)"
+msgstr "Maksimum: %d minuta"
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Maksymalna liczba wierszy na klasę; 0 lub brak oznacza bez ograniczeń."
@@ -23255,12 +23262,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "Poziom kompresji obrazu"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "Wymuś rozruch sieciowy przez HTTPS"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format

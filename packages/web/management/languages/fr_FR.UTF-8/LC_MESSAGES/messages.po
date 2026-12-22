@@ -7296,6 +7296,9 @@ msgstr "Échecs par snapin"
 msgid "Family"
 msgstr ""
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 #, fuzzy
 msgid "Field"
 msgstr "Champ DMI"
@@ -11030,6 +11033,9 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "Nombre maximal de clients"
+
+msgid "Maximum (LZX)"
+msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Nombre maximal de lignes par classe ; 0 ou absence signifie pas de limite."
@@ -23321,12 +23327,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "Indice de compression d'image"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "Forcer le démarrage réseau via HTTPS"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format
