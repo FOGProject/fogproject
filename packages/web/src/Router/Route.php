@@ -18585,80 +18585,114 @@ class Route extends FOGBase
                     $binned = RecycleBin::captureMenus((array)$itemIDs);
                 }
             }
-            if ('site' === $classname) {
-                // Deleting the catch-all site clears the flag, so only an
-                // unrestricted user may. The whole call is refused when its
-                // ids include it, before any write. At every depth, not only
-                // the outermost: a plugin's DELETEMASS_API listener can add
-                // 'site' to removeItems, and that cascade deletes sites too.
-                // Every site delete funnels here: REST DELETE, the UI single
-                // and mass delete, and Site::destroy(). The ids come from the
-                // same filter the delete itself uses, as the group case does.
-                $siteWhere = count($whereItems ?: []) < 1
-                    ? self::getsearchbody($classname)
-                    : $whereItems;
-                $catchAllDeleted = Site::assertCatchAllDeletable(
-                    (array)self::getIds(
-                        $classname,
-                        $siteWhere,
-                        'id',
-                        $operator,
-                        $orderby
-                    )
-                );
-            }
-            self::$_deleteDepth++;
-
-            // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
-            // and _deleteRows() is a raw DELETE that never reaches
-            // Setting::save(). Read the keys now, while the row exists, so the
-            // audit row below can name the fingerprints that were removed.
-            $debugKeys = 'setting' === $classname
-                ? Setting::storedDebugSshKeys((array)$itemIDs)
-                : null;
-
-            // The hosts a person pinned to a model about to go (#2651), read
-            // while the id is still on the host. Here and not only in
-            // HardwareModel::destroy(), which is the UI path: the REST
-            // delete funnels to deletemass() without building the object.
-            $pinnedHosts = 'hardwaremodel' === $classname
-                ? HardwareModel::pinnedHostIDs((array)$itemIDs)
-                : [];
-            self::_fireDestroyEvents($classname, $itemIDs);
-            $removeItems = self::_removeItemsFor($classname, $itemIDs);
-
-            if (count($whereItems ?: []) < 1) {
-                $whereItems = self::getsearchbody($classname);
-            }
-
-            $removeItems = self::_withSiteCleanup(
-                $removeItems,
-                $classname,
-                $itemIDs
-            );
-
-            self::$HookManager->processEvent(
-                'DELETEMASS_API',
-                [
-                    'classname' => &$classname,
-                    'itemIDs' => &$itemIDs,
-                    'removeItems' => &$removeItems
-                ]
-            );
-            foreach ((array)$removeItems as $item => &$vals) {
-                Route::deletemass(
-                    $item,
-                    $vals
-                );
-                unset($vals);
-            }
-
-            $deleted = self::_deleteRows(
-                $classVars,
-                $whereItems,
+            $debugKeys = null;
+            $pinnedHosts = [];
+            // Everything from the catch-all check to the DELETE. A site
+            // delete runs it in one transaction (#3377), so the check and
+            // the DELETE see the same locked rows.
+            $deleteWork = static function () use (
+                &$catchAllDeleted,
+                &$debugKeys,
+                &$pinnedHosts,
+                &$classname,
+                &$classVars,
+                &$itemIDs,
+                &$whereItems,
                 $operator,
                 $orderby
-            );
+            ) {
+                if ('site' === $classname) {
+                    // Deleting the catch-all site clears the flag, so only an
+                    // unrestricted user may. The whole call is refused when its
+                    // ids include it, before any write. At every depth, not only
+                    // the outermost: a plugin's DELETEMASS_API listener can add
+                    // 'site' to removeItems, and that cascade deletes sites too.
+                    // Every site delete funnels here: REST DELETE, the UI single
+                    // and mass delete, and Site::destroy(). The ids come from the
+                    // same filter the delete itself uses, read FOR UPDATE inside
+                    // the delete's transaction (#3377): a concurrent change of
+                    // the catch-all flag waits for this delete, or is seen here.
+                    $siteWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    $selection = self::_buildSql(
+                        'SELECT `'
+                        . $classVars['databaseFields']['id']
+                        . '` FROM `' . $classVars['databaseTable'] . '`',
+                        $classVars,
+                        $siteWhere,
+                        false,
+                        $operator,
+                        $orderby
+                    );
+                    $locked = self::$DB->query(
+                        $selection['sql'] . ' FOR UPDATE',
+                        [],
+                        $selection['params']
+                    )->fetch(\PDO::FETCH_COLUMN, 'fetch_all')->get();
+                    $catchAllDeleted = Site::assertCatchAllDeletable(
+                        is_array($locked) ? $locked : []
+                    );
+                }
+                self::$_deleteDepth++;
+
+                // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
+                // and _deleteRows() is a raw DELETE that never reaches
+                // Setting::save(). Read the keys now, while the row exists, so the
+                // audit row below can name the fingerprints that were removed.
+                $debugKeys = 'setting' === $classname
+                    ? Setting::storedDebugSshKeys((array)$itemIDs)
+                    : null;
+
+                // The hosts a person pinned to a model about to go (#2651), read
+                // while the id is still on the host. Here and not only in
+                // HardwareModel::destroy(), which is the UI path: the REST
+                // delete funnels to deletemass() without building the object.
+                $pinnedHosts = 'hardwaremodel' === $classname
+                    ? HardwareModel::pinnedHostIDs((array)$itemIDs)
+                    : [];
+                self::_fireDestroyEvents($classname, $itemIDs);
+                $removeItems = self::_removeItemsFor($classname, $itemIDs);
+
+                if (count($whereItems ?: []) < 1) {
+                    $whereItems = self::getsearchbody($classname);
+                }
+
+                $removeItems = self::_withSiteCleanup(
+                    $removeItems,
+                    $classname,
+                    $itemIDs
+                );
+
+                self::$HookManager->processEvent(
+                    'DELETEMASS_API',
+                    [
+                        'classname' => &$classname,
+                        'itemIDs' => &$itemIDs,
+                        'removeItems' => &$removeItems
+                    ]
+                );
+                foreach ((array)$removeItems as $item => &$vals) {
+                    Route::deletemass(
+                        $item,
+                        $vals
+                    );
+                    unset($vals);
+                }
+
+                return self::_deleteRows(
+                    $classVars,
+                    $whereItems,
+                    $operator,
+                    $orderby
+                );
+            };
+            // PDODB::transaction() joins a transaction that is already open,
+            // so a nested site delete (a plugin cascade) does not open a
+            // second top-level one.
+            $deleted = 'site' === $classname
+                ? self::$DB->transaction($deleteWork)
+                : $deleteWork();
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
             // $binned is empty below depth 0, so a cascade writes none.

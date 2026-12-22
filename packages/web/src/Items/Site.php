@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Db\PDODB;
 use FOG\Managers\SiteGroupMemberManager;
 use FOG\Managers\SiteHostMemberManager;
 use FOG\Router\HTTPResponseCodes;
@@ -1155,20 +1156,29 @@ class Site extends FOGController
         $text,
         $type = 'site.catchall'
     ) {
-        if (Audit::DENIED === $outcome) {
-            Audit::markOutcome(Audit::DENIED, $text);
+        $row = [
+            'type' => $type,
+            'subjectType' => 'site',
+            'subjectID' => (int)$id,
+            'subjectLabel' => (string)$name,
+            'permission' => $permission,
+            'outcome' => $outcome,
+            'text' => $text
+        ];
+        // A refusal inside the delete's transaction (#3377) is rolled back
+        // with it, and its audit row with it. Write the row once the
+        // transaction has ended, with the mark on the gate row. The row is
+        // then not stored yet, so false.
+        $write = static function () use ($outcome, $text, $row) {
+            if (Audit::DENIED === $outcome) {
+                Audit::markOutcome(Audit::DENIED, $text);
+            }
+            return Audit::recordAside($row);
+        };
+        if (Audit::DENIED === $outcome && PDODB::afterTransaction($write)) {
+            return false;
         }
-        return Audit::recordAside(
-            [
-                'type' => $type,
-                'subjectType' => 'site',
-                'subjectID' => (int)$id,
-                'subjectLabel' => (string)$name,
-                'permission' => $permission,
-                'outcome' => $outcome,
-                'text' => $text
-            ]
-        );
+        return $write();
     }
     /**
      * Records that an unrestricted user deleted the catch-all site.
@@ -1204,6 +1214,7 @@ class Site extends FOGController
         // delete clears the same membership tables the REST delete does,
         // instead of keeping a second copy of the map here.
         Route::deletemass('site', ['id' => $this->get('id')]);
-        return parent::destroy($key);
+        // By id whatever key came in: the guard above judged the row by id.
+        return parent::destroy('id');
     }
 }
