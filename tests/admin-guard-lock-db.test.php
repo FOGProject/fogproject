@@ -57,7 +57,7 @@ $reset = static function () use ($pdo) {
     foreach (['roleUserAssoc', 'rolePermissions', 'roles'] as $table) {
         $pdo->exec('DELETE FROM `' . $table . '`');
     }
-    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21)');
+    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21, 22)');
     $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (1, 'Administrator')");
     $pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (1, 1, '*')");
     foreach ([20 => 'admin20', 21 => 'admin21'] as $id => $name) {
@@ -270,12 +270,14 @@ try {
 }
 // MariaDB 11.6+ (innodb_snapshot_isolation) refuses the locking read of a
 // row changed after the snapshot with error 1020 before the guard decides;
-// the delete is refused either way. MySQL and older MariaDB reach the guard.
+// the delete is refused either way. MySQL and older MariaDB reach the guard,
+// so there a database error means the locking read itself is broken.
+$isMaria = false !== stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb');
 $t->check(
     "a delete by role after another connection added an administrator: refused, got '"
     . substr($filterError, 0, 160) . "'",
     false !== strpos($filterError, 'This would leave no account able to administer FOG')
-    || false !== strpos($filterError, 'server.database')
+    || ($isMaria && false !== strpos($filterError, 'server.database'))
 );
 $t->check(
     'every administrator row is still there',
