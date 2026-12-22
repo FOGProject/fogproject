@@ -2761,6 +2761,52 @@ abstract class FOGController extends FOGBase
         return new $man;
     }
     /**
+     * The links the next assocSetter() of this association will add.
+     *
+     * For a check that must refuse before save() writes the row.
+     *
+     * @param string $assocItem    the association, as for assocSetter()
+     * @param string $alterItem    the other end, as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the other end's ids; empty when the caller changed nothing
+     */
+    protected function assocAdded($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        $alterItem = strtolower($alterItem ?: $assocItem);
+        $plural = "{$alterItem}s";
+        if (!$this->isDirty($plural)) {
+            return [];
+        }
+        $id = (int)$this->get('id');
+        $cur = $id < 1 ? [] : Route::getIds(
+            $implicitCall ? $assocItem : "{$assocItem}Association",
+            [strtolower(self::shortName($this)) . 'ID' => $id],
+            "{$alterItem}ID"
+        );
+
+        return $this->_assocToAdd($plural, self::positiveIntIds($this->get($plural)), $cur);
+    }
+    /**
+     * The ids to add to an association: what the caller added to the list as
+     * first read, less what the table already holds. See assocSetter().
+     *
+     * @param string $plural the association's list key
+     * @param array  $items  the list to store
+     * @param mixed  $cur    the ids the table holds
+     *
+     * @return array
+     */
+    private function _assocToAdd($plural, $items, $cur)
+    {
+        return array_diff(
+            array_key_exists($plural, $this->assocBaseline)
+                ? array_diff($items, self::positiveIntIds($this->assocBaseline[$plural]))
+                : (array)$items,
+            (array)$cur
+        );
+    }
+    /**
      * Sets values for associative fields.
      *
      * @param string $assocItem    the assoc item to work from/with
@@ -2848,10 +2894,7 @@ abstract class FOGController extends FOGBase
         }
 
         // Determine items to add (in $items but not in $cur).
-        $diff = array_diff(
-            null === $base ? (array)$items : array_diff($items, $base),
-            (array)$cur
-        );
+        $diff = $this->_assocToAdd($plural, $items, $cur);
         // The list is now what the table holds for this object's own edits.
         $this->assocBaseline[$plural] = $items;
         if (!count($diff ?: [])) {

@@ -926,6 +926,13 @@ will be refused. Let the exception reach the user with your own context added;
 do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
 
+Core refuses to assign a role that grants more than the signed-in user holds
+(`Authorization::assertCanAssignRoles()`, 403). A sign-in does not act for the
+account that still holds the browser session, so the check is off inside the
+`USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
+your plugin stores directory grants anywhere else, wrap that write in
+`Authorization::asSignIn()`. Never wrap a write that a person asked for.
+
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
 has to downgrade them next time. That needs an answer to "which of this user's

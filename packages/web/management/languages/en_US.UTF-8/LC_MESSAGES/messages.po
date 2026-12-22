@@ -19603,6 +19603,10 @@ msgid "The payload bytes."
 msgstr ""
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Method does not exist"
 
@@ -22901,6 +22905,9 @@ msgid "You can change only the sites you belong to"
 msgstr ""
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

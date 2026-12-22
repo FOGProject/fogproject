@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 
 /**
@@ -72,5 +73,25 @@ class RoleUserAssociation extends FOGController
     public function getUser()
     {
         return new User($this->get('userID'));
+    }
+    /**
+     * Stores the link, refusing one that grants more than the caller holds.
+     *
+     * The check is here, and in the manager's insertBatch(), because every
+     * writer passes one of the two.
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if ((int)$this->get('id') < 1
+            || $this->isDirty('roleID')
+            || $this->isDirty('userID')
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('roleID')]);
+        }
+        return parent::save();
     }
 }

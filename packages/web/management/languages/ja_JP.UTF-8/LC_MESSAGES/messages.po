@@ -18215,6 +18215,10 @@ msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "ID プロバイダーに接続できませんでした"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
@@ -21384,6 +21388,9 @@ msgid "You can change only the sites you belong to"
 msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

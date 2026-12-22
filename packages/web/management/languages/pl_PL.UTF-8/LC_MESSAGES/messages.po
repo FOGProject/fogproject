@@ -18116,6 +18116,10 @@ msgid "The payload bytes."
 msgstr "Bajty danych."
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
@@ -21278,6 +21282,9 @@ msgid "You can change only the sites you belong to"
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

@@ -18203,6 +18203,10 @@ msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
 
 #, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Impossible de joindre le fournisseur d'identité"
+
+#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
@@ -21368,6 +21372,9 @@ msgid "You can change only the sites you belong to"
 msgstr "Cette machine n'est pas l'hôte auquel appartient son adresse MAC."
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

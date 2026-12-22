@@ -291,6 +291,12 @@ class Role extends FOGController
             self::normalizeNetworks($this->get('allowednetworks'))
         );
         $this->_assertNetworksKeepActingUser();
+        // Before the row is written, so a refusal changes nothing.
+        if (count($this->assocAdded('RoleUser', 'user'))
+            || count($this->assocAdded('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')]);
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
