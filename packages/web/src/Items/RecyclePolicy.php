@@ -438,7 +438,9 @@ class RecyclePolicy extends FOGBase
 
     /**
      * The permission a restore of this type needs (D3). With the copy, a
-     * plugin copy that brings back access needs '*' (_grantsAccess()).
+     * plugin copy that brings back access needs '*' (_grantsAccess()). A
+     * plugin model whose rows only full access may add declares
+     * `protected $restoreNeedsAll = true`.
      *
      * @param string     $type     the type
      * @param string     $node     its permission node
@@ -449,6 +451,7 @@ class RecyclePolicy extends FOGBase
     public static function restorePermission($type, $node, $snapshot = null)
     {
         if (in_array($type, self::restoreNeedsAll(), true)
+            || !empty(self::registry()[$type]['restoreNeedsAll'])
             || (is_array($snapshot) && self::_grantsAccess($type, $snapshot))
         ) {
             return '*';
@@ -784,7 +787,8 @@ class RecyclePolicy extends FOGBase
             'table' => $table,
             'key' => $key,
             'name' => (string)($vars['databaseFields']['name'] ?? $key),
-            'plugin' => self::_pluginOf($class)
+            'plugin' => self::_pluginOf($class),
+            'restoreNeedsAll' => !empty($vars['restoreNeedsAll'])
         ];
     }
 
