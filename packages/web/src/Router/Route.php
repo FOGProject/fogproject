@@ -1712,6 +1712,13 @@ class Route extends FOGBase
          * enroll or poll (forum topic 18241). The agent routes keep their
          * own gate below: enroll issues nothing without an approval, and
          * everything else needs a certificate bound to a host.
+         *
+         * Not a plugin route that declares itself public either. Those are
+         * the pages a browser signs in through (OpenID Connect, Kerberos),
+         * so the switch must not take the sign-in with it. The exact path
+         * only, and not its /api/v1 spelling. A plugin route that needs a
+         * login stays behind the switch. The plugins are asked last, so a
+         * request with the API on runs none of their code here.
          */
         $isAgentRoute = 0 === strpos(
             $requripath,
@@ -1720,7 +1727,11 @@ class Route extends FOGBase
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
+        if (!self::$ajax
+            && !self::$_enabled
+            && !$isAgentRoute
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -1833,12 +1844,7 @@ class Route extends FOGBase
          * carries no permission, so nothing in FOG's data is reachable
          * through it that the plugin did not deliberately expose.
          */
-        foreach (self::pluginRoutes() as $pluginRoute) {
-            if ('public' !== $pluginRoute['auth']) {
-                continue;
-            }
-            $unauthexact[] = $webrootbase . ltrim($pluginRoute['path'], '/');
-        }
+        $unauthexact = array_merge($unauthexact, self::_publicPluginPaths());
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
@@ -4024,6 +4030,21 @@ class Route extends FOGBase
             $whereItems[$key] = str_replace(['+', '*'], '%', $val);
         }
         return $whereItems;
+    }
+    /**
+     * The request paths of the plugin routes that declare themselves public.
+     *
+     * @return string[]
+     */
+    private static function _publicPluginPaths()
+    {
+        $paths = [];
+        foreach (self::pluginRoutes() as $route) {
+            if ('public' === $route['auth']) {
+                $paths[] = self::$_webrootbase . ltrim($route['path'], '/');
+            }
+        }
+        return $paths;
     }
     /**
      * Routes contributed by plugins, validated and normalized.
