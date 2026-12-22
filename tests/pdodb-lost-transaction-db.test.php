@@ -19,6 +19,8 @@
  *   - link() keeps the insert ID of the statement before it;
  *   - a ROLLBACK the server refuses drops the connection, so the next
  *     transaction cannot commit the failed rows;
+ *   - a server (ProxySQL) that accepts SET TRANSACTION, or an interrupted
+ *     answer (1317), is not taken for a loss, and a real loss is still found;
  *   - afterTransaction() work runs once, and the next transaction is clean.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -39,10 +41,10 @@ require __DIR__ . '/lib/directory-db-connect.php';
 
 use FOG\Db\PDODB;
 
-$connect = function ($database, $buffered = true) {
+$connect = function ($database, $buffered = true, $class = \PDO::class) {
     $user = getenv('FOG_TEST_USER');
     $pass = getenv('FOG_TEST_PASS');
-    return new \PDO(
+    return new $class(
         '' === $database
             ? preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'))
             : directoryTestDsn($database),
@@ -489,5 +491,120 @@ foreach (['transaction()', 'rollBackOpen()'] as $how) {
     $admin->query("SELECT RELEASE_LOCK('$db')")->fetchAll();
     $t->check("$how: only its own row is stored", '2' === $stored());
 }
+
+// ------------------------------------------- a server that answers otherwise
+
+/**
+ * A connection whose answers to some statements are replaced.
+ */
+class LostTxStandIn extends \PDO
+{
+    /** @var array statement prefix => the codes to answer, 0 for OK */
+    public $answers = [];
+
+    /** @var array the statements asked through exec() */
+    public $asked = [];
+
+    #[\ReturnTypeWillChange]
+    public function exec($statement)
+    {
+        $this->asked[] = $statement;
+        foreach ($this->answers as $prefix => $codes) {
+            if (0 !== strpos($statement, $prefix) || !$codes) {
+                continue;
+            }
+            $code = array_shift($this->answers[$prefix]);
+            if (0 === $code) {
+                return 0;
+            }
+            $e = new \PDOException('stand-in ' . $code);
+            $e->errorInfo = ['70100', $code, 'stand-in'];
+            throw $e;
+        }
+        return parent::exec($statement);
+    }
+}
+
+$standIn = $connect($db, false, LostTxStandIn::class);
+$replaced[] = $DB;
+directoryTestBindPdodb($standIn);
+FogTestHarness::setStatic(PDODB::class, '_dbName', $db);
+$DB = FogTestHarness::getStatic('FOGBase', 'DB');
+$proxy = ['SET TRANSACTION' => array_fill(0, 20, 0)];
+
+// ProxySQL answers SET TRANSACTION itself, with OK, whatever is open.
+$standIn->answers = $proxy;
+list($e) = $run(function () use ($DB, $caught, &$code) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $code = $caught('INSERT INTO tx VALUES (1)');
+    $DB->query('INSERT INTO tx VALUES (2)');
+    // The savepoint was set again, so a second look works as well.
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->link()->exec('INSERT INTO tx VALUES (3)');
+    $DB->query('INSERT INTO tx VALUES (4)');
+});
+$t->check('SET TRANSACTION answers OK: a caught error ends nothing', 1062 === $code && null === $e && '1,2,3,4' === $stored());
+
+$standIn->answers = $proxy;
+list($e) = $run(function () use ($DB, $deadlock, $caught, &$code) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $deadlock();
+    $code = $caught('INSERT INTO tx VALUES (2)');
+});
+$t->check('SET TRANSACTION answers OK: a deadlock still ends it', 1213 === $code && 1213 === $codeOf($e) && '' === $stored());
+
+$standIn->answers = $proxy;
+list($e) = $run(function () use ($DB, $caught, &$code) {
+    $DB->link()->exec('ROLLBACK');
+    $code = $caught('INSERT INTO tx VALUES (2)');
+});
+$t->check('SET TRANSACTION answers OK: a loss behind PDODB is found', 1305 === $code && 1305 === $codeOf($e) && '' === $stored());
+
+// KILL QUERY interrupts the watch itself.
+$standIn->answers = ['SET TRANSACTION' => [1317]];
+list($e) = $run(function () use ($DB, $caught) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->query('INSERT INTO tx VALUES (2)');
+});
+$t->check('an interrupted SET TRANSACTION is not a loss', null === $e && '1,2' === $stored());
+
+$standIn->answers = ['SET TRANSACTION' => [1317], 'RELEASE SAVEPOINT' => [1317]];
+$standIn->asked = [];
+list($e) = $run(function () use ($DB, $caught) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->query('INSERT INTO tx VALUES (2)');
+});
+$t->check('nor is an interrupted RELEASE SAVEPOINT', null === $e && '1,2' === $stored());
+$t->check(
+    'the next statement asks again',
+    2 === count(array_keys($standIn->asked, 'SET TRANSACTION READ WRITE', true))
+);
+
+$standIn->answers = ['RELEASE SAVEPOINT' => [1317]];
+list($e) = $run(function () use ($DB) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+});
+$t->check('one interrupted answer at the COMMIT is asked again', null === $e && '1' === $stored());
+
+$standIn->answers = ['RELEASE SAVEPOINT' => [1317, 1317]];
+list($e) = $run(function () use ($DB) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+});
+$t->check('without a yes there is no COMMIT', $e instanceof \PDOException && '' === $stored());
+
+// On a server that answers 1568 the savepoint is not touched early.
+$standIn->answers = [];
+$standIn->asked = [];
+list($e) = $run(function () use ($DB, $caught) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->link();
+});
+$t->check(
+    'a server that answers 1568 keeps the savepoint until the COMMIT',
+    null === $e && '1' === $stored() && 1 === count(array_keys($standIn->asked, 'RELEASE SAVEPOINT fog_transaction', true))
+);
 
 $t->finish();

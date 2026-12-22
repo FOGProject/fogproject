@@ -726,8 +726,9 @@ class PDODB extends DatabaseManager
     /**
      * The savepoint transaction() sets first. It exists for exactly as long
      * as the transaction does, so releasing it just before the COMMIT proves
-     * that this is still the same transaction. Never touch it earlier:
-     * releasing it drops every savepoint the work set after it.
+     * that this is still the same transaction. Releasing it drops every
+     * savepoint the work set after it, so touch it earlier only when the
+     * server gives no other answer (_probeTransaction()).
      *
      * @var string
      */
@@ -793,6 +794,11 @@ class PDODB extends DatabaseManager
      * help: PHP 7.4 does not read the server's flag, and an error leaves it
      * as it was.
      *
+     * Any other answer says nothing about the transaction: ProxySQL accepts
+     * SET TRANSACTION itself, and KILL QUERY can interrupt it (1317). Then
+     * TX_SAVEPOINT is released and set again. Only that case pays the price:
+     * the savepoints the work has set so far are gone.
+     *
      * It cannot tell this transaction from one that was opened after it. At
      * the COMMIT, $release asks that too.
      *
@@ -806,29 +812,31 @@ class PDODB extends DatabaseManager
         if (!self::$_txOpen || null !== self::$_txLost) {
             return;
         }
-        $why = null;
+        $savepoint = 'SAVEPOINT ' . self::TX_SAVEPOINT;
         if (!self::$_link || self::$_link !== self::$_txLink) {
             $why = 'the database connection was replaced';
         } else {
-            try {
-                self::$_link->exec(
-                    $release
-                    ? 'RELEASE SAVEPOINT ' . self::TX_SAVEPOINT
-                    : 'SET TRANSACTION READ WRITE'
-                );
-                $why = $release ? null : 'no transaction is open';
-            } catch (\PDOException $e) {
-                $code = (int)($e->errorInfo[1] ?? 0);
-                // 2014: a result is still being read, so nothing was asked.
-                if (2014 === $code) {
-                    return;
+            list($code, $why) = self::_ask($release ? "RELEASE $savepoint" : 'SET TRANSACTION READ WRITE');
+            $alive = $code === ($release ? 0 : 1568);
+            // 2014: a result is still being read, so nothing was asked.
+            if (!$alive && 2014 !== $code && !self::_meansLost($code)) {
+                list($code, $why) = self::_ask("RELEASE $savepoint");
+                $alive = 0 === $code;
+                if ($alive && !$release) {
+                    self::_ask($savepoint);
                 }
-                $why = 1568 === $code ? null : $e->getMessage();
             }
-        }
-        if (null === $why) {
-            self::$_txLinkUsed = false;
-            return;
+            if ($alive) {
+                self::$_txLinkUsed = false;
+                return;
+            }
+            // Still no answer: ask again at the next statement. The COMMIT
+            // has no next statement, so it does not go on without a yes. It
+            // is refused by itself with 2014.
+            if (2014 === $code || (!$release && !self::_meansLost($code))) {
+                self::$_txLinkUsed = true;
+                return;
+            }
         }
         if (null === $cause) {
             $cause = new \PDOException('The database transaction ended before its COMMIT: ' . $why);
@@ -840,13 +848,46 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Runs a statement of the watch itself.
+     *
+     * @param string $sql the statement
+     *
+     * @return array the server's error code (0: it ran) and its message
+     */
+    private static function _ask($sql)
+    {
+        try {
+            self::$_link->exec($sql);
+            return [0, ''];
+        } catch (\PDOException $e) {
+            return [(int)($e->errorInfo[1] ?? -1), $e->getMessage()];
+        }
+    }
+
+    /**
+     * Whether an error code means that the transaction is gone: its savepoint
+     * does not exist (1305), or the connection is dead. The client reports a
+     * dead connection with a code from 2000 on.
+     *
+     * @param int $code the code _ask() returned
+     *
+     * @return bool
+     */
+    private static function _meansLost($code)
+    {
+        return 1305 === $code || ($code >= 2000 && $code < 3000 && 2014 !== $code);
+    }
+
+    /**
      * Rolls the open transaction back, or drops the connection it is on.
      *
      * With a result still being read, ROLLBACK is refused like any other
      * statement (2014) and the transaction stays open, so the next START
-     * TRANSACTION would commit the very rows that failed. The server rolls
-     * back what a closed connection left open. It releases that
-     * connection's GET_LOCK() locks and session settings with it.
+     * TRANSACTION would commit the very rows that failed. So the next statement
+     * gets a new connection. The server rolls the old one back when it
+     * really closes: PDO keeps it open for as long as a caller holds a
+     * statement of it. Its GET_LOCK() locks stay until then too. The new
+     * connection has neither those locks nor the old session settings.
      *
      * @return void
      */
