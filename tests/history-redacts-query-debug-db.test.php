@@ -93,6 +93,8 @@ FogTestHarness::setStatic('FOGBase', 'DB', $db);
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'history-tester', 'x')");
 $acting = new User(1);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', $acting);
+// Creating a storage node needs full access.
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
 $t = new FogChecks();
 $t->check('premise: the acting user is valid, so logHistory() writes', $acting->isValid());

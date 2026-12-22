@@ -983,7 +983,11 @@ abstract class BootMenuBase extends FOGBase
             ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
         }
         if ($TaskType->isInitNeededTasking()) {
-            $osid = (int)$Image->get('osID');
+            // No OS (a task with no image, or an image with no OS set) sends
+            // an empty osid, not 0: FOS treats any id it is given as one to
+            // resolve, and a Debug task then failed on "Invalid OS ID (0)"
+            // (fos#300).
+            $osid = (int)$Image->get('osID') ?: '';
             $osfamily = $Image->getOSFamily();
             $storage = '';
             $img = '';

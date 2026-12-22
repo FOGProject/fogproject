@@ -18,6 +18,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\Host;
@@ -235,6 +236,16 @@ final class RouteTasking extends FOGBase
                     $e->getMessage()
                 ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        } catch (ImageProtected $e) {
+            // Nothing was created. Only a group gets here:
+            // Host::createImagePackage() makes its own refusal, a 400, or a
+            // 422 on v2.
+            throw RouteProblem::message(
+                $e->getMessage(),
+                ApiVersion::isV2()
+                    ? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
             // The multicast port lock stayed busy (#2892). Nothing was

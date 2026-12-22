@@ -613,6 +613,23 @@ final class RouteQuery extends FOGBase
                 return '1=0';
             }
             foreach ($map as $op => $operand) {
+                // Only V2Handler makes these two: _assertFilterOperators()
+                // refuses them in a v1 request. One v2 value can have more
+                // than one stored text, and NULL reads as the empty one.
+                if ('in' === $op || 'notIn' === $op) {
+                    $marks = [];
+                    foreach ($operand as $text) {
+                        $marks[] = FOGManagerController::bind($local, $text, \PDO::PARAM_STR);
+                    }
+                    $parts[] = sprintf(
+                        "IFNULL(`%s`.`%s`, '') %s (%s)",
+                        $classVars['databaseTable'],
+                        $column,
+                        'in' === $op ? 'IN' : 'NOT IN',
+                        implode(', ', $marks)
+                    );
+                    continue;
+                }
                 if ('like' === $op) {
                     $operand = str_replace('*', '%', $operand);
                 }

@@ -105,7 +105,7 @@ class HostManagement extends FOGPage
      *
      * @var string[]
      */
-    private const SB_ENROLL_VIA = [
+    const SB_ENROLL_VIA = [
         'db',
         'trusted',
         'mok',
@@ -11184,10 +11184,8 @@ class HostManagement extends FOGPage
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
-                if ($TaskType->isCapture
-                    && $Image->get('protected')
-                ) {
-                    throw new \Exception(_('Image is protected'));
+                if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                 }
             }
 

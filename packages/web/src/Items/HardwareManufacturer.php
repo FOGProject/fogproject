@@ -181,14 +181,28 @@ class HardwareManufacturer extends FOGController
      * could not add that key keeps them; this sweep removes them once the
      * delete has landed. With the key it finds nothing.
      *
+     * @param array $manufacturerIDs the manufacturers the delete removed
+     *
      * @return void
      */
-    public static function dropOrphanAliases()
+    public static function dropOrphanAliases(array $manufacturerIDs)
     {
-        self::$DB->link()->exec(
+        // Only the deleted manufacturers' aliases, by the indexed column: an
+        // unbounded sweep locks every alias row inside the delete
+        // transaction, and a change to another manufacturer's alias then
+        // fails the delete with 1020 on MariaDB 11.8 (#3327).
+        $manufacturerIDs = HardwareModelMatcher::positiveIDs($manufacturerIDs);
+        if (!count($manufacturerIDs)) {
+            return;
+        }
+        $q = self::$DB->link()->prepare(
             'DELETE `a` FROM `hardwareManufacturerAliases` `a` '
             . 'LEFT JOIN `hardwareManufacturers` `f` ON `f`.`hwfID` = `a`.`hwaManufacturerID` '
-            . 'WHERE `f`.`hwfID` IS NULL'
+            . 'WHERE `a`.`hwaManufacturerID` IN ('
+            . implode(',', array_fill(0, count($manufacturerIDs), '?'))
+            . ') AND `f`.`hwfID` IS NULL'
         );
+        $q->execute($manufacturerIDs);
+        $q->closeCursor();
     }
 }

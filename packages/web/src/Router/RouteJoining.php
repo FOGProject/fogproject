@@ -227,8 +227,10 @@ final class RouteJoining extends FOGBase
                 RouteEntityWrite::_assertEditName($copy, $classname, $vars);
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($copy, $classname);
+                $captureBefore = RouteEntityWrite::_captureKey($copy, $classname);
                 RouteEntityWrite::_applyEditFields($copy, $classname, $classVars, $vars);
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
+                RouteEntityWrite::_assertCaptureAllowed($copy, $classname, $captureBefore);
                 RouteEntityWrite::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 RouteEntityWrite::_assertScheduledMulticastOneGroup($copy, $classname);
                 RouteEntityWrite::_assertScheduledEditInScope(

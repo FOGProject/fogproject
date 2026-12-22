@@ -287,11 +287,13 @@ const TABLE = [
     'ApiVersion' => 'Router',
     'V2Entity' => 'Router',
     'V2Handler' => 'Router',
+    'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
     'V2Scope' => 'Router',
+    'V2Service' => 'Router',
     // Write safety of the REST API (phase 4): the entity tag and object lock,
     // the Idempotency-Key store and the rate limits. Each extends FOGBase for
     // the database link and the settings, which no RULES ancestry rule
@@ -677,6 +679,9 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // The refusal of a capture of a protected image. No class it extends is
+    // placed by RULES.
+    'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column

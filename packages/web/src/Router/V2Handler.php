@@ -43,11 +43,6 @@ final class V2Handler extends FOGBase
         'get' => ['fields'],
     ];
     /**
-     * The filter operators, `filter[lastPing][gte]=...`. A plain
-     * `filter[name]=x` is an equal test.
-     */
-    const OPERATORS = ['gt', 'gte', 'lt', 'lte', 'ne', 'like'];
-    /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.
      */
@@ -97,8 +92,10 @@ final class V2Handler extends FOGBase
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'create':
-                RouteRequest::useBody(V2Entity::body($class, RouteRequest::_requestObject()));
-                $newId = RouteEntityWrite::create($class);
+                $body = V2Entity::body($class, RouteRequest::_requestObject());
+                $newId = isset(V2Routes::SERVICES[$class])
+                    ? V2Service::create($class, $body)
+                    : self::_create($class, $body);
 
                 return [
                     HTTPResponseCodes::HTTP_CREATED,
@@ -109,6 +106,9 @@ final class V2Handler extends FOGBase
             case 'patch':
                 return self::_update($scope, $class, $id, 'replace' === $route['op']);
             case 'delete':
+                if (isset(V2Routes::SERVICES[$class])) {
+                    return self::_deleteService($class, $id);
+                }
                 V2Scope::assertVisible($class, $id);
                 RouteEntityDelete::delete($class, $id);
 
@@ -120,9 +120,89 @@ final class V2Handler extends FOGBase
                 RouteTasking::cancel($class, $id);
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
+            case 'serverInformation':
+                return [HTTPResponseCodes::HTTP_SUCCESS, V2Service::serverInformation(), []];
         }
 
-        throw new \LogicException('no v2 operation ' . $route['op']);
+        return V2Service::action($route['op'], self::_load($class, $id));
+    }
+    /**
+     * Deletes an object of a service class, under its lock.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return array
+     */
+    private static function _deleteService($class, $id)
+    {
+        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        try {
+            $entity = self::_load($class, $id);
+            self::_requireMatch($class, $entity);
+
+            return V2Service::delete($class, $entity);
+        } finally {
+            ETag::unlock($lock);
+        }
+    }
+    /**
+     * Refuses with 412 when If-Match names another version. The generic
+     * services do this themselves.
+     *
+     * @param string $class  The lowercased class.
+     * @param object $entity The stored object.
+     *
+     * @return void
+     */
+    private static function _requireMatch($class, $entity)
+    {
+        $ifMatch = RouteEntityWrite::_ifMatch();
+        if ('' !== $ifMatch) {
+            RouteEntityWrite::_requirePrecondition($entity, $class, $ifMatch);
+        }
+    }
+    /**
+     * Refuses a row the caller may not see, with the 404 of a missing one.
+     *
+     * @param string $class  The lowercased class.
+     * @param object $entity The object as it was read.
+     * @param int    $id     The id.
+     *
+     * @return void
+     */
+    private static function _assertVisible($class, $entity, $id)
+    {
+        // V2Scope alone holds the rule of a service class.
+        if (!isset(V2Routes::SERVICES[$class])) {
+            // A row on another site's host or group reads as missing (#2719).
+            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+        }
+        V2Scope::assertVisible($class, $id);
+    }
+    /**
+     * Makes an object, with its member lists.
+     *
+     * @param string $class The lowercased class.
+     * @param object $body  What V2Entity::body() answered.
+     *
+     * @return int The new id.
+     */
+    private static function _create($class, $body)
+    {
+        $lists = V2Members::take($class, $body);
+        RouteRequest::useBody($body);
+        if (!count($lists)) {
+            return RouteEntityWrite::create($class);
+        }
+        V2Members::authorize($class, 0, $lists);
+
+        return self::$DB->transaction(static function () use ($class, $lists) {
+            $id = RouteEntityWrite::create($class);
+            V2Members::write($class, $id, $lists);
+
+            return $id;
+        });
     }
     /**
      * Loads an object the caller may see, or refuses with 404.
@@ -136,9 +216,7 @@ final class V2Handler extends FOGBase
     {
         $entity = RouteRead::_newEntity($class, $id);
         RouteTasking::_requireFound($entity);
-        // A row on another site's host or group reads as missing (#2719).
-        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
-        V2Scope::assertVisible($class, $id);
+        self::_assertVisible($class, $entity, $id);
 
         return $entity;
     }
@@ -162,9 +240,13 @@ final class V2Handler extends FOGBase
         // between the two reads then gives an old tag, which If-Match
         // refuses. The other order gives an old body with a new tag.
         $entity = RouteRead::_newEntity($class, $id);
-        RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
-        V2Scope::assertVisible($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class);
+        // By count, not isValid(): a stored row with an empty required field is
+        // in the list, so its own path answers it too.
+        if (!Route::getCount($class, ['id' => $id])) {
+            throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+        }
+        self::_assertVisible($class, $entity, $id);
+        RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
         $rows = V2Entity::rows($class, (array)RouteRead::listem($list, $class)['data'], $only);
@@ -255,6 +337,7 @@ final class V2Handler extends FOGBase
     {
         $given = RouteRequest::_requestObject();
         $before = self::_load($class, $id);
+        $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
@@ -264,7 +347,7 @@ final class V2Handler extends FOGBase
         if ($replace && '' === RouteEntityWrite::_ifMatch()) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
-                (array)V2Entity::body($class, $given, $now, true),
+                (array)V2Entity::body($class, $given, $now, true, $read),
                 (array)$body
             );
             if ((array)$again) {
@@ -273,7 +356,7 @@ final class V2Handler extends FOGBase
         }
         // Read again, so the body and the tag describe the same object.
         $entity = RouteRead::_newEntity($class, $id);
-        RouteEntityWrite::_recordETag($scope, $entity, $class);
+        RouteEntityWrite::_recordETag($scope, $entity, $class, 'update');
 
         return [HTTPResponseCodes::HTTP_SUCCESS, V2Entity::one($class, $entity), []];
     }
@@ -290,9 +373,30 @@ final class V2Handler extends FOGBase
      */
     private static function _write(ReadScope $scope, $class, $id, $before, $body)
     {
+        if (isset(V2Routes::SERVICES[$class])) {
+            self::_requireMatch($class, $before);
+            if ((array)$body) {
+                V2Service::update($class, $before, $body);
+            }
+
+            return;
+        }
         $oldPrimary = isset($body->primac) ? (string)$before->get('mac') : '';
-        RouteRequest::useBody($body);
+        $edit = clone $body;
+        $lists = V2Members::take($class, $edit);
+        V2Members::keepHidden($class, $id, $edit);
+        RouteRequest::useBody($edit);
+        if (count($lists)) {
+            V2Members::authorize($class, $id, $lists);
+            self::$DB->transaction(static function () use ($scope, $class, $id, $lists) {
+                RouteEntityWrite::edit($scope, $class, $id);
+                V2Members::write($class, $id, $lists);
+            });
+
+            return;
+        }
         RouteEntityWrite::edit($scope, $class, $id);
+        V2Members::keepOneFlag($class, $before, $body);
         // The edit service adds the old primary MAC back as an extra one,
         // whatever the list says. The v2 list is the whole set.
         if ('' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true)) {
@@ -525,30 +629,75 @@ final class V2Handler extends FOGBase
             throw self::_refuse('filter', _('Write a filter as filter[field]=value or filter[field][operator]=value.'));
         }
         $fields = V2Entity::fields($class);
-        $valid = V2Entity::readable($class);
+        $valid = V2Entity::filterable($class);
         $out = [];
         foreach ($filter as $name => $test) {
             if (!in_array((string)$name, $valid, true)) {
                 throw self::_unknown('filter', (string)$name, $valid);
             }
             $field = $fields[$name];
-            if (is_string($test)) {
-                // As a list: a plain string with a % in it is a LIKE there.
-                $out[$field['key']] = [self::_operand($name, $field, '', $test)];
-                continue;
-            }
-            foreach ((array)$test as $operator => $value) {
-                if (!in_array($operator, self::OPERATORS, true) || !is_string($value)) {
+            $operators = V2Routes::FILTER_KINDS[V2Entity::filterKind($field)];
+            foreach (is_string($test) ? ['' => $test] : (array)$test as $operator => $value) {
+                if (('' !== $operator && !in_array($operator, $operators, true)) || !is_string($value)) {
                     throw self::_refuse(
                         'filter',
-                        sprintf(_('The filter operators are: %s.'), implode(', ', self::OPERATORS))
+                        sprintf(_('%s takes these filter operators: %s.'), $name, implode(', ', $operators))
                     );
                 }
-                $out[$field['key']][$operator] = self::_operand($name, $field, $operator, $value);
+                if ($field['flag'] || null !== $field['names']) {
+                    $out[$field['key']] = self::_storedTest($name, $field, 'ne' === $operator, $value);
+                } elseif ('' === $operator) {
+                    // As a list: a plain string with a % in it is a LIKE there.
+                    $out[$field['key']] = [self::_operand($name, $field, '', $value)];
+                } else {
+                    $out[$field['key']][$operator] = self::_operand($name, $field, $operator, $value);
+                }
             }
         }
 
         return $out;
+    }
+    /**
+     * The test of a V2Entity::FLAGS or NAMED field, over every stored text
+     * that means the value.
+     *
+     * @param string $name  The v2 name.
+     * @param array  $field The entry of V2Entity::fields().
+     * @param bool   $not   Whether the test is `ne`.
+     * @param string $value The value.
+     *
+     * @return array The operator map RouteQuery::_operatorWhere() reads.
+     */
+    private static function _storedTest($name, array $field, $not, $value)
+    {
+        if ($field['flag']) {
+            // On is any text that is not off.
+            return [('false' === self::_boolean($name, $value)) !== $not ? 'in' : 'notIn' => V2Entity::FLAG_OFF];
+        }
+        if (!isset($field['names'][$value])) {
+            throw self::_refuse(
+                'filter',
+                sprintf(_('%s takes one of these values: %s.'), $name, implode(', ', array_keys($field['names'])))
+            );
+        }
+
+        return [$not ? 'notIn' : 'in' => $field['names'][$value]];
+    }
+    /**
+     * The value of a boolean filter, checked.
+     *
+     * @param string $name  The v2 name.
+     * @param string $value The value.
+     *
+     * @return string `true` or `false`.
+     */
+    private static function _boolean($name, $value)
+    {
+        if (!in_array($value, ['true', 'false'], true)) {
+            throw self::_refuse('filter', sprintf(_('%s takes true or false.'), $name));
+        }
+
+        return $value;
     }
     /**
      * One filter value, checked against its column and converted.
@@ -564,19 +713,11 @@ final class V2Handler extends FOGBase
     {
         $kind = V1Shape::kind($field['definition']);
         if ('like' === $operator) {
-            if (V1Shape::OTHER !== $kind && V1Shape::UNKNOWN !== $kind) {
-                throw self::_refuse('filter', sprintf(_('%s is not text, so like does not apply.'), $name));
-            }
-
             // `*` is the only wildcard. The query turns it into %.
             return addcslashes($value, '\\%_');
         }
         if (V1Shape::BOOL === $kind) {
-            if (!in_array($value, ['true', 'false'], true)) {
-                throw self::_refuse('filter', sprintf(_('%s takes true or false.'), $name));
-            }
-
-            return 'true' === $value ? '1' : '0';
+            return 'true' === self::_boolean($name, $value) ? '1' : '0';
         }
         if (V1Shape::INT === $kind && 1 !== preg_match('/^-?[0-9]{1,19}$/D', $value)) {
             throw self::_refuse('filter', sprintf(_('%s takes a whole number.'), $name));
@@ -585,7 +726,9 @@ final class V2Handler extends FOGBase
         if (null === $stored) {
             throw self::_refuse(
                 'filter',
-                sprintf(_('%s takes a date, or a date and time with a zone, as the answer shows it.'), $name)
+                V1Shape::DATE === $kind
+                    ? sprintf(_('%s takes a day as YYYY-MM-DD.'), $name)
+                    : sprintf(_('%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z.'), $name)
             );
         }
 
