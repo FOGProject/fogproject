@@ -293,7 +293,7 @@ $waiting['openVerifyNodes'] = [1];
 $out = $render($waiting, $ipxe);
 $check('an open verification request renders a manual retry on the live boot endpoint',
     false !== strpos($out, 'menu Waiting for WIM image verification')
-        && false !== strpos($out, 'choose wimverifychoice || goto wimverifyexit')
+        && false !== strpos($out, 'choose --default wimverifyretry --timeout 15000 wimverifychoice || goto wimverifyexit')
         && false !== strpos($out, 'param mac0 ${net0/mac}')
         && false !== strpos($out, 'param platform ${platform}')
         && false !== strpos($out, "chain -ar https://$web/fog/service/ipxe/boot.php##params || goto wimverifyerror")

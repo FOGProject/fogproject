@@ -1850,7 +1850,11 @@ class IpxeBootMenu extends BootMenuBase
             'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
             'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
             'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
-            'choose wimverifychoice || goto wimverifyexit',
+            // An unattended deploy has nobody to choose: after the timeout
+            // the default retries, so the boot checks again on its own.
+            // 15 seconds, as the deploy refusal screen waits.
+            'choose --default wimverifyretry --timeout 15000 wimverifychoice'
+            . ' || goto wimverifyexit',
             'goto ${wimverifychoice}',
             ':wimverifyretry',
         ];
