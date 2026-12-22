@@ -245,6 +245,11 @@ final class V2Handler extends FOGBase
         // between the two reads then gives an old tag, which If-Match
         // refuses. The other order gives an old body with a new tag.
         $entity = RouteRead::_newEntity($class, $id);
+        // By count, not isValid(): a stored row with an empty required field is
+        // in the list, so its own path answers it too.
+        if (!Route::getCount($class, ['id' => $id])) {
+            throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+        }
         self::_assertVisible($class, $entity, $id);
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
@@ -395,6 +400,7 @@ final class V2Handler extends FOGBase
             return;
         }
         RouteEntityWrite::edit($scope, $class, $id);
+        V2Members::keepOneFlag($class, $before, $body);
         // The edit service adds the old primary MAC back as an extra one,
         // whatever the list says. The v2 list is the whole set.
         if ('' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true)) {

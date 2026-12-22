@@ -59,7 +59,7 @@ route that is not in it.
 | `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
-| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType` |
+| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
 
 **Covered by a v2 rule**
 
@@ -67,12 +67,12 @@ route that is not in it.
 |---|---|
 | `/{class}/count` | `page.total` of a list with `limit=1` |
 | `/{class}/names`, `/{class}/ids` | `fields=id,name`, `fields=id` |
-| `/{class}/search/{item}` | `filter[name][like]=*x*`. v1 also matches the id, and the MAC addresses of a host: `/hosts/{id}` and `/mac-address-associations?filter[mac]=` |
+| `/{class}/search/{item}` | `filter[name][like]=*x*`. v1 also matches the id, and the MAC addresses of a host: `/hosts/{id}` and `/mac-address-associations?filter[mac]=`. It also matches the value and category of a setting and the host name of a storage node, which are filters of `/settings` and `/storage-nodes` |
 | `/{class}/current`, `/{class}/active` | A filter on the field that says it: `stateId`, `isActive`, or `action` with `onDemand` |
 | `DELETE /scheduledtask/{id}/cancel` | `DELETE /scheduled-tasks/{id}`. Both remove the row. v1 has the two paths with two permissions, and v2 keeps the one of the delete |
 | `/pendingmacs` | `/mac-address-associations?filter[pending]=true` |
 | `POST /snapin/createwithfile` | The upload, then `POST /snapins` |
-| `/{class}/join` | The list of ids on the parent. A bulk change of many parents is one request for each |
+| `/{class}/join` | The list of ids on the parent, and `/module-associations` for the modules of a host. A bulk change of many parents is one request for each. The image of a group is not a value of the group: it is `imageId` of each host |
 | `/swagger.json`, `/system/openapi` | `/openapi` |
 
 **Not in v2**
@@ -124,7 +124,7 @@ They do not go through the generic edit.
   `items` has the first 200 files and `count` has the number of all of them, so
   the cut is not silent.
 - `taskId` of a test event is null. The stored number is random and names no
-  task.
+  task, so no filter or sort can use the field.
 - **`DELETE /image-generations/{id}` answers 202**, not 204. The image service
   removes the files later, and the row stays with the state `deleting` until
   then. A 204 would say it is gone.
@@ -145,6 +145,10 @@ parent writes it.
 | `roleuserassociation` | none: the same | `userIds` of a role |
 | `multicastsessionassociation` | none | Nowhere. A task start makes the row. `taskIds` of a session shows it |
 
+- The snapins, printers and modules a group grants are `snapinIds`, `printerIds`
+  and `moduleIds` of the group. v1 writes them and never shows them. Their join
+  tables have no v1 route, so they are no v2 resource. The run order and the
+  default printer of a group stay in the web interface, as on v1.
 - `groupIds` of a host is read-only. It is the other side of `hostIds`.
 - **A user, group or role list has the rules of the v1 join routes.** Each added
   id is a create of the join row and each removed id is a delete of it, through
@@ -161,11 +165,11 @@ parent writes it.
 
 | Join table | Its data | Writer of the link |
 |---|---|---|
-| `macaddressassociation` | description, pending, ignore flags | `macs` of a host. The first one is the primary |
+| `macaddressassociation` | description, pending, ignore flags | `macs` of a host. The first one is the primary, so `primary` of the row is read-only |
 | `snapinassociation` | sequence | `snapinIds` of a host |
-| `printerassociation` | default, applied time, error | `printerIds` of a host |
-| `imageassociation` | primary, newest | `storageGroupIds` of an image |
-| `snapingroupassociation` | primary | `storageGroupIds` of a snapin |
+| `printerassociation` | default, applied time, error | `printerIds` of a host. `isDefault` of a row sets the default printer, and clears it on the other rows |
+| `imageassociation` | primary, newest | `storageGroupIds` of an image. `primary` of a row works as `isDefault` above |
+| `snapingroupassociation` | primary | `storageGroupIds` of a snapin. The same for `primary` |
 | `moduleassociation` | state | The resource. A row can say off, and a list cannot, so `moduleIds` of a host is read-only |
 | `softwareassociation`, `groupsoftwareassociation` | sequence, state | The resource: no parent has a list |
 | `bundleitem`, `bundleassociation`, `groupbundleassociation` | sequence or type | The resource |
@@ -238,7 +242,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
 | `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it. No v2 route answers a secret yet: the first one adds this rule |
-| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
 
@@ -378,7 +382,8 @@ route table.
   the acting user.
 - **The document is generated.** `V2OpenAPI` builds it from the route table,
   the models and the column types. No v2 path or entity schema is written by
-  hand. It is OpenAPI 3.1 and is served at `/api/v2/openapi`.
+  hand. The one exception is a computed value whose column does not say its
+  type: `V2Service::computed()` holds that field's schema. It is OpenAPI 3.1 and is served at `/api/v2/openapi`.
 
 ### Not in v2
 

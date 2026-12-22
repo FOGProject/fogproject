@@ -15,12 +15,16 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\Snapin;
 
 /**
- * The lists V2Entity::RELATIONS marks `rows`: the users and roles of a user
- * group, and the users of a role (ADR 0050).
+ * The writes of related ids that the edit service does not do as v2 needs
+ * (ADR 0050).
  *
- * A membership here gives permissions. So an added id is a create of the join
+ * The main part is the lists V2Entity::RELATIONS marks `rows`: the users and
+ * roles of a user group, and the users of a role. A membership there gives permissions. So an added id is a create of the join
  * row and a removed one is a delete of it, with the permission, the scope and
  * the audit row that the v1 route of the join table has.
  *
@@ -108,6 +112,34 @@ final class V2Members extends FOGBase
         }
     }
     /**
+     * Clears the flag of the other rows when a write makes one row the primary
+     * storage group or the default printer. The parent has one of each, and
+     * the edit service writes only the named row.
+     *
+     * @param string $class The lowercased class.
+     * @param object $row   The row as it was read.
+     * @param object $body  What V2Entity::body() answered.
+     *
+     * @return void
+     */
+    public static function keepOneFlag($class, $row, $body)
+    {
+        if (empty($body->primary) && empty($body->isDefault)) {
+            return;
+        }
+        switch ($class) {
+            case 'imageassociation':
+                Image::setPrimaryGroup($row->get('storagegroupID'), $row->get('imageID'));
+                break;
+            case 'snapingroupassociation':
+                Snapin::setPrimaryGroup($row->get('storagegroupID'), $row->get('snapinID'));
+                break;
+            case 'printerassociation':
+                (new Host($row->get('hostID')))->updateDefault($row->get('printerID'));
+                break;
+        }
+    }
+    /**
      * Writes the changes. Call it in the transaction of the whole write.
      *
      * The new members go in first, so one administrator can replace another.
@@ -135,7 +167,7 @@ final class V2Members extends FOGBase
             // Asked once, of all of them. The v1 delete then asks it for each row.
             Authorization::assertAdminRemainsAfterDelete($change['class'], $change['remove']);
             foreach ($change['remove'] as $row) {
-                RouteEntityDelete::delete($change['class'], $row);
+                RouteEntityDelete::delete($change['class'], $row, false);
             }
         }
     }
@@ -170,9 +202,7 @@ final class V2Members extends FOGBase
                 );
             }
             $stored = array_map('intval', $stored);
-            $seen = isset($relation['node'])
-                ? V2Scope::visibleIds($relation['node'], $stored)
-                : $stored;
+            $seen = V2Scope::visibleIds($relation['node'], $stored);
             $out[] = [
                 'class' => $relation['class'],
                 'owner' => $relation['owner'],

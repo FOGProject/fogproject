@@ -60,7 +60,7 @@ final class V2Entity extends FOGBase
         ],
         'setting' => ['name' => self::CREATE_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
-        'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY],
+        'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
         'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],
         'printerassociation' => ['hostID' => self::READ_ONLY, 'printerID' => self::READ_ONLY],
         'imageassociation' => ['imageID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
@@ -87,6 +87,9 @@ final class V2Entity extends FOGBase
         ],
         'group' => [
             'hostIds' => ['class' => 'groupassociation', 'owner' => 'groupID', 'value' => 'hostID', 'body' => 'hosts', 'node' => 'host'],
+            'snapinIds' => ['class' => 'groupsnapinassociation', 'owner' => 'groupID', 'value' => 'snapinID', 'body' => 'snapins', 'node' => 'snapin'],
+            'printerIds' => ['class' => 'groupprinterassociation', 'owner' => 'groupID', 'value' => 'printerID', 'body' => 'printers', 'node' => 'printer'],
+            'moduleIds' => ['class' => 'groupmoduleassociation', 'owner' => 'groupID', 'value' => 'moduleID', 'body' => 'modules', 'node' => 'module'],
         ],
         'image' => [
             'storageGroupIds' => ['class' => 'imageassociation', 'owner' => 'imageID', 'value' => 'storagegroupID', 'body' => 'storagegroups', 'node' => 'storagegroup'],

@@ -492,7 +492,45 @@ $t->check('a read gives the same', $r['json'] === $call('GET', $team)['json']);
 $mine = $call('GET', $team)['headers']['etag'] ?? '';
 $call('PATCH', $team, ['roleIds' => [3]]);
 $refused('a changed member list changes the tag', $call('PATCH', $team, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
-$refused('a create with members needs create', $call('POST', '/user-groups', ['name' => 'v2 no', 'userIds' => [3]], $perms('usergroup.view,user.view')), 403, 'auth.forbidden');
+// If-Match names the parent, for each row that goes with the write too.
+foreach ([['PATCH', $team, 'roleIds'], ['PATCH', $team, 'userIds']] as list($method, $path, $list)) {
+    $now = $call('GET', $path)['headers']['etag'] ?? '';
+    $refused("a stale tag keeps $list", $call($method, $path, [$list => []], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
+    $r = $call($method, $path, [$list => []], ['HTTP_IF_MATCH' => $now]);
+    $t->check("a current tag removes $list: " . $r['status'], 200 === $r['status'] && [] === $r['json'][$list]);
+}
+$call('PATCH', '/roles/2', ['userIds' => [3, 4]]);
+$r = $call('GET', '/roles/2');
+$r = $call('PUT', '/roles/2', ['userIds' => [3]] + $r['json'], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+$t->check('a PUT with a current tag removes a member: ' . $r['body'], 200 === $r['status'] && [3] === $r['json']['userIds']);
+
+// What a group grants.
+$grants = ['snapinIds' => [1, 2], 'printerIds' => [1], 'moduleIds' => [1]];
+$r = $call('PATCH', '/groups/1', $grants);
+$t->check('a group carries its grants: ' . $r['body'], 200 === $r['status'] && $grants === array_intersect_key($r['json'], $grants));
+$r = $call('PATCH', '/groups/1', ['snapinIds' => [2]], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+$t->check('and loses one', 200 === $r['status'] && [2] === $r['json']['snapinIds'] && [1] === $r['json']['printerIds']);
+$r = $call('POST', '/groups', ['name' => 'v2 grants', 'snapinIds' => [1]]);
+$t->check('a create writes them: ' . $r['body'], 201 === $r['status'] && [1] === $r['json']['snapinIds']);
+
+// One primary and one default for each parent.
+foreach (
+    [
+        ['/image-associations', 'imageGroupAssoc', 'igaID', 'igaPrimary', '(`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (2, 1, 1), (2, 2, 0)', '`igaImageID` = 2', 'primary'],
+        ['/snapin-group-associations', 'snapinGroupAssoc', 'sgaID', 'sgaPrimary', '(`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (2, 1, 1), (2, 2, 0)', '`sgaSnapinID` = 2', 'primary'],
+        ['/printer-associations', 'printerAssoc', 'paID', 'paIsDefault', '(`paHostID`, `paPrinterID`, `paIsDefault`) VALUES (2, 1, 1), (2, 2, 0)', '`paHostID` = 2', 'isDefault'],
+    ] as list($path, $table, $column, $flag, $rows, $of, $field)
+) {
+    $pdo->exec("DELETE FROM `$table` WHERE $of");
+    $pdo->exec("INSERT INTO `$table` $rows");
+    $last = (int)$one("SELECT MAX(`$column`) FROM `$table` WHERE $of");
+    $r = $call('PATCH', "$path/$last", [$field => true]);
+    $t->check("$path has one $field: " . $r['body'], 200 === $r['status'] && true === $r['json'][$field]
+        && [$last] === array_map('intval', $pdo->query("SELECT `$column` FROM `$table` WHERE $of AND `$flag` = 1")->fetchAll(\PDO::FETCH_COLUMN)));
+}
+$mac = $call('GET', '/mac-address-associations?filter[primary]=true&limit=1')['json']['data'][0];
+$refused('the list of the host says which MAC is the primary', $call('PATCH', '/mac-address-associations/' . $mac['id'], ['primary' => false]), 422, 'validation.invalid');
+$refused('a missing object is a 404 for any tag', $call('GET', '/webhooks/999999', null, ['HTTP_IF_NONE_MATCH' => '*']), 404, 'webhookendpoint.not_found');
 
 // ---- the classes v1 serves by fixed routes.
 v2fSeed($pdo);
@@ -535,6 +573,7 @@ $t->check('and is there with it', 'inside text' === $r['response'] && 'inside er
 foreach (
     [
         '/webhook-attempts?filter[error][like]=in*', '/webhook-attempts?filter[response][like]=in*', '/webhook-attempts?sort=error',
+        '/webhook-events?filter[taskId][lt]=0', '/webhook-events?sort=taskId',
         '/webhooks?filter[secretHash]=x', '/webhooks?filter[events][like]=*', '/webhook-events?filter[payload][like]=*',
         '/image-verifications?filter[state]=verified', '/image-verifications?sort=state', '/image-generations?filter[pendingPath][like]=*'
     ] as $path
@@ -575,6 +614,7 @@ $refused('a protected one is not deleted', $call('DELETE', '/image-generations/1
 $r = $call('PATCH', '/image-generations/1', ['label' => "a\tb"]);
 $t->check('a bad label is refused by name', 422 === $r['status'] && 'label' === ($r['json']['errors'][0]['field'] ?? ''));
 $refused('image.view protects nothing', $call('PATCH', '/image-generations/2', ['protected' => true], $perms('image.view')), 403, 'auth.forbidden');
+$t->check('a delete says so', 'deleting' === $call('DELETE', '/image-generations/4')['json']['state']);
 $refused('image.edit deletes nothing', $call('DELETE', '/image-generations/2', null, $perms('image.view,image.edit')), 403, 'auth.forbidden');
 $t->check('each change is in the audit log', 0 < (int)$one("SELECT COUNT(*) FROM `auditLog` WHERE `alSubjectType` = 'image' AND `alText` = 'generation 1'"));
 $refused('a restore needs image.create', $call('POST', '/image-restores', ['sourceImageId' => 1, 'generation' => 2], $perms('image.view,image.edit')), 403, 'auth.forbidden');

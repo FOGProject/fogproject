@@ -128,15 +128,15 @@ final class V2Service extends FOGBase
     const UPLOAD_FIELD = 'snapinFiles';
     const UPLOAD_SOURCE = 'snapinfiles';
     /**
-     * The object of /server-information: name => [JSON type, the key of
-     * RouteSystem::whoami(), or null for a value of its own].
+     * The object of /server-information, all text: name => the key of
+     * RouteSystem::whoami(), or null for the version.
      */
     const SERVER_INFORMATION = [
-        'version' => ['string', null],
-        'ip' => ['string', 'NET_fog_server_ip'],
-        'hostname' => ['string', 'NET_hostname'],
-        'osName' => ['string', 'FOG_os_name'],
-        'installType' => ['string', 'FOG_install_type'],
+        'version' => null,
+        'ip' => 'NET_fog_server_ip',
+        'hostname' => 'NET_hostname',
+        'osName' => 'FOG_os_name',
+        'installType' => 'FOG_install_type',
     ];
     /**
      * The fields whose answer is not the stored value: key => its schema, or
@@ -163,6 +163,8 @@ final class V2Service extends FOGBase
                 ];
             case 'webhookattempt':
                 return ['response' => null, 'error' => null];
+            case 'webhookevent':
+                return ['taskID' => null];
             case 'imageverification':
                 return [
                     'state' => [
@@ -282,15 +284,10 @@ final class V2Service extends FOGBase
         if ('imagerestore' !== $class) {
             throw new \LogicException('v2 makes no ' . $class);
         }
-        try {
+        // The image was checked, so what is missing is the generation.
+        return self::_asField('generation', HTTPResponseCodes::HTTP_NOT_FOUND, static function () use ($body) {
             return (int)RouteImages::imageRestore($body->sourceImageID, $body->generation)['restoreID'];
-        } catch (RouteProblem $e) {
-            // The image was checked, so what is missing is the generation.
-            if (HTTPResponseCodes::HTTP_NOT_FOUND !== $e->getCode()) {
-                throw $e;
-            }
-            throw self::_fieldRefusal('generation', $e);
-        }
+        });
     }
     /**
      * Writes a checked body to an object of a service class.
@@ -317,15 +314,10 @@ final class V2Service extends FOGBase
             $body->protected = (bool)$body->protected;
         }
         RouteRequest::useBody($body);
-        try {
+        // protected is a boolean here, so a 400 is about the label.
+        self::_asField('label', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($entity) {
             RouteImages::imageGenerationUpdate($entity->get('imageID'), $entity->get('generation'));
-        } catch (RouteProblem $e) {
-            // protected is a boolean here, so a 400 is about the label.
-            if (HTTPResponseCodes::HTTP_BAD_REQUEST !== $e->getCode()) {
-                throw $e;
-            }
-            throw self::_fieldRefusal('label', $e);
-        }
+        });
     }
     /**
      * Deletes an object of a service class.
@@ -349,7 +341,10 @@ final class V2Service extends FOGBase
         }
         RouteImages::imageGenerationDelete($entity->get('imageID'), $entity->get('generation'));
 
-        return self::_accepted($class, $entity->get('id'));
+        // Not read again: the image service can have removed the row already.
+        $entity->set('state', 'deleting');
+
+        return [HTTPResponseCodes::HTTP_ACCEPTED, V2Entity::one($class, $entity), []];
     }
     /**
      * Runs one action on an object the caller may see.
@@ -368,13 +363,13 @@ final class V2Service extends FOGBase
                     return Endpoints::testSend($id);
                 });
 
-                return self::_accepted('webhookdelivery', $delivery, true);
+                return self::_delivery($delivery);
             case 'redeliver':
                 self::_webhook(static function () use ($id) {
                     Endpoints::redeliver($id);
                 });
 
-                return self::_accepted('webhookdelivery', $id);
+                return self::_delivery($id);
             case 'verify':
                 ImageIntegrity::request($id);
                 Audit::record(ImageIntegrity::requestAuditRow($id, $entity->get('name')));
@@ -404,14 +399,9 @@ final class V2Service extends FOGBase
                     ]);
                 }
                 $_FILES[self::UPLOAD_SOURCE] = $files;
-                try {
+                self::_asField(self::UPLOAD_FIELD, HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
                     RouteEntityWrite::uploadSnapinFiles($id);
-                } catch (RouteProblem $e) {
-                    if (HTTPResponseCodes::HTTP_BAD_REQUEST !== $e->getCode()) {
-                        throw $e;
-                    }
-                    throw self::_fieldRefusal(self::UPLOAD_FIELD, $e);
-                }
+                });
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
         }
@@ -428,27 +418,25 @@ final class V2Service extends FOGBase
         $facts = RouteSystem::whoami();
         $out = [];
         foreach (self::SERVER_INFORMATION as $name => $source) {
-            $value = null === $source[1] ? FOG_VERSION : (string)$facts[$source[1]];
+            $value = null === $source ? FOG_VERSION : (string)$facts[$source];
             $out[$name] = '' === $value ? null : $value;
         }
 
         return $out;
     }
     /**
-     * A 202 with the object the server works on.
+     * A 202 with the delivery the server sends later.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
-     * @param bool   $made  Whether the request made the object.
+     * @param int $id The id.
      *
      * @return array [status, body, header lines]
      */
-    private static function _accepted($class, $id, $made = false)
+    private static function _delivery($id)
     {
         return [
             HTTPResponseCodes::HTTP_ACCEPTED,
-            V2Entity::one($class, RouteRead::_newEntity($class, $id)),
-            $made ? ['Location: ' . V2Router::base() . V2Routes::pathOf($class) . '/' . (int)$id] : []
+            V2Entity::one('webhookdelivery', RouteRead::_newEntity('webhookdelivery', $id)),
+            []
         ];
     }
     /**
@@ -475,16 +463,25 @@ final class V2Service extends FOGBase
         }
     }
     /**
-     * A 422 on one field, with the text of a refusal that names none.
+     * Calls a v1 service whose refusal with one status is about one field, and
+     * makes that refusal a 422 that names the field.
      *
-     * @param string       $name The v2 field.
-     * @param RouteProblem $e    The refusal.
+     * @param string   $name   The v2 field.
+     * @param int      $status The status.
+     * @param callable $work   The call.
      *
-     * @return RouteProblem
+     * @return mixed What the call returned.
      */
-    private static function _fieldRefusal($name, RouteProblem $e)
+    private static function _asField($name, $status, callable $work)
     {
-        return V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', self::_text($e))]);
+        try {
+            return $work();
+        } catch (RouteProblem $e) {
+            if ($status !== $e->getCode()) {
+                throw $e;
+            }
+            throw V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', self::_text($e))]);
+        }
     }
     /**
      * The sentence of a refusal.

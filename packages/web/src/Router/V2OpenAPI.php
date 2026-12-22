@@ -270,7 +270,7 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409', '412');
                 break;
             case 'delete':
-                $out = 'imagearchive' === $class
+                $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
                     ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
                     : ['204' => ['description' => 'Deleted.']];
                 array_push($errors, '404', '409', '412');
@@ -286,7 +286,7 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'The facts. One the server does not know is null.', 'content' => $ref('ServerInformation')]];
                 break;
             case 'test':
-                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'headers' => $location, 'content' => $ref(OpenAPI::schemaName('webhookdelivery'))]];
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref(OpenAPI::schemaName('webhookdelivery'))]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'redeliver':
@@ -606,11 +606,9 @@ final class V2OpenAPI extends FOGBase
                 ['limit', 'returned', 'total', 'nextCursor', 'prevCursor']
             ),
             'ServerInformation' => self::_object(
-                array_map(
-                    static function (array $source) {
-                        return ['type' => $source[0], 'nullable' => true];
-                    },
-                    V2Service::SERVER_INFORMATION
+                array_fill_keys(
+                    array_keys(V2Service::SERVER_INFORMATION),
+                    ['type' => 'string', 'nullable' => true]
                 ),
                 array_keys(V2Service::SERVER_INFORMATION)
             ),

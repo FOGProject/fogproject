@@ -140,7 +140,9 @@ final class V2Routes extends FOGBase
     ];
     /**
      * The join tables that are no resource: a row holds only its two ids, so
-     * a list on a parent says all of it. Class => the class and the list.
+     * a list on a parent says all of it. Class => the class and the list. The
+     * table leaves them out by not naming them, and tests/api-v2-routes.test.php
+     * holds it to this list.
      */
     const LIST_ONLY = [
         'groupassociation' => ['group', 'hostIds'],
@@ -255,6 +257,8 @@ final class V2Routes extends FOGBase
             'routes' => ['list' => 'webhookdeliveries', 'get' => 'webhookdeliveries'],
         ],
         'imagearchive' => [
+            // The delete answers 202: the image service removes the row.
+            'deletesLater' => true,
             'group' => 'images',
             'path' => 'image-generations',
             'routes' => [

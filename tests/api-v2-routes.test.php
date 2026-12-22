@@ -165,7 +165,9 @@ foreach ($written as $join => $lists) {
     $t->check("one list writes $join: " . implode(', ', $lists), 1 === count($lists));
     $t->check(
         "$join has no second writer",
-        in_array($join, $listOnly, true) xor in_array($join, V2Routes::LINKED_BY_LIST, true)
+        // The grants of a group have no v1 route, so v2 has none to leave out.
+        !in_array($join, $valid, true)
+        || (in_array($join, $listOnly, true) xor in_array($join, V2Routes::LINKED_BY_LIST, true))
     );
 }
 $t->check('every linked join has its list', !array_diff(V2Routes::LINKED_BY_LIST, array_keys($written)));

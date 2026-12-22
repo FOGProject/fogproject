@@ -1,6 +1,6 @@
 <?php
 /**
- * The site boundary of the v2 classes that name no host in a column.
+ * The boundary of the v2 rows that v1 does not bound.
  *
  * PHP version 7.4+
  *
@@ -18,12 +18,14 @@ use FOG\Base\FOGBase;
 use FOG\Webhook\Endpoints;
 
 /**
- * Which rows of `site`, `multicastsession` and `history` a caller may see.
+ * Which rows a caller may see, where RouteQuery::_ownerScopeWhere() does not
+ * say it.
  *
- * RouteQuery::_ownerScopeWhere() reads the owner of a row from its columns.
- * These three have no such column, so v1 lists every row. v2 does not
- * (ADR 0050). One SQL fragment decides for a list, its total, a single read
- * and a write, so they cannot disagree.
+ * That method reads the owner of a row from its columns. `site`,
+ * `multicastsession` and `history` have no such column, so v1 lists every row.
+ * A webhook belongs to a user and an image row to an image, which v1 checks in
+ * the fixed routes of each. One SQL fragment decides for a list, its total, a
+ * single read and a write, so they cannot disagree (ADR 0050).
  *
  * @category V2Scope
  * @package  FOGProject
@@ -66,9 +68,9 @@ class V2Scope extends FOGBase
                     . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts))";
             case 'history':
                 return self::_history();
+            case 'webhookendpoint':
                 // A webhook is its owner's (Endpoints::seesAll()), and what it
                 // sent goes with it.
-            case 'webhookendpoint':
                 return self::_ownWebhooks('`webhookEndpoints`.`wepID`');
             case 'webhookdelivery':
                 return self::_ownWebhooks('`webhookDeliveries`.`wdlEndpointID`');
@@ -86,8 +88,8 @@ class V2Scope extends FOGBase
                     ? null
                     : '`webhookEvents`.`wevID` IN ('
                         . "SELECT `d`.`wdlEventID` FROM `webhookDeliveries` `d` WHERE $own)";
-                // As visible as the image.
             case 'imagearchive':
+                // As visible as the image, like the next two.
                 return Authorization::scopedObjectWhere('image', '`imageArchive`.`iaImageID`');
             case 'imagerestore':
                 return Authorization::scopedObjectWhere('image', '`imageRestore`.`irSourceImageID`');

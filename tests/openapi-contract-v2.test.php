@@ -438,9 +438,7 @@ $actions = static function () use ($send, $note) {
     }
     $sent = yield from $send('POST', '/webhooks/{id}/actions/test', 1);
     $read = yield from $send('GET', '/webhook-deliveries/{id}', (int)($sent['array']['id'] ?? 0));
-    if (202 !== $sent['status'] || $read['array'] !== $sent['array'] || 1 !== $sent['array']['endpointId']
-        || '/fog/api/v2/webhook-deliveries/' . $sent['array']['id'] !== ($sent['headers']['location'] ?? '')
-    ) {
+    if (202 !== $sent['status'] || $read['array'] !== $sent['array'] || 1 !== $sent['array']['endpointId']) {
         $note('the test of a webhook answered ' . $sent['status'] . ' ' . $sent['body']);
     }
     $again = yield from $send('POST', '/webhook-deliveries/{id}/actions/redeliver', 1);
