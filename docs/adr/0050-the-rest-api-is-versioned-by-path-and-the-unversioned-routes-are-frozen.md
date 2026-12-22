@@ -22,6 +22,186 @@ The fixture was captured again with `--capture`.
 Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated,
 and so is the unversioned prefix on every scheme. See the amendments below.
 
+Amended 2026-12-22: `/api/v2` is a version of the PHP API. It ships in a 1.x
+release, as a preview from 1.9. This replaces section 8 and the v2 parts of
+section 6. See the next section.
+
+## Amended 2026-12-22 — v2 ships in the PHP server, as a preview from 1.9
+
+The maintainer directed this change on 2026-12-22.
+
+**v2 no longer waits for a rewrite.** Section 8 gave `/api/v2` to a 2.0 server
+in another language. Now `/api/v2` is a version of the PHP API, beside v1, in a
+1.x release. The API version is independent of the FOG version. Any future
+server, in any language, implements the v2 contract.
+
+**v1 stays frozen and supported.** Sections 5 and 9 still govern it. No sunset
+date is decided. v2 adds no `Deprecation` header to a v1 answer.
+
+### Stability
+
+- v2 is a **preview**. Every v2 answer sends `FOG-API-Stability: preview`, and
+  the v2 document sets `x-fog-stability: preview` in `info`.
+- A preview can change with no deprecation period. Section 5 does not apply to
+  it.
+- **The freeze rule.** v2 is frozen only when its contract walk covers every
+  resource group, and the maintainer approves the freeze. Both are needed. The
+  groups are the ones `V2Routes` names. The walk fails on a route it does not
+  walk.
+- If 1.9 ships before the freeze, 1.9 ships v2 as a preview.
+
+### The rules of v2
+
+Each rule breaks a v1 client, so none of them can go into v1.
+
+| Subject | v2 |
+|---|---|
+| Lists | Cursor pages only. `limit` is 100 by default and 1000 at most. A larger `limit` is a 422, not a silent cut. `start` and `length` do not exist |
+| List body | `{"data": [...], "page": {"limit", "returned", "total", "nextCursor", "prevCursor"}, "links": {"next", "prev"}}` |
+| Order | By `id`, unless `sort` says otherwise. A cursor needs a column that is never null and is not a text or enum type, so only those fields can be sorted |
+| Credentials | A `fog_` API token, or a token from OAuth client credentials, as `Authorization: Bearer`. No password, no `fog-api-token` pair, no session cookie |
+| Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
+| Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204 |
+| Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
+| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it. No v2 route answers a secret yet: the first one adds this rule |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body |
+| Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
+| Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
+
+**`PUT` names every field it replaces.** Each field of a v2 schema is writable,
+read-only or write-only.
+
+- A `PUT` body must hold every writable field, the lists of related ids
+  included. A missing one is a 422 `validation.required` that names it. The
+  other reading of "full replace" resets a missing field to its default. That
+  turns a forgotten `macs` into a host with no MAC address.
+- A write-only field (a password, a product key) can be left out and is then
+  kept, because no client can read it back.
+- A read-only field is accepted when it holds the value the object has, so a
+  client can send back what it read. Any other value is a 422.
+- A field whose value did not change is not written.
+- A related object outside the caller's sites is not shown, and a replace keeps
+  it, as on v1.
+- After the freeze, a new writable field is optional in `PUT`, and a `PUT` that
+  leaves it out keeps its value. Without that rule each new field would break
+  every client.
+
+**References.** An id of an object that does not exist is a 422 that names the
+field. v1 answers 500 there. An id of an object outside the caller's sites gets the
+same answer, so it does not show that the object exists. A row that records
+what happened (a task log, a node failure) can name an object that is gone, so
+its ids are not checked.
+
+**Explicit `null`.** `null` clears a nullable field. v1 ignores it. On any other
+field, a password or a list included, `null` is a 422 before any other check.
+
+### Names
+
+- A JSON field is camelCase. An acronym is a word: `imageId`, `adDomain`,
+  `nfsFailures`, `computerDn`.
+- A run-together v1 name is split at its words: `storagegroupID` is
+  `storageGroupId`, `lastcheckin` is `lastCheckin`.
+- The name changes in case and word breaks only. It is not a translation of
+  the v1 name, so a reader can map one to the other.
+- A list of ids of a related resource ends in `Ids`: `snapinIds`.
+- A path segment is the plural noun in kebab-case.
+- An enum value keeps its spelling.
+- `FOG\Router\V2Name` holds the rule and the exceptions. A test pins every name
+  and fails on a new model field until its v2 name is added to the pinned list.
+
+**Plugin classes** follow the same rule and are under `/ext/`. A plugin class
+gets a typed schema from its model and its table. v2 has no untyped
+`pluginItems` object: a client reads the plugin's own resource and filters it
+(`/ext/locationassociations?filter[hostId]=1`).
+
+### An action sub-resource
+
+A path under `/actions/` exists only where no resource fits. Each one is listed
+in `V2Routes::ACTIONS` with its reason, and a test compares that list with the
+route table.
+
+### How it is built
+
+- v2 is a handler layer over the services of ADR 0066. It has its own route
+  table, dispatcher, list envelope and document.
+- **The v2 path is never rewritten to a v1 path.** v1 strips its prefix, then
+  tests the rest against the public routes and the agent gate. A v2 path keeps
+  its prefix, so no v1 path test can match it. v2 has no open route.
+- **v2 has its own opener.** `RouteAuth::_openV2()` runs before any v1 path
+  test. It refuses a credential over plain HTTP, applies the rate limits, tests
+  the Bearer token and applies the role's network restriction. It calls the v1
+  methods for each. A request with no Bearer token is a 401.
+- **A session cookie is dropped, not only ignored.** On v1 a valid session skips
+  the token test, so a narrow token sent with a cookie runs with the rights of
+  the user. v2 discards the session identity before it reads the token.
+- **The API switch.** When the API is off, v1 redirects to the web interface. v2
+  answers 503 `server.unavailable`.
+- **The gates are the v1 gates.** A v2 route names the v1 route it replaces. The
+  v2 dispatcher passes that name, the class and the id to
+  `Authorization::requireApiPermission()` and then to
+  `requireApiObjectScope()`, in the order `Route::runMatches()` uses. The token
+  scopes follow from the permission. A v2 route cannot hold a weaker rule than
+  its v1 route.
+- **The class rules are the v1 rules.** The write routes come from
+  `Route::createEditClasses()` and `Route::writableClasses()`. A class that v1
+  does not create (`task`, `hostdirectory`) has no v2 create.
+- **An explicit mode.** `FOG\Router\ApiVersion` holds the version of the
+  request. `Problem::$strict` keeps its meaning: v1. A rule for every versioned
+  prefix asks `ApiVersion::typed()`, which is true on v1 and on v2:
+
+  | Reader | Rule |
+  |---|---|
+  | `Problem::build()` | 406 is a 422, `validation.*` is a 422, and an object out of scope is a 404 |
+  | `Problem::contentType()` | Always `application/problem+json` |
+  | `RouteProblem::caught()` | A database or PHP error is a 500, not a 406 |
+
+  The other readers of `Problem::$strict` stay v1-only. v2 does not reach them,
+  or converts the value before it calls the service:
+
+  | Reader | What v2 does |
+  |---|---|
+  | `RoutePrefixShim` (`_armV1`, `_v1Shape`, `_v1NormalizeBody`) | `V2Entity` types and names each value, in and out |
+  | `RouteQuery` (three date filter rules) | `V2Handler` converts each filter value first |
+  | `RouteFieldPolicy::_refuseServerOwned()` | `V2Entity` refuses a read-only field first |
+  | `RouteEntityWrite::_idempotencyBegin()`, `assertCreatable()` | The v2 dispatcher begins the key; the route table leaves the creates out |
+  | `RouteWebhooks`, `RoutePreferences`, `RouteImages`, `RouteRead::getter()` | Read by fixed resources. A v2 route that needs one names it when it is added |
+  | `Route` (four handlers), `OpenAPI::document()` | v2 has its own handlers and document |
+
+  A test lists every reader and fails on a new one.
+- **Refusals.** Sign-in, rate limit, idempotency and permission refusals leave
+  through `RouteResponse::sendResponse()`. It asks for the v2 problem body on a
+  v2 request, so no refusal has a second format. `RouteAuth::_openV2()` sets
+  `FOG-API-Stability` first, before any gate can answer. A model that prints
+  its own refusal on v1 (`Host::createImagePackage()`) throws on v2.
+- **Writes.** A `PUT` or `PATCH` holds the lock of the object from the check to
+  the answer. Only a changed field is written. A `PUT` then compares the stored
+  object with its body and writes what another writer changed in between.
+- **Metrics.** The route label of a v2 request is `v2.` and the route name, so
+  its counts are apart from v1.
+- **Read scope.** The v2 handler makes its own `ReadScope` with
+  `ReadScope::forRoute()` and the v1 route name. Only that call arms the
+  row-owner boundary (#2719), so a scope made any other way would show rows of
+  another site's hosts.
+- **Nested reads.** A service that calls `Route::getIds()`, `getList()`,
+  `getItem()` or `getCount()` uses the `ReadScope` that `Route` holds. On v2 that
+  scope never begins a route, so it holds no owner class, no expansion and no v1
+  shape. That is correct for v2: a nested read has no row-owner boundary on v1
+  either. The site boundary of a site class still applies, because it comes from
+  the acting user.
+- **The document is generated.** `V2OpenAPI` builds it from the route table,
+  the models and the column types. No v2 path or entity schema is written by
+  hand. It is OpenAPI 3.1 and is served at `/api/v2/openapi`.
+
+### Not in v2
+
+The SQL backup (`/system/export`) and the agent and FOS channels stream to the
+client or carry their own version. They stay out of v2. The two servers' image
+pull (ADR 0055) and the metrics (ADR 0067) also stay on v1.
+
+The token endpoint stays at `/api/v1/oauth/token` (ADR 0054 D1). v2 accepts the
+tokens it issues. A second endpoint would be a new way to get a credential, and
+the maintainer has not decided one.
+
 ## Amended 2026-12-21 — `Idempotency-Key` on every state-changing POST (#3216)
 
 Section 9 gave `Idempotency-Key` to the generic create and the task create.
@@ -316,7 +496,7 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   as an annotation, because fog-sdk reads it to build PowerShell parameter
   aliases (fog-sdk `spec/tools/Build-FogApiSpec.ps1:242`). Its description
   says it is informational.
-- **v2:** `x-fog-column` is absent. A body key that is not a property
+- **v2** (amended 2026-12-22, above)**:** `x-fog-column` is absent. A body key that is not a property
   answers 422 `validation.unknown_field`.
 - **The PHP model layer keeps both spellings.** Plugins call
   `$host->get('hostName')` in-process. That is the plugin ABI, not the
@@ -352,6 +532,9 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   for browser integration and verification.
 
 ### 8. The 2.0 stance
+
+Superseded 2026-12-22. See "v2 ships in the PHP server" above. The text below
+is the record of the first decision.
 
 The 2.0 server (Node.js) serves `/api/v2` natively. **It also serves
 `/api/v1` for the generic class routes and task create and cancel.** It
@@ -403,7 +586,7 @@ under the section 5 rules, the same as the unversioned routes.
   every timestamp, boolean and empty string itself, and must strip the
   DataTables keys. A generated client fails first: the document declares
   `format: date-time`, and a value with no zone is not valid RFC 3339.
-- Section 8 commits 2.0 to serve v1. The corrected shapes are the ones a
+- Section 8 committed 2.0 to serve v1 (superseded 2026-12-22). The corrected shapes are the ones a
   new server emits with no extra work. The translation layer then maps
   less. (Judgment, not measured: the 2.0 model is not sized yet.)
 
@@ -615,7 +798,7 @@ are the fixes of #2740 and #2741.
 - **Date versions.** Need one operator who keeps every past transform.
   FOG has no such operator.
 - **`/fog/v1/` with no `api/` segment.** Shorter, but `api/` names the
-  surface, and the 2.0 server will want one prefix to proxy.
+  surface, and one prefix is easy to proxy.
 - **Deprecate the unversioned routes now.** Every existing call would
   carry a warning that its author cannot act on until v1 has been out for
   a release.
@@ -625,7 +808,7 @@ are the fixes of #2740 and #2741.
 | Question | Provisional call |
 |---|---|
 | When do the unversioned routes get a `Deprecation` header? | ~~With the first 2.0 beta, never in 1.x~~ Answered 2026-12-21 (#3216): now, on every scheme, with no Sunset |
-| Does 2.0 serve v1? | Yes, the generic classes and task create and cancel; size it first |
+| Does 2.0 serve v1? | ~~Yes, the generic classes and task create and cancel; size it first~~ Withdrawn 2026-12-22: v2 is a PHP API version, and v1 stays beside it |
 | `info.version` 1.0.0, or start at the FOG minor (1.6.0)? | 1.0.0: the contract and the release move independently |
 | Should `servers[0]` be v1, which moves regenerated fog-sdk clients to the new status codes? | Yes. fog-sdk is for new integrations |
 | Does v2 reject unknown body keys, or only column-spelled ones? | All unknown keys, 422 |

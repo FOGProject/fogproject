@@ -5,6 +5,9 @@
 proposed, 2026-12-10. Implemented on `feat/api-error-envelope`. The
 decisions marked **provisional** wait for review.
 
+Amended 2026-12-22: on `/api/v2` the body has no legacy `error` key, and the
+status rules of the versioned prefix apply (ADR 0050).
+
 ## Amended 2026-12-21 — a caller's trace id is echoed beside the request id (#3216)
 
 The maintainer asked for this on 2026-12-21, as "accept a valid `traceparent`
