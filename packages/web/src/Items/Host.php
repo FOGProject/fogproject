@@ -1645,7 +1645,7 @@ class Host extends FOGController
      *
      * @return array group (StorageGroup) and node (StorageNode).
      */
-    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, bool $archived = false)
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null)
     {
         $isCapture = $TaskType->isCapture;
         $Host = $this;
@@ -1707,6 +1707,8 @@ class Host extends FOGController
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
         }
+        $sourceNodes = null === $archiveGeneration ? null
+            : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $archiveGeneration);
         // The creation layer of the deploy policy (#2429): a clear reason when
         // the task is made. One filtered pick does it for a node this method
         // chooses: under Require Verified getOptimalStorageNode() takes a
@@ -1718,10 +1720,12 @@ class Host extends FOGController
         ) {
             if ($isCapture) {
                 $StorageNode = $StorageGroup->getMasterStorageNode();
+            } elseif (null !== $sourceNodes) {
+                $StorageNode = $StorageGroup->getOptimalStorageNode(null, $sourceNodes);
             } else {
                 try {
                     $StorageNode = $StorageGroup->getOptimalStorageNode(
-                        $archived ? null : (int)$Image->get('id')
+                        (int)$Image->get('id')
                     );
                 } catch (DeployRefused $e) {
                     // No verified copy in this group. A verified copy in
@@ -1733,9 +1737,14 @@ class Host extends FOGController
                     $StorageNode = $StorageGroup->getOptimalStorageNode();
                 }
             }
-        } elseif (!$isCapture && !$archived) {
+        } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
+        }
+        if (null !== $sourceNodes && (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)
+            || 1 !== (int)$StorageNode->get('isEnabled') || (int)$StorageNode->get('maxClients') < 1)
+        ) {
+            throw new DeployRefused(_('The selected storage node does not have the archived generation'));
         }
         if (!$StorageNode->isValid()) {
             $msg = sprintf(
@@ -2082,7 +2091,7 @@ class Host extends FOGController
                     $Image,
                     $TaskType,
                     (bool)$TaskType->isMulticast,
-                    null !== $archiveGeneration
+                    $archiveGeneration
                 );
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];

@@ -6,6 +6,7 @@
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\StorageNode;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Util\ArchiveUnicast;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -28,6 +29,7 @@ nodeReportRigImage($db, 10, 4, 1);
 nodeReportRigImage($db, 11, 4, 1);
 $db->exec("UPDATE images SET imageOSID = 1 WHERE imageID IN (10, 11)");
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'archived-unicast-test')");
+$db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (1, 'Deploy', 'arrow-down')");
 $db->exec(
     "INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState)"
     . " VALUES (12, 10, 0, 1, 'archived'), (13, 11, 0, 1, 'archived')"
@@ -52,11 +54,16 @@ $checkRefusal = static function (string $label, callable $lookup, string $expect
     }
 };
 $checks->check('generation zero selects the archive branch', ArchiveUnicast::selected($selected));
+$archives = new ImageArchiveManager();
+$checks->check('only a storage node with the requested generation can prepare it',
+    [1] === $archives->deploymentNodeIDs(10, 0) && [] === $archives->deploymentNodeIDs(10, 4));
 $checkRefusal('preparing never serves an image', static function (): array {
     return ArchiveUnicast::ready(20, 10, 1, 0);
 }, ArchivePreparing::class);
 $db->exec("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsID = 21");
 $source = ArchiveUnicast::ready(20, 10, 1, 0);
+$checks->check('the handoff accepts the Ready source pinned to the deploy task',
+    $source === ArchiveUnicast::forTask($selected, new StorageNode(1)));
 $checks->check('Ready uses the archived path under the resolved root and keeps explicit settings',
     '/images' === $source['root']
     && '.chunks/fog-archived-unicast-test/deploy/21' === $source['path']

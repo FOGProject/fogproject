@@ -212,6 +212,8 @@ const TABLE = [
     // chunk-index.php requires it beside ImageChunker by its installed path,
     // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
     'ImageArchiveStore' => 'Util',
+    // ArchiveUnicast resolves the authorized task's pinned archive source.
+    'ArchiveUnicast' => 'Util',
     // The list, delete and restore of archived generations (#2807), shared by
     // the REST routes and the image page. It extends only FOGBase, which no
     // RULES ancestry rule places. Util: no entity, no page.
@@ -666,6 +668,8 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // ArchivePreparing has its own boot retry response.
+    'ArchivePreparing' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column

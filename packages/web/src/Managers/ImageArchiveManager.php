@@ -344,6 +344,21 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
+     * Nodes that have the requested generation available for preparation.
+     *
+     * @return int[]
+     */
+    public function deploymentNodeIDs(int $imageID, int $generation): array
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT `iaNodeID` FROM `imageArchive` WHERE `iaImageID` = ?"
+            . " AND `iaGeneration` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([$imageID, $generation]);
+        return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Whether the task's exact pinned source is still being prepared.
      */
     public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool

@@ -337,6 +337,10 @@ abstract class BootMenuBase extends FOGBase
                 $renderOnly = self::$renderOnly;
                 if ($archived) {
                     $StorageNode = new StorageNode($Task->get('storagenodeID'));
+                    if (!$StorageNode->isValid()) {
+                        $this->_printDeployRefused(_('Archived deployment source is unavailable on this node'));
+                        return;
+                    }
                     $StorageGroup = $StorageNode->getStorageGroup();
                     try {
                         ArchiveUnicast::forTask($Task, $StorageNode);
@@ -347,8 +351,7 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused($error->getMessage());
                         return;
                     }
-                }
-                if ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
+                } elseif ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
                     $Recorded = new StorageNode($Task->get('storagenodeID'));
                     if ($Recorded->isValid()
                         && '1' === (string)$Recorded->get('isEnabled')
@@ -977,7 +980,9 @@ abstract class BootMenuBase extends FOGBase
         $imagingTasks = $TaskType->isImagingTask();
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode) : null;
         $archiveArgs = [];
-        if (null === $archive && ($imagingTasks || $TaskType->isMulticast())) {
+        if (null !== $archive) {
+            ArchiveUnicast::assertRunner($runner);
+        } elseif ($imagingTasks || $TaskType->isMulticast()) {
             ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
         }
         if ($TaskType->isInitNeededTasking()) {
@@ -1089,7 +1094,7 @@ abstract class BootMenuBase extends FOGBase
                     if (isset($settings['imagePartitionTypeID'])) {
                         $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
                     }
-                    if (array_key_exists('osID', $settings)) {
+                    if (isset($settings['osID'])) {
                         $osid = (int)$settings['osID'];
                         $osfamily = $osid > 0 ? (new \FOG\Items\OS($osid))->get('family') : '';
                     }

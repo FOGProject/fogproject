@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Boot\UbootTftpSync;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Router\Route;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
@@ -713,7 +714,9 @@ class Task extends TaskType
             || isset($this->dirty['hostID'])
         ) {
             $type = new TaskType($this->get('typeID'));
-            if ($type->isImagingTask() || $type->isMulticast()) {
+            if (ArchiveUnicast::selected($this)) {
+                ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
+            } elseif ($type->isImagingTask() || $type->isMulticast()) {
                 $imageID = (int)$this->get('imageID');
                 if ($imageID < 1 && (int)$this->get('hostID') > 0) {
                     $imageID = (int)(new Host($this->get('hostID')))->get('imageID');
