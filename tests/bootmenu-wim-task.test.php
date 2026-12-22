@@ -9,7 +9,8 @@
  * harness (tests/lib/bootmenu-render.php, one process for each scenario):
  *
  *  - a WIM deploy and a WIM capture render wimboot, the three media lines
- *    and the three injected files, each injected as `initrd -n <name> <url>`
+ *    and the three injected files, each as `initrd -n <name> <url> <name>`
+ *    (the trailing name is the BIOS CPIO name)
  *    (the U0 finding: on UEFI the trailing name does not rename a file, and
  *    WinPE then stops with 0xc000000f), and no FOS kernel line;
  *  - the boot records the node and arms the task once, like a FOS boot;
@@ -146,9 +147,9 @@ $block = function (int $media) use ($svc, $tls) {
         . "initrd $svc/ipxe/winpe/$media/bcd BCD$fail\n"
         . "initrd $svc/ipxe/winpe/$media/boot.sdi boot.sdi$fail\n"
         . "initrd $svc/ipxe/winpe/$media/boot.wim boot.wim$fail\n"
-        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1$fail\n"
-        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini$fail\n"
-        . "initrd -n fog.ini $tls/winpe/config.php$fail\n"
+        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
+        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
+        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
         . "boot$fail\n"
         . ":winpetaskfailed\n"
         . "echo Could not boot the WinPE task media.\n"

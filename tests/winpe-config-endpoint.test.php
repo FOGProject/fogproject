@@ -7,7 +7,9 @@
  * fogpin=, from the same FosTlsPin::kernelWeb(), and the script protocol.
  * The endpoint needs no login and takes no input, so the checks are:
  *
- *  - the body is an INI [fog] section with exactly web, pin and protocol;
+ *  - the body is an INI [fog] section with exactly web, pin and protocol,
+ *    plus ip= when the request arrived on an IP address (#3029 U4: WinPE
+ *    cannot resolve every name iPXE can);
  *  - a storage node that renders it gives the main server's https address
  *    and stored pin, as kernelWeb() does for the kernel line (#2906);
  *  - over http on the main server, the https form and its own pin (#2935);
@@ -100,6 +102,29 @@ $t->check('main server over http: the https form and its own pin', 200 === $code
 );
 $t->check('a storage node gives the main server https address and stored pin', 200 === $code && "[fog]\nweb=https://10.0.0.1/fog/\npin=$pin\nprotocol=1\n" === $body);
 
+// ----- ip=: the address iPXE fetched the file from (#3029 U4)
+
+$io1 = $io(['10.0.0.1'], ['https://10.0.0.1/fog/' => $pin], []);
+[$code, $body] = WinpeConfig::body('https://10.0.0.1/fog/', $io1, '10.0.0.5');
+$t->check('with an arrival address the body adds ip= last', 200 === $code && "[fog]\nweb=https://10.0.0.1/fog/\npin=$pin\nprotocol=1\nip=10.0.0.5\n" === $body);
+$fields = $parse($body);
+$t->check('it parses as INI with exactly web, pin, protocol and ip', null !== $fields && ['web', 'pin', 'protocol', 'ip'] === array_keys($fields));
+[$code, $body] = WinpeConfig::body('https://10.0.0.1/fog/', $io1, 'fd00::5');
+$t->check('an IPv6 arrival address is written bare', 200 === $code && false !== strpos($body, "\nip=fd00::5\n"));
+[$code, $body] = WinpeConfig::body('https://10.0.0.1/fog/', $io1, '::ffff:10.0.0.5');
+$t->check('a mapped IPv4 arrival address is written as IPv4', 200 === $code && false !== strpos($body, "\nip=10.0.0.5\n"));
+foreach (['', 'fogserver', "10.0.0.5\nx=1", '10.0.0.256', ' 10.0.0.5'] as $bad) {
+    [$code, $body] = WinpeConfig::body('https://10.0.0.1/fog/', $io1, $bad);
+    $t->check('no ip= for the value ' . json_encode($bad), 200 === $code && false === strpos($body, 'ip='));
+}
+$t->check('address() gives the IPv4 form of a mapped address', '10.0.0.5' === WinpeConfig::address('::ffff:10.0.0.5'));
+$t->check('address() keeps an IPv6 address', 'fd00::5' === WinpeConfig::address('fd00::5'));
+foreach ([null, false, '', 'fogserver', "10.0.0.5\n", '10.0.0.5/24', ['10.0.0.5']] as $bad) {
+    $t->check('address() refuses ' . json_encode($bad), '' === WinpeConfig::address($bad));
+}
+$t->check('a refused body has no ip= either', 503 === WinpeConfig::body('', $io([], [], []), '10.0.0.5')[0]
+    && false === strpos(WinpeConfig::body('', $io([], [], []), '10.0.0.5')[1], 'ip='));
+
 // ----- fails open
 
 $refused = function (array $r) {
@@ -175,6 +200,10 @@ foreach (['requestParam', '$_GET', '$_POST', '$_REQUEST', 'filter_input', 'php:/
     $t->check("WinpeConfig reads no request value ($input)", '' !== $classSrc && false === strpos($classSrc, $input));
 }
 $t->check('it sends no-store', false !== strpos($classSrc, 'Cache-Control: no-store'));
+$t->check(
+    'serve() passes SERVER_ADDR to body(), which writes ip= only through address()',
+    1 === preg_match("/\\(string\\)\\(\\\$_SERVER\\['SERVER_ADDR'\\] \\?\\? ''\\)/", $classSrc)
+);
 
 // ----- the static winpeshl.ini beside it (T2)
 

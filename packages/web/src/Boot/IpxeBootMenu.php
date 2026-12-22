@@ -4696,8 +4696,12 @@ class IpxeBootMenu extends BootMenuBase
                 $name
             );
         }
+        // -n names the file for UEFI, which ignores the trailing name. The
+        // trailing name is the CPIO name on BIOS, where iPXE wraps an
+        // initrd in a CPIO header only when it has one; without it wimboot
+        // stops with "Bad CPIO magic" (#3029 U4 lab).
         foreach ($inject as $name => $url) {
-            $lines[] = "initrd -n $name $url";
+            $lines[] = "initrd -n $name $url $name";
         }
         return $lines;
     }

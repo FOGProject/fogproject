@@ -674,10 +674,10 @@ $winpeBoot = [
     'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/bcd BCD || goto winpetaskfailed',
     'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/boot.sdi boot.sdi || goto winpetaskfailed',
     'initrd https://10.0.0.1/fog/service/ipxe/winpe/7/boot.wim boot.wim || goto winpetaskfailed',
-    // #3029 U2: the three files the WinPE script needs, as `initrd -n`.
-    'initrd -n fogwinpe.ps1 https://10.0.0.1/fog/service/winpe/fogwinpe.ps1 || goto winpetaskfailed',
-    'initrd -n winpeshl.ini https://10.0.0.1/fog/service/winpe/winpeshl.ini || goto winpetaskfailed',
-    'initrd -n fog.ini https://10.0.0.1/fog/service/winpe/config.php || goto winpetaskfailed',
+    // #3029 U2: the three files the WinPE script needs, as `initrd -n <name> <url> <name>`.
+    'initrd -n fogwinpe.ps1 https://10.0.0.1/fog/service/winpe/fogwinpe.ps1 fogwinpe.ps1 || goto winpetaskfailed',
+    'initrd -n winpeshl.ini https://10.0.0.1/fog/service/winpe/winpeshl.ini winpeshl.ini || goto winpetaskfailed',
+    'initrd -n fog.ini https://10.0.0.1/fog/service/winpe/config.php fog.ini || goto winpetaskfailed',
     'boot || goto winpetaskfailed',
     '#harness-task-node 1',
     '#harness-task-group 1',
