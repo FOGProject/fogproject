@@ -19313,6 +19313,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "|文件或无法达成通道"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "|文件或无法达成通道"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
