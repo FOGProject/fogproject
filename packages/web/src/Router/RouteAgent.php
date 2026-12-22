@@ -576,7 +576,7 @@ final class RouteAgent extends FOGBase
             );
         }
         // Plugin OBJECT_SCOPE_CHECK listeners are consulted here.
-        Authorization::requireApiObjectScope('host', (int)$id);
+        Authorization::assertApiObjectScope('host', (int)$id);
         try {
             \FOG\Agent\Seat::remove(
                 (int)$id,

@@ -141,7 +141,7 @@ $t->check(
 );
 $t->check(
     'and checks the object scope',
-    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "requireApiObjectScope('multicastsession'")
+    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "assertApiObjectScope('multicastsession'")
 );
 
 // ---------------------------------------------------------------------------
@@ -601,7 +601,7 @@ $t->check(
 );
 $t->check(
     'and checks the object scope, then asks BootPin::issueForImage()',
-    false !== strpos(methodBody($routeSrc, 'imagePin'), "requireApiObjectScope('image'")
+    false !== strpos(methodBody($routeSrc, 'imagePin'), "assertApiObjectScope('image'")
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'BootPin::issueForImage(')
 );
 $t->check(

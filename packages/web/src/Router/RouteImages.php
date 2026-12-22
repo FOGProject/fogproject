@@ -131,7 +131,7 @@ final class RouteImages extends FOGBase
     {
         // BootPin::issueForSession() answers 404 for a session this caller
         // cannot see (site scope); a plugin scope listener is consulted here.
-        Authorization::requireApiObjectScope('multicastsession', (int)$id);
+        Authorization::assertApiObjectScope('multicastsession', (int)$id);
         try {
             $issued = BootPin::issueForSession(
                 (int)$id,
@@ -159,7 +159,7 @@ final class RouteImages extends FOGBase
     {
         // BootPin::issueForImage() answers 404 for an image this caller
         // cannot see (site scope); a plugin scope listener is consulted here.
-        Authorization::requireApiObjectScope('image', (int)$id);
+        Authorization::assertApiObjectScope('image', (int)$id);
         try {
             // Read before the PIN is issued, so a bad value stores nothing.
             $minutes = self::_pinMinutes();
@@ -188,7 +188,7 @@ final class RouteImages extends FOGBase
      */
     public static function imageIntegrity($id)
     {
-        Authorization::requireApiObjectScope('image', (int)$id);
+        Authorization::assertApiObjectScope('image', (int)$id);
         if (!(new Image((int)$id))->isValid()) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
@@ -206,7 +206,7 @@ final class RouteImages extends FOGBase
      */
     public static function imageGenerations($id)
     {
-        Authorization::requireApiObjectScope('image', (int)$id);
+        Authorization::assertApiObjectScope('image', (int)$id);
         if (!(new Image((int)$id))->isValid()) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
@@ -302,7 +302,7 @@ final class RouteImages extends FOGBase
         callable $work,
         callable $audit
     ) {
-        Authorization::requireApiObjectScope('image', (int)$id);
+        Authorization::assertApiObjectScope('image', (int)$id);
         $Image = new Image((int)$id);
         if (!$Image->isValid()) {
             throw new RouteProblem(

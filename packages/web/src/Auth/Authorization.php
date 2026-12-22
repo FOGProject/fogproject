@@ -20,6 +20,7 @@ use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
 
 /**
  * Authorization service — native role-based permission checks.
@@ -3752,6 +3753,25 @@ class Authorization extends FOGBase
      */
     public static function requireApiObjectScope($class, $id)
     {
+        try {
+            self::assertApiObjectScope($class, $id);
+        } catch (RouteProblem $e) {
+            Route::sendResponse($e->getCode(), $e->body());
+        }
+    }
+    /**
+     * requireApiObjectScope() for a router service, which throws a refusal
+     * and leaves the response to its handler (ADR 0066).
+     *
+     * @param string $class the model class url parameter
+     * @param int    $id    the target object id (0/none = skipped)
+     *
+     * @throws RouteProblem 403 when the object is out of scope.
+     *
+     * @return void
+     */
+    public static function assertApiObjectScope($class, $id)
+    {
         if (self::objectInScope($class, $id)) {
             return;
         }
@@ -3760,15 +3780,11 @@ class Authorization extends FOGBase
         // recorded because a fixed route has no :class segment to read it
         // from, and the miss body names the class.
         Problem::outOfScope($class);
-        Route::sendResponse(
+        throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_FORBIDDEN,
-            json_encode(
-                [
-                    'error' => _('You do not have permission to perform'
-                        . ' this action.'),
-                    'code' => 'auth.out_of_scope'
-                ]
-            )
+            'auth.out_of_scope',
+            _('You do not have permission to perform'
+                . ' this action.')
         );
     }
     /**

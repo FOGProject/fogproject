@@ -347,7 +347,7 @@ class Problem
     /**
      * Records the class of an object a scope refusal named.
      *
-     * Authorization::requireApiObjectScope() calls it just before it sends
+     * Authorization::assertApiObjectScope() calls it just before it throws
      * the 403, so the strict mapping can answer the not-found body of that
      * class, whether or not the route has a :class segment.
      *
