@@ -33,6 +33,7 @@ use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
@@ -12388,6 +12389,73 @@ class Route extends FOGBase
         }
     }
     /**
+     * What a task or a scheduled task would capture: its type, and its image
+     * or host. For a task also whether it is active. Read before the body is
+     * applied, for _assertCaptureAllowed().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [] for another class
+     */
+    private static function _captureKey($class, $classname)
+    {
+        $fields = [
+            'task' => ['typeID', 'imageID'],
+            'scheduledtask' => ['taskTypeID', 'hostID', 'isGroupTask']
+        ];
+        $key = [];
+        foreach ($fields[$classname] ?? [] as $field) {
+            $key[$field] = (int)$class->get($field);
+        }
+        if ('task' === $classname) {
+            $key['active'] = in_array(
+                (int)$class->get('stateID'),
+                array_merge(self::getQueuedStates(), [self::getProgressState()])
+            );
+        }
+        return $key;
+    }
+    /**
+     * Refuse a write that makes a task a capture of a protected image.
+     *
+     * createImagePackage() refuses such a task, so an edit must not make one
+     * either, or make a finished one active again. An edit that leaves the
+     * type and the image alone and does not do that passes: a capture that
+     * was queued before the image was protected goes on, and any task can be
+     * finished or canceled. A scheduled task has the check the host page has
+     * when it schedules one; a group schedule is refused when it runs. With
+     * no such host or image there is nothing to check: the other checks of
+     * the write answer that.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $before    _captureKey() before that; [] on a create
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
+     */
+    private static function _assertCaptureAllowed($class, $classname, $before)
+    {
+        $after = self::_captureKey($class, $classname);
+        // Free: nothing changed, or an active task was finished or canceled
+        // and nothing else changed ($before is $after, but active).
+        if ($before == $after || $before == ['active' => true] + $after) {
+            return;
+        }
+        $scheduled = 'scheduledtask' === $classname;
+        $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
+            return;
+        }
+        // By id: getImage() of a host that does not exist is no object.
+        $imageID = $scheduled
+            ? (new Host((int)$class->get('hostID')))->get('imageID')
+            : $class->get('imageID');
+        (new Image((int)$imageID))->assertCapturable();
+    }
+    /**
      * The stored firmware policy of a hardware model, read before the body is
      * applied, for _assertFirmwarePolicyOf().
      *
@@ -13296,8 +13364,10 @@ class Route extends FOGBase
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
             $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+            $captureBefore = self::_captureKey($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, $captureBefore);
             self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledEditInScope(
@@ -13559,6 +13629,13 @@ class Route extends FOGBase
                     _('%s Send splitByStorageGroup as true to start one session for each group.'),
                     $e->getMessage()
                 ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        } catch (ImageProtected $e) {
+            // Nothing was created. Only a group gets here:
+            // Host::createImagePackage() sends its own 400.
+            self::setErrorMessage(
+                $e->getMessage(),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
@@ -14300,6 +14377,7 @@ class Route extends FOGBase
                 self::_assertCreateRequired($class, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, []);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
@@ -19499,8 +19577,10 @@ class Route extends FOGBase
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = self::_firmwarePolicyBefore($copy, $classname);
+                $captureBefore = self::_captureKey($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                self::_assertCaptureAllowed($copy, $classname, $captureBefore);
                 self::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
                 self::_assertScheduledEditInScope(

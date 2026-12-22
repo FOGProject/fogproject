@@ -166,6 +166,96 @@ class FileDeleteQueue extends FOGController
         }
     }
 
+    /**
+     * The rows that delete the files of these images or snapins: one for each
+     * path and storage group, not saved. An item with no group row uses the
+     * lowest group, as Image::loadStoragegroups() does.
+     *
+     * Call it before the delete, which removes what it reads, and queueRows()
+     * after it. A failed read and a path that cannot be queued both refuse
+     * here, while the items are still there. So it does not use the models:
+     * a model answers a failed read like a missing row.
+     *
+     * @param string $class Image or Snapin
+     * @param array  $ids   the item ids
+     *
+     * @throws \Exception
+     *
+     * @return FileDeleteQueue[]
+     */
+    public static function rowsFor($class, array $ids)
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) {
+            return [];
+        }
+        $class = ucfirst(strtolower($class));
+        $query = self::$DB->link()->prepare(
+            (
+                'Image' === $class
+                ? 'SELECT `imageName`, `imagePath`, `igaStorageGroupID` FROM `images`'
+                . ' LEFT JOIN `imageGroupAssoc` ON `igaImageID` = `imageID` WHERE `imageID`'
+                : 'SELECT `sName`, `sFilePath`, `sgaStorageGroupID` FROM `snapins`'
+                . ' LEFT JOIN `snapinGroupAssoc` ON `sgaSnapinID` = `sID` WHERE `sID`'
+            )
+            . ' IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $query->execute($ids);
+        $items = $query->fetchAll(\PDO::FETCH_NUM);
+        $lowest = (int)self::$DB->link()->query('SELECT MIN(`ngID`) FROM `nfsGroups`')->fetchColumn();
+        $rows = [];
+        foreach ($items as list($name, $path, $groupID)) {
+            // An item can be stored with a slash in front.
+            $path = ltrim(trim((string)$path), '/');
+            $groupID = (int)$groupID ?: $lowest;
+            if ('' === $path || !$groupID) {
+                continue;
+            }
+            try {
+                $path = (new self())->normalizeQueuePath($path);
+            } catch (\Exception $e) {
+                throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
+            }
+            $rows[$groupID . '/' . $path] = (new self())
+                ->set('path', $path)
+                ->set('pathtype', $class)
+                ->set('createdTime', self::storageNow())
+                ->set('stateID', self::getQueuedState())
+                ->set('createdBy', self::$FOGUser->get('name'))
+                ->set('storagegroupID', $groupID);
+        }
+        return array_values($rows);
+    }
+
+    /**
+     * Saves the rows of rowsFor(), after the delete of their objects: the
+     * file deleter keeps a file that an object still names, and a failed
+     * delete must queue nothing.
+     *
+     * @param FileDeleteQueue[] $rows the rows
+     *
+     * @throws \Exception when a row is not saved
+     *
+     * @return void
+     */
+    public static function queueRows(array $rows)
+    {
+        $failed = 0;
+        foreach ($rows as $row) {
+            try {
+                $failed += $row->save() ? 0 : 1;
+            } catch (\Exception $e) {
+                error_log('FOG file delete queue: ' . $e->getMessage());
+                $failed++;
+            }
+        }
+        if ($failed) {
+            throw new \Exception(
+                _('The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node.')
+            );
+        }
+    }
+
     public function save()
     {
         $this->assertAssignable();

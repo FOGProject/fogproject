@@ -966,6 +966,9 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 msgid "A capture is queued or running"
 msgstr ""
 
+msgid "A capture of a protected image also answers 400. Nothing was created."
+msgstr ""
+
 msgid "A client ID is required"
 msgstr "Wymagany jest identyfikator klienta"
 
@@ -2286,6 +2289,12 @@ msgid "Already reserved"
 msgstr "Już utworzono"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
+
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
 msgstr ""
 
 msgid "Also deletes its deliveries and attempts."
@@ -11353,6 +11362,14 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgłoszono wyniku. Uruchom zadanie „Enroll Secure Boot”, aby to zweryfikować, albo ustaw sposób rejestracji na mok po ręcznym potwierdzeniu."
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
@@ -17135,7 +17152,7 @@ msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to p
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
 msgstr ""
 
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
@@ -17837,6 +17854,9 @@ msgstr "Wystawca musi być pełnym adresem URL"
 #, fuzzy
 msgid "The item already exists"
 msgstr "Rola o tej nazwie już istnieje!"
+
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
 
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
@@ -20255,9 +20275,6 @@ msgstr "Nie można połączyć się przez SSH podczas przenoszenia przesłanego 
 
 msgid "Unable to create association"
 msgstr "Nie można utworzyć powiązania"
-
-msgid "Unable to delete file data"
-msgstr "Nie można usunąć danych pliku"
 
 msgid "Unable to determine the suspected true host"
 msgstr "Nie można jednoznacznie ustalić właściwego komputera"
@@ -23538,6 +23555,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "Nie można nawiązać połączenia z podanym IP, użytkownikiem i/lub hasłem!"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "Nie można usunąć danych pliku"
 
 #, fuzzy
 #~ msgid "Unable to load group members."

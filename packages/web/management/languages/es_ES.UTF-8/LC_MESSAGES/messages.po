@@ -958,6 +958,9 @@ msgstr ""
 msgid "A capture is queued or running"
 msgstr ""
 
+msgid "A capture of a protected image also answers 400. Nothing was created."
+msgstr ""
+
 #, fuzzy
 msgid "A client ID is required"
 msgstr "Se requiere un nombre de imagen!"
@@ -2420,6 +2423,12 @@ msgid "Already reserved"
 msgstr "creado por el usuario"
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
+msgstr ""
+
+msgid "Also answered when the write makes it a capture of a host whose image is protected. Nothing is written."
+msgstr ""
+
+msgid "Also answered when the write makes the task a capture of a protected image, or makes a finished or canceled one active again. Nothing is written."
 msgstr ""
 
 msgid "Also deletes its deliveries and attempts."
@@ -12400,6 +12409,14 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s"
 msgstr ""
 
@@ -18699,7 +18716,7 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "No hay grupos en este servidor."
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
 msgstr ""
 
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
@@ -19408,6 +19425,9 @@ msgstr ""
 #, fuzzy
 msgid "The item already exists"
 msgstr "Impresora ya existe"
+
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
 
 #, fuzzy
 msgid "The item is not a live row of this host."
@@ -21847,10 +21867,6 @@ msgstr "No se ha podido destruir"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "No se pudo crear Sesión"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "No se pudo crear el usuario"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25897,6 +25913,10 @@ msgstr[1] "No un número"
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "No se pudo crear el usuario"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

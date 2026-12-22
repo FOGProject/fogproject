@@ -15,8 +15,10 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
@@ -530,7 +532,7 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
+     * Queues the delete of the image folder. Call it before destroy().
      *
      * @return bool
      */
@@ -539,17 +541,60 @@ class Image extends FOGController
         if ($this->get('protected')) {
             throw new \Exception(_('Image is protected and cannot be deleted'));
         }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('path'))
-                ->set('pathtype', 'Image')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
+        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Image', [$this->get('id')]));
         return true;
+    }
+    /**
+     * Refuses a capture of a protected image: it would replace the files.
+     *
+     * Host::createImagePackage() and Group::createImagePackage() call it,
+     * so every way to start a capture has the check. Route calls it when an
+     * edit turns a task into one.
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
+     */
+    public function assertCapturable()
+    {
+        if ($this->get('protected')) {
+            throw new ImageProtected(
+                _('Image is protected'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Finds an image that uses a folder at a node's location, or a folder
+     * in it.
+     *
+     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * StorageNode::itemsAt() says which images count: disabled ones and those
+     * of any site do. Letter case does not matter: see plainPath().
+     *
+     * @param string $folder  the folder the delete would remove
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's image path (ftppath)
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest match,
+     *                    or null
+     */
+    public static function folderUsedAt(
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $path
+    ): ?array {
+        $folder = StorageNode::plainPath($folder) . '/';
+        foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            if (0 === strpos($row['path'] . '/', $folder)) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
+        }
+        return null;
     }
     /**
      * Loads hosts
