@@ -125,7 +125,7 @@ final class RouteImages extends FOGBase
      *
      * @param int $id the multicast session
      *
-     * @return void
+     * @return array `id`, `pin` and `expires`.
      */
     public static function multicastSessionPin($id)
     {
@@ -139,21 +139,13 @@ final class RouteImages extends FOGBase
                 self::_pinMinutes()
             );
         } catch (\Exception $e) {
-            RouteResponse::_sendCaughtFor($e, 'multicastsession');
-            return;
+            throw RouteProblem::caughtFor($e, 'multicastsession');
         }
-        // The code goes through printer(), which ends the response. Setting
-        // the status by hand and leaving self::$data to the dispatcher does
-        // not work: the dispatcher's own printer() call then sends 200 over
-        // it.
-        Route::printer(
-            [
-                'id' => $issued['id'],
-                'pin' => $issued['pin'],
-                'expires' => $issued['expires']
-            ],
-            HTTPResponseCodes::HTTP_CREATED
-        );
+        return [
+            'id' => $issued['id'],
+            'pin' => $issued['pin'],
+            'expires' => $issued['expires']
+        ];
     }
     /**
      * Requests a boot PIN for one image. The PIN is in this answer and
@@ -161,7 +153,7 @@ final class RouteImages extends FOGBase
      *
      * @param int $id the image
      *
-     * @return void
+     * @return array `id`, `pin` and `expires`.
      */
     public static function imagePin($id)
     {
@@ -179,62 +171,49 @@ final class RouteImages extends FOGBase
                 $unattended
             );
         } catch (\Exception $e) {
-            RouteResponse::_sendCaughtFor($e, 'image');
-            return;
+            throw RouteProblem::caughtFor($e, 'image');
         }
-        // Through printer(), as multicastSessionPin() does, for the same
-        // reason: it ends the response, and a status set by hand is
-        // overwritten by the dispatcher's own.
-        Route::printer(
-            [
-                'id' => $issued['id'],
-                'pin' => $issued['pin'],
-                'expires' => $issued['expires']
-            ],
-            HTTPResponseCodes::HTTP_CREATED
-        );
+        return [
+            'id' => $issued['id'],
+            'pin' => $issued['pin'],
+            'expires' => $issued['expires']
+        ];
     }
     /**
      * The integrity result of one image on each of its storage nodes.
      *
      * @param int $id the image
      *
-     * @return void
+     * @return array
      */
     public static function imageIntegrity($id)
     {
         Authorization::requireApiObjectScope('image', (int)$id);
         if (!(new Image((int)$id))->isValid()) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
         }
-        Route::printer(
-            ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        return ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))];
     }
     /**
      * The archived generations of one image, and its restore requests.
      *
      * @param int $id the image
      *
-     * @return void
+     * @return array
      */
     public static function imageGenerations($id)
     {
         Authorization::requireApiObjectScope('image', (int)$id);
         if (!(new Image((int)$id))->isValid()) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
         }
-        Route::printer(
-            ImageGenerations::listFor((int)$id),
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        return ImageGenerations::listFor((int)$id);
     }
     /**
      * Asks for one archived generation to be restored as a new image.
@@ -245,12 +224,12 @@ final class RouteImages extends FOGBase
      * @param int $id  the image
      * @param int $gen the generation
      *
-     * @return void
+     * @return array
      */
     public static function imageRestore($id, $gen)
     {
         // As the page does (ImageManagement::restoregenerationPost()).
-        self::_generationRequest(
+        return self::_generationRequest(
             $id,
             $gen,
             function ($Image) use ($gen) {
@@ -266,12 +245,12 @@ final class RouteImages extends FOGBase
      * @param int $id  the image
      * @param int $gen the generation
      *
-     * @return void
+     * @return array
      */
     public static function imageGenerationDelete($id, $gen)
     {
         // As the page does (ImageManagement::deletegenerationPost()).
-        self::_generationRequest(
+        return self::_generationRequest(
             $id,
             $gen,
             function ($Image) use ($id, $gen) {
@@ -287,12 +266,12 @@ final class RouteImages extends FOGBase
      * @param int $id  the image
      * @param int $gen the generation
      *
-     * @return void
+     * @return array
      */
     public static function imageGenerationUpdate($id, $gen)
     {
         // As the page does (ImageManagement::updategenerationPost()).
-        self::_generationRequest(
+        return self::_generationRequest(
             $id,
             $gen,
             function ($Image) use ($id, $gen) {
@@ -302,34 +281,31 @@ final class RouteImages extends FOGBase
                     RouteRequest::_jsonBody()
                 );
             },
-            [ImageGenerations::class, 'updateAuditRow'],
-            HTTPResponseCodes::HTTP_SUCCESS
+            [ImageGenerations::class, 'updateAuditRow']
         );
     }
     /**
      * The shared body of imageRestore(), imageGenerationDelete() and
      * imageGenerationUpdate(): scope check, load the image (404), run the
-     * work, audit it, answer with the status (202 unless given).
+     * work, audit it.
      *
      * @param int      $id     the image
      * @param int      $gen    the generation
      * @param callable $work   takes the Image, returns the body
      * @param callable $audit  builds the audit row from (id, name, generation)
-     * @param int      $status the status of the answer
      *
-     * @return void
+     * @return array What the work returned.
      */
     private static function _generationRequest(
         $id,
         $gen,
         callable $work,
-        callable $audit,
-        $status = HTTPResponseCodes::HTTP_ACCEPTED
+        callable $audit
     ) {
         Authorization::requireApiObjectScope('image', (int)$id);
         $Image = new Image((int)$id);
         if (!$Image->isValid()) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
@@ -337,19 +313,20 @@ final class RouteImages extends FOGBase
         try {
             $body = $work($Image);
         } catch (\Exception $e) {
-            self::_generationRefusal($e);
-            return;
+            throw self::_generationRefusal($e);
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
-        Route::printer($body, $status);
+
+        return $body;
     }
     /**
-     * Answers a refusal of ImageGenerations: its exception code is the status.
-     * A 400 (Image::save() refusing the derived name or path) stays a 400.
+     * The answer for a refusal of ImageGenerations: its exception code is
+     * the status. A 400 (Image::save() refusing the derived name or path)
+     * stays a 400.
      *
      * @param \Exception $e the refusal
      *
-     * @return void
+     * @return RouteProblem
      */
     private static function _generationRefusal(\Exception $e)
     {
@@ -362,7 +339,7 @@ final class RouteImages extends FOGBase
         if (!isset($names[$status])) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
-        RouteResponse::refuse(
+        return RouteProblem::coded(
             $status,
             'imagegeneration.' . ($names[$status] ?? 'failed'),
             $e->getMessage()
@@ -373,52 +350,50 @@ final class RouteImages extends FOGBase
      *
      * @param int $id the PIN row
      *
-     * @return void
+     * @return array
      */
     public static function bootPinRevoke($id)
     {
         // Through the manager, which only acts on a PIN whose target this
         // caller can see: the id arrives from the URL.
         if (!(new BootPinManager())->revokeMany([(int)$id])) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('bootpin')
             );
-            return;
         }
-        Route::$data = ['id' => (int)$id, 'msg' => _('success')];
+        return ['id' => (int)$id, 'msg' => _('success')];
     }
     /**
-     * Ends the request with a 404 unless it is on /api/v1, and ends it with a
-     * 401 unless a Bearer API token authenticated it (ADR 0055, D3).
+     * Throws a 404 unless the request is on /api/v1, and a 401 unless a
+     * Bearer API token authenticated it (ADR 0055, D3).
      *
      * The permission gate runs before a handler, so an unversioned caller
      * without imagetransfer.pull sees its 403 first.
      *
-     * @return bool True when the handler must stop (the answer is sent).
+     * @throws RouteProblem 404 or 401.
+     *
+     * @return void
      */
-    public static function _imageTransferRefused($node = 'imagetransfer')
+    public static function _requireImageTransfer($node = 'imagetransfer')
     {
         if (!Problem::$strict) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound($node)
             );
-            return true;
         }
         // The grant names the API token that minted it, so content.php can
         // check that token on every request. A session, basic auth or the
         // legacy token pair has no such row.
         if (RouteAuth::bearerTokenID() < 1) {
-            RouteResponse::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 'auth.bearer_required',
                 _('This route needs a Bearer API token.'),
                 ['WWW-Authenticate: Bearer']
             );
-            return true;
         }
-        return false;
     }
     /**
      * Chooses the node that serves an image to a pull (ADR 0055, D3a).
@@ -578,13 +553,11 @@ final class RouteImages extends FOGBase
      * Core does not scope images by site; a plugin's listener can narrow
      * them (ADR 0055, D2).
      *
-     * @return void
+     * @return array
      */
     public static function imageTransferList()
     {
-        if (self::_imageTransferRefused()) {
-            return;
-        }
+        self::_requireImageTransfer();
         // Only an image whose Allow remote pull box is ticked is listed, in
         // the query. The scope is the fragment GET /image/list applies; it
         // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
@@ -642,10 +615,8 @@ final class RouteImages extends FOGBase
             }
             $out[] = $item;
         }
-        Route::printer(
-            V1Shape::envelope($out, 0, count($out), null, null),
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+
+        return V1Shape::envelope($out, 0, count($out), null, null);
     }
     /**
      * POST /imagetransfer/{id}: a transfer grant for one image (ADR 0055, D4).
@@ -657,13 +628,12 @@ final class RouteImages extends FOGBase
      *
      * @param int $id The image.
      *
-     * @return void
+     * @return array The grant. It holds a credential: a handler sends it with
+     *               Cache-Control: no-store.
      */
     public static function imageTransferGrant($id)
     {
-        if (self::_imageTransferRefused()) {
-            return;
-        }
+        self::_requireImageTransfer();
         $id = (int)$id;
         $image = ContentToken::rows(
             'SELECT `imageGeneration` FROM `images` WHERE `imageID` = :id '
@@ -673,11 +643,10 @@ final class RouteImages extends FOGBase
         // A missing image, one without the Allow remote pull box and one
         // outside the caller's scope answer alike.
         if (null === $image || !Authorization::objectInScope('image', $id)) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
-            return;
         }
         $generation = (int)$image['imageGeneration'];
         $node = self::_imageTransferNode($id, $generation);
@@ -691,23 +660,21 @@ final class RouteImages extends FOGBase
         if (!isset($node['offer']) || null === $manifest) {
             // No manifest rows is "not verified" too: nothing is pullable.
             $reason = isset($node['reason']) ? $node['reason'] : 'not_verified';
-            RouteResponse::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_CONFLICT,
                 'imagetransfer.' . $reason,
                 'no_serving_node' === $reason
                     ? _('No server that holds this image can serve it over HTTPS.')
                     : _('No server holds a verified copy of this image.')
             );
-            return;
         }
         $definition = RouteImportExport::importExportPage('image', 'export');
         $row = null === $definition ? null : $definition->exportRow($id);
         if (null === $row) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
             );
-            return;
         }
         // 64 hex characters, as the task token is. Only the hash is stored.
         $token = bin2hex(random_bytes(32));
@@ -730,28 +697,21 @@ final class RouteImages extends FOGBase
             ]
         );
         if (false === $stored) {
-            RouteResponse::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 'server.internal',
                 _('The transfer grant could not be saved.')
             );
-            return;
         }
-        // The grant holds a credential: no cache may keep it.
-        if (!headers_sent()) {
-            header('Cache-Control: no-store');
-        }
-        Route::printer(
-            [
-                'image' => $row,
-                'generation' => $generation,
-                'manifest' => hash('sha256', $manifest),
-                'url' => $node['offer']['url'],
-                'pin' => $node['offer']['pin'],
-                'token' => $token,
-                'expires' => gmdate('Y-m-d\TH:i:s\Z', $expires->getTimestamp()),
-            ],
-            HTTPResponseCodes::HTTP_CREATED
-        );
+
+        return [
+            'image' => $row,
+            'generation' => $generation,
+            'manifest' => hash('sha256', $manifest),
+            'url' => $node['offer']['url'],
+            'pin' => $node['offer']['pin'],
+            'token' => $token,
+            'expires' => gmdate('Y-m-d\TH:i:s\Z', $expires->getTimestamp()),
+        ];
     }
 }

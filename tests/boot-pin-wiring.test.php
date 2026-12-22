@@ -48,6 +48,8 @@ $schema = $src('commons/schema.php');
 $menuSrc = $src('src/Boot/IpxeBootMenu.php');
 $pinSrc = $src('src/Items/BootPin.php');
 $routeSrc = fogRouteSource();
+// The handlers, which send the status. The services return the data.
+$handlerSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
 // The Boot PINs page moved to its own node; the PIN settings stayed with the
@@ -132,10 +134,10 @@ $t->check(
 $t->check(
     'the request route answers 201',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'multicastSessionPin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'multicastSessionPin')
     )
-    && false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'multicastSessionPin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope',
@@ -592,10 +594,10 @@ $t->check(
 $t->check(
     'the image request route answers 201 through printer(), as the session route does',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'imagePin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'imagePin')
     )
-    && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'imagePin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope, then asks BootPin::issueForImage()',

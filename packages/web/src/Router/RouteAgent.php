@@ -675,9 +675,7 @@ final class RouteAgent extends FOGBase
      */
     public static function peerVersionInformation()
     {
-        if (RouteImages::_imageTransferRefused('peerversioninformation')) {
-            return;
-        }
+        RouteImages::_requireImageTransfer('peerversioninformation');
         $directory = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
         header('Cache-Control: no-store');
         RouteResponse::sendResponse(
@@ -692,9 +690,7 @@ final class RouteAgent extends FOGBase
      */
     public static function agentPeerApproval()
     {
-        if (RouteImages::_imageTransferRefused('agentpeerapproval')) {
-            return;
-        }
+        RouteImages::_requireImageTransfer('agentpeerapproval');
         $request = RouteRequest::_jsonBody();
         $match = \FOG\Agent\PeerApproval::lookup(RouteAuth::bearerTokenID(), $request);
         if ($match === null) {

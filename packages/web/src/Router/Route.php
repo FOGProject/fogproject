@@ -2632,7 +2632,7 @@ class Route extends FOGBase
      */
     public static function status()
     {
-        RouteSystem::status();
+        self::$data = RouteSystem::status();
     }
     /**
      * Forwards to RouteAuth::oauthToken().
@@ -2833,43 +2833,48 @@ class Route extends FOGBase
         RouteAgent::agentTokenRevoke($id);
     }
     /**
-     * Forwards to RouteImages::multicastSessionPin().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::multicastSessionPin() (ADR 0066).
      *
      * @param int $id the multicast session
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function multicastSessionPin($id)
     {
-        RouteImages::multicastSessionPin($id);
+        $issued = self::_handle(static function () use ($id) {
+            return RouteImages::multicastSessionPin($id);
+        });
+        // The code goes through printer(), which ends the response. Setting
+        // the status by hand and leaving self::$data to the dispatcher does
+        // not work: the dispatcher's own printer() call then sends 200 over
+        // it.
+        self::printer($issued, HTTPResponseCodes::HTTP_CREATED);
     }
     /**
-     * Forwards to RouteImages::imagePin().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imagePin() (ADR 0066).
      *
      * @param int $id the image
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imagePin($id)
     {
-        RouteImages::imagePin($id);
+        $issued = self::_handle(static function () use ($id) {
+            return RouteImages::imagePin($id);
+        });
+        // Through printer(), as multicastSessionPin() does.
+        self::printer($issued, HTTPResponseCodes::HTTP_CREATED);
     }
     /**
-     * Forwards to RouteImages::imageIntegrity().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageIntegrity() (ADR 0066).
      *
      * @param int $id the image
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageIntegrity($id)
     {
-        RouteImages::imageIntegrity($id);
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageIntegrity($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
      * Asks every enabled storage node of one image to verify it. The service
@@ -2902,59 +2907,59 @@ class Route extends FOGBase
         );
     }
     /**
-     * Forwards to RouteImages::imageGenerations().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageGenerations() (ADR 0066).
      *
      * @param int $id the image
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageGenerations($id)
     {
-        RouteImages::imageGenerations($id);
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageGenerations($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
-     * Forwards to RouteImages::imageRestore().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageRestore() (ADR 0066).
      *
      * @param int $id  the image
      * @param int $gen the generation
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageRestore($id, $gen)
     {
-        RouteImages::imageRestore($id, $gen);
+        $body = self::_handle(static function () use ($id, $gen) {
+            return RouteImages::imageRestore($id, $gen);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
     }
     /**
-     * Forwards to RouteImages::imageGenerationDelete().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageGenerationDelete() (ADR 0066).
      *
      * @param int $id  the image
      * @param int $gen the generation
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageGenerationDelete($id, $gen)
     {
-        RouteImages::imageGenerationDelete($id, $gen);
+        $body = self::_handle(static function () use ($id, $gen) {
+            return RouteImages::imageGenerationDelete($id, $gen);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
     }
     /**
-     * Forwards to RouteImages::imageGenerationUpdate().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageGenerationUpdate() (ADR 0066).
      *
      * @param int $id  the image
      * @param int $gen the generation
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageGenerationUpdate($id, $gen)
     {
-        RouteImages::imageGenerationUpdate($id, $gen);
+        $body = self::_handle(static function () use ($id, $gen) {
+            return RouteImages::imageGenerationUpdate($id, $gen);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
      * Replaces the leases of one external DHCP server.
@@ -3028,7 +3033,9 @@ class Route extends FOGBase
      */
     public static function bootPinRevoke($id)
     {
-        RouteImages::bootPinRevoke($id);
+        self::$data = self::_handle(static function () use ($id) {
+            return RouteImages::bootPinRevoke($id);
+        });
     }
     /**
      * How long a transfer token lives, in seconds (ADR 0055, D4).
@@ -3046,7 +3053,9 @@ class Route extends FOGBase
      */
     public static function peerVersionInformation()
     {
-        RouteAgent::peerVersionInformation();
+        self::_handle(static function () {
+            RouteAgent::peerVersionInformation();
+        });
     }
     /**
      * Forwards to RouteAgent::agentPeerApproval().
@@ -3058,32 +3067,38 @@ class Route extends FOGBase
      */
     public static function agentPeerApproval()
     {
-        RouteAgent::agentPeerApproval();
+        self::_handle(static function () {
+            RouteAgent::agentPeerApproval();
+        });
     }
     /**
-     * Forwards to RouteImages::imageTransferList().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageTransferList() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageTransferList()
     {
-        RouteImages::imageTransferList();
+        $body = self::_handle(static function () {
+            return RouteImages::imageTransferList();
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
     /**
-     * Forwards to RouteImages::imageTransferGrant().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImages::imageTransferGrant() (ADR 0066).
      *
      * @param int $id The image.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function imageTransferGrant($id)
     {
-        RouteImages::imageTransferGrant($id);
+        $grant = self::_handle(static function () use ($id) {
+            return RouteImages::imageTransferGrant($id);
+        });
+        // The grant holds a credential: no cache may keep it.
+        if (!headers_sent()) {
+            header('Cache-Control: no-store');
+        }
+        self::printer($grant, HTTPResponseCodes::HTTP_CREATED);
     }
     /**
      * Forwards to RouteWebhooks::webhookList().
@@ -3214,7 +3229,7 @@ class Route extends FOGBase
      */
     public static function openapi()
     {
-        RouteSystem::openapi();
+        self::$data = RouteSystem::openapi();
     }
     /**
      * Forwards to RouteSystem::openapiForUi().
@@ -3226,19 +3241,17 @@ class Route extends FOGBase
      */
     public static function openapiForUi()
     {
-        RouteSystem::openapiForUi();
+        self::$data = RouteSystem::openapiForUi();
     }
     /**
-     * Forwards to RouteImportExport::export().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImportExport::export() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function export()
     {
         RouteImportExport::export();
+        exit;
     }
     /**
      * Forwards to RouteImportExport::importExportPage().
@@ -3282,30 +3295,31 @@ class Route extends FOGBase
         return RouteImportExport::exportHeaders($truncated);
     }
     /**
-     * Forwards to RouteImportExport::classExport().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImportExport::classExport() (ADR 0066).
      *
      * @param string $class The class to export.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function classExport($class)
     {
-        RouteImportExport::classExport($class);
+        $export = self::_handle(static function () use ($class) {
+            return RouteImportExport::classExport($class);
+        });
+        foreach (self::exportHeaders($export['truncated']) as $line) {
+            header($line);
+        }
+        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $export['document']);
     }
     /**
-     * Forwards to RouteImportExport::classImport().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteImportExport::classImport() (ADR 0066).
      *
      * @param string $class The class to import into.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function classImport($class)
     {
-        RouteImportExport::classImport($class);
+        list($code, $answer) = RouteImportExport::classImport($class);
+        self::sendResponse($code, json_encode($answer));
     }
     /**
      * Forwards to RouteImportExport::importRequest().
@@ -3332,7 +3346,7 @@ class Route extends FOGBase
      */
     public static function settingsCacheFlush()
     {
-        RouteSystem::settingsCacheFlush();
+        self::$data = RouteSystem::settingsCacheFlush();
     }
     /**
      * Forwards to RouteSystem::settingsCacheView().
@@ -3344,7 +3358,7 @@ class Route extends FOGBase
      */
     public static function settingsCacheView()
     {
-        RouteSystem::settingsCacheView();
+        self::$data = RouteSystem::settingsCacheView();
     }
     /**
      * Forwards to RouteSystem::settingsCacheRefresh().
@@ -3356,7 +3370,7 @@ class Route extends FOGBase
      */
     public static function settingsCacheRefresh()
     {
-        RouteSystem::settingsCacheRefresh();
+        self::$data = RouteSystem::settingsCacheRefresh();
     }
     /**
      * Forwards to RouteRead::listem().
@@ -3663,17 +3677,17 @@ class Route extends FOGBase
         self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
     }
     /**
-     * Forwards to RouteSystem::pluginInstall().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteSystem::pluginInstall() (ADR 0066).
      *
      * @param int $id The plugin id.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function pluginInstall($id)
     {
-        RouteSystem::pluginInstall($id);
+        self::_handle(static function () use ($id) {
+            RouteSystem::pluginInstall($id);
+        });
+        self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
     }
     /**
      * Forwards to RouteTasking::rowHostIDs().
@@ -3990,17 +4004,15 @@ class Route extends FOGBase
         return RouteRead::enrichPluginItems($classname, $class, $data);
     }
     /**
-     * Forwards to RouteSystem::bandwidth().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteSystem::bandwidth() (ADR 0066).
      *
      * @param string $dev The device to get bandwidth from.
      * @return mixed
-     *
-     * @route-split-forwarder
      */
     public static function bandwidth($dev)
     {
-        RouteSystem::bandwidth($dev);
+        echo json_encode(RouteSystem::bandwidth($dev));
+        exit;
     }
     /**
      * Forwards to RouteRead::ids().
@@ -4346,7 +4358,9 @@ class Route extends FOGBase
      */
     public static function pendingmacs()
     {
-        RouteSystem::pendingmacs();
+        self::$data = self::_answer(static function () {
+            return RouteSystem::pendingmacs(self::_scope());
+        });
     }
     /**
      * Forwards to RouteSystem::kernelOrInitJson().
@@ -4374,7 +4388,7 @@ class Route extends FOGBase
      */
     public static function availablekernels($channel = null)
     {
-        RouteSystem::availablekernels($channel);
+        self::$data = RouteSystem::availablekernels($channel);
     }
     /**
      * Forwards to RouteSystem::availableinitrds().
@@ -4387,7 +4401,7 @@ class Route extends FOGBase
      */
     public static function availableinitrds($channel = null)
     {
-        RouteSystem::availableinitrds($channel);
+        self::$data = RouteSystem::availableinitrds($channel);
     }
 
     /**
@@ -4400,7 +4414,9 @@ class Route extends FOGBase
      */
     public static function logfiles($id)
     {
-        RouteSystem::logfiles($id);
+        self::$data = self::_handle(static function () use ($id) {
+            return RouteSystem::logfiles($id);
+        });
     }
     /**
      * Forwards to RouteSystem::imagefiles().
@@ -4412,7 +4428,7 @@ class Route extends FOGBase
      */
     public static function imagefiles($id)
     {
-        RouteSystem::imagefiles($id);
+        self::$data = RouteSystem::imagefiles($id);
     }
     /**
      * Forwards to RouteSystem::snapinfiles().
@@ -4424,7 +4440,7 @@ class Route extends FOGBase
      */
     public static function snapinfiles($id)
     {
-        RouteSystem::snapinfiles($id);
+        self::$data = RouteSystem::snapinfiles($id);
     }
     /**
      * The five server facts this route publishes, in the order they are
@@ -4458,6 +4474,6 @@ class Route extends FOGBase
      */
     public static function whoami()
     {
-        RouteSystem::whoami();
+        self::$data = RouteSystem::whoami();
     }
 }

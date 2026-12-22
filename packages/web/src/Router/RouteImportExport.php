@@ -43,8 +43,8 @@ final class RouteImportExport extends FOGBase
      * plus an api-enabled fog-user-token, or HTTP basic auth) and reuses
      * Schema::exportdb() so the dump matches the web UI byte-for-byte.
      *
-     * The dump is streamed as an attachment; we exit afterward to keep
-     * printer() from appending JSON to the SQL body.
+     * The dump is streamed as an attachment. The handler ends the request
+     * after it, to keep printer() from appending JSON to the SQL body.
      *
      * @return void
      */
@@ -64,7 +64,6 @@ final class RouteImportExport extends FOGBase
             self::formatTime('now', 'Ymd_His')
         );
         (new Schema())->exportdb($backup_name);
-        exit;
     }
     /**
      * Builds the management page of a class, the way the UI builds it for
@@ -176,18 +175,17 @@ final class RouteImportExport extends FOGBase
      *
      * @param string $class The class to export.
      *
-     * @return void
+     * @return array `document` (the encoded document) and `truncated`.
      */
     public static function classExport($class)
     {
         try {
             $page = self::importExportPage($class, 'export');
             if (null === $page) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     json_encode(RouteResponse::_noSuchRoute())
                 );
-                return;
             }
             $truncated = false;
             $scope = strtolower((string)$class);
@@ -210,24 +208,20 @@ final class RouteImportExport extends FOGBase
                     $groupID = 0;
                 }
                 if ($groupID < 1) {
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_NOT_FOUND,
                         json_encode(['error' => _('No group has this name.')])
                     );
-                    return;
                 }
                 $document = FOGPage::exportGroupJson($page, $scope, $groupID, $truncated);
             } else {
                 $document = $page->exportJson($scope, $truncated);
             }
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
-            return;
+            throw RouteProblem::caught($e);
         }
-        foreach (self::exportHeaders($truncated) as $line) {
-            header($line);
-        }
-        RouteResponse::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $document);
+
+        return ['document' => $document, 'truncated' => $truncated];
     }
     /**
      * POST /{class}/import: imports the request body, a fog-export JSON
@@ -239,16 +233,15 @@ final class RouteImportExport extends FOGBase
      *
      * @param string $class The class to import into.
      *
-     * @return void
+     * @return array [int $httpStatus, array $body]
      */
     public static function classImport($class)
     {
-        list($code, $answer) = self::importRequest(
+        return self::importRequest(
             $class,
             (string)file_get_contents('php://input'),
             (string)filter_input(INPUT_SERVER, 'CONTENT_TYPE')
         );
-        RouteResponse::sendResponse($code, json_encode($answer));
     }
     /**
      * Decides what an import request answers.

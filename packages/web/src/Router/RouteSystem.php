@@ -43,11 +43,11 @@ final class RouteSystem extends FOGBase
     /**
      * Presents status to show up or down state.
      *
-     * @return void
+     * @return array
      */
     public static function status()
     {
-        Route::$data = [
+        return [
             'version' => FOG_VERSION,
             // The paging bounds ride along here as well as in the OpenAPI
             // document, because this is the endpoint a client can afford to
@@ -72,52 +72,52 @@ final class RouteSystem extends FOGBase
      * ships with rather than the ones this server actually exposes. See
      * OpenAPI for what the generator can and cannot derive.
      *
-     * @return void
+     * @return array
      */
     public static function openapi()
     {
-        Route::$data = OpenAPI::document();
+        return OpenAPI::document();
     }
     /**
      * Serves the OpenAPI 3.0.3 display document under the v1 prefix.
      *
-     * @return void
+     * @return array
      */
     public static function openapiForUi()
     {
-        Route::$data = OpenAPI::document(true, true);
+        return OpenAPI::document(true, true);
     }
     /**
      * Flushes the per-process settings cache and raises the cross-process
      * flush signal. Auth is enforced by the constructor.
      *
-     * @return void
+     * @return array
      */
     public static function settingsCacheFlush()
     {
         FOGBase::clearSettingsCache();
-        Route::$data = ['status' => 'flushed'];
+        return ['status' => 'flushed'];
     }
     /**
      * Read-only view of the settings cache (counters + cached key names and
      * ages, never values). Auth is enforced by the constructor.
      *
-     * @return void
+     * @return array
      */
     public static function settingsCacheView()
     {
-        Route::$data = FOGBase::getSettingsCacheStats();
+        return FOGBase::getSettingsCacheStats();
     }
     /**
      * Reloads every global setting into the cache in a single query and
      * raises the cross-process flush signal. Auth is enforced by the
      * constructor.
      *
-     * @return void
+     * @return array
      */
     public static function settingsCacheRefresh()
     {
-        Route::$data = [
+        return [
             'status' => 'refreshed',
             'count' => FOGBase::refreshSettingsCache(),
         ];
@@ -161,12 +161,11 @@ final class RouteSystem extends FOGBase
         try {
             $Plugin = new Plugin((int)$id);
             if (!$Plugin->isValid()) {
-                // setErrorMessage(), not sendResponse(): every error this
-                // route can answer with is documented as the Error schema,
-                // and sendResponse() writes the bare string into a body
-                // labeled application/json. A generated client parses
-                // that and gets a syntax error instead of the reason.
-                Route::setErrorMessage(
+                // message(), not a bare string: every error this route can
+                // answer with is documented as the Error schema. A generated
+                // client parses the body, and a bare string labeled
+                // application/json is a syntax error instead of the reason.
+                throw RouteProblem::message(
                     _('Plugin not found'),
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
@@ -178,7 +177,7 @@ final class RouteSystem extends FOGBase
             // the other half of this, on `state`; see Route::edit().
             $blockers = Plugin::activationBlockers([$Plugin->get('id')]);
             if (count($blockers)) {
-                Route::setErrorMessage(
+                throw RouteProblem::message(
                     RouteRead::_blockerReasons($blockers),
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
@@ -203,7 +202,7 @@ final class RouteSystem extends FOGBase
                 && !method_exists($manager, 'schema')
                 && method_exists($manager, 'install')
             ) {
-                Route::setErrorMessage(
+                throw RouteProblem::message(
                     sprintf(
                         // translators: %s is the plugin name.
                         _('%s does not declare schema() migrations, so '
@@ -217,7 +216,7 @@ final class RouteSystem extends FOGBase
             }
             $Plugin->set('state', 1)->save();
             if (!$Plugin->installdb()) {
-                Route::setErrorMessage(
+                throw RouteProblem::message(
                     sprintf(
                         // translators: %s is the plugin name.
                         _('Failed to install %s'),
@@ -234,10 +233,12 @@ final class RouteSystem extends FOGBase
             // and it only reads installed plugins, so it skipped this one.
             // Run it again now that the plugin counts as installed (#3156).
             StoredSecret::sweepQuietly(DatabaseManager::getLink());
-            RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
+        } catch (RouteProblem $e) {
+            // An answer already: not for the arm below.
+            throw $e;
         } catch (\Exception $e) {
             Problem::logInternal($e, 'plugin install');
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -261,14 +262,11 @@ final class RouteSystem extends FOGBase
             ['.', '..']
         );
         if (!in_array((string)$dev, $interfaces, true)) {
-            echo json_encode(
-                [
-                    'dev' => _('Unknown'),
-                    'rx' => 0,
-                    'tx' => 0
-                ]
-            );
-            exit;
+            return [
+                'dev' => _('Unknown'),
+                'rx' => 0,
+                'tx' => 0
+            ];
         }
         $stats = self::$_sysClassNet . "/$dev/statistics";
         $txlast = (int)@file_get_contents("$stats/tx_bytes");
@@ -278,23 +276,23 @@ final class RouteSystem extends FOGBase
         $rxcurr = (int)@file_get_contents("$stats/rx_bytes");
         $tx = round(ceil(($txcurr - $txlast)) / 1024 * 8 / 200, 2);
         $rx = round(ceil(($rxcurr - $rxlast)) / 1024 * 8 / 200, 2);
-        echo json_encode(
-            [
-                'dev' => $dev,
-                'rx' => $rx,
-                'tx' => $tx
-            ]
-        );
-        exit;
+        return [
+            'dev' => $dev,
+            'rx' => $rx,
+            'tx' => $tx
+        ];
     }
     /**
      * Presents pending mac addresses.
      *
-     * @return void
+     * @param ReadScope $scope The scope of the read.
+     *
+     * @return array
      */
-    public static function pendingmacs()
+    public static function pendingmacs(ReadScope $scope)
     {
-        Route::listem(
+        return RouteRead::listem(
+            $scope,
             'macaddressassociation',
             ['pending' => [1]]
         );
@@ -447,22 +445,22 @@ final class RouteSystem extends FOGBase
      *
      * @param mixed $channel Optional web catalog selection
      *
-     * @return void
+     * @return array
      */
     public static function availablekernels($channel = null)
     {
-        self::_availableFosFiles('kernel', $channel);
+        return self::_availableFosFiles('kernel', $channel);
     }
     /**
      * Presents the initrd listing from the FOS releases.
      *
      * @param mixed $channel Optional web catalog selection
      *
-     * @return void
+     * @return array
      */
     public static function availableinitrds($channel = null)
     {
-        self::_availableFosFiles('initrd', $channel);
+        return self::_availableFosFiles('initrd', $channel);
     }
     /**
      * Load both sides of the web catalog from the same upstream response.
@@ -473,17 +471,16 @@ final class RouteSystem extends FOGBase
      * @param string $role    Kernel or initrd
      * @param mixed  $channel Web catalog selection, or null for the REST list
      *
-     * @return void
+     * @return array
      */
     private static function _availableFosFiles($role, $channel)
     {
         $url = 'https://api.github.com/repos/FOGProject/fos/releases';
         if ($channel === null) {
             $response = self::$FOGURLRequests->process($url);
-            Route::$data = ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
-            return;
+            return ['data' => self::kernelOrInitJson(json_decode((string)($response[0] ?? '')), $role)];
         }
-        Route::$data = self::_fosCatalog($url, $role, $channel);
+        return self::_fosCatalog($url, $role, $channel);
     }
     /**
      * Resolve the web response before publishing it to the router.
@@ -569,37 +566,37 @@ final class RouteSystem extends FOGBase
     /**
      * Return node's log files.
      *
-     * @return void
+     * @return mixed The log files.
      */
     public static function logfiles($id)
     {
         $node = new StorageNode($id);
         // A missing node read as 200 with an empty body. GH-1952.
         if (!$node->isValid()) {
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 _('Not found'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        Route::$data = $node->get('logfiles');
+        return $node->get('logfiles');
     }
     /**
      * Return node's image files.
      *
-     * @return void
+     * @return mixed The image files.
      */
     public static function imagefiles($id)
     {
-        Route::$data = (new StorageNode($id))->get('images');
+        return (new StorageNode($id))->get('images');
     }
     /**
      * Return node's snapin files.
      *
-     * @return void
+     * @return mixed The snapin files.
      */
     public static function snapinfiles($id)
     {
-        Route::$data = (new StorageNode($id))->get('snapinfiles');
+        return (new StorageNode($id))->get('snapinfiles');
     }
     /**
      * Returns this server's own identity facts.
@@ -617,7 +614,7 @@ final class RouteSystem extends FOGBase
      * table-backed answer would have every node reporting the master's
      * hostname, IP and install type.
      *
-     * @return void
+     * @return array
      */
     public static function whoami()
     {
@@ -651,11 +648,13 @@ final class RouteSystem extends FOGBase
         // missing or unparsable file raised undefined-variable warnings and,
         // on a false return, a TypeError -- a 500 on a route whose whole job
         // is to let a client find out what it is talking to.
-        Route::$data = [];
+        $facts = [];
         foreach (Route::WHOAMI_KEYS as $key) {
-            Route::$data[$key] = is_array($data) && isset($data[$key])
+            $facts[$key] = is_array($data) && isset($data[$key])
                 ? $data[$key]
                 : '';
         }
+
+        return $facts;
     }
 }
