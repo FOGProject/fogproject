@@ -44,6 +44,7 @@ trap 'kill %1 2>/dev/null; rm -rf "$tmp"' EXIT
 {
     body dots
     body validip
+    body _isIp4
     body mask2network
     body _dhcpSuggestRoute
     body _dhcpSuggestDns
