@@ -1133,6 +1133,17 @@ class ContentEndpoint extends FOGBase
             );
             return self::_text(404, 'not found');
         }
+        // ContentSender confines the file to the store only. A symlink in
+        // this image's folder must not reach another image's folder in the
+        // same store (#3336), so the real path must sit inside the real path
+        // of the image's own folder. The folder is cut from $abs, so it is
+        // the folder under whichever root $abs was built from.
+        $dir = realpath(substr($abs, 0, -strlen('/' . $path)));
+        $real = realpath($abs);
+        if (false === $dir || false === $real || 0 !== strpos($real, $dir . '/')) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
         // The file is there, so a refusal is the web server's (a directory,
         // an unreadable file, a symlink that leaves the store).
         if (!ContentSender::send($abs)) {
