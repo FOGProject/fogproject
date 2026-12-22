@@ -1713,6 +1713,12 @@ function Invoke-FogCapture {
     Write-FogLog "Looking for files that are only in the cloud on ${letter}:."
     $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
     if ('' -ne $offline) { Stop-FogTask $offline }
+    # A capture that failed leaves its WIM here while cmd.exe waits for the
+    # technician. These folders are the script's own; remove them before the
+    # space check, so a second run neither counts nor collides with them.
+    $cap = "${letter}:\fog-capture"
+    $scratch = "${letter}:\fog-scratch"
+    Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
     $vol = Get-Volume -DriveLetter $letter
     $used = [long]$vol.Size - [long]$vol.SizeRemaining
     $space = Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining) $used
@@ -1722,8 +1728,6 @@ function Invoke-FogCapture {
         Write-FogLog 'Deleting hiberfil.sys (FOG_CAPTUREIGNOREPAGEHIBER).'
         Remove-Item -LiteralPath $hiberPath -Force
     }
-    $cap = "${letter}:\fog-capture"
-    $scratch = "${letter}:\fog-scratch"
     try {
         New-Item -ItemType Directory -Force -Path $cap, $scratch | Out-Null
         [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion), [Text.Encoding]::Unicode)
