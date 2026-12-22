@@ -5263,7 +5263,8 @@ class OpenAPI extends FOGBase
     {
         if ('task' === $class) {
             return ' ' . _('Also answered when the write makes the task a '
-                . 'capture of a protected image. Nothing is written.');
+                . 'capture of a protected image, or makes a finished or '
+                . 'canceled one active again. Nothing is written.');
         }
         if ('scheduledtask' === $class) {
             return ' ' . _('Also answered when the write makes it a capture '

@@ -5,7 +5,7 @@
  * Host::createImagePackage() and Group::createImagePackage() refuse it, so
  * every way to start a capture has the check: REST (400), the host list
  * (through a Group) and a scheduled task. A REST edit cannot turn a task into
- * such a capture, and a REST create or edit cannot schedule one for a host. A scheduled capture whose image was
+ * such a capture or make a finished one active again, and a REST create or edit cannot schedule one for a host. A scheduled capture whose image was
  * protected later is skipped with a log line, and the tasks after it still
  * run. A deploy of a protected image is not affected, and a capture that is
  * already queued keeps its task.
@@ -139,6 +139,31 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
     $edit('2', ['name' => 'c2', 'typeID' => 2, 'imageID' => 2], 200, 'new:1:1,c2:2:2', 'a capture from before the flag stays editable');
     $edit('join', ['ids' => [2], 'name' => 'c3'], 202, 'new:1:1,c3:2:2', 'also by the bulk edit');
+
+    // The state of a capture of a protected image: 4 is complete, 5 canceled.
+    $state = static function ($from, $to, $refused, $type = 2) use ($t, $db, $base, $seedTasks, $pdo) {
+        foreach (['2', 'join'] as $path) {
+            $seedTasks();
+            $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
+            $pdo->exec("UPDATE `tasks` SET `taskStateID` = $from, `taskTypeID` = $type WHERE `taskID` = 2");
+            $body = ['stateID' => $to] + ('join' === $path ? ['ids' => [1, 2], 'name' => 'x'] : ['name' => 'x']);
+            $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$path", json_encode($body));
+            $now = implode(',', $pdo->query("SELECT CONCAT(`taskName`, ':', `taskStateID`) FROM `tasks` ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
+            $want = $refused ? "dep:1,cap:$from" : ('join' === $path ? "x:$to,x:$to" : "dep:1,x:$to");
+            $status = $refused ? 400 : ('join' === $path ? 202 : 200);
+            $t->check(
+                "PUT $base/task/$path: type $type from state $from to $to is " . ($refused ? 'refused' : 'free') . ', got ' . $r['status'] . " $now",
+                $status === $r['status'] && $want === $now && (!$refused || false !== strpos($r['body'], 'Image is protected'))
+            );
+        }
+    };
+    foreach ([[4, 1], [4, 2], [4, 3], [5, 1], [5, 2], [5, 3]] as $move) {
+        $state($move[0], $move[1], true);
+    }
+    foreach ([[1, 2], [2, 3], [3, 1], [1, 5], [3, 4], [4, 5], [5, 4]] as $move) {
+        $state($move[0], $move[1], false);
+    }
+    $state(5, 1, false, 1);
 }
 
 // --- REST writes of a scheduled task --------------------------------------------

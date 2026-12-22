@@ -12385,12 +12385,13 @@ class Route extends FOGBase
     }
     /**
      * What a task or a scheduled task would capture: its type, and its image
-     * or host. Read before the body is applied, for _assertCaptureAllowed().
+     * or host. For a task also whether it is active. Read before the body is
+     * applied, for _assertCaptureAllowed().
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
      *
-     * @return string '' for another class
+     * @return array [] for another class
      */
     private static function _captureKey($class, $classname)
     {
@@ -12400,22 +12401,29 @@ class Route extends FOGBase
         ];
         $key = [];
         foreach ($fields[$classname] ?? [] as $field) {
-            $key[] = (int)$class->get($field);
+            $key[$field] = (int)$class->get($field);
         }
-        return implode(':', $key);
+        if ('task' === $classname) {
+            $key['active'] = in_array(
+                (int)$class->get('stateID'),
+                array_merge(self::getQueuedStates(), [self::getProgressState()])
+            );
+        }
+        return $key;
     }
     /**
      * Refuse a write that makes a task a capture of a protected image.
      *
      * createImagePackage() refuses such a task, so an edit must not make one
-     * either. An edit that leaves the type and the image alone passes: a
-     * capture that was queued before the image was protected goes on. A
-     * scheduled task has the check the host page has when it schedules one;
+     * either, or make a finished one active again. An edit that leaves the
+     * type and the image alone and does not do that passes: a capture that
+     * was queued before the image was protected goes on, and any task can be
+     * finished or canceled. A scheduled task has the check the host page has when it schedules one;
      * a group schedule is refused when it runs.
      *
      * @param object $class     the entity, after the body is applied
      * @param string $classname the lowercased class name
-     * @param string $before    _captureKey() before that; '' on a create
+     * @param array  $before    _captureKey() before that; [] on a create
      *
      * @throws \Exception code 400
      *
@@ -12423,7 +12431,9 @@ class Route extends FOGBase
      */
     private static function _assertCaptureAllowed($class, $classname, $before)
     {
-        if ($before === self::_captureKey($class, $classname)) {
+        $after = self::_captureKey($class, $classname);
+        // The second one: the task only stopped being active.
+        if ($before == $after || $before == ['active' => true] + $after) {
             return;
         }
         $scheduled = 'scheduledtask' === $classname;
@@ -14359,7 +14369,7 @@ class Route extends FOGBase
                 self::_assertCreateRequired($class, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
-            self::_assertCaptureAllowed($class, $classname, '');
+            self::_assertCaptureAllowed($class, $classname, []);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
