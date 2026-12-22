@@ -2092,10 +2092,6 @@ msgstr ""
 msgid "All"
 msgstr ""
 
-#, php-format
-msgid "All %s"
-msgstr ""
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -5684,6 +5680,9 @@ msgstr ""
 msgid "Export Image"
 msgstr ""
 
+msgid "Export Items"
+msgstr ""
+
 msgid "Export LDAP"
 msgstr ""
 
@@ -7922,6 +7921,9 @@ msgstr ""
 msgid "Import Image"
 msgstr ""
 
+msgid "Import Items"
+msgstr ""
+
 msgid "Import LDAP"
 msgstr ""
 
@@ -8954,9 +8956,6 @@ msgid "Linux and macOS, as root:"
 msgstr ""
 
 msgid "Linux, with isc-dhcp-relay:"
-msgstr ""
-
-msgid "List"
 msgstr ""
 
 #, php-format
