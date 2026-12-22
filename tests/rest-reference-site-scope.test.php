@@ -138,7 +138,8 @@ $t->check(
 );
 $t->check(
     'POST groupassociation with an in-scope hostID goes through',
-    null === asUser($scoped, '_applyCreateFields', [
+    // No exception, and no field refused (#3294).
+    [] === asUser($scoped, '_applyCreateFields', [
         new GroupAssociation(), 'groupassociation', $classVars,
         (object)['hostID' => 1, 'groupID' => 0],
     ])
