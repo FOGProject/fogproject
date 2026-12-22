@@ -189,6 +189,15 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
                 && ('1,2,3' !== $left2 || false !== strpos($text, 'Image' === $class ? 'i1: ' : 's1: '))
             );
         }
+        // A read that fails refuses before anything is deleted.
+        $seed();
+        $pdo->exec("RENAME TABLE `$assoc` TO `assocAway`");
+        list($status, $text) = $delete($how, $class, $ids);
+        $pdo->exec("RENAME TABLE `assocAway` TO `$assoc`");
+        $t->check(
+            "$class, $how: a failed read deletes nothing, got $status, left {$list($left[$class])}",
+            200 !== $status && '1,2,3' === $list($left[$class]) && '' === $list($rows)
+        );
         // A queue that cannot be written: the delete rolls back (#3158).
         $seed();
         $pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');
