@@ -358,8 +358,10 @@ final class V2OpenAPI extends FOGBase
         ksort($out);
         foreach (array_keys($out) as $status) {
             $headers = ['FOG-Request-Id' => 'RequestId', 'FOG-API-Stability' => 'Stability'];
-            // RateLimit counts the caller before the operation runs.
-            if ($status < 400 || 429 === $status) {
+            // The caller is counted right after the sign-in, before the
+            // operation runs, so every later answer has them. A 401 is always
+            // before the count. Some 403 and 503 answers are, and some not.
+            if (401 !== $status) {
                 $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
             }
             // A 503 has it when a lock was busy. Only these take a lock. A
@@ -464,18 +466,40 @@ final class V2OpenAPI extends FOGBase
         $properties = [];
         foreach (V2Entity::filterable($class) as $name) {
             $kind = V1Shape::kind($fields[$name]['definition']);
-            $types = [V1Shape::BOOL => 'boolean', V1Shape::INT => 'integer'];
-            $value = ['type' => $types[$kind] ?? 'string'];
-            // like applies to text only.
-            $operators = V1Shape::OTHER === $kind || V1Shape::UNKNOWN === $kind
-                ? V2Handler::OPERATORS
-                : array_values(array_diff(V2Handler::OPERATORS, ['like']));
-            $properties[$name] = [
-                'oneOf' => [$value, self::_object(array_fill_keys($operators, $value), [])]
+            $kinds = [
+                V1Shape::BOOL => 'Boolean',
+                V1Shape::INT => 'Integer',
+                V1Shape::OTHER => 'Text',
+                V1Shape::UNKNOWN => 'Text',
             ];
+            $properties[$name] = ['$ref' => '#/components/schemas/' . ($kinds[$kind] ?? 'Date') . 'Filter'];
         }
 
         return $properties;
+    }
+    /**
+     * The filter of one kind of value: the value of an equal test, or an
+     * object of the operators. Two components for each kind.
+     *
+     * @return array
+     */
+    private static function _filterSchemas()
+    {
+        $types = ['Text' => 'string', 'Integer' => 'integer', 'Boolean' => 'boolean', 'Date' => 'string'];
+        $schemas = [];
+        foreach (V2Routes::FILTER_KINDS as $kind) {
+            $value = ['type' => $types[$kind]];
+            // like applies to text only.
+            $operators = 'Text' === $kind
+                ? V2Handler::OPERATORS
+                : array_values(array_diff(V2Handler::OPERATORS, ['like']));
+            $schemas[$kind . 'Filter'] = [
+                'oneOf' => [$value, ['$ref' => '#/components/schemas/' . $kind . 'FilterOperators']]
+            ];
+            $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []);
+        }
+
+        return $schemas;
     }
     /**
      * A query parameter that takes a comma list of known names.
@@ -835,7 +859,7 @@ final class V2OpenAPI extends FOGBase
                     ],
                 ],
             ],
-        ];
+        ] + self::_filterSchemas();
     }
     /**
      * The parameters more than one operation has.
@@ -902,11 +926,13 @@ final class V2OpenAPI extends FOGBase
             ],
             'RateLimitPolicy' => $header(
                 'The limit the request counted against, as "<name>";q=<quota>;w=<window in seconds>. '
-                . 'Sent when the rate limit is on.'
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
             ),
             'RateLimit' => $header(
                 'What is left of the limit, as "<name>";r=<remaining>;t=<seconds until it resets>. '
-                . 'Sent when the rate limit is on.'
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
             ),
             'IdempotentReplayed' => $header(
                 '`true` when this is the stored answer of an earlier request with the same '

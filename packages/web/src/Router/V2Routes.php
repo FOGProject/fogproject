@@ -284,6 +284,11 @@ final class V2Routes extends FOGBase
      */
     const NOUN_SUFFIXES = ['', 'List', 'Create', 'Replace', 'Patch', 'TaskStart', 'Field', 'SortField'];
     /**
+     * The kinds of value a filter takes. The document has a <Kind>Filter and
+     * a <Kind>FilterOperators for each, and no class may take those names.
+     */
+    const FILTER_KINDS = ['Text', 'Integer', 'Boolean', 'Date'];
+    /**
      * The method of each operation on a class, and whether its path has an id.
      */
     const OPERATIONS = [
@@ -629,6 +634,9 @@ final class V2Routes extends FOGBase
         $plugins = self::groups()[self::PLUGIN_GROUP] ?? [];
         ksort($plugins);
         self::$_nouns = self::$_schemaNames = [];
+        foreach (self::FILTER_KINDS as $kind) {
+            self::$_schemaNames[$kind . 'Filter'] = self::$_schemaNames[$kind . 'FilterOperators'] = true;
+        }
         foreach ($paths + $plugins as $class => $path) {
             $prefix = 0 === strpos($path, self::PLUGIN_PREFIX) ? 'Ext' : '';
             $wanted = $prefix . V2Name::noun((string)substr((string)strrchr($path, '/'), 1));

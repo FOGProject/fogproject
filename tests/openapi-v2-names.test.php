@@ -144,6 +144,11 @@ foreach (V2Routes::all() as $route) {
     }
 }
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem']);
+foreach (V2Routes::FILTER_KINDS as $kind) {
+    $names[] = $kind . 'Filter';
+    $names[] = $kind . 'FilterOperators';
+    $t->check("no class may take {$kind}Filter", V2Routes::isSchemaName($kind . 'Filter'));
+}
 // A class schema written over a field enum would leave the field naming a
 // class. So a field that names a component names an enum or its own object.
 $wrong = [];
@@ -255,6 +260,46 @@ foreach ($schemas as $name => $schema) {
     $nested($schema, $name);
 }
 $t->check('no object inside a schema: ' . implode(', ', $objects), [] === $objects);
+
+// ---- no union of an object is written in a path: each is a component.
+$unions = [];
+$union = static function ($node, $at) use (&$union, &$unions) {
+    foreach ($node as $key => $value) {
+        if (!is_array($value)) {
+            continue;
+        }
+        if ('oneOf' === $key || 'anyOf' === $key) {
+            foreach ($value as $arm) {
+                if (isset($arm['properties']) || in_array('object', (array)($arm['type'] ?? []), true)) {
+                    $unions[] = "$at/$key";
+                }
+            }
+        }
+        $union($value, "$at/$key");
+    }
+};
+$union($doc['paths'], '');
+$t->check(
+    count($unions) . ' unions of an object are inline, first: ' . implode(', ', array_slice($unions, 0, 2)),
+    [] === $unions
+);
+
+// ---- the rate limit headers: every answer after the caller is counted. A
+// 401 always comes before.
+$bare = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $method => $operation) {
+        foreach ($operation['responses'] as $status => $response) {
+            if ((401 !== (int)$status) !== isset($response['headers']['RateLimit'], $response['headers']['RateLimit-Policy'])) {
+                $bare[] = "$method $path $status";
+            }
+        }
+    }
+}
+$t->check(
+    count($bare) . ' answers name the wrong rate limit headers: ' . implode(', ', array_slice($bare, 0, 3)),
+    [] === $bare
+);
 
 // ---- the problem codes.
 $codes = $schemas['ProblemCode']['enum'] ?? [];
