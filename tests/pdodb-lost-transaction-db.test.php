@@ -15,6 +15,10 @@
  *     uses link() directly, by a killed or a replaced connection;
  *   - an error that does not end the transaction (a duplicate key, a lock
  *     wait timeout) can still be caught, and the rest commits;
+ *   - savepoints of the work survive the watch, through query() and link();
+ *   - link() keeps the insert ID of the statement before it;
+ *   - a ROLLBACK the server refuses drops the connection, so the next
+ *     transaction cannot commit the failed rows;
  *   - afterTransaction() work runs once, and the next transaction is clean.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -93,6 +97,14 @@ $ids = array_merge([1, 2], range(100, 199));
 $pdo->exec('INSERT INTO locks (id) VALUES (' . implode('),(', $ids) . ')');
 directoryTestBindPdodb($pdo);
 $DB = FogTestHarness::getStatic('FOGBase', 'DB');
+// What PDODB needs to open a connection of its own.
+preg_match('/host=([^;]*)/i', (string)getenv('FOG_TEST_DSN'), $host);
+preg_match('/port=(\d+)/i', (string)getenv('FOG_TEST_DSN'), $port);
+define('DATABASE_TYPE', 'mysql');
+define('DATABASE_HOST', ($host[1] ?? 'localhost') . (isset($port[1]) ? ';port=' . $port[1] : ''));
+define('DATABASE_USERNAME', false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'));
+define('DATABASE_PASSWORD', (string)getenv('FOG_TEST_PASS'));
+FogTestHarness::setStatic(PDODB::class, '_dbName', $db);
 
 $t = new FogChecks();
 
@@ -302,6 +314,87 @@ $DB->query('CREATE TABLE outside (id INT)');
 $res = $DB->query('INSERT INTO outside VALUES (1)');
 $t->check('outside transaction() a schema step works as before', false === $res->error);
 
+// ------------------------------------------- savepoints of the work
+
+list($e) = $run(function () use ($DB, $caught) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $DB->query('SAVEPOINT outer_one');
+    $DB->query('INSERT INTO tx VALUES (2)');
+    $DB->query('SAVEPOINT inner_one');
+    // An error, a statement of an unknown kind, and link(): each of them
+    // makes the watch look.
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->query('CREATE TEMPORARY TABLE scratch2 (id INT)');
+    $DB->link()->exec('INSERT INTO tx VALUES (3)');
+    $DB->query('INSERT INTO tx VALUES (4)');
+    $DB->query('ROLLBACK TO SAVEPOINT inner_one');
+    $DB->query('INSERT INTO tx VALUES (5)');
+    $DB->query('RELEASE SAVEPOINT inner_one');
+    $DB->query('INSERT INTO tx VALUES (6)');
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->query('ROLLBACK TO SAVEPOINT outer_one');
+    $DB->query('INSERT INTO tx VALUES (7)');
+});
+$t->check('nested savepoints of the work survive the watch', null === $e && '1,7' === $stored());
+
+list($e) = $run(function () use ($DB) {
+    foreach ([1, 2, 3] as $id) {
+        $DB->query('SAVEPOINT one_setting');
+        $DB->query('INSERT INTO tx VALUES (' . $id . ')');
+        if (2 === $id) {
+            $DB->query('ROLLBACK TO SAVEPOINT one_setting');
+        }
+        $DB->query('RELEASE SAVEPOINT one_setting');
+    }
+});
+$t->check('one savepoint per item, one item undone', null === $e && '1,3' === $stored());
+
+list($e) = $run(function () use ($DB, $caught) {
+    $raw = $DB->link();
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $raw->exec('SAVEPOINT raw_one');
+    $DB->query('INSERT INTO tx VALUES (2)');
+    $caught('INSERT INTO tx VALUES (1)');
+    $DB->link()->exec('ROLLBACK TO SAVEPOINT raw_one');
+    $DB->query('INSERT INTO tx VALUES (3)');
+});
+$t->check('a savepoint set on link() survives an error in query()', null === $e && '1,3' === $stored());
+
+list($e) = $run(function () use ($DB, $deadlock, $caught, &$code) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $DB->query('SAVEPOINT s');
+    $deadlock();
+    $code = $caught('ROLLBACK TO SAVEPOINT s');
+});
+$t->check('a savepoint does not hide a deadlock', 1213 === $code && 1213 === $codeOf($e) && '' === $stored());
+
+// The transaction the raw code opened is not the one transaction() opened.
+list($e) = $run(function () use ($DB) {
+    $DB->query('INSERT INTO tx VALUES (1)');
+    $raw = $DB->link();
+    $raw->exec('ROLLBACK');
+    $raw->exec('START TRANSACTION');
+    $DB->query('INSERT INTO tx VALUES (2)');
+});
+$t->check('a transaction reopened behind it stops the COMMIT', $e instanceof \PDOException && '' === $stored());
+
+// ------------------------------------------- the insert ID
+
+$admin->exec("CREATE TABLE `$db`.auto (id INT AUTO_INCREMENT PRIMARY KEY, n INT) ENGINE=InnoDB");
+$admin->exec("ALTER TABLE `$db`.auto AUTO_INCREMENT = 41");
+$insertIds = [];
+list($e) = $run(function () use ($DB, &$insertIds) {
+    // As StoragePaths::addPool() does: link() again to read the ID.
+    $DB->link()->prepare('INSERT INTO auto (n) VALUES (?)')->execute([1]);
+    $insertIds[] = (int)$DB->link()->lastInsertId();
+    $DB->link();
+    $insertIds[] = $DB->insertId();
+    $DB->query('INSERT INTO auto (n) VALUES (2)');
+    $DB->link();
+    $insertIds[] = (int)$DB->link()->lastInsertId();
+});
+$t->check('link() keeps the insert ID', null === $e && [41, 41, 42] === $insertIds);
+
 // ------------------------------------------- behind PDODB's back
 
 list($e) = $run(function () use ($DB, $caught, &$code) {
@@ -348,5 +441,53 @@ list($e) = $run(function () use ($DB, $admin, $id, $caught) {
     @$caught('INSERT INTO tx VALUES (2)');
 });
 $t->check('a killed connection fails the transaction', $e instanceof \PDOException && '' === $stored());
+
+// ------------------------------------------- a ROLLBACK that is refused
+
+// A result that is still being read on link(): the server is asked nothing
+// more, so COMMIT and ROLLBACK both fail (2014).
+foreach (['transaction()', 'rollBackOpen()'] as $how) {
+    $pdo = $connect($db, false);
+    // A PDODB that goes away closes the shared connection.
+    $replaced[] = $DB;
+    directoryTestBindPdodb($pdo);
+    FogTestHarness::setStatic(PDODB::class, '_dbName', $db);
+    $DB = FogTestHarness::getStatic('FOGBase', 'DB');
+    $pdo->query("SELECT GET_LOCK('$db', 0)")->fetchAll();
+    $cursor = null;
+    $rolledBack = null;
+    list($e) = $run(function () use ($DB, $how, &$cursor, &$rolledBack) {
+        $DB->query('INSERT INTO tx VALUES (1)');
+        $cursor = $DB->link()->query('SELECT id FROM locks');
+        $cursor->fetch();
+        if ('rollBackOpen()' === $how) {
+            // Throwing may be off when the request ends.
+            PDODB::$throwOnQueryError = false;
+            $rolledBack = $DB->rollBackOpen();
+        }
+    });
+    $t->check("$how: the open result fails the transaction", $e instanceof \PDOException);
+    $t->check("$how: rollBackOpen() answers", 'transaction()' === $how || true === $rolledBack);
+    // The result is closed, so the old connection would take a statement.
+    $cursor->closeCursor();
+    list($e, $result) = $run(function () use ($DB) {
+        $DB->query('INSERT INTO tx VALUES (2)');
+        return 'done';
+    });
+    $t->check("$how: the next transaction commits", null === $e && 'done' === $result);
+    $t->check(
+        "$how: on a new connection, in the same database",
+        $pdo !== $DB->link()
+        && $db === (string)$DB->query('SELECT DATABASE() AS d')->fetch()->get('d')
+    );
+    $cursor = null;
+    $pdo = null;
+    // The old connection, and the locks it holds, end with its last handle.
+    // The server needs a moment.
+    $free = $admin->query("SELECT GET_LOCK('$db', 10)")->fetchColumn();
+    $t->check("$how: the old connection's GET_LOCK() is released", 1 === (int)$free);
+    $admin->query("SELECT RELEASE_LOCK('$db')")->fetchAll();
+    $t->check("$how: only its own row is stored", '2' === $stored());
+}
 
 $t->finish();

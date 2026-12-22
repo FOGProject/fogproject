@@ -606,7 +606,7 @@ class PDODB extends DatabaseManager
 
             // Any statement but these can commit implicitly.
             if (self::$_txOpen
-                && !preg_match('/^\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|SHOW|SET)\b/i', $sql)
+                && !preg_match('/^\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|SHOW|SET|SAVEPOINT|RELEASE)\b/i', $sql)
             ) {
                 self::_probeTransaction();
             }
@@ -725,9 +725,9 @@ class PDODB extends DatabaseManager
 
     /**
      * The savepoint transaction() sets first. It exists for exactly as long
-     * as the transaction does, on every server and PHP version. The status
-     * flag behind PDO::inTransaction() does not: PHP 7.4 does not read it,
-     * and an error leaves it as it was.
+     * as the transaction does, so releasing it just before the COMMIT proves
+     * that this is still the same transaction. Never touch it earlier:
+     * releasing it drops every savepoint the work set after it.
      *
      * @var string
      */
@@ -785,48 +785,87 @@ class PDODB extends DatabaseManager
      *
      * A deadlock rolls the whole transaction back, and so does a lock wait
      * timeout when innodb_rollback_on_timeout is on. A statement such as
-     * CREATE TABLE commits it. A new connection never had it. The server
-     * drops the savepoint in every one of these cases, so releasing it is
-     * the one question that covers them all.
+     * CREATE TABLE commits it. A new connection never had it.
      *
-     * @param \PDOException|null $cause the error just seen, kept as the reason
+     * SET TRANSACTION is refused with 1568 while a transaction is open, and
+     * a refused statement changes nothing: the savepoints of the work and
+     * the connection's last insert ID stay. PDO::inTransaction() is no
+     * help: PHP 7.4 does not read the server's flag, and an error leaves it
+     * as it was.
+     *
+     * It cannot tell this transaction from one that was opened after it. At
+     * the COMMIT, $release asks that too.
+     *
+     * @param \PDOException|null $cause   the error just seen, kept as the reason
+     * @param bool               $release release TX_SAVEPOINT: COMMIT follows
      *
      * @return void
      */
-    private static function _probeTransaction($cause = null)
+    private static function _probeTransaction($cause = null, $release = false)
     {
         if (!self::$_txOpen || null !== self::$_txLost) {
             return;
         }
         $why = null;
         if (!self::$_link || self::$_link !== self::$_txLink) {
-            $why = new \PDOException('the database connection was replaced');
+            $why = 'the database connection was replaced';
         } else {
             try {
-                self::$_link->exec('RELEASE SAVEPOINT ' . self::TX_SAVEPOINT);
-                self::$_link->exec('SAVEPOINT ' . self::TX_SAVEPOINT);
-                self::$_txLinkUsed = false;
+                self::$_link->exec(
+                    $release
+                    ? 'RELEASE SAVEPOINT ' . self::TX_SAVEPOINT
+                    : 'SET TRANSACTION READ WRITE'
+                );
+                $why = $release ? null : 'no transaction is open';
             } catch (\PDOException $e) {
+                $code = (int)($e->errorInfo[1] ?? 0);
                 // 2014: a result is still being read, so nothing was asked.
-                if (2014 === (int)($e->errorInfo[1] ?? 0)) {
+                if (2014 === $code) {
                     return;
                 }
-                $why = $e;
+                $why = 1568 === $code ? null : $e->getMessage();
             }
         }
         if (null === $why) {
+            self::$_txLinkUsed = false;
             return;
         }
         if (null === $cause) {
-            $cause = new \PDOException(
-                'The database transaction ended before its COMMIT: ' . $why->getMessage(),
-                0,
-                $why
-            );
-            $cause->errorInfo = $why->errorInfo;
+            $cause = new \PDOException('The database transaction ended before its COMMIT: ' . $why);
+            // 1305 is what the server answers for a savepoint that is gone.
+            $cause->errorInfo = ['42000', 1305, $why];
             self::logFault($cause->getMessage() . ' | ' . self::_caller());
         }
         self::$_txLost = $cause;
+    }
+
+    /**
+     * Rolls the open transaction back, or drops the connection it is on.
+     *
+     * With a result still being read, ROLLBACK is refused like any other
+     * statement (2014) and the transaction stays open, so the next START
+     * TRANSACTION would commit the very rows that failed. The server rolls
+     * back what a closed connection left open. It releases that
+     * connection's GET_LOCK() locks and session settings with it.
+     *
+     * @return void
+     */
+    private function _rollBackOrDrop()
+    {
+        try {
+            if (false === $this->query('ROLLBACK')->error) {
+                return;
+            }
+        } catch (\Throwable $ignored) {
+            // The caller has the error worth keeping.
+        }
+        self::disconnect();
+        try {
+            // query() does not open a connection by itself.
+            $this->_connect(true);
+        } catch (\Throwable $ignored) {
+            // The next link() tries again.
+        }
     }
 
     /**
@@ -951,7 +990,7 @@ class PDODB extends DatabaseManager
                         'The transaction was rolled back before its COMMIT.'
                     );
                 }
-                self::_probeTransaction();
+                self::_probeTransaction(null, true);
                 if (null !== self::$_txLost) {
                     throw self::$_txLost;
                 }
@@ -961,13 +1000,7 @@ class PDODB extends DatabaseManager
                 return $result;
             } catch (\Throwable $e) {
                 self::_closeTransaction();
-                try {
-                    $this->query('ROLLBACK');
-                } catch (\Throwable $ignored) {
-                    // The connection that failed the work may fail this too.
-                    // The server rolls back an uncommitted transaction when
-                    // the connection closes, and $e is the error worth keeping.
-                }
+                $this->_rollBackOrDrop();
                 self::_runAfterTransaction();
                 throw $e;
             } finally {
@@ -995,12 +1028,7 @@ class PDODB extends DatabaseManager
             return false;
         }
         self::_closeTransaction();
-        try {
-            $this->query('ROLLBACK');
-        } catch (\Throwable $ignored) {
-            // The server rolls back an uncommitted transaction when the
-            // connection closes.
-        }
+        $this->_rollBackOrDrop();
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
         self::_runAfterTransaction();
