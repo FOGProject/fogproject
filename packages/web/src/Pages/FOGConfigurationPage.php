@@ -4620,6 +4620,15 @@ class FOGConfigurationPage extends FOGPage
             . '</div>'
         ];
 
+        if (!Authorization::can('*')) {
+            $fields = [
+                self::makeLabel($labelClass, 'import', _('Import Database'))
+                => '<div class="form-control-plaintext" id="import">'
+                . _('Only a user with full access can import a database.')
+                . '</div>'
+            ];
+        }
+
         // The button follows the grant, the way the Login History tab does:
         // a role that cannot export should not be shown the control that
         // fails. The check in configPost() is the gate; this is the display.

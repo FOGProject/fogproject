@@ -373,12 +373,12 @@ class Identity extends FOGBase
         }
         $target = self::expandPermissions($theirs);
         if (in_array('*', $theirs, true)) {
-            return 'target holds full access and the impersonator does not';
+            return 'target holds full access and the caller does not';
         }
         $mine = self::expandPermissions($realPerms);
         $extra = array_diff_key($target, $mine);
         if (count($extra)) {
-            return 'target holds permissions the impersonator does not: '
+            return 'target holds permissions the caller does not: '
                 . implode(',', array_slice(array_keys($extra), 0, 10));
         }
 
@@ -462,7 +462,7 @@ class Identity extends FOGBase
             return '';
         }
         if (SiteScope::isUnscoped($targetID)) {
-            return 'target is in a catch-all site and the impersonator is not';
+            return 'target is in a catch-all site and the caller is not';
         }
         $extra = array_diff(
             SiteScope::userSiteIDs($targetID),
@@ -476,7 +476,7 @@ class Identity extends FOGBase
             return 'the sites of an account could not be read';
         }
         if (count($extra)) {
-            return 'target reaches sites the impersonator does not: '
+            return 'target reaches sites the caller does not: '
                 . implode(',', $extra);
         }
 
