@@ -37,6 +37,7 @@
       url: $.trim($('#webhook-edit-url').val() || ''),
       name: $.trim($('#webhook-edit-name').val() || ''),
       enabled: $('#webhook-edit-enabled').prop('checked') ? 1 : 0,
+      apiVersion: $('#webhook-edit-api-version').val(),
       eventsSent: 1
     };
     var events = readEvents();
@@ -50,6 +51,7 @@
     $('#webhook-edit-url').val(row.url);
     $('#webhook-edit-name').val(row.name);
     $('#webhook-edit-enabled').prop('checked', row.enabled > 0);
+    $('#webhook-edit-api-version').val(row.apiVersion);
     $('#webhook-edit-events .webhook-event').each(function() {
       $(this).prop('checked', list.indexOf(this.value) !== -1);
     });

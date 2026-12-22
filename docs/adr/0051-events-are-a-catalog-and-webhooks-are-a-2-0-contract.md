@@ -66,6 +66,36 @@ The rules below apply to them.
 - **Prefix.** An endpoint may name the nine events one by one. `task.*` is
   still the one prefix entry the API accepts.
 
+Amended 2026-12-22 (#3387): a webhook has a body version. `/api/v2` names a
+field another way than v1, and a webhook body had the v1 names for everyone. So
+a client of v2 read `hostId` in an answer and `hostID` in an event.
+
+- **One version for each webhook.** `webhookEndpoints.wepApiVersion` is `v1` or
+  `v2`. Every webhook that existed is `v1`, and so is a new one, because a
+  receiver in use must not see its body change. Stripe has the same model.
+- **The v1 body does not change.** It is the text in `wevPayload`, byte for
+  byte.
+- **The v2 body** is `id`, `type`, `apiVersion` (`"v2"`), `occurredAt` and
+  `data`. A task event has `taskId`, `hostId`, `typeId` and `stateId`. An entity
+  event has `hostId`, `imageId` or `snapinId`. `webhook.test` has `webhookId`.
+  `fields` holds the v2 names of the properties, sorted. A property that v2 does
+  not have is left out. The list can then be empty, and the event is still sent.
+- **The names have one source.** `FOG\Webhook\EventBody` makes the v2 body with
+  `V2Name` and `V2Entity`, as v2 itself does. A test fails when an event has a
+  key with no v2 name.
+- **The stored event stays v1.** The sender makes the body at each attempt. So
+  one event is one row for every webhook, a change of version applies from
+  the next pass of the sender, and the owner and site checks read what they read before. The
+  event id, the headers, the signature and the retries do not change. The
+  signature is of the bytes sent.
+- **Where it is set.** The web page and `PUT` and `PATCH /api/v2/webhooks/{id}`.
+  The v1 and unversioned routes do not show it, refuse it as any unknown field,
+  and do not change it. v2 has no create of a webhook (ADR 0050), so a webhook
+  made by API starts as `v1`.
+
+Rejected: a v2 body for every webhook, because it breaks the receivers in use;
+and both sets of names in one body, because the old names could then never go.
+
 ## Context
 
 The REST API has no push channel. An integrator learns that a task ended by

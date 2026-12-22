@@ -16,6 +16,7 @@ namespace FOG\Service;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Webhook\EntityEvents;
+use FOG\Webhook\EventBody;
 use FOG\Webhook\Matcher;
 use FOG\Webhook\RetrySchedule;
 use FOG\Webhook\SecretBox;
@@ -411,7 +412,7 @@ class WebhookSender extends FOGService
             'SELECT d.`wdlID`,d.`wdlAttempts`,d.`wdlEndpointID`,'
             . 'e.`wevUuid`,e.`wevWireName`,e.`wevPayload`,e.`wevAudience`,'
             . 'p.`wepOwnerID`,p.`wepURL`,p.`wepSecretEnc`,p.`wepPrevSecretEnc`,'
-            . 'p.`wepPrevSecretExpires`'
+            . 'p.`wepPrevSecretExpires`,p.`wepApiVersion`'
             . ' FROM `webhookDeliveries` d'
             . ' JOIN `webhookEvents` e ON e.`wevID` = d.`wdlEventID`'
             . ' JOIN `webhookEndpoints` p ON p.`wepID` = d.`wdlEndpointID`'
@@ -636,7 +637,7 @@ class WebhookSender extends FOGService
             }
             return null;
         }
-        $body = (string)$row['wevPayload'];
+        $body = EventBody::of((string)$row['wevPayload'], (string)$row['wepApiVersion']);
         $eventID = (string)$row['wevUuid'];
         $verdict = UrlGuard::check((string)$row['wepURL']);
         if ($verdict['ok']) {

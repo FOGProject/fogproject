@@ -272,8 +272,8 @@ class OpenAPI extends FOGBase
         return self::_to31($doc);
     }
     /**
-     * The webhooks of the v1 document for the v2 one: an event body is the
-     * same for both versions (ADR 0051).
+     * The webhooks of the v1 document for the v2 one, which gives the bodies
+     * the names of FOG\Webhook\EventBody (ADR 0051).
      *
      * @return array Wire name => [the Path Item, the schema of the body].
      */
