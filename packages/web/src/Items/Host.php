@@ -29,6 +29,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
@@ -1576,7 +1577,9 @@ class Host extends FOGController
      *
      * A deploy asked for in one IP family (#2152) joins only a session of
      * that family. With none, it creates a session in that family. Auto
-     * joins any queued session for the image, as before.
+     * joins any queued session for the image, as before. When sites are in
+     * use, MulticastSession::joinableBySite() then keeps only the sessions
+     * of the host's own sites.
      *
      * @param int   $imageID the image the deploy sends
      * @param array $states  the states a joinable session can be in
@@ -1758,7 +1761,9 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param bool   $sessionjoin     is this task joining an mc task
+     * @param mixed  $sessionjoin     true joins the session named $taskName;
+     *                                a MulticastSession joins that one, or
+     *                                its name in another storage group
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -2010,7 +2015,16 @@ class Host extends FOGController
                 if (!$Image->isValid()) {
                     throw new \Exception(_('Image is not valid'));
                 }
-                ImagingEngine::assertAllowed($Image, (bool)$TaskType->isMulticast);
+                // A WIM image needs a registered host, no target-disk menu
+                // and no firmware-first step (#3029 U5).
+                ImagingEngine::assertTaskAllowed(
+                    $Image,
+                    (int)$TaskType->id,
+                    (bool)$TaskType->isMulticast,
+                    !$this->get('pending'),
+                    $diskSelectMode,
+                    $firmwareFirst && TaskType::DEPLOY == $TaskType->id
+                );
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
@@ -2147,12 +2161,28 @@ class Host extends FOGController
                             $family
                         )
                     );
+                    $MCSessions = MulticastSession::joinableBySite(
+                        (array)$MCSessions,
+                        (int)$this->get('id')
+                    );
                 }
                 $MultiSessJoin = array_values(
                     array_filter(
                         $MCSessions
                     )
                 );
+                // Two sessions can have one name: every group deploy uses the
+                // same one. A caller that knows its session gets that one.
+                // When the host is served from another group, the name finds
+                // that group's session, as before.
+                if ($sessionjoin instanceof MulticastSession) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((int)$found->id === (int)$sessionjoin->get('id')) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
                     $MulticastSession = new MulticastSession($MulticastSession->id);
@@ -2402,6 +2432,13 @@ class Host extends FOGController
                 || PHP_SAPI === 'cli'
             ) {
                 throw new \Exception($message);
+            }
+            // /api/v2 answers in its own format, from its own handler.
+            if (ApiVersion::isV2()) {
+                throw new \Exception(
+                    $message,
+                    $busy ? MulticastSession::PORT_LOCK_BUSY : $errcode
+                );
             }
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');

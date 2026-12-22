@@ -132,6 +132,9 @@ final class RouteTasking extends FOGBase
                     $id
                 );
             }
+            if ($class instanceof Host) {
+                self::_assertNamedSessionInScope($class, $TaskType, $task);
+            }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }
@@ -244,6 +247,16 @@ final class RouteTasking extends FOGBase
                     $e->getMessage(),
                     ['Retry-After: 1']
                 );
+            }
+            // A model refuses with a plain \Exception. On v2 that is the
+            // caller's to fix, unless the model gave it a 5xx (ADR 0050).
+            // class-name consumer: compared with a built-in class.
+            if (ApiVersion::isV2()
+                && 'Exception' === get_class($e)
+                && $e->getCode() < 500
+                && false === strpos($e->getMessage(), 'SQLSTATE')
+            ) {
+                throw RouteProblem::message($e->getMessage(), HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY);
             }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
@@ -472,6 +485,53 @@ final class RouteTasking extends FOGBase
         return RouteEntityWrite::_positiveIds($hosts);
     }
     /**
+     * Refuses a multicast task that joins a session by name, when the session
+     * has a host outside the caller's scope.
+     *
+     * The sessions are the ones Host::createImagePackage() would pick from:
+     * this name, not finished, in the storage group the host is served from.
+     * Another site can use the same name in its own group. A group task never
+     * joins by name.
+     *
+     * @param Host     $Host     the host the task is for
+     * @param object   $TaskType the task type, as the REST read answers it
+     * @param object   $task     the decoded request body
+     *
+     * @throws \Exception 404 when a host of the session is out of scope
+     *
+     * @return void
+     */
+    private static function _assertNamedSessionInScope($Host, $TaskType, $task)
+    {
+        if (empty($task->sessionjoin)
+            || !$TaskType->isMulticast
+            || null === Authorization::scopedObjectIDs('host')
+        ) {
+            return;
+        }
+        try {
+            $target = $Host->resolveStorageTarget($Host->getImage(), $TaskType, true);
+        } catch (\Exception $e) {
+            // createImagePackage() refuses it for the same reason, and joins
+            // nothing.
+            return;
+        }
+        $sessions = Route::getList(
+            'multicastsession',
+            [
+                'name' => $task->taskName ?? '',
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+                'storagegroupID' => $target['node']->get('storagegroupID')
+            ]
+        );
+        foreach (array_filter($sessions) as $session) {
+            RouteEntityWrite::_assertSessionInScope((int)$session->id);
+        }
+    }
+    /**
      * The host of every task in a multicast session.
      *
      * A session stores no host. Its tasks are linked by taskMulticastSessionID
@@ -486,7 +546,7 @@ final class RouteTasking extends FOGBase
      *
      * @return int[] host ids
      */
-    private static function _sessionHostIDs($sessionID)
+    public static function _sessionHostIDs($sessionID)
     {
         $res = self::$DB->query(
             'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '

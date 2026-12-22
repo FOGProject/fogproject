@@ -271,6 +271,14 @@ echo "2. updateStorageNodeAddress"
 {
     cat <<'STUB'
 _runMaintenanceScript() {
+    if [[ $1 == check_node_exists.php ]]; then
+        echo "$*" >> "$POSTS.asked"
+        case $(cat "$MODE") in
+            nonode) return 0 ;;
+            nolookup) echo "failed: FOG stopped while starting"; return 1 ;;
+            *) printf exists; return 0 ;;
+        esac
+    fi
     printf '%s\n' "$*" >> "$POSTS"
     case $(cat "$MODE") in
         conflict)
@@ -294,6 +302,7 @@ STUB
 run_move() {
     echo "$1" > "$tmp/mode"
     : > "$tmp/posts"
+    : > "$tmp/posts.asked"
     MODE="$tmp/mode" POSTS="$tmp/posts" bash -c "
         NET_fog_server_ip=10.0.0.9
         NET_interface=ens18
@@ -321,6 +330,54 @@ if [[ $out == *Done* && $out != *Failed* ]] \
 else
     bad "the good path did not report Done or did not name the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
 fi
+
+# #3353: no node at the old address (a first install) means nothing to move.
+out=$(run_move nonode 10.0.0.5)
+if [[ -z $out && ! -s $tmp/posts ]] \
+        && grep -qxF -- "check_node_exists.php --ip=10.0.0.5" "$tmp/posts.asked"; then
+    ok "no node at the old address means no move and no message"
+else
+    bad "a move ran with no node at the old address -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
+out=$(run_move nolookup 10.0.0.5)
+if [[ -s $tmp/posts ]]; then
+    ok "a lookup that failed does not hide the move"
+else
+    bad "a failed lookup skipped the move -- got: $(printf '%s' "$out" | tr '\n' '|')"
+fi
+
+# The real lookup script, on stand-ins for the boot and the two classes it
+# uses. A query that failed must not look like "no node there".
+mkdir -p "$tmp/web/maintenance" "$tmp/web/commons"
+cp "$(dirname "$FUNCS")/../../packages/web/maintenance/check_node_exists.php" "$tmp/web/maintenance/"
+cat > "$tmp/web/commons/base.inc.php" <<'PHP'
+<?php
+namespace FOG\Db {
+    class DatabaseManager
+    {
+        public static function getDB()
+        {
+            return (object) ['error' => (string) getenv('LOOKUP_ERROR')];
+        }
+    }
+}
+namespace FOG\Managers {
+    class StorageNodeManager
+    {
+        public function exists($val, $id, $field)
+        {
+            return $val === '10.0.0.5' && '' === (string) getenv('LOOKUP_ERROR');
+        }
+    }
+}
+PHP
+lookup() { LOOKUP_ERROR=$2 php "$tmp/web/maintenance/check_node_exists.php" --ip="$1"; }
+out=$(lookup 10.0.0.5 ""); rc=$?
+[[ $rc -eq 0 && $out == exists ]] && ok "the lookup finds a node" || bad "the lookup missed a node -- got: $rc $out"
+out=$(lookup 10.0.0.6 ""); rc=$?
+[[ $rc -eq 0 && -z $out ]] && ok "the lookup answers nothing for no node" || bad "the lookup for no node -- got: $rc $out"
+out=$(lookup 10.0.0.5 "server has gone away"); rc=$?
+[[ $rc -eq 1 && $out == failed:* ]] && ok "a query that failed exits 1" || bad "a query that failed looked like no node -- got: $rc $out"
 
 out=$(run_move conflict 10.0.0.5)
 if [[ $out == *Failed* && $out == *'already registered at 10.0.0.9'* ]]; then

@@ -971,7 +971,7 @@ return [
             ],
         ],
         'imageArchive' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), `iaProtected` tinyint(1) NOT NULL DEFAULT 0, `iaLabel` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageArchive` ( `iaID` int(11) NOT NULL AUTO_INCREMENT, `iaImageID` int(11) NOT NULL, `iaGeneration` int(11) NOT NULL, `iaNodeID` int(11) NOT NULL, `iaState` varchar(16) NOT NULL DEFAULT \'pending\', `iaPendingPath` varchar(255) NOT NULL DEFAULT \'\', `iaBytes` bigint(20) NOT NULL DEFAULT 0, `iaCreated` datetime NOT NULL DEFAULT current_timestamp(), `iaProtected` tinyint(1) NOT NULL DEFAULT 0, `iaLabel` varchar(255) NOT NULL DEFAULT \'\', `iaCaptureSettings` text DEFAULT NULL, PRIMARY KEY (`iaID`), UNIQUE KEY `iaImageGeneration` (`iaImageID`,`iaGeneration`), KEY `iaNodeID` (`iaNodeID`), KEY `iaState` (`iaState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'iaID' => 'int(11) NOT NULL',
                 'iaImageID' => 'int(11) NOT NULL',
@@ -983,6 +983,7 @@ return [
                 'iaCreated' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'iaProtected' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'iaLabel' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'iaCaptureSettings' => 'text DEFAULT NULL',
             ],
         ],
         'imageArchiveStats' => [
@@ -993,6 +994,18 @@ return [
                 'iasBytes' => 'bigint(20) NOT NULL DEFAULT 0',
                 'iasLogical' => 'bigint(20) NOT NULL DEFAULT 0',
                 'iasAt' => 'bigint(20) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'imageDeploySources' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageDeploySources` ( `idsID` int(11) NOT NULL AUTO_INCREMENT, `idsArchiveID` int(11) NOT NULL, `idsOwnerType` varchar(16) NOT NULL, `idsOwnerID` int(11) NOT NULL, `idsRoot` text NOT NULL, `idsSettings` text NOT NULL, `idsState` varchar(16) NOT NULL DEFAULT \'preparing\', PRIMARY KEY (`idsID`), UNIQUE KEY `idsOwner` (`idsOwnerType`,`idsOwnerID`), KEY `idsArchiveState` (`idsArchiveID`,`idsState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'idsID' => 'int(11) NOT NULL',
+                'idsArchiveID' => 'int(11) NOT NULL',
+                'idsOwnerType' => 'varchar(16) NOT NULL',
+                'idsOwnerID' => 'int(11) NOT NULL',
+                'idsRoot' => 'text NOT NULL',
+                'idsSettings' => 'text NOT NULL',
+                'idsState' => 'varchar(16) NOT NULL DEFAULT \'preparing\'',
             ],
         ],
         'imageGroupAssoc' => [
@@ -1049,7 +1062,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -1076,6 +1089,7 @@ return [
                 'imageAllowRemotePull' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'imageArchiveKeep' => 'int(11) DEFAULT NULL',
                 'imageEngine' => 'varchar(16) NOT NULL DEFAULT \'partclone\'',
+                'imageCaptureSettings' => 'text DEFAULT NULL',
             ],
         ],
         'imageTypes' => [

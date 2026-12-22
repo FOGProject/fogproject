@@ -283,6 +283,15 @@ const TABLE = [
     // ADR 0050 section 9: the v1 response and request shapes, applied by
     // Route::printer() and the write paths. A pure REST helper.
     'V1Shape' => 'Router',
+    // /api/v2 (ADR 0050): the mode of the request, then the handler layer.
+    'ApiVersion' => 'Router',
+    'V2Entity' => 'Router',
+    'V2Handler' => 'Router',
+    'V2Name' => 'Router',
+    'V2OpenAPI' => 'Router',
+    'V2Router' => 'Router',
+    'V2Routes' => 'Router',
+    'V2Scope' => 'Router',
     // Write safety of the REST API (phase 4): the entity tag and object lock,
     // the Idempotency-Key store and the rate limits. Each extends FOGBase for
     // the database link and the settings, which no RULES ancestry rule
@@ -621,6 +630,8 @@ const TABLE = [
     // agree about this column", which the group page and any mass edit over
     // a selection both need and neither owns. Not Items -- it is not a row.
     'SharedHostValues' => 'Util',
+    // Core allowlist and value rules shared by the peer API and management page.
+    'SharedSettings' => 'Util',
     // Util for the same reason: reducing a submission to leave/set/clear
     // belongs to whichever form is doing the editing, and to none of them.
     'MassEdit' => 'Util',

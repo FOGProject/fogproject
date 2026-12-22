@@ -309,7 +309,7 @@ $t->check(
 );
 $t->check(
     'it applies the site scope',
-    false !== strpos($post, 'BootPin::sessionInScope(')
+    false !== strpos($post, 'BootPin::requireSession(')
 );
 $t->check(
     'and the task type gate',

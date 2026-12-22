@@ -456,6 +456,7 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageDeploySources.idsArchiveID',
     // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',

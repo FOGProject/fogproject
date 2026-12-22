@@ -345,6 +345,18 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Un host già esiste con questo nome!"
+msgstr[1] "Un host già esiste con questo nome!"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Un host già esiste con questo nome!"
+msgstr[1] "Un host già esiste con questo nome!"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -1493,6 +1505,9 @@ msgstr ""
 #, fuzzy
 msgid "A site already exists with this name!"
 msgstr "Un host già esiste con questo nome!"
+
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
 
 msgid "A snapin already exists with this name!"
 msgstr "Esiste già un snapin con questo nome!"
@@ -12440,6 +12455,10 @@ msgid "No such linked image."
 msgstr "Non sincronizzare l'immagine"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "non è più in esecuzione"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "Sessione multicast non valida"
 
@@ -20050,6 +20069,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "Impossibile raggiungere il file o il percorso"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "Impossibile raggiungere il file o il percorso"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
@@ -20506,7 +20529,7 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "Tipo di attività non è valido"
 
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr ""
 
 msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."

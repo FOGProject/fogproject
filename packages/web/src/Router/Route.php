@@ -303,13 +303,22 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit and delete rules
-     * read the host through it, as they read a stored hostID. Each value is
+     * association names a task (tasks.taskHostID). The create, edit and delete
+     * rules read the host through it, as they read a stored hostID. Each value is
      * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
         'snapintask' => ['jobID', 'SnapinJob'],
         'multicastsessionassociation' => ['taskID', 'Task'],
+    ];
+    /**
+     * The fields that put a task in a multicast session: class => field. A
+     * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
+     * write of one follows the site rule of the session.
+     */
+    const SESSION_FIELDS = [
+        'multicastsessionassociation' => 'msID',
+        'task' => 'multicastSessionID',
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
@@ -1414,6 +1423,11 @@ class Route extends FOGBase
         if (self::$router) {
             return;
         }
+        // v2 has its own route table.
+        if (ApiVersion::isV2()) {
+            V2Router::run();
+            return;
+        }
         /**
          * GH-529: the base path was the literal '/fog', so every route was
          * registered somewhere the request could never reach on a custom
@@ -1887,6 +1901,13 @@ class Route extends FOGBase
             '/imagetransfer/versions',
             [__CLASS__, 'peerVersionInformation'],
             'peerversioninformation'
+        );
+        self::_registerRoute(
+            $r,
+            'GET',
+            '/imagetransfer/settings',
+            [__CLASS__, 'peerSharedSettings'],
+            'peersharedsettings'
         );
         self::_registerRoute(
             $r,
@@ -3052,6 +3073,20 @@ class Route extends FOGBase
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($versions, JSON_INVALID_UTF8_SUBSTITUTE)
         );
+    }
+
+    /**
+     * The handler of RouteAgent::peerSharedSettings().
+     *
+     * @return void
+     */
+    public static function peerSharedSettings()
+    {
+        header('Cache-Control: no-store');
+        $settings = self::_handle(static function () {
+            return RouteAgent::peerSharedSettings();
+        });
+        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $settings);
     }
     /**
      * The handler of RouteAgent::agentPeerApproval() (ADR 0066).

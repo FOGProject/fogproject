@@ -1,0 +1,476 @@
+<?php
+/**
+ * The v2 responses match the v2 OpenAPI document, through the REAL router on
+ * a REAL database (ADR 0050).
+ *
+ * The document is the one the server answers at /api/v2/openapi. Every
+ * operation in it is walked to a success, or named in V2W_REFUSED with a
+ * reason, so a new route cannot ship without a check. For each class:
+ *
+ * - the list, its next page and the way back; each row holds every field the
+ *   document names, and equals the answer of the single GET;
+ * - If-None-Match answers 304;
+ * - PUT of the object as it was read changes nothing;
+ * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
+ * - DELETE, then 404, then POST of the same values.
+ *
+ * A task start and each cancel run on their own with a task type that needs no
+ * image.
+ *
+ * The isolation and the fixture are the ones the v1 walk uses.
+ *
+ * Needs FOG_TEST_DSN, php-cgi and opis/json-schema in the root vendor/
+ * (composer install at the repo root). CI fails, not skips, when the library
+ * is missing.
+ *
+ * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/openapi-contract-v2.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/openapi-contract-fixture.php';
+require_once __DIR__ . '/lib/openapi-contract.php';
+require_once __DIR__ . '/lib/openapi-contract-runner.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    if ('' !== (string)getenv('CFW_PKI')) {
+        define('FOG_PKI_DIR', (string)getenv('CFW_PKI'));
+    }
+    if ('' !== (string)getenv('CFW_BASE')) {
+        define('FOG_BASE_DIR', (string)getenv('CFW_BASE'));
+    }
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP openapi contract v2: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the v2 contract walk did not run');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
+$validator = openapi_contract_loader();
+if (null === $validator) {
+    echo (getenv('CI') ? 'FAIL' : 'SKIP') . " openapi contract v2: opis/json-schema is missing (composer install at the repo root)\n";
+    exit(getenv('CI') ? 1 : 0);
+}
+
+/**
+ * Operations that never answer a success in this rig, and why. An entry that
+ * does succeed fails, until it is removed.
+ */
+const V2W_REFUSED = [
+    'DELETE /host-directories/{id}' => 'The only rows are the fixture\'s, and each host has a directory operation (409).',
+];
+/**
+ * Fields the model rewrites on a save, so a write does not read back as sent.
+ */
+const V2W_REWRITES = [
+    '/hardware-manufacturer-aliases' => ['alias' => 'Stored in upper case, with its spaces trimmed.'],
+];
+/**
+ * Values for the fields a create needs and no answer holds.
+ */
+const V2W_WRITE_ONLY = [
+    '/storage-nodes' => ['pass' => 'walk-Node-1'],
+    // The last setting is a secret one, so its value reads null. The delete
+    // keeps the row, so the create needs a name of its own.
+    '/settings' => ['name' => 'WALK_SETTING', 'value' => 'walk'],
+    '/users' => ['password' => 'walk-User-Password-1'],
+];
+
+FogTestHarness::boot('openapi-contract-v2');
+/**
+ * An empty array that closures share.
+ *
+ * @return \ArrayObject<array-key, mixed>
+ */
+function v2wShared()
+{
+    return new \ArrayObject();
+}
+
+$t = new FogChecks();
+$iso = cfwIsolate();
+if (!$iso['isolated'] && getenv('CI')) {
+    $t->check('CI isolates the requests: ' . $iso['why'] . '. ' . $iso['fix'], false);
+    $t->finish();
+}
+$db = cfxBuild();
+$pdo = wsafePdo($db);
+$canaries = cfxCanaries($pdo);
+// The first image has no operating system. The edit service reads such an
+// image as missing on every version, so give it one.
+$pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
+// The walk sends more requests a minute than one client may.
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
+$timing = ['n' => 0, 'ms' => 0.0];
+$findings = [];
+// Objects, so the closures below share them.
+$walked = v2wShared();
+$doc = v2wShared();
+$defsId = '';
+
+/** One request, checked against the document. */
+$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId) {
+    $r = yield [
+        'method' => $method,
+        'script' => __FILE__,
+        'work' => $iso['work'],
+        'uri' => '/fog/api/v2' . str_replace('{id}', (string)$id, $template) . $query,
+        'body' => null === $body ? '' : json_encode($body),
+        'env' => wsafeEnv($db, $headers + [
+            'CFW_PKI' => $iso['pki'],
+            'CFW_BASE' => $iso['base'],
+            'CFW_SYSNET' => $iso['sysnet'],
+            'FOG_TEST_DSN' => $iso['dsn'],
+            'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER,
+            'HTTPS' => 'on',
+        ]),
+    ];
+    $key = $method . ' ' . $template;
+    $status = (string)$r['status'];
+    $find = static function ($text) use (&$findings, $key, $status) {
+        $findings[$key . ' [' . $status . '] ' . preg_replace('#/data/\d+#', '/data/N', $text)] = true;
+    };
+    $r['json'] = json_decode($r['body'], false);
+    $r['array'] = json_decode($r['body'], true);
+    if ('preview' !== ($r['headers']['fog-api-stability'] ?? '')) {
+        $find('no FOG-API-Stability header');
+    }
+    if (1 !== preg_match('/^[0-9a-f]{32}$/', (string)($r['headers']['fog-request-id'] ?? ''))) {
+        $find('no FOG-Request-Id header');
+    }
+    if ((int)$status >= 500) {
+        $find('a server error: ' . substr(preg_replace('/\s+/', ' ', $r['log']), 0, 400));
+    }
+    if (preg_match_all('/PHP (?:Warning|Notice|Deprecated):[^\n]*/', $r['log'], $logged) > 0) {
+        $find('the log has ' . substr($logged[0][0], 0, 200));
+    }
+    foreach ($canaries as $value => $source) {
+        if (false !== strpos($r['body'] . $r['log'], (string)$value)) {
+            $find('the answer or the log carries the secret of ' . $source);
+        }
+    }
+    if (!count($doc)) {
+        return $r;
+    }
+    $response = $doc['paths'][$template][strtolower($method)]['responses'][$status] ?? null;
+    if (null === $response) {
+        $find('the document does not name this status: ' . substr($r['body'], 0, 300));
+
+        return $r;
+    }
+    $walked[$key] = ($walked[$key] ?? []) + [$status => true];
+    $content = $response['content'] ?? [];
+    if (!$content) {
+        if ('' !== $r['body']) {
+            $find('a body where the document names none');
+        }
+
+        return $r;
+    }
+    $type = (string)strtok((string)$r['headers']['content-type'], ';');
+    if (!isset($content[$type])) {
+        $find('the content type is ' . $type);
+
+        return $r;
+    }
+    $unused = [];
+    $schema = openapi_contract_convert($content[$type]['schema'], false, $unused, false, true);
+    foreach (openapi_contract_validate($validator, $r['json'], $schema, $defsId) as $problem) {
+        $find($problem);
+    }
+    if ((int)$status >= 400 && property_exists($r['json'], 'error')) {
+        $find('the problem has the v1 `error` key');
+    }
+
+    return $r;
+};
+
+// ---- the document, as a client gets it.
+$load = (static function () use ($send, $validator, $doc, &$defsId, $t) {
+    $r = yield from $send('GET', '/openapi');
+    $doc->exchangeArray((array)$r['array']);
+    $t->check('the document is served (' . $r['status'] . ')', 200 === $r['status'] && isset($doc['paths']));
+    $defsId = openapi_contract_register($validator, openapi_contract_defs($doc->getArrayCopy()));
+    // The first tag of an install makes its key. One request does it here, so
+    // the parallel ones below do not each make their own.
+    foreach ($doc['paths'] as $template => $item) {
+        if ('/{id}' === substr($template, -5)) {
+            yield from $send('GET', $template, 1);
+            break;
+        }
+    }
+})();
+cfwRun([$load], 1, $timing);
+if (!isset($doc['paths'])) {
+    $t->finish();
+}
+$t->check('it is OpenAPI 3.1', 0 === strpos((string)$doc['openapi'], '3.1.'));
+$t->check('it says preview', 'preview' === ($doc['info']['x-fog-stability'] ?? ''));
+
+/** The names a schema has, sorted. */
+$names = static function ($schema) use ($doc) {
+    $names = array_keys((array)($doc['components']['schemas'][$schema]['properties'] ?? []));
+    sort($names);
+
+    return $names;
+};
+$note = static function ($text) use (&$findings) {
+    $findings[$text] = true;
+};
+$valid = static function ($value, $schema) use ($validator, &$defsId) {
+    return openapi_contract_validate(
+        $validator,
+        json_decode((string)json_encode($value), false),
+        ['$ref' => '#/$defs/' . $schema],
+        $defsId
+    );
+};
+
+/** The reads. They run side by side, so nothing in them may write. */
+$reads = static function ($base, $class) use ($send, $names, $note) {
+    $one = $base . '/{id}';
+    $page = yield from $send('GET', $base, 0, '?limit=2');
+    if (200 !== $page['status']) {
+        return;
+    }
+    $rows = $page['array']['data'];
+    if (count($rows) < 2 || $page['array']['page']['total'] < 3) {
+        $note("$base: the fixture has too few rows to walk a page");
+
+        return;
+    }
+    // The next page, then back, by the links a client follows.
+    $query = strstr((string)$page['array']['links']['next'], '?');
+    $next = yield from $send('GET', $base, 0, (string)$query);
+    $back = yield from $send('GET', $base, 0, (string)strstr((string)$next['array']['links']['prev'], '?'));
+    if ($next['array']['data'][0]['id'] <= $rows[1]['id'] || $back['array']['data'] !== $rows) {
+        $note("$base: the next page and the way back do not meet");
+    }
+    $row = $rows[0];
+    $have = array_keys($row);
+    sort($have);
+    if ($have !== $names($class)) {
+        $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($names($class), $have), array_diff($have, $names($class)))));
+    }
+    $id = $row['id'];
+    $get = yield from $send('GET', $one, $id);
+    if ($get['array'] !== $row) {
+        $note("$one: the object is not the row of the list");
+    }
+    $tag = (string)($get['headers']['etag'] ?? '');
+    $same = yield from $send('GET', $one, $id, '', null, ['HTTP_IF_NONE_MATCH' => $tag]);
+    if ('' === $tag || 304 !== $same['status']) {
+        $note("$one: If-None-Match answered " . $same['status']);
+    }
+    $some = yield from $send('GET', $one, $id, '?fields=id');
+    if (['id' => $id] !== $some['array']) {
+        $note("$one: fields=id answered more");
+    }
+    yield from $send('GET', $base, 0, '?start=1');
+    yield from $send('GET', $one, 999999);
+};
+/** The writes that keep the row. */
+$keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid) {
+    $one = $base . '/{id}';
+    if (in_array('put', $verbs, true)) {
+        $page = yield from $send('GET', $base, 0, '?limit=1');
+        $id = $page['array']['data'][0]['id'] ?? 0;
+        $get = yield from $send('GET', $one, $id);
+        $row = $get['array'];
+        $tag = (string)($get['headers']['etag'] ?? '');
+        $problems = $valid($row, $class . 'Replace');
+        if ($problems) {
+            $note("$one: the document refuses the object as a PUT body: " . implode('; ', $problems));
+        }
+        $put = yield from $send('PUT', $one, $id, '', $row, ['HTTP_IF_MATCH' => $tag]);
+        $kept = array_diff_key($row, V2W_REWRITES[$base] ?? []);
+        if (200 !== $put['status'] || array_diff_key($put['array'], V2W_REWRITES[$base] ?? []) !== $kept) {
+            $note("$one: a PUT of what was read is not a no-op: " . $put['status'] . ' '
+                . (200 === $put['status']
+                    ? json_encode(array_diff_assoc(array_map('json_encode', $put['array']), array_map('json_encode', $row)))
+                    : $put['body']));
+        }
+        if (!isset(V2W_REWRITES[$base]) && $tag !== ($put['headers']['etag'] ?? '')) {
+            $note("$one: a PUT of what was read changed the tag");
+        }
+        yield from $send('PUT', $one, $id, '', new \stdClass());
+        yield from $send('PATCH', $one, $id, '', ['noSuchField' => 1]);
+        $stale = yield from $send('PATCH', $one, $id, '', new \stdClass(), ['HTTP_IF_MATCH' => '"stale"']);
+        if (412 !== $stale['status']) {
+            $note("$one: a stale If-Match answered " . $stale['status']);
+        }
+        yield from $send('PATCH', $one, $id, '', new \stdClass());
+    }
+};
+/** The delete of the last row and the create that brings it back. */
+$writes = static function ($base, $class, array $verbs) use ($send, $names, $note, $valid, $doc) {
+    $one = $base . '/{id}';
+    $page = yield from $send('GET', $base, 0, '?sort=-id&limit=1');
+    $row = $page['array']['data'][0] ?? null;
+    if (null === $row) {
+        $note("$base: no row is left to delete");
+
+        return;
+    }
+    $create = in_array('post', $verbs, true);
+    $delete = in_array('delete', $verbs, true);
+    $body = (V2W_WRITE_ONLY[$base] ?? []) + array_intersect_key($row, array_flip($names($class . 'Create')));
+    if ($delete) {
+        $gone = yield from $send('DELETE', $one, $row['id']);
+        if (409 === $gone['status'] && $create && isset($body['name'])) {
+            // Something refers to the row, so make one nothing refers to.
+            $body['name'] .= 'x';
+            if (isset($body['type']) && is_string($body['type'])
+                && !isset($doc['components']['schemas'][$class . 'Create']['properties']['type']['enum'])
+            ) {
+                $body['type'] = 'walk';
+            }
+        } elseif (204 !== $gone['status']) {
+            if (!isset(V2W_REFUSED['DELETE ' . $one])) {
+                $note("$one: the delete answered " . $gone['status'] . ' ' . $gone['body']);
+            }
+
+            return;
+        } else {
+            yield from $send('GET', $one, $row['id']);
+        }
+    }
+    if (!$create) {
+        return;
+    }
+    $problems = $valid($body, $class . 'Create');
+    if ($problems) {
+        $note("$base: the document refuses its own object as a create body: " . implode('; ', $problems));
+    }
+    $made = yield from $send('POST', $base, 0, '', $body);
+    if (201 !== $made['status']) {
+        $note("$base: the create answered " . $made['status'] . ' ' . $made['body']);
+
+        return;
+    }
+    if ('/fog/api/v2' . $base . '/' . $made['array']['id'] !== ($made['headers']['location'] ?? '')) {
+        $note("$base: Location is " . ($made['headers']['location'] ?? 'absent'));
+    }
+    $lost = array_diff_assoc(
+        array_map('json_encode', array_diff_key($body, V2W_WRITE_ONLY[$base] ?? [], V2W_REWRITES[$base] ?? [])),
+        array_map('json_encode', $made['array'])
+    );
+    if ($lost) {
+        $note("$base: the create did not store " . json_encode($lost));
+    }
+    if ($delete && 409 === $gone['status']) {
+        yield from $send('DELETE', $one, $made['array']['id']);
+    }
+};
+
+/** The task starts and the cancels that succeed. */
+$tasks = static function () use ($send, $note, $pdo, $doc) {
+    $start = static function ($template, $id) use ($send, $note, $doc) {
+        if (!isset($doc['paths'][$template])) {
+            return;
+        }
+        // Memtest: no image and no disk.
+        $made = yield from $send('POST', $template, $id, '', ['taskTypeId' => 4]);
+        $url = (string)($made['array']['tasks'][0]['url'] ?? '');
+        if (201 !== $made['status'] || '' === $url || $url !== ($made['headers']['location'] ?? '')) {
+            $note("$template: the start answered " . $made['status'] . ' ' . $made['body']);
+        }
+    };
+    $cancel = static function ($template, $id) use ($send, $note, $doc) {
+        if (!isset($doc['paths'][$template])) {
+            return;
+        }
+        $done = yield from $send('POST', $template, $id);
+        if (204 !== $done['status']) {
+            $note("$template: the cancel answered " . $done['status'] . ' ' . $done['body']);
+        }
+    };
+    // First: a cancel of the task of a host also cancels its snapin job.
+    yield from $cancel('/snapin-jobs/{id}/actions/cancel', 1);
+    yield from $cancel('/snapin-tasks/{id}/actions/cancel', 2);
+    $pdo->exec('UPDATE `tasks` SET `taskStateID` = 1 WHERE `taskID` = 2');
+    yield from $cancel('/tasks/{id}/actions/cancel', 2);
+    if (isset($doc['paths']['/tasks/{id}'])) {
+        $after = yield from $send('GET', '/tasks/{id}', 2);
+        if (200 !== $after['status']) {
+            $note('/tasks/{id}: a canceled task is gone');
+        }
+    }
+    yield from $start('/hosts/{id}/tasks', 3);
+    yield from $cancel('/hosts/{id}/actions/cancel-task', 3);
+    yield from $start('/groups/{id}/tasks', 1);
+    yield from $cancel('/groups/{id}/actions/cancel-tasks', 1);
+    yield from $cancel('/file-deletions/{id}/actions/cancel', 1);
+    $pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` = 1');
+    yield from $cancel('/multicast-sessions/{id}/actions/cancel', 1);
+};
+$readJobs = [];
+$keepJobs = [$tasks()];
+$writeJobs = [];
+foreach ($doc['paths'] as $template => $item) {
+    if (isset($item['get']['responses']['200']['content']['application/json']['schema']['$ref'])
+        && false === strpos($template, '{id}')
+    ) {
+        $class = substr($item['get']['responses']['200']['content']['application/json']['schema']['$ref'], strlen('#/components/schemas/'), -strlen('List'));
+        $verbs = array_merge(array_keys($item), array_keys($doc['paths'][$template . '/{id}'] ?? []));
+        $readJobs[] = $reads($template, $class);
+        $keepJobs[] = $keeps($template, $class, $verbs);
+        $writeJobs[] = $writes($template, $class, $verbs);
+        continue;
+    }
+    foreach ($item as $verb => $operation) {
+        $isAction = false !== strpos($template, '/actions/');
+        if ('post' === $verb && ($isAction || '/tasks' === substr($template, -6))) {
+            $keepJobs[] = (static function () use ($send, $template, $isAction) {
+                if ($isAction) {
+                    yield from $send('POST', $template, 999999);
+                } else {
+                    yield from $send('POST', $template, 1, '', ['noSuchField' => 1]);
+                }
+            })();
+        }
+    }
+}
+cfwRun($readJobs, max(2, (int)getenv('CFW_JOBS') ?: 6), $timing);
+// One at a time: a write changes the tag of a row that names what it wrote.
+$inOrder = (static function () use ($keepJobs, $writeJobs) {
+    foreach (array_merge($keepJobs, $writeJobs) as $job) {
+        yield from $job;
+    }
+})();
+cfwRun([$inOrder], 1, $timing);
+
+// ---- the coverage: every operation of the document, and its success.
+foreach ($doc['paths'] as $template => $item) {
+    foreach ($item as $verb => $operation) {
+        $key = strtoupper($verb) . ' ' . $template;
+        $statuses = array_keys($walked[$key] ?? []);
+        $success = array_filter($statuses, static function ($status) {
+            return $status < 300;
+        });
+        if (!$statuses && '/openapi' !== $template) {
+            $note("$key: not walked");
+        } elseif (!$success && !isset(V2W_REFUSED[$key]) && '/openapi' !== $template) {
+            $note("$key: no success was walked");
+        } elseif ($success && isset(V2W_REFUSED[$key])) {
+            $note("$key: a success was walked, so remove it from V2W_REFUSED");
+        }
+    }
+}
+foreach (array_keys($findings) as $finding) {
+    $t->check($finding, false);
+}
+$t->check('every walked answer matches the document (' . count($walked) . ' operations, ' . $timing['n'] . ' requests)', 0 === count($findings));
+$t->finish();
