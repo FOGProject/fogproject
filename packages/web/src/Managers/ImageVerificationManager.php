@@ -332,10 +332,17 @@ class ImageVerificationManager extends FOGManagerController
      * Whether the verifier has work for the copy a WIM task would use.
      *
      * Capture checkout marks the copy due after saving the new generation.
-     * markDue() retains the previous result, including its generation. In
-     * that case a request must date from the current capture: checkout
-     * writes the capture time to imageLastDeploy. A terminal
-     * result for the current generation takes precedence over an open flag.
+     * markDue() retains the previous result, including its generation. The
+     * verifier serves an open flag by reading the files on disk, and it
+     * records the result at the image's current generation. So an open flag
+     * on a row whose generation is below the image's is work for the current
+     * copy. A terminal result for the current generation takes precedence
+     * over an open flag.
+     *
+     * The test uses the generation, not a time. imageLastDeploy is not the
+     * capture time: every deploy completion writes it too. Also, ivRequestedAt
+     * is the database clock and imageLastDeploy is the PHP clock, which can
+     * be in different time zones.
      *
      * @param int      $imageID    The image.
      * @param int      $nodeID     The selected storage node.
@@ -360,7 +367,7 @@ class ImageVerificationManager extends FOGManagerController
             . ' WHERE `ivImageID` = :image AND `ivNodeID` = :node AND `imageGeneration` = :gen'
             . ' AND ' . self::_openFlagSql($dueSeconds)
             . ' AND ((`ivGeneration` = `imageGeneration` AND `ivState` IN (:pending, :notVerified))'
-            . ' OR (`ivGeneration` < `imageGeneration` AND `ivRequestedAt` >= `imageLastDeploy`))',
+            . ' OR `ivGeneration` < `imageGeneration`)',
             [
                 ':image' => $imageID,
                 ':node' => $nodeID,
