@@ -34,6 +34,8 @@ if (!class_exists(ArchiveUnicast::class)) {
 
 nodeReportRigNode($db, 1, 1, true);
 nodeReportRigNode($db, 2, 1, false);
+// The pinned node needs a client slot to serve an archived deploy (#3332).
+$db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1');
 nodeReportRigImage($db, 10, 4, 1);
 nodeReportRigImage($db, 11, 4, 1);
 $db->exec("UPDATE images SET imageOSID = 1 WHERE imageID IN (10, 11)");

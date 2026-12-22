@@ -47,6 +47,11 @@ final class ArchiveUnicast extends FOGBase
             ) {
                 throw new DeployRefused(_('Archived deployment source is unavailable'));
             }
+            // A pinned node an admin later set to no client slots does not
+            // serve the task (#3332).
+            if ((int)$node->get('maxClients') < 1) {
+                throw new DeployRefused(_('Archived deployment source has no client slots'));
+            }
             $root = StoragePaths::resolve($image, $node)['path'];
             $archives = new ImageArchiveManager();
             $source = $archives->readyDeployment('task', $taskID, $nodeID, $root, $imageID);

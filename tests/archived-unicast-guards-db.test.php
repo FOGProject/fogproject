@@ -24,11 +24,13 @@
  *    listener sets, and a pinned node that is disabled or not Ready is refused.
  */
 
+use FOG\Boot\BootMenuBase;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentSender;
 use FOG\Net\ContentToken;
@@ -398,7 +400,7 @@ class ArchiveBootTask extends ArchiveCheckinTask
     }
     public function getTaskType()
     {
-        return new \FOG\Items\TaskType(1);
+        return new TaskType(1);
     }
     public function getImage()
     {
@@ -425,7 +427,7 @@ class ArchiveBootHost extends Host
         return parent::get($key);
     }
 }
-class ArchiveBootMenu extends \FOG\Boot\BootMenuBase
+class ArchiveBootMenu extends BootMenuBase
 {
     /** @var string|null the refusal shown */
     public $refused = null;
@@ -482,7 +484,7 @@ $boot = static function (int $listenerNode) use ($bootListener): ArchiveBootMenu
     return $menu;
 };
 $storageArg = static function (ArchiveBootMenu $menu): string {
-    $flat = \FOG\Boot\BootMenuBase::flattenKernelArgs((array)$menu->tasking);
+    $flat = BootMenuBase::flattenKernelArgs((array)$menu->tasking);
     return preg_match('#storage=(\S*)#', $flat, $m) ? $m[1] : '';
 };
 $ready('ready');
@@ -500,6 +502,13 @@ $checks->check('boot: a disabled pinned node is refused, not swapped for the lis
     . var_export($menu->refused, true) . ')',
     null !== $menu->refused && null === $menu->tasking);
 $db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 1");
+// An admin sets the pinned node to no client slots after the task was made.
+$db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 0 WHERE ngmID = 1");
+$menu = $boot(2);
+$checks->check('boot: a pinned node with maxClients 0 is refused, not swapped for the listener node (got: '
+    . var_export($menu->refused, true) . ')',
+    null !== $menu->refused && null === $menu->tasking);
+$db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
 $ready('done');
 $menu = $boot(2);
 $checks->check('boot: a pinned source that is not Ready is refused, not swapped for the listener node (got: '

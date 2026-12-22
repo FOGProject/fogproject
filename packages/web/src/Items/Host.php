@@ -1670,7 +1670,7 @@ class Host extends FOGController
         if (null !== $sourceNodes
             && (!($StorageNode instanceof StorageNode)
             || !$StorageNode->isValid()
-            || !self::_holdsArchive($StorageNode, $sourceNodes))
+            || !self::_canServeArchive($StorageNode, $sourceNodes))
         ) {
             $StorageNode = $StorageGroup = null;
         }
@@ -1754,8 +1754,13 @@ class Host extends FOGController
             // A node a listener chose has not been through the pick above.
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
-        if (null !== $sourceNodes && !self::_holdsArchive($StorageNode, $sourceNodes)) {
-            throw new DeployRefused(_('The selected storage node does not have the archived generation'));
+        if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
+            if (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)) {
+                throw new DeployRefused(_('The selected storage node does not have the archived generation'));
+            }
+            throw new DeployRefused(
+                _('The storage node with the archived generation is disabled or has no client slots')
+            );
         }
         if (!$StorageNode->isValid()) {
             $msg = sprintf(
@@ -1776,7 +1781,7 @@ class Host extends FOGController
      *
      * @return bool
      */
-    private static function _holdsArchive($StorageNode, array $sourceNodes): bool
+    private static function _canServeArchive($StorageNode, array $sourceNodes): bool
     {
         return in_array((int)$StorageNode->get('id'), $sourceNodes, true)
             && 1 === (int)$StorageNode->get('isEnabled')

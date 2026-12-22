@@ -336,12 +336,11 @@ abstract class BootMenuBase extends FOGBase
                 // a child, never saves, and never arms the boot token.
                 $renderOnly = self::$renderOnly;
                 if ($archived) {
-                    $StorageNode = new StorageNode($Task->get('storagenodeID'));
+                    [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
                     if (!$StorageNode->isValid()) {
                         $this->_printDeployRefused(_('Archived deployment source is unavailable on this node'));
                         return;
                     }
-                    $StorageGroup = $StorageNode->getStorageGroup();
                     try {
                         ArchiveUnicast::forTask($Task, $StorageNode);
                     } catch (ArchivePreparing $error) {
@@ -493,8 +492,7 @@ abstract class BootMenuBase extends FOGBase
                 // refused. The node is read again, so a change the listener
                 // made to the object cannot reach the hand-off check below.
                 if ($archived) {
-                    $StorageNode = new StorageNode($Task->get('storagenodeID'));
-                    $StorageGroup = $StorageNode->getStorageGroup();
+                    [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
                 }
                 // The node chosen here is the node the client images from:
                 // it goes into `storage=` below, and FOS never asks again.
@@ -1501,6 +1499,20 @@ abstract class BootMenuBase extends FOGBase
                 )
             )
         );
+    }
+
+    /**
+     * The node pinned on an archived task, read again from the database by
+     * the task's node ID, and its group (#3332).
+     *
+     * @param \FOG\Items\Task $Task The archived task.
+     *
+     * @return array{0: StorageNode, 1: mixed} The node and its group.
+     */
+    private static function _pinnedArchiveNode($Task): array
+    {
+        $StorageNode = new StorageNode($Task->get('storagenodeID'));
+        return [$StorageNode, $StorageNode->getStorageGroup()];
     }
 
     /**
