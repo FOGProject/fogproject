@@ -24,9 +24,10 @@
  * reports the delete in LOCK WAIT on this test's database. Each wait has a
  * 30 s deadline, so a broken handshake fails a check instead of hanging.
  *
- * On MariaDB 11.6+ a locking read of a row that changed after the
- * snapshot raises error 1020. The delete then refuses with
- * `server.database`, which is a refusal too.
+ * The database can refuse the locked read before the guard does: MariaDB
+ * 11.6+ raises error 1020 for a row that changed after the snapshot, and
+ * either server can pick the delete as a deadlock victim under load. The
+ * delete then refuses with `server.database`, which is a refusal too.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -187,7 +188,6 @@ if (!getenv('FOG_TEST_DSN')) {
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
-$isMaria = false !== stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb');
 
 // A restricted caller: no '*'. User 1 is a member of site 2 only.
 $restricted = ['SNAP_PERMS' => 'site.view,site.delete'];
@@ -241,9 +241,12 @@ $race = wsafeConcurrent(__FILE__, $db, [
 ]);
 $after = $sites();
 $t->check('race: the delete waited on the row lock (' . trim($race[0]['body']) . ')', 'waited' === trim($race[0]['body']));
-// MariaDB 11.6+ may answer error 1020 for the changed row: a refusal too.
+// The database may refuse the locked read instead of the guard: MariaDB
+// 11.6+ with error 1020 for the changed row, and either server with a
+// deadlock under load (seen on MySQL 8.0.13 in CI). Both fail closed; the
+// site check below is what must hold.
 $refused = 403 === $race[1]['status']
-    || ($isMaria && false !== strpos($race[1]['body'], 'server.database'));
+    || false !== strpos($race[1]['body'], 'server.database');
 $t->check('race: the restricted delete is refused (' . $show($race[1]) . ')', $refused);
 $t->check('race: site 2 is not deleted and is the catch-all (' . json_encode($after) . ')', [1 => 0, 2 => 1] === $after);
 
@@ -264,7 +267,7 @@ $after = $sites();
 // MariaDB 11.6+ answers error 1020 for the row changed after the outer
 // snapshot: a refusal too.
 $refused = (403 === $r['status'] && false !== strpos($r['body'], 'unrestricted user can delete the catch-all'))
-    || ($isMaria && false !== strpos($r['body'], 'server.database'));
+    || false !== strpos($r['body'], 'server.database');
 $t->check('outer transaction: the delete is refused (' . trim($r['body']) . ')', $refused);
 $t->check('outer transaction: site 2 is not deleted and is the catch-all (' . json_encode($after) . ')', [1 => 0, 2 => 1] === $after);
 
