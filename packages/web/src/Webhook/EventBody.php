@@ -20,7 +20,7 @@ use FOG\Router\V2Name;
  * The body of a webhook delivery, in the version the webhook asks for.
  *
  * ADR 0051, amended 2026-12-22. webhookEvents.wevPayload holds the v1 body.
- * The v2 body is made from it at each attempt, so one event is one row
+ * The v2 body is made from it when it is sent, so one event is one row
  * whatever its webhooks ask for.
  *
  * @category EventBody
@@ -79,7 +79,9 @@ class EventBody
     public static function of($stored, $version)
     {
         $event = self::VERSION === $version ? json_decode($stored, true) : null;
-        if (!isset($event['id'], $event['type'], $event['occurredAt'], $event['data'])) {
+        if (!isset($event['id'], $event['type'], $event['occurredAt'], $event['data'])
+            || !is_array($event['data'])
+        ) {
             return $stored;
         }
         $data = [];
@@ -96,7 +98,8 @@ class EventBody
                 'type' => $event['type'],
                 'apiVersion' => self::VERSION,
                 'occurredAt' => $event['occurredAt'],
-                'data' => $data
+                // An object, also when no key has a name.
+                'data' => (object)$data
             ],
             JSON_UNESCAPED_SLASHES
         );
@@ -107,15 +110,20 @@ class EventBody
      * not have is left out.
      *
      * @param string $wire       The wire name of the event.
-     * @param array  $properties The property names of the model.
+     * @param mixed  $properties The property names of the model. Anything but a
+     *                           list, or an event with no class, gives no names.
      *
      * @return array
      */
-    private static function _fields($wire, array $properties)
+    private static function _fields($wire, $properties)
     {
+        $class = EntityEvents::classOf($wire);
+        if ('' === $class || !is_array($properties)) {
+            return [];
+        }
         $names = array_keys(
             array_filter(
-                V2Entity::fields(EntityEvents::classOf($wire)),
+                V2Entity::fields($class),
                 static function (array $field) use ($properties) {
                     return in_array($field['key'], $properties, true);
                 }

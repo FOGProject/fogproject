@@ -89,6 +89,26 @@ $t->check('a list v2 has no name in is empty', [] === $fields('host.updated', ['
 $raw = EventBody::of('{"id":"x","type":"host.updated","occurredAt":"y","data":{"hostID":1,"fields":["noSuchField"]}}', 'v2');
 $t->check('and is a JSON list: ' . $raw, false !== strpos($raw, '"fields":[]'));
 
+// A stored payload no core writer makes. It must not throw: the sender would
+// try the delivery again in every pass.
+$odd = [
+    '"type":"host.updated","occurredAt":"y","data":{"hostID":1,"fields":null}' => '{"hostId":1,"fields":[]}',
+    '"type":"host.updated","occurredAt":"y","data":{"hostID":1,"fields":"name"}' => '{"hostId":1,"fields":[]}',
+    '"type":"plug.thing","occurredAt":"y","data":{"fields":["name"]}' => '{"fields":[]}',
+    '"type":"plug.thing","occurredAt":"y","data":{"foo":1}' => '{}',
+    '"type":"plug.thing","occurredAt":"y","data":{}' => '{}',
+];
+foreach ($odd as $rest => $wanted) {
+    try {
+        $made = EventBody::of('{"id":"x",' . $rest . '}', 'v2');
+    } catch (\Throwable $e) {
+        $made = get_class($e) . ': ' . $e->getMessage();
+    }
+    $t->check("$rest gives data $wanted, got $made", false !== strpos($made, '"data":' . $wanted . '}'));
+}
+$text = '{"id":"x","type":"plug.thing","occurredAt":"y","data":"text"}';
+$t->check('data that is not an object is sent as stored', $text === EventBody::of($text, 'v2'));
+
 // Every property an update can name, against v2.
 foreach (EntityEvents::CLASSES as $class => $model) {
     $keys = array_keys((array)(new \ReflectionClass($model))->getDefaultProperties()['databaseFields']);

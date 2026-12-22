@@ -84,8 +84,8 @@ a client of v2 read `hostId` in an answer and `hostID` in an event.
   `V2Name` and `V2Entity`, as v2 itself does. A test fails when an event has a
   key with no v2 name.
 - **The stored event stays v1.** The sender makes the body at each attempt. So
-  one event is one row for every webhook, a change of version applies to the
-  next attempt, and the owner and site checks read what they read before. The
+  one event is one row for every webhook, a change of version applies from
+  the next pass of the sender, and the owner and site checks read what they read before. The
   event id, the headers, the signature and the retries do not change. The
   signature is of the bytes sent.
 - **Where it is set.** The web page and `PUT` and `PATCH /api/v2/webhooks/{id}`.

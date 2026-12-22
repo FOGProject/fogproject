@@ -83,7 +83,7 @@ final class V2OpenAPI extends FOGBase
         'webhookendpoint' => [
             'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
                 . 'of this document. `v1` is the bodies that the version 1 document describes, and '
-                . 'what a new webhook has. A change is in the next attempt of every delivery.',
+                . 'what a new webhook has. A change applies from the next pass of the webhook sender.',
         ],
     ];
     /**
