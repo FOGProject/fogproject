@@ -15,6 +15,7 @@ namespace FOG\Auth;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\APIToken;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
@@ -978,6 +979,43 @@ class Authorization extends FOGBase
      * @var bool
      */
     private static $_adminColumnUnreadable = false;
+    /**
+     * The classes whose delete assertAdminRemainsAfterDelete() judges. A
+     * top-level delete of one holds ADMIN_GUARD_LOCK across the guard and
+     * the DELETE (#3351).
+     */
+    const ADMIN_GUARD_CLASSES = [
+        'user',
+        'role',
+        'usergroup',
+        'rolepermission',
+        'roleuserassociation',
+        'roleusergroupassociation',
+        'usergroupmember',
+    ];
+    /**
+     * The SQL expression of the MySQL named lock around the
+     * last-administrator guard and the delete it judges. Without it, two
+     * deletes of the last two administrators' rows each saw the other
+     * administrator, and both landed (#3351).
+     *
+     * A named lock is server-wide, so the name carries the database: two
+     * FOG installs on one server never wait on each other. MD5 keeps it at
+     * 48 characters, inside MySQL's 64-character limit.
+     */
+    const ADMIN_GUARD_LOCK = "CONCAT('fog_admin_guard_', MD5(DATABASE()))";
+    /**
+     * Seconds GET_LOCK() waits for ADMIN_GUARD_LOCK.
+     */
+    const ADMIN_GUARD_LOCK_SECONDS = 10;
+    /**
+     * How many lockAdminGuard() calls this process holds. The lock is taken
+     * on the first and released on the last, so a destroy() inside a delete
+     * that holds it does not take it again.
+     *
+     * @var int
+     */
+    private static $_adminLockDepth = 0;
     /**
      * Memoized permission registry.
      *
@@ -3643,8 +3681,10 @@ class Authorization extends FOGBase
     {
         $rows = self::$DB
             ->query(
-                'SELECT DISTINCT `rpRoleID` FROM `rolePermissions` '
-                . 'WHERE `rpName` = :perm',
+                self::_guardSql(
+                    'SELECT DISTINCT `rpRoleID` FROM `rolePermissions` '
+                    . 'WHERE `rpName` = :perm'
+                ),
                 [],
                 ['perm' => (string)$permission]
             )
@@ -3793,7 +3833,7 @@ class Authorization extends FOGBase
         // Direct membership as roleID => [userIDs].
         $membership = [];
         $rows = self::$DB
-            ->query('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`')
+            ->query(self::_guardSql('SELECT `ruaRoleID`, `ruaUserID` FROM `roleUserAssoc`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -3803,7 +3843,7 @@ class Authorization extends FOGBase
         // Group membership as groupID => [userIDs].
         $groupMembers = [];
         $rows = self::$DB
-            ->query('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`')
+            ->query(self::_guardSql('SELECT `ugmGroupID`, `ugmUserID` FROM `userGroupMembers`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -3813,7 +3853,7 @@ class Authorization extends FOGBase
         // Group role assignments as groupID => [roleIDs].
         $groupRoles = [];
         $rows = self::$DB
-            ->query('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`')
+            ->query(self::_guardSql('SELECT `rugGroupID`, `rugRoleID` FROM `roleUserGroupAssoc`'))
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
         // A failed query reads as no rows; see rolesHolding() (#2658).
@@ -3924,12 +3964,15 @@ class Authorization extends FOGBase
             }
             $sql .= ' WHERE `uType` IN (' . implode(',', $names) . ')';
         }
-        $rows = self::$DB
-            ->query($sql, [], $params)
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query(self::_guardSql($sql), [], $params);
+        // A failed read of the special user types counted them as
+        // administrators: refuse (#3351).
+        if ($db->error) {
+            self::refuseGuardUnreadable('users');
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $ids = [];
-        // A failed query reads as no rows; see rolesHolding() (#2658).
+        // A failed fetch reads as no rows; see rolesHolding() (#2658).
         foreach ($rows ?: [] as $row) {
             $ids[] = (int)$row['uID'];
         }
@@ -3951,10 +3994,14 @@ class Authorization extends FOGBase
      */
     private static function _externalUsers($changes = [])
     {
-        $rows = self::$DB
-            ->query('SELECT `uID`, `uAuthSource` FROM `users`')
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query(
+            self::_guardSql('SELECT `uID`, `uAuthSource` FROM `users`')
+        );
+        // fetch_all on a refused statement can still answer [] (#3351).
+        if ($db->error) {
+            self::refuseGuardUnreadable('users');
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (false === $rows) {
             return null;
         }
@@ -4011,10 +4058,14 @@ class Authorization extends FOGBase
      */
     private static function _apiOnlyUsers($changes = [])
     {
-        $rows = self::$DB
-            ->query('SELECT `uID`, `uAPIOnly` FROM `users`')
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query(
+            self::_guardSql('SELECT `uID`, `uAPIOnly` FROM `users`')
+        );
+        // fetch_all on a refused statement can still answer [] (#3351).
+        if ($db->error) {
+            self::refuseGuardUnreadable('users');
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (false === $rows) {
             return null;
         }
@@ -4201,6 +4252,94 @@ class Authorization extends FOGBase
         );
     }
     /**
+     * Takes ADMIN_GUARD_LOCK, or refuses (#3351).
+     *
+     * Call it before the guard reads, and call unlockAdminGuard() in a
+     * finally after the DELETE. A second delete then waits, and its guard
+     * reads the rows the first one left. The lock belongs to the database
+     * connection, so an exit() that skips the finally frees it when the
+     * connection closes.
+     *
+     * Fails closed: a lock that is busy for ADMIN_GUARD_LOCK_SECONDS, or a
+     * database that cannot lock, refuses the delete.
+     *
+     * @throws \Exception 409 when the lock is not obtained
+     * @return void
+     */
+    public static function lockAdminGuard()
+    {
+        if (self::$_adminLockDepth > 0) {
+            self::$_adminLockDepth++;
+            return;
+        }
+        $got = null;
+        try {
+            $statement = self::$DB->link()->prepare(
+                'SELECT GET_LOCK(' . self::ADMIN_GUARD_LOCK . ', :wait)'
+            );
+            $statement->execute(
+                [':wait' => self::ADMIN_GUARD_LOCK_SECONDS]
+            );
+            $got = $statement->fetchColumn();
+            $statement->closeCursor();
+        } catch (\Throwable $e) {
+            Problem::logInternal($e, 'admin guard lock');
+        }
+        if ('1' !== (string)$got) {
+            // 0 is a timeout, NULL (or a thrown error) is a database that
+            // cannot lock.
+            self::_auditRefusal(
+                'guard.lastadmin',
+                'the administrator check lock was not obtained'
+            );
+            throw new \Exception(
+                _(
+                    'Another change to administrator access is in progress, '
+                    . 'so this change is refused. Try again.'
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        self::$_adminLockDepth = 1;
+    }
+    /**
+     * Releases ADMIN_GUARD_LOCK when the last lockAdminGuard() is done.
+     *
+     * Inside an open PDODB::transaction() the release waits for the
+     * COMMIT or the ROLLBACK. Released earlier, a second request could pass
+     * the guard while this delete is not yet committed, and both would
+     * land (#3351).
+     *
+     * @return void
+     */
+    public static function unlockAdminGuard()
+    {
+        if (self::$_adminLockDepth < 1) {
+            return;
+        }
+        self::$_adminLockDepth--;
+        if (self::$_adminLockDepth > 0) {
+            return;
+        }
+        $release = function () {
+            try {
+                $statement = self::$DB->link()->prepare(
+                    'SELECT RELEASE_LOCK(' . self::ADMIN_GUARD_LOCK . ')'
+                );
+                $statement->execute();
+                $statement->closeCursor();
+            } catch (\Throwable $e) {
+                Problem::logInternal($e, 'admin guard unlock');
+            }
+        };
+        // Inside an outer transaction (a join PUT saves every row in one),
+        // the DELETE is not committed yet. Hold the lock until it is, or a
+        // second request reads the old rows and passes the guard too.
+        if (!PDODB::afterTransaction($release)) {
+            $release();
+        }
+    }
+    /**
      * Builds the adminExistsGiven() change map for deleting rows of an
      * RBAC-relevant class, then refuses the delete if it would leave the
      * install with no effective administrator.
@@ -4318,35 +4457,174 @@ class Authorization extends FOGBase
      * left alone by the simulation, which is why only the affected ones
      * need computing.
      *
+     * Reads the table directly, not through Route::getIds(), for two
+     * reasons (#3351). getIds() turns a rejected query into [], and an
+     * empty owner list let the delete through: open, not closed. And it
+     * carries the caller's object scope; this guard asks about the whole
+     * install, as adminExistsGiven() does.
+     *
      * @param string $class   the association class
      * @param array  $ids     the row ids being deleted
      * @param string $ownerBy the field naming the owning entity
      * @param string $valueBy the field holding the value being taken away
      *
+     * @throws \Exception when a read fails
      * @return array ownerID => [remaining values]
      */
     private static function _remaining($class, $ids, $ownerBy, $valueBy)
     {
-        $owners = array_unique(
-            array_map(
-                'intval',
-                (array)Route::getIds($class, ['id' => $ids], $ownerBy)
+        // class => [table, field => column], for the fields read below.
+        $tables = [
+            'rolepermission' => [
+                'rolePermissions',
+                ['id' => 'rpID', 'roleID' => 'rpRoleID', 'name' => 'rpName']
+            ],
+            'roleuserassociation' => [
+                'roleUserAssoc',
+                ['id' => 'ruaID', 'userID' => 'ruaUserID', 'roleID' => 'ruaRoleID']
+            ],
+            'roleusergroupassociation' => [
+                'roleUserGroupAssoc',
+                ['id' => 'rugID', 'usergroupID' => 'rugGroupID', 'roleID' => 'rugRoleID']
+            ],
+            'usergroupmember' => [
+                'userGroupMembers',
+                ['id' => 'ugmID', 'userID' => 'ugmUserID', 'usergroupID' => 'ugmGroupID']
+            ],
+        ];
+        list($table, $columns) = $tables[$class];
+        $idCol = $columns['id'];
+        $ownerCol = $columns[$ownerBy];
+        $valueCol = $columns[$valueBy];
+        $owners = array_values(
+            array_unique(
+                array_map(
+                    'intval',
+                    array_column(
+                        self::_guardRead(
+                            $table,
+                            sprintf('SELECT `%s` FROM `%s`', $ownerCol, $table),
+                            $idCol,
+                            $ids
+                        ),
+                        $ownerCol
+                    )
+                )
             )
         );
         $remaining = [];
+        if (!$owners) {
+            return $remaining;
+        }
         foreach ($owners as $owner) {
-            $allIds = array_map(
-                'intval',
-                (array)Route::getIds($class, [$ownerBy => $owner], 'id')
-            );
-            $keptIds = array_values(array_diff($allIds, $ids));
-            $remaining[$owner] = (count($keptIds) < 1)
-                ? []
-                : array_values(
-                    (array)Route::getIds($class, ['id' => $keptIds], $valueBy)
-                );
+            $remaining[$owner] = [];
+        }
+        $rows = self::_guardRead(
+            $table,
+            sprintf(
+                'SELECT `%s`, `%s`, `%s` FROM `%s`',
+                $idCol,
+                $ownerCol,
+                $valueCol,
+                $table
+            ),
+            $ownerCol,
+            $owners
+        );
+        foreach ($rows as $row) {
+            if (in_array((int)$row[$idCol], $ids, true)) {
+                continue;
+            }
+            $remaining[(int)$row[$ownerCol]][] = $row[$valueCol];
         }
         return $remaining;
+    }
+    /**
+     * Runs one read of the last-administrator guard, or refuses (#3351).
+     *
+     * @param string $table  the table read, for the refusal
+     * @param string $select the SELECT ... FROM part
+     * @param string $column the column the WHERE ... IN names
+     * @param int[]  $values the values it matches
+     *
+     * @throws \Exception when the query fails
+     * @return array the rows
+     */
+    private static function _guardRead($table, $select, $column, array $values)
+    {
+        $params = [];
+        foreach (array_values($values) as $i => $value) {
+            $params[':v' . $i] = (int)$value;
+        }
+        $db = self::$DB->query(
+            self::_guardSql(
+                sprintf(
+                    '%s WHERE `%s` IN (%s)',
+                    $select,
+                    $column,
+                    implode(',', array_keys($params))
+                )
+            ),
+            [],
+            $params
+        );
+        // A refused statement sets ->error, and fetch_all on it can still
+        // hand back an empty array: check the query, not only the rows.
+        if ($db->error) {
+            self::refuseGuardUnreadable($table);
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows)) {
+            self::refuseGuardUnreadable($table);
+        }
+        return $rows;
+    }
+    /**
+     * One last-administrator guard read, as a locking read inside an open
+     * transaction (#3351).
+     *
+     * In a transaction, a plain SELECT reads the snapshot that the
+     * transaction's first read fixed (REPEATABLE READ). A change another
+     * request committed while this one waited on ADMIN_GUARD_LOCK is not in
+     * that snapshot, so the guard could count an administrator who is gone.
+     * LOCK IN SHARE MODE reads the latest committed rows. Outside a
+     * transaction a plain read already does, so it stays plain.
+     *
+     * @param string $sql the SELECT
+     *
+     * @return string
+     */
+    private static function _guardSql($sql)
+    {
+        if (self::$DB instanceof PDODB && self::$DB->hasActiveTransaction()) {
+            return $sql . ' LOCK IN SHARE MODE';
+        }
+        return $sql;
+    }
+    /**
+     * Refuses a delete whose last-administrator check could not read a
+     * table (#3351): closed, not open.
+     *
+     * @param string $table the table that could not be read
+     *
+     * @throws \Exception always
+     * @return never
+     */
+    public static function refuseGuardUnreadable($table)
+    {
+        self::_auditRefusal(
+            'guard.lastadmin',
+            'the administrator check could not read ' . $table
+        );
+        throw new \Exception(
+            sprintf(
+                _(
+                    'The administrator check could not read %s, so this '
+                    . 'change is refused.'
+                ),
+                $table
+            )
+        );
     }
     /**
      * Refuses a permission grant that would be an escalation.
