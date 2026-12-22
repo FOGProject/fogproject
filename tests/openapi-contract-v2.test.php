@@ -341,7 +341,7 @@ $writes = static function ($base, $class, array $verbs) use ($send, $names, $not
             // Something refers to the row, so make one nothing refers to.
             $body['name'] .= 'x';
             if (isset($body['type']) && is_string($body['type'])
-                && !isset($doc['components']['schemas'][$class . 'Create']['properties']['type']['enum'])
+                && isset($doc['components']['schemas'][$class . 'Create']['properties']['type']['type'])
             ) {
                 $body['type'] = 'walk';
             }
@@ -468,7 +468,7 @@ $readJobs = [];
 $keepJobs = [$tasks(), $actions()];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
-    if ('list' === substr((string)($item['get']['operationId'] ?? ''), 0, 4)) {
+    if ('_List' === substr((string)($item['get']['operationId'] ?? ''), -5)) {
         $class = substr($item['get']['responses']['200']['content']['application/json']['schema']['$ref'], strlen('#/components/schemas/'), -strlen('List'));
         $verbs = array_merge(array_keys($item), array_keys($doc['paths'][$template . '/{id}'] ?? []));
         $readJobs[] = $reads($template, $class);

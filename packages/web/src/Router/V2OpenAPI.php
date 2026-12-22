@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Util\ImageIntegrity;
 
 /**
  * Generates the v2 document from V2Routes and V2Entity (ADR 0050).
@@ -35,6 +36,63 @@ use FOG\Base\FOGBase;
 final class V2OpenAPI extends FOGBase
 {
     /**
+     * The description of each tag, by resource group.
+     */
+    const TAGS = [
+        'meta' => 'This document.',
+        'server' => 'Settings, plugins, event names, history and facts about the server.',
+        'tasks' => 'Imaging and other tasks, their schedules and their multicast sessions.',
+        'groups' => 'Groups of hosts and the tasks they start.',
+        'hosts' => 'Hosts, their hardware inventory and the data recorded for each one.',
+        'images' => 'Disk images, their types, generations and integrity checks.',
+        'snapins' => 'Snapins, their assignments and their jobs.',
+        'printers' => 'Printers and the hosts that use them.',
+        'modules' => 'Client modules and where they are turned on.',
+        'storage' => 'Storage groups, storage nodes and sync paths.',
+        'software' => 'Software packages, bundles and their assignments.',
+        'hardware' => 'Hardware manufacturers, models and the rules that match them.',
+        'users' => 'Users, user groups, roles, sites and sign-in tracking.',
+        'boot' => 'Boot menu entries, key sequences and registration profiles.',
+        'webhooks' => 'Webhook endpoints and their deliveries.',
+        'plugins' => 'Resources that installed plugins add.',
+    ];
+    /**
+     * What an enum of values the server writes says about itself.
+     */
+    const OPEN = 'The list is open: a newer server or a plugin can answer a value that '
+        . 'is not here, so a client must accept it.';
+    /**
+     * A value for each field with a pattern, which a generator cannot make.
+     */
+    const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
+    /**
+     * What a field of V2Entity::NAMED says, where v1 describes the stored
+     * text. The v1 text is in OpenAPI, by the same field name: change both.
+     */
+    const TEXTS = [
+        'hardwaremodel' => [
+            'firmwarePolicy' => 'The firmware policy of the model. It only tightens. A host gets the '
+                . 'stricter of this value and the FOG_FIRMWARE_APPROVAL setting, compared as off, then '
+                . 'required, then none. `inherit` uses the setting. `none` lets the host take inventory '
+                . 'and flashes nothing. A value that is looser than the setting has no effect while the '
+                . 'setting is stricter. An excluded release is never allowed. A change needs the '
+                . 'firmware.approve permission as well as hardwaremodel.edit (or .create); without it '
+                . 'the answer is a 403.',
+        ],
+    ];
+    /**
+     * A value for the MAC pattern (V2Entity::MAC_PATTERN).
+     */
+    const MAC_EXAMPLE = '00:11:22:aa:bb:cc';
+    /**
+     * What a create-only field of a write body says.
+     */
+    const CREATE_ONLY_TEXT = 'It is set on create. A later write may leave it out, or send the stored value.';
+    /**
+     * What an object schema says about `required`.
+     */
+    const EVERY_PROPERTY = 'Without the `fields` parameter the answer holds every property.';
+    /**
      * The document.
      *
      * @return array
@@ -45,12 +103,13 @@ final class V2OpenAPI extends FOGBase
         $schemas = self::_sharedSchemas();
         $tags = [];
         foreach (V2Routes::all() as $route) {
-            $paths[$route['path']][strtolower($route['method'])] = self::_operation($route);
-            $tags[$route['group']] = ['name' => $route['group']];
+            $paths[$route['path']][strtolower($route['method'])] = self::_operation($route, $schemas);
+            $tags[$route['group']] = ['name' => $route['group'], 'description' => self::TAGS[$route['group']]];
             if ('list' === $route['op']) {
-                $schemas += self::_classSchemas($route['class']);
+                self::_classSchemas($route['class'], $schemas);
             }
         }
+        $webhooks = self::_webhooks($schemas);
         ksort($schemas);
 
         return OpenAPI::to31(
@@ -60,6 +119,7 @@ final class V2OpenAPI extends FOGBase
                     'title' => 'FOG Project API',
                     'version' => '2.0.0',
                     'x-fog-stability' => ApiVersion::V2_STABILITY,
+                    'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
                     'description' => 'Version 2 of the FOG API. It is a '
                         . 'preview: it can change without a deprecation '
                         . 'period. Version 1 stays supported.',
@@ -73,6 +133,7 @@ final class V2OpenAPI extends FOGBase
                 ],
                 'tags' => array_values($tags),
                 'paths' => $paths,
+                'webhooks' => $webhooks,
                 'components' => [
                     'securitySchemes' => [
                         'bearerAuth' => [
@@ -85,7 +146,7 @@ final class V2OpenAPI extends FOGBase
                             'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
                             'flows' => [
                                 'clientCredentials' => [
-                                    'tokenUrl' => Route::$_webrootbase . Route::API_V1_SEGMENT . '/oauth/token',
+                                    'tokenUrl' => OpenAPI::tokenUrl(),
                                     'scopes' => new \stdClass(),
                                 ],
                             ],
@@ -101,15 +162,16 @@ final class V2OpenAPI extends FOGBase
     /**
      * One operation.
      *
-     * @param array $route An entry of V2Routes::all().
+     * @param array $route   An entry of V2Routes::all().
+     * @param array $schemas The components, which gain the enums it uses.
      *
      * @return array
      */
-    private static function _operation(array $route)
+    private static function _operation(array $route, array &$schemas)
     {
         $class = $route['class'];
         $op = $route['op'];
-        $name = '' === $class ? '' : OpenAPI::schemaName($class);
+        $name = '' === $class ? '' : V2Routes::noun($class);
         $parameters = [];
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
@@ -130,7 +192,7 @@ final class V2OpenAPI extends FOGBase
             $parameters
         );
         if ('list' === $op || 'get' === $op) {
-            $parameters = array_merge($parameters, self::_fieldParameters($class, $op));
+            $parameters = array_merge($parameters, self::_fieldParameters($class, $op, $schemas));
         }
         $permission = Authorization::resolveApiPermission($route['route'], $class);
         $operation = [
@@ -160,26 +222,29 @@ final class V2OpenAPI extends FOGBase
             ];
         }
         if ('uploadSnapinFiles' === $op) {
-            $files = ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'string', 'format' => 'binary']];
+            $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
+                . 'for each. `snapinFiles` without the brackets is one file. When that name is there more than '
+                . 'once, the server gets only the last file and cannot tell that there were others.';
             $operation['requestBody'] = [
                 'required' => true,
                 'content' => [
                     // PHP reads a repeated field as a list only with the [].
                     'multipart/form-data' => [
-                        'schema' => self::_object([V2Service::UPLOAD_FIELD . '[]' => $files], [V2Service::UPLOAD_FIELD . '[]']),
+                        'schema' => ['$ref' => '#/components/schemas/SnapinFilesUpload'],
                     ],
                 ],
             ];
         }
-        $operation['responses'] = self::_responses($op, $class, $name);
+        $operation['responses'] = self::_responses($op, $class, $name, $route['method']);
 
         return $operation;
     }
     /**
-     * The id of an operation: listHost, getHost, cancelHostTask.
+     * The id of an operation, as `<Noun>_<Action>`: Host_List, Host_StartTask,
+     * Host_CancelTask. A generator splits it at the underscore.
      *
      * @param array  $route The entry of V2Routes::all().
-     * @param string $name  The schema name of its class.
+     * @param string $name  The noun of its class.
      *
      * @return string
      */
@@ -187,16 +252,20 @@ final class V2OpenAPI extends FOGBase
     {
         switch ($route['op']) {
             case 'openapi':
-                return 'getOpenApi';
-            case 'startTask':
-                return 'start' . $name . 'Task';
-            case 'uploadSnapinFiles':
-                return 'uploadSnapinFiles';
+                return 'Meta_GetOpenApi';
             case 'serverInformation':
-                return 'getServerInformation';
+                return 'Server_GetInformation';
+            case 'startTask':
+                return $name . '_StartTask';
+            case 'uploadSnapinFiles':
+                return $name . '_UploadSnapinFiles';
         }
+        // An action is named by the last segment of its path.
+        $action = false === strpos($route['path'], '/actions/')
+            ? $route['op']
+            : substr((string)strrchr($route['path'], '/'), 1);
 
-        return $route['op'] . $name;
+        return $name . '_' . V2Name::pascal($action);
     }
     /**
      * The one-line summary of an operation.
@@ -232,13 +301,14 @@ final class V2OpenAPI extends FOGBase
     /**
      * The responses of an operation.
      *
-     * @param string $op    The operation.
-     * @param string $class The lowercased class, or ''.
-     * @param string $name  The schema name of the class.
+     * @param string $op     The operation.
+     * @param string $class  The lowercased class, or ''.
+     * @param string $name   The noun of the class.
+     * @param string $method The HTTP method.
      *
      * @return array
      */
-    private static function _responses($op, $class, $name)
+    private static function _responses($op, $class, $name, $method)
     {
         $ref = static function ($schema) {
             return self::_json(['$ref' => '#/components/schemas/' . $schema]);
@@ -248,7 +318,7 @@ final class V2OpenAPI extends FOGBase
         $errors = ['401', '403', '422', '429', '500', '503'];
         switch ($op) {
             case 'openapi':
-                $out = ['200' => ['description' => 'The document.', 'content' => self::_json(['type' => 'object'])]];
+                $out = ['200' => ['description' => 'The document.', 'content' => $ref('OpenApiDocument')]];
                 break;
             case 'list':
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
@@ -286,7 +356,7 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'The facts. One the server does not know is null.', 'content' => $ref('ServerInformation')]];
                 break;
             case 'test':
-                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref(OpenAPI::schemaName('webhookdelivery'))]];
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref(V2Routes::noun('webhookdelivery'))]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'redeliver':
@@ -329,7 +399,27 @@ final class V2OpenAPI extends FOGBase
         }
         ksort($out);
         foreach (array_keys($out) as $status) {
-            foreach (['FOG-Request-Id' => 'RequestId', 'FOG-API-Stability' => 'Stability'] as $header => $component) {
+            $headers = ['FOG-Request-Id' => 'RequestId', 'FOG-API-Stability' => 'Stability'];
+            // The caller is counted right after the sign-in, before the
+            // operation runs, so every later answer has them. A 401 is always
+            // before the count. Some 403 and 503 answers are, and some not.
+            if (401 !== $status) {
+                $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
+            }
+            // A 503 has it when a lock was busy. Only these take a lock. A
+            // POST answers 409 with it while its Idempotency-Key is in use.
+            if (429 === $status
+                || (409 === $status && 'POST' === $method)
+                || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask'], true))
+            ) {
+                $headers['Retry-After'] = 'RetryAfter';
+            }
+            // Idempotency stores every answer below 500 that comes after the
+            // sign-in and the rate limit, and sends it again.
+            if ('POST' === $method && $status < 500 && 401 !== $status && 429 !== $status) {
+                $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
+            }
+            foreach ($headers as $header => $component) {
                 $out[$status]['headers'][$header] = ['$ref' => '#/components/headers/' . $component];
             }
         }
@@ -339,19 +429,26 @@ final class V2OpenAPI extends FOGBase
     /**
      * The parameters whose values are the fields of a class.
      *
-     * @param string $class The lowercased class.
-     * @param string $op    `list` or `get`.
+     * @param string $class   The lowercased class.
+     * @param string $op      `list` or `get`.
+     * @param array  $schemas The components, which gain the enums.
      *
      * @return array
      */
-    private static function _fieldParameters($class, $op)
+    private static function _fieldParameters($class, $op, array &$schemas)
     {
+        $noun = V2Routes::noun($class);
         $readable = V2Entity::readable($class);
         $out = [
             self::_listParameter(
                 'fields',
                 'The fields to answer, separated by commas. The id is always there.',
-                array_merge($readable, array_keys(V2Entity::relations($class)))
+                self::_enum(
+                    $schemas,
+                    $noun . 'Field',
+                    array_merge($readable, array_keys(V2Entity::relations($class))),
+                    true
+                )
             )
         ];
         if ('list' !== $op) {
@@ -364,14 +461,19 @@ final class V2OpenAPI extends FOGBase
                 'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id.',
                 Route::SORT_MAX_KEYS
             ),
-            array_merge(
-                $sortable,
-                array_map(
-                    static function ($name) {
-                        return '-' . $name;
-                    },
-                    $sortable
-                )
+            self::_enum(
+                $schemas,
+                $noun . 'SortField',
+                array_merge(
+                    $sortable,
+                    array_map(
+                        static function ($name) {
+                            return '-' . $name;
+                        },
+                        $sortable
+                    )
+                ),
+                true
             )
         );
         $out[] = [
@@ -381,11 +483,12 @@ final class V2OpenAPI extends FOGBase
             'explode' => true,
             'description' => 'filter[field]=value is an equal test. '
                 . 'filter[field][operator]=value uses one of: '
-                . implode(', ', V2Handler::OPERATORS)
-                . '. In a like, * matches any text. All tests must match.',
+                . implode(', ', V2Routes::FILTER_KINDS['Text'])
+                . '. The schema of the field names the ones it takes. '
+                . 'In a like, * matches any text. All tests must match.',
             'schema' => [
                 'type' => 'object',
-                'properties' => array_fill_keys(V2Entity::filterable($class), new \stdClass()),
+                'properties' => self::_filterProperties($class),
                 'additionalProperties' => false,
             ],
         ];
@@ -393,11 +496,60 @@ final class V2OpenAPI extends FOGBase
         return $out;
     }
     /**
+     * What a filter on each field takes: a value for the equal test, or the
+     * operators with their values. V2Handler::_filter() holds the rules.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    private static function _filterProperties($class)
+    {
+        $fields = V2Entity::fields($class);
+        $properties = [];
+        foreach (V2Entity::filterable($class) as $name) {
+            $properties[$name] = ['$ref' => '#/components/schemas/' . V2Entity::filterKind($fields[$name]) . 'Filter'];
+        }
+
+        return $properties;
+    }
+    /**
+     * The filter of one kind of value: the value of an equal test, or an
+     * object of the operators. Two components for each kind.
+     *
+     * @return array
+     */
+    private static function _filterSchemas()
+    {
+        $values = [
+            'Integer' => ['type' => 'integer'],
+            'Boolean' => ['type' => 'boolean'],
+            'Date' => ['type' => 'string', 'format' => 'date-time', 'example' => '2026-12-12T14:03:00Z'],
+            'Day' => ['type' => 'string', 'format' => 'date', 'example' => '2026-12-12'],
+        ];
+        $texts = [
+            'Name' => 'One of the values the field answers.',
+            'Date' => 'A date and time is RFC 3339 with a zone (Z or an offset).',
+            'Day' => 'A day is YYYY-MM-DD, with no time and no zone.',
+        ];
+        $schemas = [];
+        foreach (V2Routes::FILTER_KINDS as $kind => $operators) {
+            $value = $values[$kind] ?? ['type' => 'string'];
+            $text = isset($texts[$kind]) ? ['description' => $texts[$kind]] : [];
+            $schemas[$kind . 'Filter'] = [
+                'oneOf' => [$value, ['$ref' => '#/components/schemas/' . $kind . 'FilterOperators']]
+            ] + $text;
+            $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []) + $text;
+        }
+
+        return $schemas;
+    }
+    /**
      * A query parameter that takes a comma list of known names.
      *
      * @param string $name  The parameter.
      * @param string $text  Its description.
-     * @param array  $names The names.
+     * @param array  $names The $ref of the enum of the names.
      *
      * @return array
      */
@@ -409,24 +561,129 @@ final class V2OpenAPI extends FOGBase
             'style' => 'form',
             'explode' => false,
             'description' => $text,
-            'schema' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $names]],
+            'schema' => ['type' => 'array', 'items' => $names],
         ];
     }
     /**
-     * The schemas of a class: the object, its page and its request bodies.
+     * Makes a component and answers the $ref to it.
      *
-     * @param string $class The lowercased class.
+     * Two that are the same share the name. A different one that wants a taken
+     * name gets a number, so neither is lost. The schema of a class keeps its
+     * name; only `fields` and `sort` take <Noun>Field and <Noun>SortField.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $schema  The component.
+     * @param bool   $owner   Whether the name is one of a class, for itself.
      *
      * @return array
      */
-    private static function _classSchemas($class)
+    private static function _component(array &$schemas, $name, array $schema, $owner = false)
     {
-        $name = OpenAPI::schemaName($class);
+        $free = $name;
+        for ($i = 2; (!$owner && V2Routes::isSchemaName($free))
+            || (isset($schemas[$free]) && $schemas[$free] !== $schema); $i++
+        ) {
+            $free = $name . $i;
+        }
+        if ($free !== $name) {
+            error_log(sprintf('FOG API v2: the schema name %s is taken, so one schema is named %s.', $name, $free));
+        }
+        $schemas[$free] = $schema;
+
+        return ['$ref' => '#/components/schemas/' . $free];
+    }
+    /**
+     * A string enum as a component.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $values  The values.
+     * @param bool   $owner   See _component().
+     *
+     * @return array
+     */
+    private static function _enum(array &$schemas, $name, array $values, $owner = false)
+    {
+        return self::_component($schemas, $name, ['type' => 'string', 'enum' => array_values($values)], $owner);
+    }
+    /**
+     * Moves each enum and object of a field schema into a component. What else
+     * the schema says stays where the field is.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The noun and the field.
+     * @param array  $schema  The schema of the field.
+     *
+     * @return array
+     */
+    private static function _named(array &$schemas, $name, array $schema)
+    {
+        if (isset($schema['enum'])) {
+            $ref = self::_component($schemas, $name, array_intersect_key($schema, ['type' => 1, 'enum' => 1]));
+
+            return $ref + array_diff_key($schema, ['type' => 1, 'enum' => 1]);
+        }
+        if (isset($schema['items'])) {
+            // The item of `failureEntries` is a FailureEntry.
+            $schema['items'] = self::_named($schemas, V2Name::noun($name), $schema['items']);
+
+            return $schema;
+        }
+        if (isset($schema['properties'])) {
+            foreach ($schema['properties'] as $property => $value) {
+                $schema['properties'][$property] = self::_named($schemas, $name . ucfirst($property), $value);
+            }
+
+            return self::_component($schemas, $name, $schema);
+        }
+
+        return $schema;
+    }
+    /**
+     * Adds the schemas of a class: the object, its page and its request
+     * bodies.
+     *
+     * @param string $class   The lowercased class.
+     * @param array  $schemas The components.
+     *
+     * @return void
+     */
+    private static function _classSchemas($class, array &$schemas)
+    {
+        $name = V2Routes::noun($class);
         $read = $create = $update = $replaced = [];
         $hidden = RouteFieldPolicy::_hiddenValueFields($class);
         foreach (V2Entity::fields($class) as $field => $def) {
-            $schema = $def['schema'] ?? OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+            $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
             unset($schema['readOnly'], $schema['writeOnly'], $schema['nullable']);
+            if (isset(self::EXAMPLES[$class][$field])) {
+                $schema['example'] = self::EXAMPLES[$class][$field];
+            }
+            $values = V2Entity::values($class, $field);
+            if (null !== $values) {
+                $enum = $name . ucfirst($field);
+                if ('webhookevent' === $class) {
+                    $schema = ['$ref' => '#/components/schemas/WebhookEventType'];
+                } elseif (isset($schema['items'])) {
+                    $schema['items'] = self::_openEnum($schemas, 'WebhookSubscription', $values, true);
+                } else {
+                    $schema = self::_openEnum($schemas, $enum, $values)
+                        + array_diff_key($schema, ['type' => 1, 'enum' => 1]);
+                }
+            }
+            if ('imageverification' === $class && 'failures' === $field) {
+                $schema['properties']['items']['items']['properties']['problem'] = self::_openEnum(
+                    $schemas,
+                    $name . 'FailuresItemProblem',
+                    ImageIntegrity::PROBLEMS
+                );
+            }
+            if (in_array($def['key'], $hidden, true)) {
+                $schema['x-fog-sensitive'] = 'masked';
+                $schema['description'] = 'The answer is null when the value is a secret.';
+            }
+            $schema = self::_named($schemas, $name . ucfirst($field), $schema);
             $answer = $schema;
             // A zero date answers null, and so does a masked setting value.
             if ($def['nullable']
@@ -440,17 +697,24 @@ final class V2OpenAPI extends FOGBase
             }
             if (V2Entity::WRITE_ONLY === $def['mode']) {
                 $schema['writeOnly'] = true;
+                // Only a secret is write-only, and no answer holds one.
+                $schema['x-fog-sensitive'] = 'always';
+                $schema['description'] = 'Never returned by the API.';
                 $create[$field] = $update[$field] = $schema;
                 continue;
             }
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
                 // Taken back with the value the object has.
-                $update[$field] = $answer;
+                $update[$field] = ['readOnly' => true] + $answer;
                 continue;
             }
             $create[$field] = $schema;
             $update[$field] = in_array($def['key'], $hidden, true) ? $answer : $schema;
+            if (V2Entity::CREATE_ONLY === $def['mode']) {
+                // Not the v1 text: v1 ignores another value, v2 refuses it.
+                $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
+            }
             if (V2Entity::WRITABLE === $def['mode']) {
                 $replaced[] = $field;
             }
@@ -459,7 +723,7 @@ final class V2OpenAPI extends FOGBase
             $list = [
                 'type' => 'array',
                 'items' => 'macs' === $field
-                    ? ['type' => 'string', 'pattern' => V2Entity::MAC_PATTERN]
+                    ? ['type' => 'string', 'pattern' => V2Entity::MAC_PATTERN, 'example' => self::MAC_EXAMPLE]
                     : ['type' => 'integer', 'minimum' => 1],
                 'description' => 'macs' === $field
                     ? 'Every MAC address of the host. The first one is the primary.'
@@ -468,23 +732,21 @@ final class V2OpenAPI extends FOGBase
             if (V2Entity::READ_ONLY === ($relation['mode'] ?? '')) {
                 $list['description'] = 'Read-only. ' . V2Entity::READ_ONLY_LISTS[$class][$field];
                 $read[$field] = ['readOnly' => true] + $list;
-                $update[$field] = $list;
+                $update[$field] = ['readOnly' => true] + $list;
                 continue;
             }
             $read[$field] = $create[$field] = $update[$field] = $list;
             $replaced[] = $field;
         }
-        $schemas = [
-            $name => self::_object($read, ['id']),
-            $name . 'List' => self::_object(
-                [
-                    'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
-                    'page' => ['$ref' => '#/components/schemas/Page'],
-                    'links' => ['$ref' => '#/components/schemas/PageLinks'],
-                ],
-                ['data', 'page', 'links']
-            ),
-        ];
+        $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
+        $schemas[$name . 'List'] = self::_object(
+            [
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
+                'page' => ['$ref' => '#/components/schemas/Page'],
+                'links' => ['$ref' => '#/components/schemas/PageLinks'],
+            ],
+            ['data', 'page', 'links']
+        );
         $ops = V2Routes::operations($class);
         if (in_array('replace', $ops, true)) {
             $schemas[$name . 'Replace'] = self::_object($update, $replaced);
@@ -505,19 +767,125 @@ final class V2OpenAPI extends FOGBase
             );
         }
         if (in_array('startTask', $ops, true)) {
-            $schemas[$name . 'TaskStart'] = self::_taskStart($class);
+            $schemas[$name . 'TaskStart'] = self::_taskStart($class, $schemas);
+        }
+    }
+    /**
+     * The schema of a stored field: the one v1 has, unless v2 gives the value
+     * a type or names of its own.
+     *
+     * @param string $class The lowercased class.
+     * @param string $name  The v2 name.
+     * @param array  $def   The entry of V2Entity::fields().
+     *
+     * @return array
+     */
+    private static function _fieldSchema($class, $name, array $def)
+    {
+        $schema = OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+        if (!$def['flag'] && null === $def['names']) {
+            return $schema;
+        }
+        $own = ['type' => $def['flag'] ? 'boolean' : 'string'];
+        if (isset($schema['default'])) {
+            $own['default'] = V2Entity::shown($def, $schema['default']);
+        }
+        if (isset(self::TEXTS[$class][$name])) {
+            $own['description'] = self::TEXTS[$class][$name];
         }
 
-        return $schemas;
+        return $own;
+    }
+    /**
+     * An enum of values the server writes, as a component a client must not
+     * treat as the whole list.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $values  The values.
+     * @param bool   $owner   See _component().
+     *
+     * @return array
+     */
+    private static function _openEnum(array &$schemas, $name, array $values, $owner = false)
+    {
+        return self::_component(
+            $schemas,
+            $name,
+            [
+                'type' => 'string',
+                'description' => self::OPEN,
+                'enum' => array_values(array_unique($values)),
+            ],
+            $owner
+        );
+    }
+    /**
+     * The webhooks of the document: the requests FOG sends. They are the ones
+     * of v1 (OpenAPI::webhookParts()), since an event body does not depend on
+     * the API version, with the names v2 gives its components and paths.
+     *
+     * @param array $schemas The components, which gain the event schemas.
+     *
+     * @return array Wire name => Path Item.
+     */
+    private static function _webhooks(array &$schemas)
+    {
+        $parts = OpenAPI::webhookParts();
+        $type = self::_openEnum($schemas, 'WebhookEventType', array_keys($parts), true);
+        $paths = [
+            'PUT /webhook/{id}' => 'PATCH /webhooks/{id}',
+            'POST /webhook/{id}/test' => 'POST /webhooks/{id}/actions/test',
+        ];
+        $webhooks = [];
+        foreach ($parts as $wire => list($item, $body)) {
+            $name = V2Routes::eventName($wire);
+            $data = $body['properties']['data'];
+            $data['description'] = trim(
+                strtr($data['description'] ?? '', $paths)
+                . ' The names are the ones version 1 uses, as the event is sent.'
+            );
+            // A later release can add a member to the event or to its data.
+            unset($data['unevaluatedProperties'], $body['unevaluatedProperties']);
+            $schemas[$name . 'Data'] = $data;
+            $body['properties']['type'] = ['type' => 'string', 'const' => $wire];
+            $body['properties']['data'] = ['$ref' => '#/components/schemas/' . $name . 'Data'];
+            $schemas[$name] = $body;
+            $envelope = $body;
+            $post = $item['post'];
+            $post['tags'] = ['webhooks'];
+            $post['description'] = strtr($post['description'], $paths);
+            $post['responses']['default']['description'] = strtr($post['responses']['default']['description'], $paths);
+            foreach ($post['parameters'] as $i => $parameter) {
+                if (isset($parameter['schema']['enum'])) {
+                    $post['parameters'][$i]['schema'] = ['type' => 'string', 'const' => $wire];
+                }
+                // A generator reads the example beside the pattern.
+                if (isset($parameter['schema']['pattern'])) {
+                    $post['parameters'][$i]['schema']['example'] = $parameter['example'];
+                }
+            }
+            $post['requestBody']['content'] = self::_json(['$ref' => '#/components/schemas/' . $name]);
+            $webhooks[$wire] = ['post' => $post];
+        }
+        $envelope['description'] = 'The body of any delivery. `type` names the event, and `data` '
+            . 'is the schema of that event (Event<Name>Data). A consumer must ignore a member it '
+            . 'does not know.';
+        $envelope['properties']['type'] = $type;
+        $envelope['properties']['data'] = ['type' => 'object'];
+        $schemas['Event'] = $envelope;
+
+        return $webhooks;
     }
     /**
      * The body of a task start.
      *
-     * @param string $class `host` or `group`.
+     * @param string $class   `host` or `group`.
+     * @param array  $schemas The components, which gain the enum.
      *
      * @return array
      */
-    private static function _taskStart($class)
+    private static function _taskStart($class, array &$schemas)
     {
         $texts = [
             'taskTypeID' => 'The id of the task type, from /task-types.',
@@ -544,7 +912,7 @@ final class V2OpenAPI extends FOGBase
                     )
                 ];
             if ('conflicts' === $key) {
-                $schema['enum'] = ['exclude', 'replace'];
+                $schema = self::_enum($schemas, V2Routes::noun($class) . 'Conflicts', V2Handler::CONFLICTS);
             }
             if ('generation' === $key) {
                 $schema['minimum'] = 0;
@@ -619,10 +987,43 @@ final class V2OpenAPI extends FOGBase
                 [
                     'tasks' => [
                         'type' => 'array',
-                        'items' => self::_object(['id' => ['type' => 'integer'], 'url' => $text], ['id', 'url']),
+                        'items' => ['$ref' => '#/components/schemas/StartedTask'],
                     ],
                 ],
                 ['tasks']
+            ),
+            'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
+            'SnapinFilesUpload' => self::_object(
+                [
+                    V2Service::UPLOAD_FIELD . '[]' => [
+                        'type' => 'array',
+                        'minItems' => 1,
+                        'items' => ['type' => 'string', 'format' => 'binary'],
+                        'description' => 'One or more files.',
+                    ],
+                    V2Service::UPLOAD_FIELD => [
+                        'type' => 'string',
+                        'format' => 'binary',
+                        'description' => 'One file.',
+                    ],
+                ],
+                []
+            ) + ['description' => 'One of the two properties.', 'minProperties' => 1, 'maxProperties' => 1],
+            'ProblemCode' => [
+                'type' => 'string',
+                'description' => 'The code of a problem. The list is open: a newer server or a '
+                    . 'plugin can answer a code that is not here, so a client must accept it.',
+                'enum' => ProblemCode::all(true),
+            ],
+            'StartedTask' => self::_object(['id' => ['type' => 'integer'], 'url' => $text], ['id', 'url']),
+            // Every errors[].code is a code of the registry too.
+            'ProblemField' => self::_object(
+                [
+                    'field' => $text,
+                    'code' => ['$ref' => '#/components/schemas/ProblemCode'],
+                    'message' => $text,
+                ],
+                ['field', 'code', 'message']
             ),
             'Problem' => [
                 'type' => 'object',
@@ -634,18 +1035,15 @@ final class V2OpenAPI extends FOGBase
                     'status' => ['type' => 'integer'],
                     'detail' => $text,
                     'instance' => ['type' => 'string', 'description' => 'urn:fog:request: and the request id.'],
-                    'code' => $text,
+                    'code' => ['$ref' => '#/components/schemas/ProblemCode'],
                     'traceId' => ['type' => 'string', 'description' => 'The trace id the request sent.'],
                     'errors' => [
                         'type' => 'array',
-                        'items' => self::_object(
-                            ['field' => $text, 'code' => $text, 'message' => $text],
-                            ['field', 'code', 'message']
-                        ),
+                        'items' => ['$ref' => '#/components/schemas/ProblemField'],
                     ],
                 ],
             ],
-        ];
+        ] + self::_filterSchemas();
     }
     /**
      * The parameters more than one operation has.
@@ -706,6 +1104,24 @@ final class V2OpenAPI extends FOGBase
             'Location' => $header('The path of the new object.'),
             'RequestId' => $header('The id of this request, for support.'),
             'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'RetryAfter' => [
+                'description' => 'Seconds to wait before the same request is tried again.',
+                'schema' => ['type' => 'integer'],
+            ],
+            'RateLimitPolicy' => $header(
+                'The limit the request counted against, as "<name>";q=<quota>;w=<window in seconds>. '
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
+            ),
+            'RateLimit' => $header(
+                'What is left of the limit, as "<name>";r=<remaining>;t=<seconds until it resets>. '
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
+            ),
+            'IdempotentReplayed' => $header(
+                '`true` when this is the stored answer of an earlier request with the same '
+                . 'Idempotency-Key, and this request ran nothing.'
+            ),
         ];
     }
 }

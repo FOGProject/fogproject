@@ -4775,7 +4775,10 @@ function fogToastContainer() {
   return el;
 }
 
-$.notify = function(title, body, type) {
+//
+// `stay` keeps the toast until the user closes it, for a note that is too long
+// to read before the countdown ends.
+$.notify = function(title, body, type, stay) {
   type = TOAST_TYPES[type] ? type : 'success';
   // De-dupe identical, still-visible notices. Repeated identical actions
   // (clicking a button several times, or several genuine updates in a row)
@@ -4830,6 +4833,9 @@ $.notify = function(title, body, type) {
 
   var el = document.createElement('div');
   el.className = 'toast fog-toast';
+  // Bootstrap's toast is part transparent, so the page behind it runs through
+  // the text. Inline for the same reason as the closer filter below.
+  el.style.setProperty('--bs-toast-bg', 'var(--bs-body-bg)');
   el.setAttribute('role', urgent ? 'alert' : 'status');
   el.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
   el.setAttribute('aria-atomic', 'true');
@@ -4878,6 +4884,9 @@ $.notify = function(title, body, type) {
   // and still collapses other whitespace. Inline for the same reason as the
   // closer filter above.
   bodyEl.style.whiteSpace = 'pre-line';
+  // A note taller than the window scrolls, so its end can always be read.
+  bodyEl.style.maxHeight = '60vh';
+  bodyEl.style.overflowY = 'auto';
 
   el.appendChild(header);
   el.appendChild(bodyEl);
@@ -4903,7 +4912,7 @@ $.notify = function(title, body, type) {
     el.remove();
   });
 
-  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY});
+  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY, autohide: !stay});
   active[key] = {toast: toast, el: el, titleEl: titleEl, count: 1};
   toast.show();
   return toast;

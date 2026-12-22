@@ -17,7 +17,6 @@ task.percent percent
 task.dataTotal dataTotal
 task.storagegroupID storageGroupId
 task.storagenodeID storageNodeId
-task.NFSFailures nfsFailures
 task.NFSLastMemberID nfsLastMemberId
 task.shutdown shutdown
 task.passreset passReset
@@ -678,7 +677,6 @@ plugin.runfile runFile
 plugin.location location
 plugin.description description
 plugin.schema schema
-plugin.pAnon5 pAnon5
 hookevent.id id
 hookevent.name name
 notifyevent.id id

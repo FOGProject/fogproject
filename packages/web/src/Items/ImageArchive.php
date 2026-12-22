@@ -39,6 +39,10 @@ use FOG\Base\FOGController;
 class ImageArchive extends FOGController
 {
     /**
+     * The states ImageArchiveManager and TaskQueue write.
+     */
+    const STATES = ['pending', 'archived', 'broken', 'deleting'];
+    /**
      * The table.
      *
      * @var string

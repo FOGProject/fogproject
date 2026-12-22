@@ -2079,15 +2079,16 @@ class StubLogin
         return self::$valid;
     }
     /**
-     * The account id.
+     * The account id, and the stored name of the account. The scenarios post
+     * the name `menuuser`, so a test can tell the two apart.
      *
      * @param string $key the field
      *
-     * @return int
+     * @return int|string
      */
     public function get($key = '')
     {
-        return 1;
+        return 'name' === $key ? 'storedname' : 1;
     }
     /**
      * The permissions the account lacks (#2645). Empty by default.

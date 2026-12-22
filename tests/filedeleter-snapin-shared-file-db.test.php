@@ -13,8 +13,8 @@
  *    call, and the log says why;
  *  - the other node of the same queue row still gets the delete;
  *  - the queue row is completed either way;
- *  - a failed check (the association table is gone) refuses the delete and
- *    logs it;
+ *  - a failed check (the association table is gone) refuses the delete,
+ *    logs it, and keeps the row queued;
  *  - an image item asks about images, never about snapins;
  *  - an image item has the same rule: (f) to (h).
  *
@@ -162,6 +162,8 @@ fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(c) a failed check deletes nothing', [] === $deleted);
+$states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('(c) both queue rows are tried again', ['1', '1'] === array_map('strval', $states));
 $t->check(
     '(c) the log says the check failed',
     false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
@@ -192,6 +194,8 @@ $pdo->exec(
     . " `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`) VALUES ('f.exe', 2, NOW(), 'tester', 1, 'Snapin', NULL)"
 );
 (new \FOG\Items\Snapin(7))->destroy();
+// The purge. While the entry is there, it needs the file.
+$pdo->exec('DELETE FROM `deletedObjects`');
 // The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
 $t->check(
@@ -265,5 +269,31 @@ $t->check(
     '(h) the log says the check failed',
     false !== strpos($text, 'Not deleting image folder win11 on n1: could not check whether another image uses it:')
 );
+
+// (i) one pass reads the copy of each entry once: a copy that breaks after the
+// first read stops a new pass, not this one.
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec("INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedAt`) VALUES ('image', 8,"
+    . " 'binned', '{\"root\":{\"row\":{\"imagePath\":\"win11\"}},\"tables\":{\"imageGroupAssoc\":[{\"igaStorageGroupID\":1}]}}', NOW())");
+$read = [];
+$needs = static function ($path, array &$read) {
+    return \FOG\Items\RecycleBin::itemNeedingAt('image', $path, 1, '10.9.0.1', '/images', $read);
+};
+$t->check('(i) the entry needs its folder', ['id' => 8, 'name' => 'binned'] === $needs('win11', $read));
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
+try {
+    $t->check('(i) the same pass does not read the copy again', null === $needs('other', $read) && null !== $needs('win11', $read));
+} catch (\RuntimeException $e) {
+    $t->check('(i) the same pass does not read the copy again: ' . $e->getMessage(), false);
+}
+$new = [];
+try {
+    $needs('other', $new);
+    $t->check('(i) a new pass reads it', false);
+} catch (\RuntimeException $e) {
+    $t->check('(i) a new pass reads it', false !== strpos($e->getMessage(), 'binned'));
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+$t->check('(i) an entry that is gone needs nothing', null === $needs('other', $read) && [] === $read['image']);
 
 $t->finish();

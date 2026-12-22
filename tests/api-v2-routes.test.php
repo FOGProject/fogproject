@@ -235,7 +235,10 @@ $lines = [];
 foreach (array_merge($routed, array_keys(V2Routes::SERVICES)) as $class) {
     $vars = \FOG\Base\FOGCore::getClass($class, '', true);
     $names = [];
-    foreach (array_keys(V2Service::SHOWN[$class] ?? (array)$vars['databaseFields']) as $key) {
+    $keys = array_keys(V2Service::SHOWN[$class] ?? (array)$vars['databaseFields']);
+    $hidden = $constant(V2Entity::class, 'HIDDEN')[$class] ?? [];
+    $t->check("$class hides fields of its model", !array_diff($hidden, $keys));
+    foreach (array_diff($keys, $hidden) as $key) {
         $name = V2Name::field($key);
         $t->check("$class.$key: $name is camelCase", 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]*)*$/', $name) && 1 !== preg_match('/[A-Z]{2}/', $name));
         $names[] = $name;

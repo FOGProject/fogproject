@@ -234,8 +234,8 @@ $pageDelete = static function ($node, $id, $mode = 'mass', $andFile = 1, array $
         ['BIN_PAGE' => $node, 'BIN_MODE' => $mode, 'BIN_ID' => (string)$id, 'QUERY_STRING' => $query] + $more
     );
 };
-$deleter = static function () use ($page, $t) {
-    $r = $page('deleter');
+$deleter = static function (array $env = []) use ($page, $t) {
+    $r = $page('deleter', '', $env);
     $out = json_decode((string)$r['body'], true);
     $t->check('deleter: the pass ran (' . substr((string)$r['body'], 0, 200) . ')', is_array($out));
     return is_array($out) ? $out : ['deleted' => ['unreadable'], 'log' => ''];
@@ -524,6 +524,168 @@ $t->check(
     [] === $run['deleted']
     && false !== strpos($run['log'], 'Not deleting image folder u4same on u4-node: image u4-new (id 906) still uses it.')
 );
+
+// --- Two objects in the bin share the files --------------------------------
+// A purge releases the file delete of one entry. While another entry names
+// the files, they stay, so that entry can still be restored with them.
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (802,'u4-same-place'),(803,'u4-elsewhere'),(804,'u4-gone')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmSnapinPath,"
+    . "ngmIsEnabled,ngmHostname,ngmUser,ngmPass) VALUES "
+    . "(8202,'u4-twin',802,'/images','/images/','/opt/fog/snapins/','0','192.0.2.20','fogproject','x'),"
+    . "(8203,'u4-far',803,'/images','/images','/opt/fog/snapins','0','192.0.2.21','fogproject','x')");
+$nextID = 920;
+/** Adds an image or a snapin with this path on this group, 0 for no row. */
+$add = static function ($type, $path, $group) use ($pdo, &$nextID) {
+    $id = $nextID++;
+    $pdo->prepare('image' === $type
+        ? 'INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageOSID) VALUES (?,?,?,1,1,1)'
+        : 'INSERT INTO snapins (sID,sName,sFilePath) VALUES (?,?,?)')->execute([$id, "u4-$type-$id", $path]);
+    if ($group) {
+        $pdo->exec('image' === $type
+            ? "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES ($id,$group,1)"
+            : "INSERT INTO snapinGroupAssoc (sgaSnapinID,sgaStorageGroupID,sgaPrimary) VALUES ($id,$group,1)");
+    }
+    return $id;
+};
+/** Deletes both, the second one with its files or not, and purges the first. */
+$pair = static function ($label, $type, $path, $path2, $group2, $files2, $gone = 0) use (
+    $add,
+    $pageDelete,
+    $page,
+    $entry,
+    $status,
+    $age,
+    $deleter,
+    $pdo
+) {
+    $pdo->exec('DELETE FROM fileDeleteQueue');
+    $a = $add($type, $path, 801);
+    $b = $add($type, $path2, $group2);
+    $status("$label: the first delete, with its files", 200, $pageDelete($type, $a));
+    $status("$label: the second delete", 200, $pageDelete($type, $b, 'mass', $files2));
+    if ($gone) {
+        $pdo->exec("DELETE FROM nfsGroups WHERE ngID=$gone");
+    }
+    $status("$label: purge the first", 200, $page('purge', 'remitems[]=' . $entry($type, $a)));
+    $age();
+    return [$b, $deleter()];
+};
+$states = static function () use ($pdo) {
+    return $pdo->query('SELECT fdqState FROM fileDeleteQueue ORDER BY fdqID')->fetchAll(\PDO::FETCH_COLUMN);
+};
+foreach (
+    [
+        // label, type, path, the other path, its group, with files, kept
+        ['images, both with files', 'image', 'u4pair', 'u4pair', 801, 1, true],
+        ['images, the other with no file delete', 'image', 'u4pair', 'u4pair', 801, 0, true],
+        ['images, another spelling', 'image', 'u4pair', '/U4Pair//', 801, 0, true],
+        ['images, a folder inside it', 'image', 'u4pair', 'u4pair/sub', 801, 0, true],
+        ['images, a group at the same place', 'image', 'u4pair', 'u4pair', 802, 0, true],
+        ['images, a longer name', 'image', 'u4pair', 'u4pair2', 801, 0, false],
+        ['images, another place', 'image', 'u4pair', 'u4pair', 803, 0, false],
+        ['images, no group row is the lowest group', 'image', 'u4pair', 'u4pair', 0, 0, false],
+        ['snapins, both with files', 'snapin', 'u4pair.exe', 'u4pair.exe', 801, 1, true],
+        ['snapins, the other with no file delete', 'snapin', 'u4pair.exe', 'U4pair.exe', 801, 0, true],
+        ['snapins, a group at the same place', 'snapin', 'u4pair.exe', 'u4pair.exe', 802, 0, true],
+        ['snapins, another place', 'snapin', 'u4pair.exe', 'u4pair.exe', 803, 0, false]
+    ] as list($label, $type, $path, $path2, $group2, $files2, $kept)
+) {
+    list($b, $run) = $pair($label, $type, $path, $path2, $group2, $files2);
+    $file = '192.0.2.20 ' . ('image' === $type ? '/images/' : '/opt/fog/snapins/') . $path;
+    if (!$kept) {
+        $t->check("$label: the files go (" . json_encode($run) . ')', [$file] === $run['deleted'] && ['4'] === array_map('strval', $states()));
+        $page('purge', 'remitems[]=' . $entry($type, $b));
+        continue;
+    }
+    $t->check(
+        "$label: the files stay, the row waits, and the log names the entry (" . json_encode($run) . ')',
+        [] === $run['deleted'] && '1' === (string)$states()[0]
+        && false !== strpos($run['log'], "u4-$type-$b (id $b) in Recently Deleted still needs it.")
+    );
+    $status("$label: purge the second", 200, $page('purge', 'remitems[]=' . $entry($type, $b)));
+    $run = $deleter();
+    $t->check(
+        "$label: the last purge removes the files (" . json_encode($run['deleted']) . ' ' . json_encode($states()) . ')',
+        in_array($file, $run['deleted'], true) && ['4'] === array_values(array_unique(array_map('strval', $states())))
+    );
+}
+// Its only storage group is gone: a restore puts it on the lowest group.
+$pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID=1 WHERE ngmID=8202');
+list($b, $run) = $pair('images, its group is gone', 'image', 'u4pair', 'u4pair', 804, 0, 804);
+$t->check('images, its group is gone: the lowest group counts (' . json_encode($run) . ')', [] === $run['deleted']);
+// A restore of the other one: it is live again, so the row ends.
+$status('the other image is restored', 200, $page('restore', 'remitems[]=' . $entry('image', $b)));
+$run = $deleter();
+$t->check(
+    'the restored image keeps the files, and the row is done (' . json_encode($run) . ')',
+    [] === $run['deleted'] && ['4'] === array_map('strval', $states())
+);
+$pdo->exec('UPDATE nfsGroupMembers SET ngmGroupID=802 WHERE ngmID=8202');
+// A copy that cannot be read: the files stay, and the row is tried again.
+foreach (['image' => 'u4bad', 'snapin' => 'u4bad.exe'] as $type => $path) {
+    $label = "$type, a copy that cannot be read";
+    $pdo->exec('DELETE FROM fileDeleteQueue');
+    $a = $add($type, $path, 801);
+    $status("$label: the delete", 200, $pageDelete($type, $a));
+    $pdo->exec("INSERT INTO deletedObjects (doType,doObjectID,doName,doSnapshot,doDeletedAt) VALUES ('$type',999,'u4-bad','{',NOW())");
+    $status("$label: purge", 200, $page('purge', 'remitems[]=' . $entry($type, $a)));
+    $age();
+    $run = $deleter();
+    $t->check(
+        "$label: nothing is deleted, the row waits, and the log says why (" . json_encode($run) . ')',
+        [] === $run['deleted'] && ['1'] === array_map('strval', $states()) && false !== strpos($run['log'], 'u4-bad')
+    );
+    $pdo->exec("DELETE FROM deletedObjects WHERE doName='u4-bad'");
+    $t->check("$label: with the entry gone, the files go", 1 === count($deleter()['deleted']));
+}
+
+// A restore lands after the first read of the live images and before the read
+// of the entries: neither read has the image. The last live read finds it.
+$keysRead = '/FROM `deletedObjects` WHERE `doType` = \? ORDER BY `doID`/';
+$pdo->exec('DELETE FROM fileDeleteQueue');
+$pdo->exec('DELETE FROM deletedObjects');
+$a = $add('image', 'u4late', 801);
+$b = $add('image', 'u4late', 801);
+$status('restore during the check: the first delete, with its files', 200, $pageDelete('image', $a));
+$status('restore during the check: the second delete', 200, $pageDelete('image', $b, 'mass', 0));
+$status('restore during the check: purge the first', 200, $page('purge', 'remitems[]=' . $entry('image', $a)));
+$b = $add('image', 'u4late-not-yet', 801);
+$age();
+$run = $deleter([
+    'SNAP_RACE_MATCH' => $keysRead,
+    'SNAP_RACE_SQL' => "UPDATE images, deletedObjects SET imagePath='u4late', doType='restored' WHERE imageID=$b AND doType='image'"
+]);
+$t->check(
+    'restore during the check: the files stay, and the log names the live image (' . json_encode($run) . ')',
+    [] === $run['deleted'] && false !== strpos($run['log'], "image u4-image-$b (id $b) still uses it.")
+);
+// An entry that arrives during the pass, with a lower id than one that the
+// pass has read: the next check in the same pass finds it.
+$pdo->exec('DELETE FROM fileDeleteQueue');
+$pdo->exec('DELETE FROM deletedObjects');
+foreach (['u4first', 'u4second'] as $path) {
+    $a = $add('image', $path, 801);
+    $status("a new entry in the pass, $path: the delete, with its files", 200, $pageDelete('image', $a));
+    $status("a new entry in the pass, $path: purge", 200, $page('purge', 'remitems[]=' . $entry('image', $a)));
+}
+$b = $add('image', 'u4second', 801);
+$status('a new entry in the pass: the late delete', 200, $pageDelete('image', $b, 'mass', 0));
+$pdo->exec("UPDATE deletedObjects SET doType='not-yet' WHERE doObjectID=$b");
+$a = $add('image', 'u4other', 801);
+$status('a new entry in the pass: an entry with a higher id', 200, $pageDelete('image', $a, 'mass', 0));
+$age();
+$run = $deleter([
+    'SNAP_RACE_MATCH' => $keysRead,
+    'SNAP_RACE_SKIP' => '1',
+    'SNAP_RACE_SQL' => "UPDATE deletedObjects SET doType='image' WHERE doType='not-yet'"
+]);
+$t->check(
+    'a new entry in the pass: only the first path is deleted, and the log names the entry (' . json_encode($run) . ')',
+    ['192.0.2.20 /images/u4first'] === $run['deleted']
+    && false !== strpos($run['log'], "u4-image-$b (id $b) in Recently Deleted still needs it.")
+);
+$pdo->exec('DELETE FROM deletedObjects');
+$pdo->exec('DELETE FROM fileDeleteQueue');
 
 // --- Edge: an old row with an empty path -----------------------------------
 // The list page used to queue a snapin with no file as an empty path. That

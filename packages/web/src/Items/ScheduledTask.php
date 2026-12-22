@@ -30,6 +30,10 @@ use FOG\Util\Timer;
 class ScheduledTask extends FOGController
 {
     /**
+     * The schedule types: S is once (delayed), C is cron.
+     */
+    const TYPES = ['S', 'C'];
+    /**
      * The scheduled task table.
      *
      * @var string

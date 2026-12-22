@@ -338,12 +338,20 @@ class RecycleBinManagement extends FOGPage
         }
         // A user (#3158 unit 5b, D8): turned off, with no way in. One
         // sentence per type, as for the yielded flag below.
+        // The sign-in sentence is left out when a sign-in ID did not come
+        // back: the notes below say why.
+        $noSignIn = array_sum(array_diff_key((array)($report['links'] ?? []), ['linked' => 0]))
+            + array_sum(array_intersect_key((array)($report['omitted'] ?? []), RecyclePolicy::IDENTITY_LINKS));
+        $externalText = $noSignIn
+            ? _('The user is restored and turned off, with no API token. Turn on Enabled on the General tab.')
+            : _(
+                'The user is restored and turned off, with no API token. '
+                . 'They sign in through their OIDC provider or LDAP server, as before. '
+                . 'Turn on Enabled on the General tab.'
+            );
         $restoredAsText = [
             'user' => !empty($report['external'])
-                ? _(
-                    'The user is restored and turned off, with no API token. '
-                    . 'Their directory still checks their password. Turn on Enabled on the General tab.'
-                )
+                ? $externalText
                 : _(
                     'The user is restored and turned off, with no password and no API token. '
                     . 'Set a new password, then turn on Enabled on the General tab.'
@@ -369,8 +377,8 @@ class RecycleBinManagement extends FOGPage
         if ($credentials) {
             $skipped[] = sprintf(
                 ngettext(
-                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
-                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored.',
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored.',
                     $credentials
                 ),
                 $credentials
@@ -386,7 +394,78 @@ class RecycleBinManagement extends FOGPage
                 $hooks
             );
         }
-        $omitted = array_sum(array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
+        // The links in a copy from before FOG kept them, or of a provider
+        // with more accounts than an entry can hold.
+        $unkept = array_sum(array_intersect_key($omittedRows, RecyclePolicy::IDENTITY_LINKS))
+            + (int)($report['links']['unkept'] ?? 0);
+        if ($unkept) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server.',
+                    $unkept
+                ),
+                $unkept
+            );
+        }
+        $noProvider = (int)($report['links']['provider'] ?? 0);
+        if ($noProvider) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now.',
+                    $noProvider
+                ),
+                $noProvider
+            );
+        }
+        $noAccount = (int)($report['links']['account'] ?? 0);
+        if ($noAccount) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its account is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their accounts are gone, or are not the same ones now.',
+                    $noAccount
+                ),
+                $noAccount
+            );
+        }
+        $linked = (int)($report['links']['linked'] ?? 0);
+        if ($linked) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server.',
+                    $linked
+                ),
+                $linked
+            );
+        }
+        $moved = (int)($report['links']['moved'] ?? 0);
+        if ($moved) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too.',
+                    '%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too.',
+                    $moved
+                ),
+                $moved
+            );
+        }
+        $taken = (int)($report['links']['taken'] ?? 0);
+        if ($taken) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: it belongs to another account now.',
+                    '%d sign-in IDs were left out: they belong to other accounts now.',
+                    $taken
+                ),
+                $taken
+            );
+        }
+        $omitted = array_sum(
+            array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES), RecyclePolicy::IDENTITY_LINKS)
+        );
         if ($omitted) {
             $skipped[] = sprintf(
                 ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),

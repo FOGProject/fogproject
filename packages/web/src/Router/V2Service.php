@@ -393,6 +393,12 @@ final class V2Service extends FOGBase
                 ];
             case 'uploadSnapinFiles':
                 $files = $_FILES[self::UPLOAD_FIELD] ?? [];
+                // One file with no [] in its name. The service reads a list.
+                if (is_string($files['name'] ?? null)) {
+                    $files = array_map(static function ($value) {
+                        return [$value];
+                    }, $files);
+                }
                 if (!is_array($files['name'] ?? null) || '' === implode('', $files['name'])) {
                     throw V2Entity::refuse([
                         V2Entity::fieldError(self::UPLOAD_FIELD, 'validation.required', _('Send one or more files in this multipart field.'))

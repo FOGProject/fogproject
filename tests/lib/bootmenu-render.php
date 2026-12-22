@@ -976,10 +976,12 @@ if ($falseTasking) {
     // declared in the harness, so only a call site INSIDE the harness
     // resolves to the stub -- from here the name reaches the real model.
     $falseImage = (new \FOG\StubTask(['image' => $falseTasking]))->getImage();
-    // The menu user's login. Set here, after the constructor, because a
+    // The account that signed in. Set here, after the constructor, because a
     // 'username' in the request would send the constructor to verifyCreds().
     if (isset($scenario['falseTaskingUser'])) {
-        $_GET['username'] = $scenario['falseTaskingUser'];
+        $signedIn = new \ReflectionProperty($menu, '_signedInName');
+        $signedIn->setAccessible(true);
+        $signedIn->setValue($menu, $scenario['falseTaskingUser']);
     }
     // A session join of an unregistered host passes the session instead
     // (multijoin()). The session streams the scenario's image.
