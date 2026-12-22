@@ -46,18 +46,48 @@ final class RouteResponse extends FOGBase
      */
     public static function sendProblem(ReadScope $scope, RouteProblem $problem)
     {
+        self::sendEntityTag($scope);
         if (null === $problem->payload()) {
             self::_emit($problem);
             return;
         }
+        self::_problemHeaders($problem);
         Route::$data = $problem->payload();
         self::printer($scope, Route::$data, $problem->getCode());
     }
     /**
-     * Sends a problem whose message is its encoded body.
+     * Sends the ETag header the scope's read recorded, if any.
      *
-     * Each extra header is sent only while headers can still be sent, so a
-     * refusal that comes late never turns into a warning.
+     * @param ReadScope $scope The scope of the request.
+     *
+     * @return void
+     */
+    public static function sendEntityTag(ReadScope $scope)
+    {
+        if (null !== $scope->entityTag) {
+            ETag::send($scope->entityTag);
+        }
+    }
+    /**
+     * Sends a problem's extra header lines.
+     *
+     * Only while headers can still be sent, so a refusal that comes late
+     * never turns into a warning.
+     *
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    private static function _problemHeaders(RouteProblem $problem)
+    {
+        if (!headers_sent()) {
+            foreach ($problem->headers() as $line) {
+                header($line);
+            }
+        }
+    }
+    /**
+     * Sends a problem whose message is its encoded body.
      *
      * @param RouteProblem $problem The problem.
      *
@@ -65,10 +95,11 @@ final class RouteResponse extends FOGBase
      */
     private static function _emit(RouteProblem $problem)
     {
-        if (!headers_sent()) {
-            foreach ($problem->headers() as $line) {
-                header($line);
-            }
+        self::_problemHeaders($problem);
+        if (HTTPResponseCodes::HTTP_NOT_MODIFIED === $problem->getCode()) {
+            // No body. The headers set so far (ETag, FOG-Request-Id, the
+            // rate limit headers) go out with the 304.
+            HTTPResponseCodes::breakHead(HTTPResponseCodes::HTTP_NOT_MODIFIED, '');
         }
         // Not while re-entered (getList/getItem/asValue): sendResponse() then
         // throws, and the outer caller may answer something else.

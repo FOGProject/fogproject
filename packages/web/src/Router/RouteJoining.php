@@ -260,10 +260,8 @@ final class RouteJoining extends FOGBase
         // any other failure, on object N rolls back objects 1 to N-1, so a
         // 409 means nothing changed. The history and audit rows save() writes
         // are rows in the same database, so they roll back with it. A refusal
-        // that ends the request with exit (_assertEditName() and the checks
-        // in _applyEditFields() call setErrorMessage()) leaves the
-        // transaction open; sendResponse() rolls it back through
-        // PDODB::rollBackOpen() before it writes the audit row.
+        // (_assertEditName() and the checks in _applyEditFields()) is a
+        // thrown RouteProblem, so transaction() rolls it back too.
         $saveFailed = false;
         try {
             self::$DB->transaction(
@@ -279,7 +277,7 @@ final class RouteJoining extends FOGBase
                         // A row deleted after listem() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
-                        // instead; sendResponse() rolls back every row, as
+                        // instead; transaction() rolls back every row, as
                         // for the refusals below (#2929).
                         RouteTasking::_requireFound($c);
                         // Mirrors edit(), so one object behaves the same
@@ -318,7 +316,7 @@ final class RouteJoining extends FOGBase
             if (!$saveFailed) {
                 throw $e;
             }
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
@@ -430,7 +428,7 @@ final class RouteJoining extends FOGBase
         // (null, false, "", 0, "0") stays the no-op it always was.
         if (isset($vars->hosts) && $vars->hosts && !is_array($vars->hosts)) {
             $message = _('hosts must be a list of host ids');
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 RouteEntityWrite::_fieldProblem('hosts', 'validation.invalid', $message)
@@ -452,7 +450,7 @@ final class RouteJoining extends FOGBase
             }
             if (!$namesOk) {
                 $message = _('names must be a list of strings');
-                Route::setErrorMessage(
+                throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     RouteEntityWrite::_fieldProblem('names', 'validation.invalid', $message)
@@ -500,7 +498,7 @@ final class RouteJoining extends FOGBase
             // created it first is a duplicate, never an overwrite: 409.
             $c->plainInsert();
             if (!$c->save()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
@@ -524,7 +522,7 @@ final class RouteJoining extends FOGBase
             // Store the data and recreate.
             // If failed present so.
             if (!$c->save()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
@@ -553,7 +551,7 @@ final class RouteJoining extends FOGBase
             $classVars = RouteRead::_classVars($class);
             if ('POST' == self::$reqmethod) {
                 if ($classname != 'group') {
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     );
                 }
@@ -568,20 +566,17 @@ final class RouteJoining extends FOGBase
             switch (self::$reqmethod) {
                 case 'PUT':
                     self::_joiningUpdate($classname, $classVars, $vars);
-                    $code = HTTPResponseCodes::HTTP_ACCEPTED;
                     break;
                 case 'POST':
                     self::_joiningCreate($classname, $classman, $vars);
-                    $code = HTTPResponseCodes::HTTP_CREATED;
                     break;
                 default:
-                    $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_BAD_REQUEST);
             }
-            RouteResponse::sendResponse($code);
         } catch (DuplicateKey $e) {
-            RouteEntityWrite::_sendDuplicate($e);
+            throw RouteEntityWrite::_duplicate($e);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
 }

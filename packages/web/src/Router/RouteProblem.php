@@ -148,15 +148,25 @@ final class RouteProblem extends \RuntimeException
      * @param string $message The error message.
      * @param int    $status  The status.
      * @param array  $extra   More body members, after `error` (ADR 0049).
+     * @param string[] $headers Extra header lines.
      *
      * @return self
      */
-    public static function message($message, $status, $extra = [])
+    public static function message($message, $status, $extra = [], array $headers = [])
     {
         $payload = ['error' => $message] + (array)$extra;
-        $problem = new self($status, json_encode($payload, JSON_UNESCAPED_UNICODE));
+        $problem = new self($status, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers);
         $problem->payload = $payload;
         return $problem;
+    }
+    /**
+     * The 304 for a caller that already holds the version it asked for.
+     *
+     * @return self
+     */
+    public static function notModified()
+    {
+        return new self(HTTPResponseCodes::HTTP_NOT_MODIFIED, '');
     }
     /**
      * The answer for an exception a service caught.

@@ -2083,7 +2083,7 @@ final class RouteRead extends FOGBase
                     self::_classVars($classname)
                 );
             }
-            RouteEntityWrite::_advertiseETag($class, $classname);
+            RouteEntityWrite::_recordETag($scope, $class, $classname);
             // Before getter(), not after: getter() now asks wantsExpand()
             // whether to build storagenode's images/snapinfiles, and reading
             // that before it is parsed answers "no" on every request. Nothing

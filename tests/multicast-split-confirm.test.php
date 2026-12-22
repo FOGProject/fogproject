@@ -80,7 +80,7 @@ $sPos = (int)strpos($gm, 'assertScheduledMulticastUsesOneGroup(');
 $t->check('deployPost checks the schedule before the row is saved', $sPos > 0 && $sPos < (int)strpos($gm, '$ScheduledTask->save()') && $sPos > (int)strpos($gm, '$ScheduledTask = (new ScheduledTask())') - 600);
 $t->check('the page answers the scheduled refusal through the same 409 catch', false !== strpos($gm, '$msg = self::multicastSplitBody($e);'));
 $t->check('the route checks a scheduled group task on create, edit and join', 3 === preg_match_all('/(?:self|RouteEntityWrite)::_assertScheduledMulticastOneGroup\(\$/', $route));
-$t->check('the route answers 400, whatever the body says', 1 === preg_match('/function _assertScheduledMulticastOneGroup.*?catch \(MulticastSplitRequired \$e\) \{\s+(?:self|Route\w*)::setErrorMessage\(\s+\$e->getMessage\(\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/s', $route));
+$t->check('the route answers 400, whatever the body says', 1 === preg_match('/function _assertScheduledMulticastOneGroup.*?catch \(MulticastSplitRequired \$e\) \{\s+throw RouteProblem::message\(\s+\$e->getMessage\(\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/s', $route));
 $schedSrc = $read('src/Service/TaskScheduler.php');
 $t->check('the scheduler keeps its skip and names the reason', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?the multicast spans %d storage groups.*?\} catch \(\\\\Exception \$e\)/s', $schedSrc));
 
@@ -107,7 +107,7 @@ $t->check('both pages use the one builder', false !== strpos($deploy, 'self::mul
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
 $task = (string)substr($task, 0, (int)strpos($task, 'public static function _requireFound(') ?: 8000);
 $t->check('the route reads the field for a group only', 1 === preg_match('/\$class instanceof Group && isset\(\$task->splitByStorageGroup\)/', $task));
-$t->check('the route takes a boolean and refuses anything else with 400', 1 === preg_match('/FILTER_VALIDATE_BOOLEAN,\s+FILTER_NULL_ON_FAILURE\s+\);\s+if \(null === \$splitByStorageGroup\) \{\s+(?:self|Route\w*)::_sendCaught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task));
+$t->check('the route takes a boolean and refuses anything else with 400', 1 === preg_match('/FILTER_VALIDATE_BOOLEAN,\s+FILTER_NULL_ON_FAILURE\s+\);\s+if \(null === \$splitByStorageGroup\) \{\s+throw RouteProblem::caught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task));
 $t->check('the route checks it outside the try, before the task type is read', (int)strpos($task, 'FILTER_NULL_ON_FAILURE') < (int)strpos($task, "Route::indiv('tasktype'") && (int)strpos($task, "Route::indiv('tasktype'") < (int)strpos($task, 'try {', (int)strpos($task, "Route::indiv('tasktype'")));
 $t->check('the route hands the value to a group only', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\$packageArgs\[\] = &\$leftOut;\s*\$packageArgs\[\] = \$splitByStorageGroup;[^}]*\}/', $task));
 $t->check('the route answers the split as 400', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?HTTPResponseCodes::HTTP_BAD_REQUEST\s+\);\s+\} catch \(\\\\Exception \$e\)/s', $task));

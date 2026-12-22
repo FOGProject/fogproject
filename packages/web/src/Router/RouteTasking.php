@@ -44,13 +44,12 @@ final class RouteTasking extends FOGBase
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      *
-     * @return void
+     * @return array `target` (the Host or Group), `made` (what
+     *               createImagePackage() returned) and `had` (the task the
+     *               target held before). taskHandles() reads it.
      */
     public static function task($class, $id)
     {
-        // An Idempotency-Key makes a retry of this task create safe: the
-        // same key and request replays the first answer (see Idempotency).
-        RouteEntityWrite::_idempotencyBegin();
         $classname = strtolower($class);
         $class = RouteRead::_newEntity($class, $id);
         self::_requireFound($class);
@@ -63,21 +62,19 @@ final class RouteTasking extends FOGBase
                 $id
             );
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
-            return;
+            throw RouteProblem::caught($e);
         }
         // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
         // Both refusals sit out here with the check above, so no result
         // wrapper (ADR 0011) can turn them into a 500.
         if ($class instanceof Group && isset($task->conflicts)) {
             if (!in_array($task->conflicts, ['exclude', 'replace'], true)) {
-                RouteResponse::_sendCaught(
+                throw RouteProblem::caught(
                     new \Exception(
                         _('Invalid choice for hosts that already have a task'),
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     )
                 );
-                return;
             }
             // Replacing cancels tasks: the permission Task Management's
             // cancel needs. The refusal writes a DENIED audit row (#2559).
@@ -88,8 +85,7 @@ final class RouteTasking extends FOGBase
                         _('You may not cancel tasks')
                     );
                 } catch (\Exception $e) {
-                    RouteResponse::_sendCaught($e);
-                    return;
+                    throw RouteProblem::caught($e);
                 }
             }
         }
@@ -103,13 +99,12 @@ final class RouteTasking extends FOGBase
                 FILTER_NULL_ON_FAILURE
             );
             if (null === $splitByStorageGroup) {
-                RouteResponse::_sendCaught(
+                throw RouteProblem::caught(
                     new \Exception(
                         _('Invalid value for splitByStorageGroup'),
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     )
                 );
-                return;
             }
         }
         Route::indiv('tasktype', $task->taskTypeID);
@@ -131,8 +126,7 @@ final class RouteTasking extends FOGBase
                 );
             }
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
-            return;
+            throw RouteProblem::caught($e);
         }
         try {
             $deploySnapins = false;
@@ -217,21 +211,13 @@ final class RouteTasking extends FOGBase
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
             $made = $class->createImagePackage(...$packageArgs);
-            // v1 only (ADR 0050 section 9): the answer names the tasks. The
-            // unversioned route keeps its 200 and the placeholder body.
-            if (Problem::$strict) {
-                $ids = self::createdTaskIDs($class, $made);
-                self::_sendTasksCreated(
-                    $ids,
-                    self::tasksWereCreated($ids, $had)
-                );
-            }
+            return ['target' => $class, 'made' => $made, 'had' => $had];
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
             // Nothing was created. A 400 that names the groups, so an API
             // caller never gets a session that cannot reach some of its
             // hosts (#2313). Not a 409: this route answers none for tasks.
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 sprintf(
                     /* translators: %s is the sentence that names the storage
                        groups */
@@ -245,7 +231,7 @@ final class RouteTasking extends FOGBase
             // created and the same request can succeed: answer it the way
             // ETag answers its own busy lock.
             if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
-                RouteResponse::refuse(
+                throw RouteProblem::coded(
                     HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                     'server.busy',
                     $e->getMessage(),
@@ -255,7 +241,7 @@ final class RouteTasking extends FOGBase
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
             Problem::logInternal($e, 'task create');
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -338,54 +324,36 @@ final class RouteTasking extends FOGBase
         return !(1 === count($ids) && (int)$had > 0 && $ids[0] === (int)$had);
     }
     /**
-     * Ends a v1 task create (ADR 0050 section 9).
+     * The tasks a task create names on v1 (ADR 0050 section 9).
      *
-     * 201 with `{"tasks": [{"id", "url"}, ...]}`, one entry for each task
-     * made. `Location` names the task only when exactly one was made. When no
-     * task was made the request still succeeded, as it does unversioned, so
-     * the answer is 200 with an empty `tasks`. When the call only reused a
-     * task the host held, the answer is 200 with that task, and no Location:
-     * the handle is useful, but nothing was created.
+     * One entry for each task made. When the call only reused a task the host
+     * held, `created` is false: the handle is useful, but nothing was made.
      *
-     * @param array<int> $ids     The ids from createdTaskIDs().
-     * @param bool       $created False when the call reused a held task.
+     * @param array $result What task() returned.
      *
-     * @return void
+     * @return array `tasks` (a list of `id` and `url`) and `created`.
      */
-    private static function _sendTasksCreated(array $ids, $created = true)
+    public static function taskHandles(array $result)
     {
+        $ids = self::createdTaskIDs($result['target'], $result['made']);
         $tasks = [];
         foreach ($ids as $id) {
             $tasks[] = ['id' => $id, 'url' => RoutePrefixShim::_v1Url('task', $id)];
         }
-        if ($created && 1 === count($ids)) {
-            RoutePrefixShim::_v1Location('task', $ids[0]);
-        }
-        RouteResponse::sendResponse(
-            ($created && count($ids) > 0)
-                ? HTTPResponseCodes::HTTP_CREATED
-                : HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(['tasks' => $tasks], JSON_UNESCAPED_SLASHES)
-        );
+        return [
+            'tasks' => $tasks,
+            'created' => self::tasksWereCreated($ids, $result['had'])
+        ];
     }
-    /**
-     * Cancels a task element.
-     *
-     * @param string $class The class to work with.
-     * @param int    $id    The id of the item.
-     *
-     * @return void
-     */
     /**
      * Answers 404 unless the named item exists.
      *
      * Eight call sites: indiv(), edit(), task(), and all five of cancel()'s
      * arms. A cancel always names one object (GH-1949).
      *
-     * Answers through sendResponse(), which throws, so this either returns
-     * having found the item or does not return at all.
-     *
      * @param object $class The item addressed by the request.
+     *
+     * @throws RouteProblem 404 when it does not.
      *
      * @return void
      */
@@ -397,7 +365,7 @@ final class RouteTasking extends FOGBase
         if (!$class->isValid() || !$class->wasFound()) {
             // ADR 0049: a body naming `<class>.not_found`. It is the same
             // body an out-of-scope object gets on the versioned prefix.
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound(Problem::entity())
             );
@@ -531,6 +499,14 @@ final class RouteTasking extends FOGBase
         }
         return count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST];
     }
+    /**
+     * Cancels a task element.
+     *
+     * @param string $class The class to work with.
+     * @param int    $id    The id of the item.
+     *
+     * @return void
+     */
     public static function cancel($class, $id)
     {
         try {
@@ -665,7 +641,7 @@ final class RouteTasking extends FOGBase
         } catch (\Exception $e) {
             // A 404 from the scope check answers the class's own not-found
             // body.
-            RouteResponse::_sendCaughtFor($e, $classname);
+            throw RouteProblem::caughtFor($e, $classname);
         }
     }
     /**
@@ -693,7 +669,7 @@ final class RouteTasking extends FOGBase
      */
     private static function _notCancellable($msg)
     {
-        RouteResponse::sendResponse(
+        throw new RouteProblem(
             HTTPResponseCodes::HTTP_CONFLICT,
             json_encode(['error' => $msg])
         );

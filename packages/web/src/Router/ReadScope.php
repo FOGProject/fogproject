@@ -238,6 +238,13 @@ final class ReadScope
     public $v1Page = ['start' => null, 'length' => null];
 
     /**
+     * The entity tag of the object the request answers with, or null when
+     * the route sends none. RouteResponse sends it.
+     *
+     * @var string|null
+     */
+    public $entityTag = null;
+    /**
      * The scope of a REST read route.
      *
      * @param string $routeName The matched route's name.

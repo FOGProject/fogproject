@@ -3492,54 +3492,70 @@ class Route extends FOGBase
         });
     }
     /**
-     * Forwards to RouteRead::indiv().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteRead::indiv() (ADR 0066).
      *
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function indiv($class, $id)
     {
         self::$data = self::_answer(static function () use ($class, $id) {
             return RouteRead::indiv(self::_scope(), $class, $id);
         });
+        RouteResponse::sendEntityTag(self::_scope());
     }
 
     /**
-     * Forwards to RouteEntityWrite::edit().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteEntityWrite::edit() (ADR 0066).
      *
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function edit($class, $id)
     {
-        self::_handle(static function () use ($class, $id) {
-            RouteEntityWrite::edit(self::_scope(), $class, $id);
+        self::$data = self::_answer(static function () use ($class, $id) {
+            return RouteEntityWrite::edit(self::_scope(), $class, $id);
         });
+        RouteResponse::sendEntityTag(self::_scope());
+        // The body of an update is the saved object, shaped as a v1 read.
+        RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
     }
     /**
-     * Forwards to RouteTasking::task().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteTasking::task() (ADR 0066).
      *
      * @param string $class The class to work with.
      * @param int    $id    The id of the item.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function task($class, $id)
     {
-        self::_handle(static function () use ($class, $id) {
-            RouteTasking::task($class, $id);
+        // An Idempotency-Key makes a retry of this task create safe: the
+        // same key and request replays the first answer (see Idempotency).
+        RouteEntityWrite::_idempotencyBegin();
+        $result = self::_handle(static function () use ($class, $id) {
+            return RouteTasking::task($class, $id);
         });
+        // v1 only (ADR 0050 section 9): the answer names the tasks. The
+        // unversioned route keeps its 200 and the placeholder body.
+        if (!Problem::$strict) {
+            return;
+        }
+        // 201 when a task was made, and Location when it was exactly one.
+        // No task made, or only a held one reused, is still a success: 200.
+        $handles = RouteTasking::taskHandles($result);
+        $created = $handles['created'];
+        if ($created && 1 === count($handles['tasks'])) {
+            RoutePrefixShim::_v1Location('task', $handles['tasks'][0]['id']);
+        }
+        self::sendResponse(
+            $created
+                ? HTTPResponseCodes::HTTP_CREATED
+                : HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['tasks' => $handles['tasks']], JSON_UNESCAPED_SLASHES)
+        );
     }
     /**
      * Forwards to RouteTasking::createdTaskIDs().
@@ -3583,44 +3599,68 @@ class Route extends FOGBase
         return RouteTasking::tasksWereCreated($ids, $had);
     }
     /**
-     * Forwards to RouteEntityWrite::create().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteEntityWrite::create() (ADR 0066).
      *
      * @param string $class The class to work with.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function create($class)
     {
         self::_handle(static function () use ($class) {
-            RouteEntityWrite::create(self::_scope(), $class);
+            RouteEntityWrite::assertCreatable($class);
         });
+        // An Idempotency-Key makes a retry of this create safe: the same
+        // key and request replays the first answer (see Idempotency).
+        RouteEntityWrite::_idempotencyBegin();
+        $id = self::_answer(static function () use ($class) {
+            return RouteEntityWrite::create($class);
+        });
+        // The body of a create is the new object, shaped as a v1 read.
+        RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
+        self::indiv(strtolower($class), $id);
+        // v1 only: 201 and where the new object lives. Printed here, which
+        // ends the request, because the dispatcher's own print sends 200.
+        if (Problem::$strict) {
+            // The id the read just loaded, so the Location names the object
+            // the body describes.
+            $newId = is_array(self::$data) ? (string)(self::$data['id'] ?? '') : '';
+            RoutePrefixShim::_v1Location(strtolower($class), $newId);
+            self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
+        }
     }
     /**
-     * Forwards to RouteEntityWrite::createSnapinWithFile().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteEntityWrite::createSnapinWithFile() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function createSnapinWithFile()
     {
-        RouteEntityWrite::createSnapinWithFile(self::_scope());
+        $id = self::_handle(static function () {
+            return RouteEntityWrite::createSnapinWithFile();
+        });
+        // Printed here with the code, which ends the request: the
+        // dispatcher's own print sends 200.
+        RoutePrefixShim::_armV1(self::_scope(), 'single', 'snapin');
+        self::indiv('Snapin', $id);
+        if (Problem::$strict) {
+            RoutePrefixShim::_v1Location('snapin', $id);
+        }
+        self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
     }
     /**
-     * Forwards to RouteEntityWrite::uploadSnapinFiles().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteEntityWrite::uploadSnapinFiles() (ADR 0066).
      *
      * @param int $id Storage Group ID
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function uploadSnapinFiles($id)
     {
-        RouteEntityWrite::uploadSnapinFiles($id);
+        self::_handle(static function () use ($id) {
+            RouteEntityWrite::uploadSnapinFiles($id);
+        });
+        // Ends the request, so the dispatcher's print cannot replace the
+        // status or send a null body.
+        self::sendResponse(HTTPResponseCodes::HTTP_NO_CONTENT);
     }
     /**
      * Forwards to RouteSystem::pluginInstall().
@@ -3652,14 +3692,13 @@ class Route extends FOGBase
         return RouteTasking::rowHostIDs($classname, $ids);
     }
     /**
-     * Forwards to RouteTasking::cancel().
-     * Route keeps this public entry point (ADR 0066).
-     *
-     * @route-split-forwarder
+     * The handler of RouteTasking::cancel() (ADR 0066).
      */
     public static function cancel($class, $id)
     {
-        RouteTasking::cancel($class, $id);
+        self::_handle(static function () use ($class, $id) {
+            RouteTasking::cancel($class, $id);
+        });
     }
     /**
      * Forwards to RouteListing::getsearchbody().
@@ -4281,19 +4320,21 @@ class Route extends FOGBase
         });
     }
     /**
-     * Forwards to RouteJoining::joining().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteJoining::joining() (ADR 0066).
      *
      * @param string $class The class to join items to.
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function joining($class)
     {
-        self::_handle(static function () use ($class) {
+        self::_answer(static function () use ($class) {
             RouteJoining::joining($class);
         });
+        self::sendResponse(
+            'POST' === self::$reqmethod
+                ? HTTPResponseCodes::HTTP_CREATED
+                : HTTPResponseCodes::HTTP_ACCEPTED
+        );
     }
     /**
      * Forwards to RouteSystem::pendingmacs().

@@ -219,7 +219,7 @@ final class RouteEntityDelete extends FOGBase
             }
             $count = RouteListing::getCount($classname, $whereItems);
             if (!$count) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound($classname)
                 );
@@ -262,12 +262,10 @@ final class RouteEntityDelete extends FOGBase
         } catch (\Exception $e) {
             // A 404 answers the class's own not-found body, so a row the
             // caller cannot see reads the same as a row that is missing.
-            RouteResponse::_sendCaughtFor($e, $classname);
+            throw RouteProblem::caughtFor($e, $classname);
         } finally {
             ETag::unlock($lock);
         }
-        // See deletemass(): only reachable if _sendCaught() stops throwing.
-        return null;
     }
     /**
      * Announces each object about to be destroyed.
@@ -1344,18 +1342,17 @@ final class RouteEntityDelete extends FOGBase
             if (self::$_deleteDepth > ($entered ? 1 : 0)) {
                 throw $e;
             }
-            RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
-            RouteResponse::_sendCaught($e);
+            // A refusal is not a failed archive delete. Below a result wrapper
+            // the two were always one exception, and both are logged.
+            if (!($e instanceof RouteProblem) || Route::$_rethrowDepth > 0) {
+                RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
+            }
+            throw RouteProblem::caught($e);
         } finally {
             if ($entered) {
                 self::$_deleteDepth--;
             }
         }
-        // Only reachable if _sendCaught() ever stops throwing. Explicit
-        // because the method now declares what it hands back, and falling
-        // off the end of a typed return is the shape that made delete()
-        // look like it returned nothing for years.
-        return null;
     }
     /**
      * Lets listeners extend the association cleanup, then deletes those rows.
