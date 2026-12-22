@@ -183,8 +183,7 @@ final class RouteRequest extends FOGBase
      * null, which throws a TypeError the routes' \Exception catches miss, and
      * the client got a 500 with no body. GH-1952.
      *
-     * Answers through setErrorMessage(), so this either returns an object or
-     * does not return at all. Routes whose body is optional keep calling
+     * Throws the refusal, so this returns an object or does not return. Routes whose body is optional keep calling
      * _requestBody().
      *
      * @return object
@@ -193,7 +192,7 @@ final class RouteRequest extends FOGBase
     {
         $vars = self::_requestBody();
         if (!is_object($vars)) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 _('Request body must be a JSON object'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 ['code' => 'request.body_not_object']

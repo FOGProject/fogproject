@@ -785,8 +785,8 @@ class PDODB extends DatabaseManager
     /**
      * Rolls back a transaction() that a request ended with exit.
      *
-     * A refusal that calls setErrorMessage() ends the request inside the
-     * closure, so transaction()'s catch and finally never run. The router
+     * Code that answers with Route::sendResponse() ends the request inside
+     * the closure, so transaction()'s catch and finally never run. The router
      * calls this before it answers, so its own writes (the outcome of the
      * gate row, the idempotency record) are outside the open transaction
      * and are not rolled back with it.

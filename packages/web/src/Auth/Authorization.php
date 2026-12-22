@@ -20,6 +20,7 @@ use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
 
 /**
  * Authorization service — native role-based permission checks.
@@ -1845,7 +1846,7 @@ class Authorization extends FOGBase
      * An allowed check writes nothing: the route gate already recorded the
      * request.
      *
-     * Throws with code 403, which RouteResponse::_sendCaught() sends as is and the
+     * Throws with code 403, which RouteProblem::caught() sends as is and the
      * page handlers report as the error, the same as assertTaskType().
      *
      * @param string $perm    the permission ('host.delete')
@@ -2909,7 +2910,7 @@ class Authorization extends FOGBase
      * It is a scope miss only when the current request is refused the
      * permission AND the token's scope list is the reason (see
      * _deniedByScopeList()). The scope rides on the exception
-     * assertPermission() and assertTaskType() throw, so RouteResponse::_sendCaught()
+     * assertPermission() and assertTaskType() throw, so RouteProblem::caught()
      * reads it from the exception it caught and never from earlier state.
      *
      * @param string   $perm   the permission refused
@@ -3763,6 +3764,25 @@ class Authorization extends FOGBase
      */
     public static function requireApiObjectScope($class, $id)
     {
+        try {
+            self::assertApiObjectScope($class, $id);
+        } catch (RouteProblem $e) {
+            Route::sendResponse($e->getCode(), $e->body());
+        }
+    }
+    /**
+     * requireApiObjectScope() for a router service, which throws a refusal
+     * and leaves the response to its handler (ADR 0066).
+     *
+     * @param string $class the model class url parameter
+     * @param int    $id    the target object id (0/none = skipped)
+     *
+     * @throws RouteProblem 403 when the object is out of scope.
+     *
+     * @return void
+     */
+    public static function assertApiObjectScope($class, $id)
+    {
         if (self::objectInScope($class, $id)) {
             return;
         }
@@ -3771,15 +3791,11 @@ class Authorization extends FOGBase
         // recorded because a fixed route has no :class segment to read it
         // from, and the miss body names the class.
         Problem::outOfScope($class);
-        Route::sendResponse(
+        throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_FORBIDDEN,
-            json_encode(
-                [
-                    'error' => _('You do not have permission to perform'
-                        . ' this action.'),
-                    'code' => 'auth.out_of_scope'
-                ]
-            )
+            'auth.out_of_scope',
+            _('You do not have permission to perform'
+                . ' this action.')
         );
     }
     /**
@@ -4651,7 +4667,7 @@ class Authorization extends FOGBase
     /**
      * Refuse a task type the user may not start.
      *
-     * Throws with code 403, which RouteResponse::_sendCaught() sends as is and
+     * Throws with code 403, which RouteProblem::caught() sends as is and
      * the page handlers report as the error. The refusal is audited; an
      * allowed type is not, because the object's own task permission has
      * already recorded the request.

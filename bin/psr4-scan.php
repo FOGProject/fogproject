@@ -243,6 +243,7 @@ const TABLE = [
     // code that left Route.php and extends FOGBase as Route does. Router.
     'RouteAuth' => 'Router',
     'RoutePrefixShim' => 'Router',
+    'RouteProblem' => 'Router',
     'RouteRequest' => 'Router',
     'RouteResponse' => 'Router',
     'RouteFieldPolicy' => 'Router',
@@ -251,12 +252,17 @@ const TABLE = [
     'RouteEntityDelete' => 'Router',
     'RouteEntityWrite' => 'Router',
     'RouteTasking' => 'Router',
+    'RouteWebhooks' => 'Router',
     'RouteJoining' => 'Router',
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
     'RouteImportExport' => 'Router',
+    'RouteRead' => 'Router',
+    // ADR 0066: the state of one API read, passed to the read core as an
+    // argument. A plain object, so no ancestry rule places it. Router.
+    'ReadScope' => 'Router',
     'OpenAPI' => 'Router',
     // The deprecation headers and log line of ADR 0050; one REST helper.
     'Deprecation' => 'Router',
@@ -489,6 +495,10 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it reads the
     // form body iPXE posts, and only the boot menu and advanced.php call it.
     'IpxeForm' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it is the
+    // fog.ini that iPXE injects into WinPE for a WIM task (#3029), built from
+    // FosTlsPin::kernelWeb(), the kernel line's web= and fogpin=.
+    'WinpeConfig' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.

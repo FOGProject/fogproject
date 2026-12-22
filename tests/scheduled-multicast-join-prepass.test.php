@@ -104,7 +104,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['ScheduledTask']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['ScheduledTask']);
 
 /**
  * Run one join body. Returns the error text, or '' when it completed.
@@ -122,7 +122,7 @@ $join = function ($body) use ($classVars, &$updates, &$inserts) {
                 FogTestHarness::callStatic(
                     'RouteJoining',
                     '_joiningUpdate',
-                    ['scheduledtask', $classVars, (object)$body]
+                    [new \FOG\Router\ReadScope(), 'scheduledtask', $classVars, (object)$body]
                 );
             }
         );

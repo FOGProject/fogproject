@@ -46,7 +46,7 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $t->check("$label: and no query error in the log", 1 !== preg_match('/SQL|syntax|query/i', $r['log']));
 
     // A refused filter is still refused first. _refuseOperators() turns an
-    // operator map into _sendInvalid(): 400 and code validation.invalid, which
+    // operator map into RouteProblem::invalid(): 400 and code validation.invalid, which
     // is what origin/dev-branch answers on this route (the early return for a
     // missing name column must not run ahead of that check). The versioned
     // prefix is strict, and Problem::build() turns a 400 validation.* into

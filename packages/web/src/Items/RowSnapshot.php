@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\SchemaReconciler;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
+use FOG\Router\RouteRead;
 
 /**
  * Stores a root and its dependent rows. Callers supply table policies and own
@@ -377,7 +378,7 @@ class RowSnapshot extends FOGBase
                     continue;
                 }
             }
-            $vars = Route::_classVars($class);
+            $vars = RouteRead::_classVars($class);
             $table = (string)$vars['databaseTable'];
             $field = self::_ownerField($where, $ids);
             $column = null === $field ? null : ($vars['databaseFields'][$field] ?? null);
@@ -842,7 +843,7 @@ class RowSnapshot extends FOGBase
             list($column, $selector, $classes) = RecyclePolicy::OWNERS[$table];
             if (!in_array($column, $edgeColumns, true) && isset($row[$column])) {
                 $class = $classes[(string)($row[$selector] ?? '')] ?? null;
-                $vars = null === $class ? null : Route::_classVars($class);
+                $vars = null === $class ? null : RouteRead::_classVars($class);
                 if (null === $vars) {
                     throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
                 }

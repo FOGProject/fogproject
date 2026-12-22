@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
+use FOG\Router\RouteRead;
 
 /**
  * The type registry and the row policy of the generic engine (#3158).
@@ -523,7 +524,7 @@ class RecyclePolicy extends FOGBase
     private static function _classEntry($class)
     {
         try {
-            $vars = Route::_classVars($class);
+            $vars = RouteRead::_classVars($class);
         } catch (\Throwable $e) {
             if (in_array($class, self::ACTIVATED, true)) {
                 // Dropping an activated type from the registry would let

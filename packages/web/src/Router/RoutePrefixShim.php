@@ -78,16 +78,17 @@ final class RoutePrefixShim extends FOGBase
      *
      * Records the trim for printer() to apply after the secret strip. The
      * trim is only ever armed for the dispatched list or single GET; see
-     * $_queryRoute.
+     * ReadScope::queryRoute().
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class being read.
      * @param string $kind  'list' or 'single'.
      *
      * @return void
      */
-    public static function _armFields($class, $kind)
+    public static function _armFields(ReadScope $scope, $class, $kind)
     {
-        Route::$_emitFields = null;
+        $scope->emitFields = null;
         $raw = RouteRequest::queryParam('fields');
         if (null === $raw || '' === trim($raw)) {
             return;
@@ -96,7 +97,7 @@ final class RoutePrefixShim extends FOGBase
         if (count($items) < 1) {
             return;
         }
-        Route::$_emitFields = [
+        $scope->emitFields = [
             'kind' => $kind,
             'class' => strtolower((string)$class),
             'keys' => array_column($items, 'key')
@@ -107,6 +108,7 @@ final class RoutePrefixShim extends FOGBase
      * section 9). A request that is not on the v1 prefix arms nothing, so
      * every unversioned body is untouched.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $kind      'list', 'single', or one of the value-only
      *                          kinds: 'names', 'ids', 'unisearch',
      *                          'savedfilters' (scorecard row 13).
@@ -119,13 +121,13 @@ final class RoutePrefixShim extends FOGBase
      *
      * @return void
      */
-    public static function _armV1($kind, $classname, array $columns = [], $table = '')
+    public static function _armV1(ReadScope $scope, $kind, $classname, array $columns = [], $table = '')
     {
-        Route::$_v1Arm = null;
+        $scope->v1Arm = null;
         if (!Problem::$strict) {
             return;
         }
-        Route::$_v1Arm = [
+        $scope->v1Arm = [
             'kind' => $kind,
             'class' => strtolower((string)$classname),
             'table' => (string)$table,
@@ -179,12 +181,13 @@ final class RoutePrefixShim extends FOGBase
     /**
      * Shapes one entity of a known class, and the entities nested in it.
      *
-     * The nesting comes from $nestedClasses, as in stripEntity(): embed()
+     * The nesting comes from ReadScope::nestedClasses(), as in stripEntity(): embed()
      * and expandRelations() record the class of every nested object, so an
      * expanded relation is shaped by its own class's table (P3-4). The keys
      * of a single object are property names, so the map is the class's
      * databaseFields.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname The class this data is.
      * @param mixed  $data      The serialized entity.
      * @param array  $ctx       V1Shape::context().
@@ -195,6 +198,7 @@ final class RoutePrefixShim extends FOGBase
      * @return mixed
      */
     private static function _v1Entity(
+        ReadScope $scope,
         $classname,
         $data,
         array $ctx,
@@ -203,13 +207,14 @@ final class RoutePrefixShim extends FOGBase
         $table = ''
     ) {
         return RouteFieldPolicy::_walkNested(
+            $scope,
             $classname,
             $data,
             static function ($class, $entity, $top) use ($ctx, $columns, $table) {
                 // The caller's columns are for the top-level entity only;
                 // a nested entity is shaped by its own class's table.
                 if (!$top || null === $columns || '' === $table) {
-                    $vars = Route::_classVars($class);
+                    $vars = RouteRead::_classVars($class);
                     $columns = (array)($vars['databaseFields'] ?? []);
                     $table = (string)($vars['databaseTable'] ?? '');
                 }
@@ -234,23 +239,24 @@ final class RoutePrefixShim extends FOGBase
      * {data, page, links} with `DT_RowId` gone; a single object keeps its
      * keys. Consumed on use.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param mixed    $data The payload after the secret strip and the trim.
      * @param bool|int $code The status the caller will send.
      *
      * @return mixed
      */
-    public static function _v1Shape($data, $code)
+    public static function _v1Shape(ReadScope $scope, $data, $code)
     {
-        $arm = Route::$_v1Arm;
+        $arm = $scope->v1Arm;
         if (null === $arm || !Problem::$strict || !is_array($data)
             || (false !== $code && (int)$code >= 400)
         ) {
             return $data;
         }
-        Route::$_v1Arm = null;
+        $scope->v1Arm = null;
         $ctx = self::_v1Context();
         if ('single' === $arm['kind']) {
-            return self::_v1Entity($arm['class'], $data, $ctx);
+            return self::_v1Entity($scope, $arm['class'], $data, $ctx);
         }
         // Scorecard row 13: these four re-type stored values in place. They
         // add no key, drop no key and wrap nothing.
@@ -269,6 +275,7 @@ final class RoutePrefixShim extends FOGBase
             if (is_array($row)) {
                 unset($row['DT_RowId']);
                 $row = self::_v1Entity(
+                    $scope,
                     $arm['class'],
                     $row,
                     $ctx,
@@ -281,8 +288,8 @@ final class RoutePrefixShim extends FOGBase
         }
         return V1Shape::envelope(
             $rows,
-            Route::$_v1Page['start'],
-            Route::$_v1Page['length'],
+            $scope->v1Page['start'],
+            $scope->v1Page['length'],
             $data['nextUrl'] ?? null,
             $data['prevUrl'] ?? null
         );
@@ -317,7 +324,7 @@ final class RoutePrefixShim extends FOGBase
         if (!is_array($row) || '' === (string)$classname) {
             return $row;
         }
-        $vars = Route::_classVars($classname);
+        $vars = RouteRead::_classVars($classname);
         $id = $vars['databaseFields']['id'] ?? null;
         $name = $vars['databaseFields']['name'] ?? null;
         if (null === $id || null === $name) {
@@ -397,15 +404,16 @@ final class RoutePrefixShim extends FOGBase
      * a key, with <token>_total and <token>_truncated. expand=all names
      * every relation of the class.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname The lowercased class.
      *
      * @return array keys
      */
-    private static function _expandKeys($classname)
+    private static function _expandKeys(ReadScope $scope, $classname)
     {
-        $tokens = Route::$expandAll
+        $tokens = $scope->expandAll
             ? array_keys(Route::relationMap($classname))
-            : Route::$expand;
+            : $scope->expand;
         $keys = [];
         foreach ($tokens as $token) {
             $keys[] = $token;
@@ -423,27 +431,28 @@ final class RoutePrefixShim extends FOGBase
      * list envelope (recordsTotal and the rest) is not touched. Consumed on
      * use, so a later emit in the same process is never trimmed.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param mixed    $data The payload after stripSensitivePayload().
      * @param bool|int $code The status the caller will send.
      *
      * @return mixed
      */
-    public static function _trimFields($data, $code)
+    public static function _trimFields(ReadScope $scope, $data, $code)
     {
-        $spec = Route::$_emitFields;
+        $spec = $scope->emitFields;
         if (null === $spec || !is_array($data)
             || (false !== $code && (int)$code >= 400)
         ) {
             return $data;
         }
         $keep = array_flip(
-            array_merge($spec['keys'], self::_expandKeys($spec['class']), ['id'])
+            array_merge($spec['keys'], self::_expandKeys($scope, $spec['class']), ['id'])
         );
         if ('list' === $spec['kind']) {
             if (!isset($data['data']) || !is_array($data['data'])) {
                 return $data;
             }
-            Route::$_emitFields = null;
+            $scope->emitFields = null;
             foreach ($data['data'] as $i => $row) {
                 if (is_array($row)) {
                     $data['data'][$i] = array_intersect_key($row, $keep);
@@ -451,7 +460,7 @@ final class RoutePrefixShim extends FOGBase
             }
             return $data;
         }
-        Route::$_emitFields = null;
+        $scope->emitFields = null;
         return array_intersect_key($data, $keep);
     }
     /**
@@ -492,7 +501,7 @@ final class RoutePrefixShim extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     RouteEntityWrite::_fieldProblem((string)$property, 'validation.invalid', $message)

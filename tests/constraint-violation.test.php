@@ -211,14 +211,14 @@ $t->check(
  */
 $db = FogTestHarness::fakeDb();
 
-// deletemass() catches its own exception and hands it to _sendCaught(),
+// deletemass() catches its own exception and hands it to RouteProblem::caught(),
 // which normally sets the status and exits -- so the throw cannot be
 // observed from outside without the router's own escape hatch. ADR 0011 put
 // one there for the CLI daemons: with _rethrowDepth raised, sendResponse()
 // raises a RuntimeException carrying the status code and message instead of
 // ending the process. Driving through that rather than around it means the
 // code asserted below is the code an HTTP caller would have received,
-// including _sendCaught()'s 4xx passthrough.
+// including RouteProblem::caught()'s 4xx passthrough.
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 
 $call = static function () {

@@ -1,0 +1,140 @@
+<?php
+/**
+ * The fog.ini that iPXE injects into WinPE for a WIM task
+ *
+ * PHP version 7.4+
+ *
+ * @category WinpeConfig
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Boot;
+
+use FOG\Base\FOGBase;
+use FOG\Util\ImagingEngine;
+
+/**
+ * The fog.ini that iPXE injects into WinPE for a WIM task (#3029 phase 2).
+ *
+ * service/winpe/config.php serves it, with no login and no input. A WIM
+ * task's boot lines fetch it as `initrd -n fog.ini <url>`, so wimboot puts it
+ * in X:\Windows\System32. It tells the FOG WinPE script where the server is
+ * and how to pin it:
+ *
+ *     [fog]
+ *     web=https://<server>/fog/
+ *     pin=<base64 SHA-256 of the SubjectPublicKeyInfo>
+ *     protocol=1
+ *
+ * web and pin come from FosTlsPin::kernelWeb(), the function that builds
+ * FOS's web= and fogpin= kernel arguments, so the two cannot drift. Every
+ * tasked host's boot script already prints both in clear, and the file
+ * holds no host, task or token data.
+ *
+ * Fails closed: when no https address with a pin can be given (no key, a
+ * pin read that fails, two node rows with two pins), the answer is a 503
+ * with no values, never an empty pin. The boot line then fails, and iPXE
+ * prints the refusal instead of booting WinPE.
+ *
+ * @category WinpeConfig
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class WinpeConfig
+{
+    /**
+     * The web= address the boot menu gives FOS before kernelWeb(): the
+     * request scheme, the web host and the web root, as IpxeBootMenu builds
+     * it. An IPv6 literal is bracketed. The web root keeps every segment.
+     *
+     * @param string $proto     http or https
+     * @param mixed  $webserver FOG_WEB_HOST
+     * @param mixed  $webroot   FOG_WEB_ROOT, with or without slashes
+     *
+     * @return string
+     */
+    public static function webUrl(string $proto, $webserver, $webroot): string
+    {
+        $bare = trim((string)$webroot, '/');
+        return sprintf(
+            '%s://%s/%s',
+            $proto,
+            FOGBase::urlHost($webserver),
+            '' === $bare ? '' : $bare . '/'
+        );
+    }
+
+    /**
+     * The bare pin from kernelWeb()'s ' fogpin=<b64>' argument, '' when
+     * it has none. The boot menu's transport guard and fog.ini both use it.
+     *
+     * @param string $arg the second element of FosTlsPin::kernelWeb()
+     *
+     * @return string
+     */
+    public static function barePin(string $arg): string
+    {
+        return (string)preg_replace('/^ fogpin=/', '', $arg);
+    }
+
+    /**
+     * The HTTP status and the body for a web address.
+     *
+     * @param string $web the web address the boot menu would give FOS
+     * @param array  $io  kernelWeb() seams: isLocal, localPin, nodePins
+     *
+     * @return array [int status, string body]
+     */
+    public static function body(string $web, array $io = []): array
+    {
+        // LF line ends: every machine reply passes Initiator::sanitizeOutput(),
+        // which keeps one whitespace character of a run, so a CRLF would
+        // arrive as LF anyway. PowerShell reads either.
+        $refused = [503, "error=no https address with a TLS pin\n"];
+        try {
+            list($url, $arg) = FosTlsPin::kernelWeb($web, $io);
+        } catch (\Throwable $e) {
+            // Fail closed, and leave the cause where an admin can find it.
+            error_log('FOG WinPE config: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
+            return $refused;
+        }
+        $pin = self::barePin((string)$arg);
+        if ('https' !== strtolower((string)parse_url((string)$url, PHP_URL_SCHEME))
+            || !FosTlsPin::isPin($pin)
+            || preg_match('/[\x00-\x1F\x7F]/', (string)$url)
+        ) {
+            return $refused;
+        }
+        return [
+            200,
+            "[fog]\n"
+            . "web=$url\n"
+            . "pin=$pin\n"
+            . 'protocol=' . ImagingEngine::WINPE_PROTOCOLS[0] . "\n",
+        ];
+    }
+
+    /**
+     * Answers service/winpe/config.php. It reads no request value.
+     *
+     * @return void
+     */
+    public static function serve(): void
+    {
+        list($webserver, $webroot) = FOGBase::getSetting(
+            ['FOG_WEB_HOST', 'FOG_WEB_ROOT']
+        );
+        list($code, $body) = self::body(
+            self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot)
+        );
+        http_response_code($code);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo $body;
+    }
+}

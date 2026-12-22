@@ -12,6 +12,11 @@
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
+use FOG\Net\ContentToken;
+use FOG\Net\UploadToken;
+
 /**
  * Image engine and task compatibility.
  */
@@ -138,5 +143,152 @@ final class ImagingEngine
         if ('' !== $reason) {
             throw new \InvalidArgumentException($reason, 400);
         }
+    }
+
+    /**
+     * Why a WIM task cannot boot WinPE over this transport, '' when it can.
+     *
+     * WIM has no NFS fallback, and the WinPE script wipes a disk before a
+     * transfer can fail. So the boot menu asks this before anything is
+     * written, with the same tests that service/hostinfo.php makes later
+     * before it gives the script a token (#3029 phase 2, U2):
+     *
+     *  - the boot has an https web address and a pin, the test FOS makes
+     *    before it asks for content (contentUpWanted());
+     *  - the node is enabled and is the task's node;
+     *  - the node has "Serve images over HTTPS";
+     *  - capture: "Accept captures over HTTPS", and the FTP path is the root
+     *    path, then UploadToken::offer();
+     *  - deploy: a pin (ContentToken::nodeConnection()) and a verified copy
+     *    of the image's current generation (ContentToken::nodeOffer()).
+     *
+     * The first failing test, in that order, is the answer. It is a pure
+     * read: a refusal writes nothing. A read that throws refuses (fails
+     * closed), so a node setting that cannot be read never admits a task.
+     * hostinfo.php still makes its own tests, so a setting that changes
+     * after the boot stops the script before it writes.
+     *
+     * @param object      $Task        the task, with the boot's node set
+     * @param object      $TaskType    isCapture(), isMulticast()
+     * @param object      $Image       the image: id, generation
+     * @param object|null $StorageNode the node the boot chose
+     * @param string      $web         the web address the boot gives WinPE
+     * @param string      $pin         the bare pin of that address
+     * @param array       $io          seams: rows, isLocal, livePin
+     *
+     * @return string
+     */
+    public static function wimTransportRefusal(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode,
+        string $web,
+        string $pin,
+        array $io = []
+    ): string {
+        try {
+            return self::_wimTransportRefusal(
+                $Task,
+                $TaskType,
+                $Image,
+                $StorageNode,
+                $web,
+                $pin,
+                $io + ContentToken::defaultIo()
+            );
+        } catch (\Throwable $e) {
+            // Fail closed, and leave the cause where an admin can find it.
+            error_log('FOG WIM boot guard: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
+            return _('WIM imaging could not read the storage node settings.');
+        }
+    }
+
+    /**
+     * The body of wimTransportRefusal(), without the failure guard.
+     *
+     * @param object      $Task        the task
+     * @param object      $TaskType    the task type
+     * @param object      $Image       the image
+     * @param object|null $StorageNode the node
+     * @param string      $web         the web address
+     * @param string      $pin         the pin
+     * @param array       $io          the seams, defaults filled
+     *
+     * @return string
+     */
+    private static function _wimTransportRefusal(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode,
+        string $web,
+        string $pin,
+        array $io
+    ): string {
+        if ($TaskType->isMulticast()) {
+            return _('WIM images do not support multicast.');
+        }
+        if ('https' !== strtolower((string)parse_url($web, PHP_URL_SCHEME))
+            || !FosTlsPin::isPin($pin)
+        ) {
+            return _('WIM imaging needs an https web address with a TLS pin for the FOG server.');
+        }
+        if (!is_object($StorageNode)
+            || (int)$StorageNode->get('id') < 1
+            || 1 !== (int)$StorageNode->get('isEnabled')
+            || (int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')
+        ) {
+            return _('WIM imaging found no usable storage node for this task.');
+        }
+        $name = (string)$StorageNode->get('name');
+        if (1 !== (int)$StorageNode->get('serveHttps')) {
+            return sprintf(
+                _('WIM imaging needs "Serve images over HTTPS" on the storage node %s.'),
+                $name
+            );
+        }
+        $noPin = sprintf(
+            _('WIM imaging needs a TLS pin for the storage node %s.'),
+            $name
+        );
+        // Both offers need the node's address; name that cause, not the pin.
+        $ip = trim((string)$StorageNode->get('ip'));
+        if ('' === $ip) {
+            return sprintf(
+                _('WIM imaging needs an IP address for the storage node %s.'),
+                $name
+            );
+        }
+        if ($TaskType->isCapture()) {
+            if (1 !== (int)$StorageNode->get('acceptUpload')) {
+                return sprintf(
+                    _('WIM capture needs "Accept captures over HTTPS" on the storage node %s.'),
+                    $name
+                );
+            }
+            // Trimmed, as UploadToken::_offer() compares them.
+            if (rtrim((string)$StorageNode->get('ftppath'), '/')
+                !== rtrim((string)$StorageNode->get('path'), '/')
+            ) {
+                return sprintf(
+                    _('WIM capture needs the FTP path of the storage node %s to be its image path.'),
+                    $name
+                );
+            }
+            return null === UploadToken::offer($Task, $TaskType, $StorageNode, $io)
+                ? $noPin
+                : '';
+        }
+        if (null === ContentToken::nodeConnection($StorageNode, $ip, $io)) {
+            return $noPin;
+        }
+        if (null === ContentToken::nodeOffer($Image, $StorageNode, $io)) {
+            return sprintf(
+                _('WIM deploy needs a verified copy of the image on the storage node %s.'),
+                $name
+            );
+        }
+        return '';
     }
 }

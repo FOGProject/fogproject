@@ -621,7 +621,7 @@ A page is a page because it is in `src/Pages/`; core lists that directory —
 buckets. Anything else you ship is simply autoloaded when something names it.
 
 Bare spellings still work wherever **core** does the resolving:
-`FOGController::getManager()`, `FOGPage::$childClass`, `Route::_newEntity()`,
+`FOGController::getManager()`, `FOGPage::$childClass`, `RouteRead::_newEntity()`,
 `Authorization`'s object-scope lookup and a variable handed to `getClass()` all
 take a short name. Core builds that map from the file *paths* now rather than
 by reading every plugin file, so you never spell the namespace out anywhere
@@ -687,7 +687,7 @@ instance.
 ### The one place a bare name still bites
 
 Core resolves a bare name wherever *it* does the resolving: `getClass()` with a
-variable, `getManager()`, discovery, `$childClass`, `Route::_newEntity()`,
+variable, `getManager()`, discovery, `$childClass`, `RouteRead::_newEntity()`,
 `Authorization`. A class name **your own code** holds in a plain string is
 resolved exactly as written, with no such mapping behind it — so a raw
 `new $someString` or `is_subclass_of($x, 'SomeClass')` naming a bare plugin

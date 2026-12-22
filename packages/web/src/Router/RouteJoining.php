@@ -59,7 +59,7 @@ final class RouteJoining extends FOGBase
      * - an int of 0 or less is kept and matches nothing.
      * Any other element or scalar (_isWholeId() and the float above are the
      * whole numbers) answers 400, with nothing read or written. The
-     * exception reaches joining()'s _sendCaught(), as the other join
+     * exception reaches joining()'s caller, as the other join
      * refusals do.
      *
      * @param object $vars The decoded request body.
@@ -117,13 +117,14 @@ final class RouteJoining extends FOGBase
      * locked the account out, and it skipped the server-owned refusal and
      * both assertions. GH-1950.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
      * @return void
      */
-    private static function _joiningUpdate($classname, $classVars, $vars)
+    private static function _joiningUpdate(ReadScope $scope, $classname, $classVars, $vars)
     {
         // Whole numbers only, before anything else reads the body:
         // _buildSql() compiles a '%' in a scalar id to LIKE, so '%' named
@@ -134,13 +135,10 @@ final class RouteJoining extends FOGBase
         // Before the first object is touched (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
-        Route::listem(
-            $classname,
-            ['id' => $ids]
-        );
-        $classes = json_decode(
-            RouteResponse::getData()
-        );
+        $classes = json_decode(json_encode(
+            RouteRead::listem($scope, $classname, ['id' => $ids]),
+            JSON_UNESCAPED_UNICODE
+        ));
         // One MAC belongs to one host: a MAC list for two or more hosts
         // would give the same MAC to each, moving it from the first to the
         // next. Refused before any write (#2763).
@@ -260,10 +258,8 @@ final class RouteJoining extends FOGBase
         // any other failure, on object N rolls back objects 1 to N-1, so a
         // 409 means nothing changed. The history and audit rows save() writes
         // are rows in the same database, so they roll back with it. A refusal
-        // that ends the request with exit (_assertEditName() and the checks
-        // in _applyEditFields() call setErrorMessage()) leaves the
-        // transaction open; sendResponse() rolls it back through
-        // PDODB::rollBackOpen() before it writes the audit row.
+        // (_assertEditName() and the checks in _applyEditFields()) is a
+        // thrown RouteProblem, so transaction() rolls it back too.
         $saveFailed = false;
         try {
             self::$DB->transaction(
@@ -279,7 +275,7 @@ final class RouteJoining extends FOGBase
                         // A row deleted after listem() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
-                        // instead; sendResponse() rolls back every row, as
+                        // instead; transaction() rolls back every row, as
                         // for the refusals below (#2929).
                         RouteTasking::_requireFound($c);
                         // Mirrors edit(), so one object behaves the same
@@ -318,7 +314,7 @@ final class RouteJoining extends FOGBase
             if (!$saveFailed) {
                 throw $e;
             }
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
@@ -416,13 +412,14 @@ final class RouteJoining extends FOGBase
      * the names it is given. joining() refuses this verb for every class but
      * `group` before reaching here.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname The lowercased class name.
      * @param object $classman  The class's manager.
      * @param object $vars      The decoded request body.
      *
      * @return void
      */
-    private static function _joiningCreate($classname, $classman, $vars)
+    private static function _joiningCreate(ReadScope $scope, $classname, $classman, $vars)
     {
         // `hosts` is a list or it is not sent. A scalar or an object made
         // count() throw a TypeError on PHP 8, after the first group had
@@ -430,7 +427,7 @@ final class RouteJoining extends FOGBase
         // (null, false, "", 0, "0") stays the no-op it always was.
         if (isset($vars->hosts) && $vars->hosts && !is_array($vars->hosts)) {
             $message = _('hosts must be a list of host ids');
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 RouteEntityWrite::_fieldProblem('hosts', 'validation.invalid', $message)
@@ -452,7 +449,7 @@ final class RouteJoining extends FOGBase
             }
             if (!$namesOk) {
                 $message = _('names must be a list of strings');
-                RouteResponse::setErrorMessage(
+                throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     RouteEntityWrite::_fieldProblem('names', 'validation.invalid', $message)
@@ -500,20 +497,17 @@ final class RouteJoining extends FOGBase
             // created it first is a duplicate, never an overwrite: 409.
             $c->plainInsert();
             if (!$c->save()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
             $ids[] = $c->get('id');
             unset($name);
         }
-        Route::listem(
-            $classname,
-            ['id' => $ids]
-        );
-        $classes = json_decode(
-            RouteResponse::getData()
-        );
+        $classes = json_decode(json_encode(
+            RouteRead::listem($scope, $classname, ['id' => $ids]),
+            JSON_UNESCAPED_UNICODE
+        ));
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
             // `?? null` keeps a missing key quiet; `?: []` keeps the old
@@ -524,7 +518,7 @@ final class RouteJoining extends FOGBase
             // Store the data and recreate.
             // If failed present so.
             if (!$c->save()) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
@@ -542,18 +536,19 @@ final class RouteJoining extends FOGBase
      * every class and both verbs, and nothing it writes had ever executed
      * over HTTP.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $class The class to join items to.
      *
      * @return void
      */
-    public static function joining($class)
+    public static function joining(ReadScope $scope, $class)
     {
         try {
             $classname = strtolower($class);
-            $classVars = Route::_classVars($class);
+            $classVars = RouteRead::_classVars($class);
             if ('POST' == self::$reqmethod) {
                 if ($classname != 'group') {
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     );
                 }
@@ -567,21 +562,18 @@ final class RouteJoining extends FOGBase
             $classman = self::getClass($class.'Manager');
             switch (self::$reqmethod) {
                 case 'PUT':
-                    self::_joiningUpdate($classname, $classVars, $vars);
-                    $code = HTTPResponseCodes::HTTP_ACCEPTED;
+                    self::_joiningUpdate($scope, $classname, $classVars, $vars);
                     break;
                 case 'POST':
-                    self::_joiningCreate($classname, $classman, $vars);
-                    $code = HTTPResponseCodes::HTTP_CREATED;
+                    self::_joiningCreate($scope, $classname, $classman, $vars);
                     break;
                 default:
-                    $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_BAD_REQUEST);
             }
-            RouteResponse::sendResponse($code);
         } catch (DuplicateKey $e) {
-            RouteEntityWrite::_sendDuplicate($e);
+            throw RouteEntityWrite::_duplicate($e);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
 }
