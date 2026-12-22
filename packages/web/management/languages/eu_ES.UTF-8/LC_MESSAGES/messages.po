@@ -2782,6 +2782,10 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
 msgstr ""
 
@@ -19137,6 +19141,10 @@ msgstr ""
 #, fuzzy
 msgid "The address of this server is not allowed."
 msgstr "Es gibt keine Snapins auf diesem Server."
+
+#, fuzzy, php-format
+msgid "The administrator check could not read %s, so this change is refused."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""

@@ -2657,6 +2657,10 @@ msgstr ""
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
+#, fuzzy
+msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
+
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
 msgstr ""
 
@@ -17661,6 +17665,10 @@ msgstr "Adres musi być adresem IPv4 lub IPv6, a nie nazwą komputera"
 #, fuzzy
 msgid "The address of this server is not allowed."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy, php-format
+msgid "The administrator check could not read %s, so this change is refused."
+msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr "Agent nie przesłał jeszcze listy pakietów menedżera oprogramowania. Wymaga to agenta fog-agent obsługującego tryb wyłączny."
