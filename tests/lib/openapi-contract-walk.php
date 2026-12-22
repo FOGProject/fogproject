@@ -778,6 +778,10 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         $probes['peer versions without Bearer'] = (yield from $walk(
             'GET', '/imagetransfer/versions', '/imagetransfer/versions'
         ))['status'];
+        yield from $walk('GET', '/imagetransfer/settings', '/imagetransfer/settings', null, $bearer);
+        $probes['peer settings without Bearer'] = (yield from $walk(
+            'GET', '/imagetransfer/settings', '/imagetransfer/settings'
+        ))['status'];
         $probes['imagetransfer without Bearer'] = (yield from $walk('GET', '/imagetransfer', '/imagetransfer'))['status'];
         $r = yield from $walk('POST', '/imagetransfer/{id}', '/imagetransfer/' . $rowIds('images')[0], null, $bearer);
         if (201 === $r['status'] && is_object($r['json'])) {
@@ -1285,6 +1289,10 @@ if ($cfg['versioned'] && !count($only)) {
     $t->check(
         'GET /imagetransfer/versions on the legacy token pair answers 401',
         401 === ($probes['peer versions without Bearer'] ?? null)
+    );
+    $t->check(
+        'GET /imagetransfer/settings on the legacy token pair answers 401',
+        401 === ($probes['peer settings without Bearer'] ?? null)
     );
 }
 $t->check('GET /system/export answered a SQL dump (' . ($probes['system export'] ?? 'not walked') . ')', 1 === preg_match('#^200 text/plain.* CREATE TABLE$#', (string)($probes['system export'] ?? '')));

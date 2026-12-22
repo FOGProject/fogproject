@@ -627,6 +627,7 @@ return array(
     'FOG\\Util\\RemoteSyncOverview' => $baseDir . '/src/Util/RemoteSyncOverview.php',
     'FOG\\Util\\ScriptTree' => $baseDir . '/src/Util/ScriptTree.php',
     'FOG\\Util\\SharedHostValues' => $baseDir . '/src/Util/SharedHostValues.php',
+    'FOG\\Util\\SharedSettings' => $baseDir . '/src/Util/SharedSettings.php',
     'FOG\\Util\\ShellScriptCheck' => $baseDir . '/src/Util/ShellScriptCheck.php',
     'FOG\\Util\\StoragePaths' => $baseDir . '/src/Util/StoragePaths.php',
     'FOG\\Util\\StorageScripts' => $baseDir . '/src/Util/StorageScripts.php',

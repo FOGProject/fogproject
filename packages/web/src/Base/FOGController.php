@@ -2367,6 +2367,8 @@ abstract class FOGController extends FOGBase
         ) {
             return $this->_destroyThroughDeleteMass($short);
         }
+        // Set when this call holds the last-administrator guard lock.
+        $adminLocked = false;
         try {
             if (empty($key)) {
                 $key = 'id';
@@ -2398,6 +2400,13 @@ abstract class FOGController extends FOGBase
             // arbitrary keys to ids here would cost a query on every
             // destroy() in the system.
             if ('id' === $key) {
+                // #3346: the guard and the DELETE below run under the same
+                // named lock as Route::deletemass(), released in the
+                // finally.
+                if (in_array($short, Authorization::ADMIN_GUARD_CLASSES, true)) {
+                    Authorization::lockAdminGuard();
+                    $adminLocked = true;
+                }
                 // Short name: the callee switches on 'user'/'role'/
                 // 'usergroup' with a `default: return;`, so a namespaced
                 // FQCN here would silently skip the lockout guard.
@@ -2471,6 +2480,10 @@ abstract class FOGController extends FOGBase
             $this->_logDestroyFailed($e->getMessage());
 
             return false;
+        } finally {
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
         }
 
         return $this;
