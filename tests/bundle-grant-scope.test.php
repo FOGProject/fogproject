@@ -228,6 +228,9 @@ function installResponder($db, array &$world, array &$calls)
                 }
             }
             $ids = $ids ?: [9];
+            // A group delete goes to Recently Deleted (#3158, unit 3). Its
+            // locking read wants a list of rows, even for one id.
+            $locking = false !== strpos($sql, 'FOR UPDATE');
             $out = [];
             foreach ($ids as $id) {
                 $out[] = [
@@ -240,7 +243,7 @@ function installResponder($db, array &$world, array &$calls)
                     'groupPrimaryDisk' => ''
                 ];
             }
-            return count($out) > 1 ? $out : $out[0];
+            return count($out) > 1 || $locking ? $out : $out[0];
         }
         // A table of the fixture: the rows its own WHERE keeps.
         if (0 === strpos(ltrim($sql), 'SELECT')
@@ -1845,7 +1848,7 @@ $t->check(
 );
 list($line, $writes) = restCall('delete', 'group', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant',
+    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'groupBundleAssoc')
     && 1 <= deletesFrom($writes, 'groups')
