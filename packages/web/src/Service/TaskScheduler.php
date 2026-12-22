@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Auth\SiteScope;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
@@ -131,6 +132,9 @@ class TaskScheduler extends FOGService
             $since = max(self::$_lastPass, $passStart - $maxBack);
         }
         self::$_lastPass = $passStart;
+        // This process lives for days. A site edit made in the UI must reach
+        // MulticastSession::joinableBySite() on the next pass.
+        SiteScope::forgetCaches();
         try {
             self::$_schedOn = (int) self::getSetting('SCHEDULERGLOBALENABLED');
             if (self::$_schedOn < 1) {

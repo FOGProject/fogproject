@@ -343,6 +343,18 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+msgstr[1] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+msgstr[1] "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
@@ -1470,6 +1482,9 @@ msgstr "Une demande de signature de certificat pour %s est prête à être tél�
 
 msgid "A site already exists with this name!"
 msgstr "Un site porte déjà ce nom !"
+
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
 
 msgid "A snapin already exists with this name!"
 msgstr "Un snapin porte déjà ce nom !"
@@ -11693,6 +11708,10 @@ msgid "No such linked image."
 msgstr "Utilisateur inexistant."
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "sessions multicast"
 
@@ -19374,7 +19393,7 @@ msgid "The request body is invalid."
 msgstr "Le corps de la requête est invalide."
 
 #, fuzzy
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr "Le corps de la requête n'est pas un objet JSON, ou un champ obligatoire est manquant ou vide. Le message indique le nom du champ."
 
 #, fuzzy

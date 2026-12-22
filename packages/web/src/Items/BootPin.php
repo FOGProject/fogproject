@@ -584,7 +584,7 @@ class BootPin extends FOGController
     /**
      * May the acting user see this multicast session (site scope)?
      *
-     * The one copy of the test: issueForSession() and
+     * The one copy of the test: requireSession() and
      * BootPinManager::sessionVisible() both call it.
      *
      * @param int $sessionID The session.
@@ -597,6 +597,39 @@ class BootPin extends FOGController
             && count(
                 Route::getIds('multicastsession', ['id' => (int)$sessionID], 'id')
             ) > 0;
+    }
+
+    /**
+     * Refuses an action on a multicast session that is not the acting user's.
+     *
+     * A PIN, Start Now, a retry and Shutdown after deploy act on the whole
+     * session, so every host in it must be in the user's sites, as for its
+     * edit and its cancel over the API. A session with no host yet passes: a
+     * PIN is how hosts join it. A read that fails refuses.
+     *
+     * @param int $sessionID The session.
+     *
+     * @throws \Exception 404, the same for a session that does not exist.
+     *
+     * @return void
+     */
+    public static function requireSession($sessionID)
+    {
+        $sessionID = (int)$sessionID;
+        $allowed = self::sessionInScope($sessionID);
+        if ($allowed) {
+            $hosts = MulticastSession::taskHostIDs($sessionID);
+            $allowed = null !== $hosts;
+            foreach ($hosts ?: [] as $host) {
+                $allowed = $allowed && Authorization::objectInScope('host', $host);
+            }
+        }
+        if (!$allowed) {
+            throw new \Exception(
+                _('No such multicast session, or it has hosts outside your sites.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
     }
 
     /**
@@ -735,15 +768,10 @@ class BootPin extends FOGController
             'task.task',
             _('You do not have permission to request a PIN.')
         );
-        // A session this caller cannot see (site scope) is not one they can
-        // open a PIN for. The one place for it: the UI and the REST route
+        // A session with a host outside this caller's sites is not one they
+        // can open a PIN for. The one place for it: the UI and the REST route
         // both come through here.
-        if (!self::sessionInScope((int)$sessionID)) {
-            throw new \Exception(
-                _('No such multicast session.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
+        self::requireSession((int)$sessionID);
         Authorization::assertTaskType(
             TaskType::MULTICAST,
             'multicastsession',

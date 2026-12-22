@@ -77,10 +77,11 @@ $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1'), (912, '00:11:22:33:44:02', '1')");
 $pdo->exec(
     'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
-    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960)"
+    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960),"
+    . " (922, 'mixed', 51004, 950, 2, 'lo', 1, 960), (923, 'empty', 51006, 950, 2, 'lo', 1, 960)"
 );
 $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
-    . "(9030, 'e', 902, 8, 1, 920), (9031, 'f', 901, 8, 1, 921)");
+    . "(9030, 'e', 902, 8, 1, 920), (9031, 'f', 901, 8, 1, 921), (9032, 'g', 901, 8, 1, 922), (9033, 'h', 902, 8, 1, 922)");
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
 $pdo->exec(
     "INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
@@ -196,6 +197,49 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $prefix => $invalid) {
         $t->check("$prefix a join of '{$case[0]}': " . json_encode($got), [$case[2], $case[3]] === $got);
     }
     $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+
+    // A PIN: 922 holds a task of each host, 923 none.
+    $pin = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',task.task'];
+    foreach ([[920, $pin, 404], [922, $pin, 404], [921, $pin, 201], [923, $pin, 201], [922, [], 201]] as $case) {
+        $pdo->exec('DELETE FROM `bootPins`');
+        $r = $call('POST', "/multicastsession/{$case[0]}/pin", [], $case[1]);
+        $t->check(
+            "$prefix a PIN of session {$case[0]}: " . $r['status'],
+            $case[2] === $r['status'] && (201 === $case[2] ? 1 : 0) === (int)$one('SELECT COUNT(*) FROM `bootPins`')
+        );
+    }
+
+    // A multicast task that names no session: which waiting one it joins.
+    // $only is the one session that waits; 0 means it makes its own.
+    $reuse = static function ($only, array $env) use ($call, $pdo, $one) {
+        $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+        $pdo->exec('DELETE FROM `multicastSessions` WHERE `msID` > 930');
+        $pdo->exec("UPDATE `multicastSessions` SET `msState` = IF(`msID` = $only, 1, 5) WHERE `msID` BETWEEN 920 AND 923");
+        $r = $call('POST', '/host/911/task', ['taskTypeID' => 8, 'wol' => 0, 'taskName' => 'auto'], $env);
+        $got = (int)$one('SELECT MAX(`taskMulticastSessionID`) FROM `tasks` WHERE `taskHostID` = 911');
+
+        return $got > 930 ? 0 : ($got ?: $r['status'] . ' ' . $r['body']);
+    };
+    $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msState`) VALUES (930, 'last', 5)");
+    foreach (['a site user' => $scoped, 'an administrator' => []] as $who => $env) {
+        foreach ([921 => 921, 920 => 0, 922 => 0, 923 => 0] as $only => $joins) {
+            $got = $reuse($only, $env);
+            $t->check("$prefix $who, session $only waits: " . json_encode($got), $joins === $got);
+        }
+    }
+    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (905, 'second')");
+    $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (905, 911)');
+    $t->check("$prefix a host in one more site makes its own", 0 === $reuse(921, []));
+    $pdo->exec('UPDATE `sites` SET `siteCatchAll` = 1 WHERE `siteID` = 905');
+    $t->check("$prefix the catch-all sets no host apart", 921 === $reuse(921, []));
+    $pdo->exec('DELETE FROM `siteHostMembers` WHERE `shmSiteID` = 905');
+    $pdo->exec('DELETE FROM `sites` WHERE `siteID` = 905');
+    $pdo->exec('UPDATE `sites` SET `siteCatchAll` = 1 WHERE `siteID` = 901');
+    $t->check("$prefix with no site in use, any session serves", 922 === $reuse(922, []));
+    $pdo->exec('UPDATE `sites` SET `siteCatchAll` = NULL WHERE `siteID` = 901');
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+    $pdo->exec('DELETE FROM `multicastSessions` WHERE `msID` >= 930');
+    $pdo->exec('UPDATE `multicastSessions` SET `msState` = 1 WHERE `msID` BETWEEN 920 AND 923');
 
     foreach ($hops as $class => $spec) {
         list($field, $rest, $table, $column, $idColumn) = $spec;

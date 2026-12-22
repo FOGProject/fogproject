@@ -570,9 +570,10 @@ $t->check(
     'image 903: the bounded restore canceled the file delete',
     1 === count($queue('u4shared')) && 5 === (int)$queue('u4shared')[0]['fdqState']
 );
-// The same bounded caller deletes it, with its files. Images carry no site,
-// so the delete is not bounded: it lands, as before #3158, and the file
-// delete is held like any other.
+// The same bounded caller deletes it, with its files. The restore above
+// left host 504 (site 20) with no image, so no host outside the caller's
+// sites uses image 903: the scope guard (#3340) lets it through, and the
+// file delete is held like any other.
 $r = $pageDelete('image', 903, 'mass', 1, $bounded);
 $status('image 903: a bounded caller deletes it with its files', 200, $r);
 $held903 = array_values(array_filter($queue('u4shared'), static function ($q) {

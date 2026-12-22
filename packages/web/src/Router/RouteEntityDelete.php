@@ -28,6 +28,7 @@ use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
@@ -1030,6 +1031,11 @@ final class RouteEntityDelete extends FOGBase
             'group' => [Group::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 self::assertNoneProtected('image', $ids);
+                // A bounded caller cannot delete an image that a host
+                // outside their sites uses (#3299): the cascade clears
+                // hostImage on every host and cancels its tasks and boot
+                // PINs. On the ids the delete removes, as for the group.
+                Image::assertDeleteInScope($ids);
             },
             'snapin' => static function (array $ids) {
                 self::assertNoneProtected('snapin', $ids);

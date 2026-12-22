@@ -340,6 +340,18 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Ein Host mit diesem Namen ist bereits vorhanden!"
+msgstr[1] "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Ein Host mit diesem Namen ist bereits vorhanden!"
+msgstr[1] "Ein Host mit diesem Namen ist bereits vorhanden!"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -1497,6 +1509,9 @@ msgstr ""
 #, fuzzy
 msgid "A site already exists with this name!"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr ""
 
 #, fuzzy
 msgid "A snapin already exists with this name!"
@@ -12611,6 +12626,10 @@ msgid "No such linked image."
 msgstr "Image wird nicht synchronisiert"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "läuft nicht mehr"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "ungültige Multicast-Sitzung"
 
@@ -20780,7 +20799,7 @@ msgstr ""
 msgid "The request body is invalid."
 msgstr "Task-Typ ist nicht gültig"
 
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr ""
 
 msgid "The request body is not a JSON object, it sets name to an empty value, or a string is longer than its column (see maxLength). The message names the field."

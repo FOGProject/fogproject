@@ -103,6 +103,11 @@ answers stay problem documents.
 - `errors[]` is present on a field-validation failure:
   `{"field": "name", "code": "validation.required", "message": "..."}`.
 - `error` mirrors `detail`. It is the legacy key, and the UI reads it.
+- *Amended 2026-12-22 (#3294):* a create names every refused field in one
+  answer. When `errors[]` holds more than one entry and the codes differ,
+  the top-level `code` is `validation.invalid`. When they are all the same,
+  `code` is that code. `error` and `detail` are the messages joined with
+  `"; "`. One entry answers as before.
 - Every extra key a call site sent before (`valid`, `conflicts`, `splits`,
   `speedSplit`) stays as an RFC 9457 extension member, at the top level.
 
