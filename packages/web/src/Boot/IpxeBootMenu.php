@@ -2954,7 +2954,14 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
         }
-        $reason = ImagingEngine::refusal($Image, (bool)$mc);
+        // A hostless or boot PIN deploy has no registered host, so the
+        // creation rule refuses a WIM image here, by name (#3029 U5).
+        $reason = ImagingEngine::taskRefusal(
+            $Image,
+            (int)$TaskType->get('id'),
+            (bool)$mc,
+            false
+        );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
             return;
@@ -3352,8 +3359,9 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike. The join goes by name, so every
-        // session with this name is checked, not only this one.
+        // host and for falseTasking() alike. A host served from another storage
+        // group joins by name, so every session with this name is checked,
+        // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
             return;
         }
@@ -3388,7 +3396,7 @@ class IpxeBootMenu extends BootMenuBase
                     ? (string)IpxeForm::param('username', '')
                     : (string)$username,
                 '',
-                true,
+                $MultiSess,
                 true
             );
             $this->_chainBoot(false, true);

@@ -232,6 +232,17 @@ if (false !== getenv('BCS_CHILD_DB')) {
     efdBind($conn, (string)getenv('BCS_CHILD_DB'));
     $spec = json_decode((string)getenv('BCS_CASE'), true);
     bcsSignIn((int)$spec['user']);
+    // A listener that denies one host, as a plugin that scopes hosts does.
+    if (isset($spec['denyhost'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function ($arguments) use ($spec) {
+                if ('host' === $arguments['node'] && (int)$spec['denyhost'] === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     $result = ['status' => 0, 'error' => ''];
     if (0 === strpos($spec['kind'], 'rest')) {
@@ -655,5 +666,56 @@ $t->check(
     null === $run['result'] && false !== strpos($run['out'], 'Forbidden (invalid CSRF token)')
 );
 $t->check('sessionCancel: a POST with no CSRF token cancels nothing', $before === bcsProbe($pdo, 'session', 1));
+
+// The actions on one multicast session. Session 1 also gets the task of host 3
+// here, so it is mixed; session 2 is of host 3 only; session 3 has no host.
+$actions = [
+    'requestpinPost' => [], 'startnowPost' => [],
+    'sessionshutdownPost' => ['shutdown' => 1], 'retryhostsPost' => ['hostids' => [1]],
+];
+foreach ($actions as $method => $post) {
+    foreach (
+        [
+            'a mixed session' => [2, 1, true, true], 'a session of another site' => [2, 2, false, true],
+            'a session of the site' => [2, 1, false, false], 'a session with no host' => [2, 3, false, false],
+            'a mixed session, unbound caller' => [1, 1, true, false],
+        ] as $what => list($user, $id, $mixed, $refused)
+    ) {
+        bcsSeed($pdo);
+        if ($mixed) {
+            $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 4)');
+        }
+        $run = bcsRun($database, bcsPage($user, 'task', $method, ['sessionid' => $id] + $post, []));
+        $status = $run['result']['status'] ?? null;
+        // An allowed one can still meet a later rule, such as a session that
+        // is not open. That is not a 404.
+        $t->check(
+            "$method: $what " . ($refused ? 'is not found' : 'passes the site check') . " ($status) ["
+                . trim(substr($run['out'], 0, 200)) . ']',
+            $refused ? 404 === $status : !in_array($status, [null, 404], true)
+        );
+        if ($refused) {
+            $t->check(
+                "$method: $what is unchanged",
+                ['1', '1', '0'] === [
+                    bcsProbe($pdo, 'task', 3), bcsProbe($pdo, 'task', 4),
+                    (string)$pdo->query('SELECT COUNT(*) FROM `bootPins`')->fetchColumn(),
+                ]
+            );
+        }
+    }
+}
+
+// A plugin can deny a host with no site in use.
+foreach ([1 => true, 2 => false] as $deny => $refused) {
+    bcsSeed($pdo);
+    $pdo->exec('DELETE FROM `sites`');
+    $run = bcsRun(
+        $database,
+        ['denyhost' => $deny] + bcsPage(2, 'task', 'requestpinPost', ['sessionid' => 1], [])
+    );
+    $got = $run['result']['status'] ?? null;
+    $t->check("a plugin denies host $deny, the session holds host 1: " . json_encode($run['result']), null !== $got && $refused === (404 === $got));
+}
 
 $t->finish();

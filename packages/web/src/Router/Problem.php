@@ -230,6 +230,7 @@ class Problem
         self::$_scopeClass = '';
         self::$strict = false;
         self::$agentRoute = false;
+        ApiVersion::setV2(false);
     }
     /**
      * Reads a request header from the server table.
@@ -261,7 +262,7 @@ class Problem
      */
     public static function contentType()
     {
-        if (self::$strict
+        if (ApiVersion::typed()
             || false !== stripos(self::_server('HTTP_ACCEPT'), 'application/problem+json')
         ) {
             return 'application/problem+json';
@@ -512,8 +513,8 @@ class Problem
         if ('' === $code) {
             $code = self::_defaultCode($status);
         }
-        // ADR 0049 rule 7. Only the versioned prefix applies these.
-        if (self::$strict) {
+        // ADR 0049 rule 7. Only a versioned prefix applies these.
+        if (ApiVersion::typed()) {
             if (HTTPResponseCodes::HTTP_NOT_ACCEPTABLE === $status) {
                 $status = HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY;
             } elseif (HTTPResponseCodes::HTTP_BAD_REQUEST === $status
@@ -587,6 +588,10 @@ class Problem
         // to its trace. `instance` keeps the server's id.
         if ('' !== self::traceId()) {
             $body['traceId'] = self::traceId();
+        }
+        // v2 has no legacy key, and names each field as its own document does.
+        if (ApiVersion::isV2()) {
+            return V2Entity::renameProblem($body + $extra);
         }
         $body['error'] = $detail;
 

@@ -722,6 +722,62 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Work to run once the open transaction() ends, by COMMIT or ROLLBACK.
+     *
+     * @var callable[]
+     */
+    private static $_afterTransaction = [];
+
+    /**
+     * Runs $work once the open transaction() commits or rolls back.
+     *
+     * A lock that guards a write must outlive the write's COMMIT: released
+     * earlier, a second request can read the rows before this one commits.
+     *
+     * @param callable $work runs after the transaction ends
+     *
+     * @return bool false when no transaction is open, so the caller runs it
+     */
+    public static function afterTransaction(callable $work): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterTransaction[] = $work;
+        return true;
+    }
+
+    /**
+     * Runs, once, the work afterTransaction() held. A failure in one does
+     * not stop the rest.
+     *
+     * @return void
+     */
+    private static function _runAfterTransaction()
+    {
+        $held = self::$_afterTransaction;
+        self::$_afterTransaction = [];
+        foreach ($held as $work) {
+            try {
+                $work();
+            } catch (\Throwable $e) {
+                // The held work is cleanup; the outcome is already decided.
+            }
+        }
+    }
+
+    /**
+     * Whether this connection has an open transaction.
+     *
+     * Older PDO versions track beginTransaction() but cannot see a
+     * transaction opened by a START TRANSACTION statement.
+     */
+    public function hasActiveTransaction(): bool
+    {
+        return self::$_txDepth > 0 || $this->link()->inTransaction();
+    }
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
@@ -760,6 +816,7 @@ class PDODB extends DatabaseManager
                 $result = $work();
                 $this->query('COMMIT');
                 self::$_afterRollback = [];
+                self::_runAfterTransaction();
                 return $result;
             } catch (\Throwable $e) {
                 try {
@@ -772,6 +829,7 @@ class PDODB extends DatabaseManager
                 self::$_txDepth--;
                 self::$throwOnQueryError = $throwing;
                 self::_runAfterRollback();
+                self::_runAfterTransaction();
                 self::$_txDepth++;
                 throw $e;
             } finally {
@@ -811,6 +869,7 @@ class PDODB extends DatabaseManager
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
         self::_runAfterRollback();
+        self::_runAfterTransaction();
         return true;
     }
 

@@ -244,6 +244,11 @@ $check('a boot PIN (token) task refuses', $refused($render($token, $ipxe), $host
 $ff = $deploy;
 $ff['host']['task']['firmwareFirst'] = 1;
 $check('a firmware-first task refuses', $refused($render($ff, $ipxe), 'WIM tasks do not support firmware-first deploys.'));
+// The creation rule refuses it (#3029 U5); a task stored another way is
+// refused at boot with the same text.
+$ds = $deploy;
+$ds['host']['task']['diskselect'] = 1;
+$check('a target-disk menu task refuses', $refused($render($ds, $ipxe), 'WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.'));
 $debug = $deploy;
 $debug['host']['task']['typeID'] = 15;
 $debug['host']['task']['tasktype']['id'] = 15;

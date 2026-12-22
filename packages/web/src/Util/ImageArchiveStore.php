@@ -163,6 +163,7 @@ class ImageArchiveStore
      * @var string
      */
     const RESTORE_DIR = 'restore';
+    const DEPLOY_DIR = 'deploy';
     /**
      * The names in restore/ that belong to one restore id: the temp folder
      * <irID>, its result <irID>.result.json, and a result temp file a crash
@@ -273,6 +274,19 @@ class ImageArchiveStore
     {
         $this->_parentPid = $pid;
     }
+
+    /**
+     * Request a stop at the next safe point in the deployment rebuild.
+     *
+     * @return void
+     */
+    public function stopDeployment(): void
+    {
+        $this->_deploymentStopped = true;
+    }
+
+    /** @var bool */
+    private $_deploymentStopped = false;
     /**
      * Throws when the parent is gone, at a safe point of a loop.
      *
@@ -282,6 +296,9 @@ class ImageArchiveStore
      */
     private function _checkParent(): void
     {
+        if ($this->_deploymentStopped) {
+            throw new \RuntimeException(_('Archive deployment preparation canceled'), self::CAUSE_ABORT);
+        }
         if (ImageChunker::parentChanged($this->_parentPid)) {
             throw new \RuntimeException(_('Archive stopped: the service is gone'), self::CAUSE_ABORT);
         }
@@ -1218,7 +1235,7 @@ class ImageArchiveStore
         }
         $payload = ['ok' => true];
         try {
-            $this->_rebuild($imageID, $generation, $irID, $expected);
+            $this->_rebuild($imageID, $generation, [self::RESTORE_DIR, (string)$irID], $expected);
         } catch (\RuntimeException $e) {
             $code = $e->getCode();
             $payload = [
@@ -1249,19 +1266,129 @@ class ImageArchiveStore
         return true === $payload['ok'];
     }
     /**
-     * The work of restore(): throws a RuntimeException, with the cause as its
-     * code, on the first problem.
+     * Rebuild a deployment source and publish it only after verification.
+     *
+     * The serving worker supplies the expected manifest. A retry must be
+     * settled by that worker before starting a new build for a published ID.
+     *
+     * @param int   $imageID    The source image.
+     * @param int   $generation The requested generation.
+     * @param int   $sourceID   The internal deployment source ID.
+     * @param array $expected   path => ['size' => int, 'sha256' => string]
+     *
+     * @return bool Whether the verified tree was published.
+     */
+    public function prepareDeployment(int $imageID, int $generation, int $sourceID, array $expected): bool
+    {
+        if (null === $this->_realRoot || $imageID < 1 || $generation < 0 || $sourceID < 1) {
+            $this->_fail(_('Archive path refused'), (string)$sourceID);
+            return false;
+        }
+        $parent = $this->_dir([self::DEPLOY_DIR], true);
+        if (!is_string($parent)) {
+            $this->_fail(_('Archive path refused'), $this->_path([self::DEPLOY_DIR]));
+            return false;
+        }
+        $stageName = '.prepare-' . $sourceID;
+        $stage = $parent . '/' . $stageName;
+        $target = $parent . '/' . $sourceID;
+        clearstatcache(true, $target);
+        if (false !== @lstat($target) || !$this->_deleteTree($stage)) {
+            $this->_fail(_('Archive path refused'), $target);
+            return false;
+        }
+        try {
+            foreach ($expected as $file) {
+                if (!is_int($file['size'] ?? null) || $file['size'] < 0
+                    || !is_string($file['sha256'] ?? null) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $file['sha256'])
+                ) {
+                    throw new \RuntimeException(_('Nothing to check against'), self::CAUSE_FILE);
+                }
+            }
+            $this->_rebuild($imageID, $generation, [self::DEPLOY_DIR, $stageName], $expected);
+            $this->_checkParent();
+            clearstatcache(true, $target);
+            if (is_link($target) || file_exists($target) || !@rename($stage, $target)) {
+                throw new \RuntimeException(_('Archive cannot publish the folder'), self::CAUSE_OTHER);
+            }
+            self::_syncDir($parent);
+            return true;
+        } catch (\RuntimeException $error) {
+            $this->_dropOrFail($stage);
+            $this->_errors++;
+            $this->_log($error->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Remove only the two paths owned by a terminal deployment source.
+     *
+     * @phpstan-impure
+     *
+     * @param int $sourceID The source ID confirmed terminal by the worker.
+     *
+     * @return bool Whether the paths are absent.
+     */
+    public function dropDeployment(int $sourceID): bool
+    {
+        if ($sourceID < 1) {
+            return false;
+        }
+        $parent = $this->_dir([self::DEPLOY_DIR], false);
+        if (null === $parent) {
+            return true;
+        }
+        if (!is_string($parent)) {
+            $this->_fail(_('Archive path refused'), $this->_path([self::DEPLOY_DIR]));
+            return false;
+        }
+        $stage = $this->_deleteTree($parent . '/.prepare-' . $sourceID);
+        $published = $this->_deleteTree($parent . '/' . $sourceID);
+        if (!$stage || !$published) {
+            $this->_fail(_('Archive cannot delete the folder'), $parent . '/' . $sourceID);
+            return false;
+        }
+        self::_syncDir($parent);
+        return true;
+    }
+
+    /**
+     * The deployment source IDs present in the owned archive's deploy directory.
+     *
+     * @return int[] The IDs of staged or published trees.
+     */
+    public static function deploymentDirectories(string $root, string $serverDir): array
+    {
+        $store = new self($root, $serverDir);
+        $directory = $store->_dir([self::DEPLOY_DIR], false);
+        if (false === $directory || !is_readable($directory)) {
+            return [];
+        }
+        $ids = [];
+        foreach (new \FilesystemIterator($directory) as $entry) {
+            if (1 === preg_match('/^(?:\.prepare-)?([1-9][0-9]*)$/D', $entry->getFilename(), $match)
+                && (string)(int)$match[1] === $match[1]
+            ) {
+                $ids[(int)$match[1]] = (int)$match[1];
+            }
+        }
+        return array_values($ids);
+    }
+
+    /**
+     * Rebuild and verify files for Restore or a deployment.
      *
      * @param int   $imageID    The source image.
      * @param int   $generation The generation.
-     * @param int   $irID       The restore.
+     * @param string[] $target  Store-relative destination components.
      * @param array $expected   path => ['size', 'sha256']
      *
      * @return void
      *
      * @throws \RuntimeException
      */
-    private function _rebuild(int $imageID, int $generation, int $irID, array $expected): void
+    private function _rebuild(int $imageID, int $generation, array $target, array $expected): void
     {
         if (count($expected) < 1) {
             throw new \RuntimeException(_('Nothing to check against'), self::CAUSE_OTHER);
@@ -1310,7 +1437,7 @@ class ImageArchiveStore
                 throw new \RuntimeException($e->getMessage(), self::CAUSE_FILE);
             }
         }
-        $this->_checkRoom($need);
+        $this->_checkRoom($need, $target[0]);
         $touched = [];
         foreach ($recipes as $rel => $idx) {
             $rel = (string)$rel;
@@ -1320,7 +1447,7 @@ class ImageArchiveStore
             }
             $dirs = explode('/', $rel);
             $name = (string)array_pop($dirs);
-            $outDir = $this->_dir(array_merge([self::RESTORE_DIR, (string)$irID], $dirs), true);
+            $outDir = $this->_dir(array_merge($target, $dirs), true);
             if (!is_string($outDir)) {
                 throw new \RuntimeException(_('Archive cannot create the folder') . ': ' . $rel, self::CAUSE_OTHER);
             }
@@ -1385,20 +1512,21 @@ class ImageArchiveStore
         return $need + max(self::MARGIN_MIN, $five);
     }
     /**
-     * Refuses a restore that the free space of the restore folder cannot
+     * Refuses a rebuild that the free space of its destination cannot
      * hold, margin included (S6). The check is one moment in time: another
      * writer can use the space later, and a full disk then fails the write
      * as before.
      *
      * @param int $need The rebuilt size, in bytes.
+     * @param string $namespace The rebuild's store directory.
      *
      * @return void
      *
      * @throws \RuntimeException with the cause "other"
      */
-    private function _checkRoom(int $need): void
+    private function _checkRoom(int $need, string $namespace): void
     {
-        $free = @call_user_func(self::$freeSpace, $this->_path([self::RESTORE_DIR]));
+        $free = @call_user_func(self::$freeSpace, $this->_path([$namespace]));
         if (!is_int($free) && !is_float($free)) {
             throw new \RuntimeException(
                 _('The free space on the storage node could not be read'),
@@ -1409,7 +1537,9 @@ class ImageArchiveStore
         if ($free < $want) {
             throw new \RuntimeException(
                 sprintf(
-                    _('Not enough free space on the storage node: the restore needs %1$s, %2$s is free'),
+                    self::DEPLOY_DIR === $namespace
+                        ? _('Not enough free space on the storage node: the deployment needs %1$s, %2$s is free')
+                        : _('Not enough free space on the storage node: the restore needs %1$s, %2$s is free'),
                     self::_formatBytes((float)$want),
                     self::_formatBytes((float)$free)
                 ),

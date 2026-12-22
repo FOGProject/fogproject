@@ -344,6 +344,20 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
+#, fuzzy, php-format
+msgid "%d host outside your sites uses these images."
+msgid_plural "%d hosts outside your sites use these images."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy, php-format
+msgid "%d host outside your sites uses this image."
+msgid_plural "%d hosts outside your sites use this image."
+msgstr[0] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[1] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+msgstr[2] "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d komputerów ma przypisany obraz, którego nie może uruchomić"
@@ -1483,6 +1497,10 @@ msgstr "Żądanie podpisania certyfikatu dla %s jest gotowe do pobrania. Uzyskaj
 
 msgid "A site already exists with this name!"
 msgstr "Lokalizacja o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
+msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
 
 msgid "A snapin already exists with this name!"
 msgstr "Pakiet o tej nazwie już istnieje!"
@@ -11652,6 +11670,10 @@ msgstr ""
 msgid "No such linked image."
 msgstr "Nie istnieje taki obraz."
 
+#, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "No such multicast session."
 msgstr "Nie istnieje taka sesja multicast."
 
@@ -18831,6 +18853,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "Plik lub ścieżka są niedostępne"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
@@ -19284,7 +19310,7 @@ msgid "The request body is invalid."
 msgstr "Nieprawidłowa treść żądania."
 
 #, fuzzy
-msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). The message names the field."
+msgid "The request body is not a JSON object, a required field is missing or empty, or a string is longer than its column (see maxLength). One answer names every missing or refused field, each in `errors`."
 msgstr "Treść żądania nie jest obiektem JSON albo brakuje wymaganego pola lub jest ono puste. Komunikat wskazuje pole."
 
 #, fuzzy

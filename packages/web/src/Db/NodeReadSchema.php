@@ -74,6 +74,7 @@ class NodeReadSchema
         'imageArchive' => 'The archive generations a node holds',
         'imageArchiveStats' => 'The archive sizes the verify pass reads',
         'imageRestore' => 'The restores of an archive',
+        'imageDeploySources' => 'Archived deployment preparation and teardown in the node worker',
         'imageTypes' => 'The image type of an image (multicast, replication)',
         'imagePartitionTypes' => 'The partition type of an image',
         'os' => 'The operating system of an image',

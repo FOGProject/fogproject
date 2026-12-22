@@ -237,6 +237,42 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The schema of one stored field with the versioned types, in the 3.0
+     * spelling, for the v2 document. See V2OpenAPI.
+     *
+     * @param string $class      The lowercased class.
+     * @param string $property   The model's name of the field.
+     * @param string $definition The column definition.
+     *
+     * @return array
+     */
+    public static function versionedFieldSchema($class, $property, $definition)
+    {
+        $before = self::$_v1;
+        self::$_v1 = true;
+        try {
+            return self::_applyModelConstraint(
+                $class,
+                $property,
+                '' === $definition ? ['type' => 'string'] : self::_columnSchema($definition)
+            );
+        } finally {
+            self::$_v1 = $before;
+        }
+    }
+    /**
+     * _to31() for the v2 document.
+     *
+     * @param array $doc The finished document, in the 3.0 spelling.
+     *
+     * @return array
+     */
+    public static function to31(array $doc)
+    {
+        return self::_to31($doc);
+    }
+
+    /**
      * Respells a finished 3.0 document as 3.1, for the v1 document only.
      *
      * The generator writes 3.0 (`nullable: true`, `oneOf` of bare types)
@@ -3342,9 +3378,12 @@ class OpenAPI extends FOGBase
                         . 'created and cannot change later: a PUT that '
                         . 'names a different engine is refused with a 400. '
                         . 'Any other value is refused with a 400. An image '
-                        . 'created without it uses partclone. The server '
-                        . 'refuses every task for a wim image until WIM '
-                        . 'imaging is available.'
+                        . 'created without it uses partclone. A wim image '
+                        . 'is captured and deployed through WinPE: only a '
+                        . 'unicast deploy or capture of a registered host, '
+                        . 'with no target-disk menu and no firmware-first '
+                        . 'step; any other task for it is refused with a '
+                        . '400. A wim image cannot allow remote pull.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -4532,6 +4571,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
+            'peersharedsettings' => 'GetSharedSettings',
             'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
@@ -4603,6 +4643,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
             'peerversioninformation' => 'Imagetransfer',
+            'peersharedsettings' => 'Imagetransfer',
             'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
@@ -5610,8 +5651,10 @@ class OpenAPI extends FOGBase
     {
         return _('The request body is not a JSON object, a required field '
             . 'is missing or empty, or a string is longer than its column '
-            . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . '(see maxLength). One answer names every missing or refused '
+            . 'field, each in `errors`.')
+            . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class);
     }
 
     /**
@@ -5625,7 +5668,29 @@ class OpenAPI extends FOGBase
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
             . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class);
+    }
+
+    /**
+     * The extra 400 cause of a registration profile write (#3294).
+     *
+     * RouteEntityWrite::create() and RouteEntityWrite::edit() refuse a bad
+     * slug or mask with validation.invalid, before RegProfile::save() would
+     * refuse it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _regProfileFormatNote($class)
+    {
+        if ('regprofile' !== $class) {
+            return '';
+        }
+        return ' ' . _('A slug that is not lower case letters, digits and '
+            . 'hyphens starting with a letter or a digit, or a mask with '
+            . 'no *, is refused with `validation.invalid`.');
     }
 
     /**
@@ -7238,7 +7303,9 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '400' => ['description' => self::_pinBadMinutes()],
-                        '404' => ['description' => _('No such multicast session.')]
+                        '404' => [
+                            'description' => _('No such multicast session, or it has hosts outside your sites.')
+                        ]
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')
@@ -8737,6 +8804,41 @@ class OpenAPI extends FOGBase
         ]]];
         return [
             '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/settings' => [
+                'get' => self::_op(
+                    '',
+                    'peersharedsettings',
+                    _('Read shareable settings for a paired server'),
+                    _('Returns installed, allowlisted display settings over HTTPS. Missing settings are omitted. An empty string is a stored value. Each key occurs at most once.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('Shareable settings.'),
+                            'headers' => [
+                                'Cache-Control' => ['schema' => ['type' => 'string', 'enum' => ['no-store']]],
+                            ],
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['format', 'fogVersion', 'settings'],
+                                'properties' => [
+                                    'format' => ['type' => 'integer', 'enum' => [1]],
+                                    'fogVersion' => $string,
+                                    'settings' => ['type' => 'array', 'items' => [
+                                        'type' => 'object',
+                                        'required' => ['key', 'type', 'value'],
+                                        'properties' => [
+                                            'key' => $string,
+                                            'type' => ['type' => 'string', 'enum' => ['string', 'bool', 'int', 'enum']],
+                                            'value' => $string,
+                                        ],
+                                    ]],
+                                ],
+                            ]]],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS and the pairing permission are required.'))
+                        + self::_errorResponse('500', _('The shared settings could not be exported.'))
+                ),
+            ],
             '/imagetransfer/versions' => [
                 'get' => self::_op(
                     '',

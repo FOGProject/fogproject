@@ -204,26 +204,25 @@ abstract class BootMenuBase extends FOGBase
         if ('' !== $reason) {
             return $reason;
         }
-        if (!in_array(
-            (int)$TaskType->get('id'),
-            [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE],
-            true
-        )) {
-            return _('WIM images support only deploy and capture tasks.');
-        }
         // A hostless or boot PIN task, a pending host, or another host's
         // task: the WinPE script finds its task by the MAC of a registered
-        // host, as FOS does.
+        // host, as FOS does. The type, host, target-disk and firmware-first
+        // tests are the creation rule (#3029 U5), so a task stored by any
+        // path is refused here with the same text.
         $hostID = (int)self::$Host->get('id');
-        if ($hostID < 1
-            || self::$Host->get('pending')
-            || $hostID !== (int)$Task->get('hostID')
-            || '' !== trim((string)$Task->get('tokenHash'))
-        ) {
-            return _('A WIM task needs a registered host.');
-        }
-        if ($Task->get('firmwareFirst')) {
-            return _('WIM tasks do not support firmware-first deploys.');
+        $reason = ImagingEngine::taskRefusal(
+            $Image,
+            (int)$TaskType->get('id'),
+            false,
+            $hostID > 0
+                && !self::$Host->get('pending')
+                && $hostID === (int)$Task->get('hostID')
+                && '' === trim((string)$Task->get('tokenHash')),
+            (int)$Task->get('diskselect'),
+            (bool)$Task->get('firmwareFirst')
+        );
+        if ('' !== $reason) {
+            return $reason;
         }
         if (!$Image->isValid() || !$Image->get('isEnabled')) {
             return _('Image is not enabled');
