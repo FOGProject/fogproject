@@ -15,7 +15,12 @@
  *  - the login form (session, audit row, LoginSuccess, API-only, network);
  *  - an API password (permission, "allow API", audit row);
  *  - a full registration that joins a domain;
- *  - a full registration that deploys (task type, task creator).
+ *  - a full registration that deploys (task type, task creator);
+ *  - each task of the network boot menu: the creator, and from it the mail
+ *    address and the account in the task list.
+ *
+ * Nobody signs in: a quick registration still deploys, and the creator is the
+ * server.
  *
  * A local account that signs in with other upper and lower case still works.
  *
@@ -67,6 +72,29 @@ function signInHost()
 }
 
 /**
+ * One request to the network boot menu, from a host with a record or without.
+ *
+ * The constructor builds the whole menu, so it does not run: the posted login
+ * goes to verifyCreds(), as the constructor does.
+ *
+ * @param string $path menu, menu-new (no record), or pin (no record and no
+ *                     sign-in: account 10 requested the PIN)
+ *
+ * @return void
+ */
+function signInMenu($path)
+{
+    FogTestHarness::setStatic('FOGBase', 'Host', 'menu' === $path ? signInHost() : new \FOG\Items\Host(0));
+    FogTestHarness::setStatic('FOGBase', 'requestMacs', ['aa:bb:cc:dd:ee:ff']);
+    $menu = (new \ReflectionClass(\FOG\Boot\IpxeBootMenu::class))->newInstanceWithoutConstructor();
+    if ('pin' === $path) {
+        $menu->multijoin(1, 'robert', 10);
+        return;
+    }
+    $menu->verifyCreds();
+}
+
+/**
  * Runs in the child, after the database is bound and before the router.
  *
  * @return void
@@ -99,10 +127,32 @@ function apiRouteRigHook()
         \FOG\Pages\ProcessLogin::loginPost();
         exit(0);
     }
-    $call = static function ($method) {
+    if (in_array($path, ['menu', 'menu-new', 'pin'], true)) {
+        signInMenu($path);
+        exit(0);
+    }
+    if ('list' === $path) {
+        (new \ReflectionClass(\FOG\Pages\TaskManagement::class))->newInstanceWithoutConstructor()->getActiveTasks();
+        exit(0);
+    }
+    if ('mail' === $path) {
+        FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host(1));
+        $class = new \ReflectionClass(\FOG\TaskHandling\TaskQueue::class);
+        $queue = $class->newInstanceWithoutConstructor();
+        foreach (['Task' => new \FOG\Items\Task((int)getenv('SIGNIN_TASK')), 'StorageNode' => new \FOG\Items\StorageNode(1)] as $name => $value) {
+            $property = $class->getProperty($name);
+            $property->setAccessible(true);
+            $property->setValue($queue, $value);
+        }
+        $email = $class->getMethod('_email');
+        $email->setAccessible(true);
+        $email->invoke($queue);
+        exit(0);
+    }
+    $call = static function ($method, ...$arguments) {
         $run = new \ReflectionMethod(\FOG\Boot\Registration::class, $method);
         $run->setAccessible(true);
-        return $run->invoke(null);
+        return $run->invoke(null, ...$arguments);
     };
     if ('join' === $path) {
         echo 'JOIN=' . var_export($call('_registrantMayJoinDomain'), true) . "\n";
@@ -110,7 +160,7 @@ function apiRouteRigHook()
     }
     FogTestHarness::setStatic('FOGBase', 'Host', signInHost());
     try {
-        $call('_deployHost');
+        $call('_deployHost', 'quick' === $path);
     } catch (\Exception $e) {
         echo 'ANSWER=' . $e->getMessage() . "\n";
     }
@@ -129,7 +179,8 @@ if (!getenv('FOG_TEST_DSN')) {
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
-$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttDescription`, `ttIcon`) VALUES (1, 'Deploy', '', 'x')");
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttDescription`, `ttIcon`) VALUES (1, 'Deploy', '', 'x'), (8, 'Multi-Cast', '', 'x'), (29, 'Inventory', '', 'x')");
+$pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`, `tsDescription`, `tsOrder`, `tsIcon`) VALUES (1, 'Queued', '', 1, 'x')");
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
 $pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'n', 'n')");
 $pdo->exec("INSERT INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) VALUES (1, 'all', 'all')");
@@ -166,14 +217,14 @@ $audit = static function () use ($pdo) {
         ? $row['alType'] . ' ' . $row['alOutcome'] . ' ' . $row['alSubjectLabel'] . ' by ' . $row['alCreatedBy']
         : '';
 };
-$post = static function ($path, array $fields) use ($db) {
+$post = static function ($path, array $fields, array $env = []) use ($db) {
     return wsafeRequest(
         __FILE__,
         $db,
         'POST',
         '/fog/',
         http_build_query($fields),
-        ['SIGNIN_PATH' => $path, 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
+        $env + ['SIGNIN_PATH' => $path, 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
         false
     );
 };
@@ -255,6 +306,68 @@ $rights(false);
 $is('join: the rights of the typed name do not count', 'JOIN=false', $register('join'));
 $r = $register('deploy');
 $is('deploy: the rights of the typed name do not count', 'that account may not deploy', $r);
+
+// A quick registration needs no sign-in, so it deploys with any answer to the
+// login. Its creator is the account that signed in, or the server.
+$is('quick registration: the account that signed in', 'CREATOR=robert', $register('quick'));
+foreach (['a refused login' => ['username' => base64_encode('Local.Person'), 'password' => base64_encode('wrong')], 'no login' => []] as $how => $fields) {
+    $r = $post('quick', $fields);
+    $is("quick registration, $how: it deploys", 'ANSWER=Done, with imaging', $r);
+    $is("quick registration, $how: the creator is the server", 'CREATOR=' . \FOG\Audit\Audit::MACHINE_ACTOR . "\n", $r);
+}
+
+// ---- the network boot menu ---------------------------------------------------
+$rights(true);
+// IGNORE: the columns with no default that are not named here stay empty.
+$pdo->exec("INSERT IGNORE INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmRootPath`, `ngmHostname`, `ngmMaxClients`, `ngmInterface`, `ngmFTPPath`, `ngmUser`, `ngmPass`) VALUES (1, 'n', 1, '1', '1', '/images', '127.0.0.1', 10, 'eth0', '/images', 'u', 'p')");
+$pdo->exec("INSERT IGNORE INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msLogPath`, `msImage`, `msClients`, `msSessClients`, `msInterface`, `msState`, `msNFSGroupID`) VALUES (1, 'open', 9000, '', 1, 0, 2, 'eth0', 1, 1)");
+$pdo->exec("INSERT IGNORE INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, `pxeRegOnly`) VALUES ('fog.deployimage', '', '', 2), ('fog.multijoin', '', '', 2)");
+$menu = static function ($path, array $fields) use ($post) {
+    return $post($path, $fields + ('pin' === $path ? [] : ['username' => 'alice', 'password' => 'pw']));
+};
+$deploy = ['qihost' => '1', 'imageID' => '1'];
+$join = ['sessionJoin' => '1', 'sessname' => 'open'];
+foreach (
+    [
+        'deploy' => $deploy,
+        'create a session' => ['sessionJoin' => '1', 'sessname' => 'new', 'sessclients' => '2', 'sessminutes' => '1'],
+        'join a session' => $join,
+        'firmware' => ['fwTask' => '1', 'fwtype' => 'inventory']
+    ] as $label => $fields
+) {
+    $is("menu, $label: the creator is the account that signed in", "CREATOR=robert\n", $menu('menu', $fields));
+}
+foreach (['deploy' => ['menu-new', $deploy], 'join a session' => ['menu-new', $join], 'join by boot PIN' => ['pin', []]] as $label => list($path, $fields)) {
+    $pdo->exec('DELETE FROM `tasks`');
+    $r = $menu($path, $fields);
+    $got = $pdo->query('SELECT `taskCreateBy` FROM `tasks`')->fetchAll(\PDO::FETCH_COLUMN);
+    $t->check("menu, no record, $label: the creator is the account (got: " . json_encode($got) . ' ' . substr($r['log'], -900) . ')', ['robert'] === $got);
+}
+
+// What reads the creator: the list of tasks and the mail address.
+$task = (int)$pdo->query('SELECT MAX(`taskID`) FROM `tasks`')->fetchColumn();
+$r = $post('list', []);
+$rows = json_decode($r['body'], true)['data'] ?? [];
+$t->check(
+    'the task list gives the account that signed in (got: ' . substr($r['body'], 0, 300) . substr($r['log'], -900) . ')',
+    1 === count($rows) && 10 === (int)$rows[0]['userid'] && 'robert' === $rows[0]['username']
+);
+$work = sys_get_temp_dir() . '/' . $db;
+mkdir($work, 0700);
+file_put_contents("$work/send", "#!/bin/sh\ncat > '$work/mail'\n");
+chmod("$work/send", 0700);
+file_put_contents("$work/mail.ini", "sendmail_path = $work/send\n");
+$pdo->exec("INSERT IGNORE INTO `inventory` (`iHostID`) VALUES (1)");
+$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES ('FOG_EMAIL_ACTION', '', '1', ''), ('FOG_EMAIL_ADDRESS', '', '\${user-name}@example.com', ''), ('FOG_FROM_EMAIL', '', 'fog@example.com', '')");
+// The empty part keeps the directories of this PHP.
+$r = $post('mail', [], ['PHP_INI_SCAN_DIR' => ":$work", 'SIGNIN_TASK' => (string)$task]);
+$mail = (string)@file_get_contents("$work/mail");
+$t->check(
+    'the mail goes to the account that signed in (got: ' . $mail . $r['body'] . substr($r['log'], -900) . ')',
+    1 === preg_match('/^To: robert@example\.com\r?$/m', $mail)
+);
+array_map('unlink', (array)glob("$work/*"));
+rmdir($work);
 
 // ---- what a directory plugin reads ------------------------------------------
 $t->check(

@@ -124,8 +124,8 @@ if (false === $guardAt) {
 }
 
 // Imaging and domain join decode the login the same way.
-if (false === strpos(methodBody($code, '_deployHost'), 'self::_postedCredentials()')) {
-    $fails[] = '_deployHost() no longer reads its login through _postedCredentials()';
+if (false === strpos(methodBody($code, '_deployHost'), '$registrant = self::_registrant();')) {
+    $fails[] = '_deployHost() does not take the login from _registrant()';
 }
 
 if ($fails) {

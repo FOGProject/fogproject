@@ -693,7 +693,6 @@ class Registration extends FOGBase
      */
     private static function _deployHost($quickReg = false)
     {
-        list($username) = self::_postedCredentials();
         $registrant = self::_registrant();
         if (!$registrant->isValid() && !$quickReg) {
             throw new \Exception(
@@ -720,12 +719,12 @@ class Registration extends FOGBase
                 ['token' => self::createSecToken()]
             );
         }
-        // Quick registration has no account, so the task's creator is the
-        // server itself -- the machine actor, not the `fog` admin account.
-        $username = ($username ?: Audit::MACHINE_ACTOR);
-        if ($registrant->isValid()) {
-            $username = $registrant->get('name');
-        }
+        // Quick registration needs no account. Without a sign-in the task's
+        // creator is the server itself -- the machine actor, not the `fog`
+        // admin account, and not a name that was only typed.
+        $creator = $registrant->isValid()
+            ? $registrant->get('name')
+            : Audit::MACHINE_ACTOR;
         $Image = self::$Host->getImage();
         if (!$Image->isValid()) {
             throw new \Exception(
@@ -761,7 +760,7 @@ class Registration extends FOGBase
             false,
             true,
             false,
-            $username
+            $creator
         );
         if (!$task) {
             throw new \Exception(
