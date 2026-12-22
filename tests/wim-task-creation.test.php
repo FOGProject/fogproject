@@ -342,6 +342,26 @@ foreach ($taskCases as [$label, $fields, $expect]) {
     }
 }
 
+// An edit of a stored WIM task (PUT /task/{id}) cannot add what creation
+// refuses: the stored row is task 9, with nothing pending.
+foreach ([
+    ['diskselect', 1, $disk],
+    ['firmwareFirst', 1, $fw],
+    ['tokenHash', str_repeat('b', 64), $host],
+] as [$field, $value, $expect]) {
+    [$error, $wrote] = wimAttempt(function () use ($field, $value) {
+        $Task = (new Task())->set('id', 9)->set('typeID', 1)->set('hostID', 1)
+            ->set('imageID', 7)->set('stateID', 1);
+        $dirty = new \ReflectionProperty($Task, 'dirty');
+        if (PHP_VERSION_ID < 80100) {
+            $dirty->setAccessible(true);
+        }
+        $dirty->setValue($Task, []);
+        $Task->set($field, $value)->save();
+    });
+    $t->check("task: an edit that sets $field is refused by name (got '$error')", $expect === $error && [] === $wrote);
+}
+
 // 4. ScheduledTask::save(): the scheduler.
 $schedCases = [
     // [label, fields, expect]

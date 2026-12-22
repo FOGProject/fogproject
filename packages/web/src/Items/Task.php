@@ -709,6 +709,11 @@ class Task extends TaskType
             || isset($this->dirty['typeID'])
             || isset($this->dirty['imageID'])
             || isset($this->dirty['hostID'])
+            // The WIM creation rule reads these too (#3029 U5), so an edit
+            // of a stored task cannot add what creation refuses.
+            || isset($this->dirty['diskselect'])
+            || isset($this->dirty['firmwareFirst'])
+            || isset($this->dirty['tokenHash'])
         ) {
             $type = new TaskType($this->get('typeID'));
             if ($type->isImagingTask() || $type->isMulticast()) {
