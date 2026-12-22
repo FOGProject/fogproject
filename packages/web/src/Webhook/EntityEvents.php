@@ -212,6 +212,8 @@ class EntityEvents extends FOGBase
      * @param string $class The type, such as host.
      * @param int    $id    The restored id.
      *
+     * @throws \PDOException when the write lost a deadlock
+     *
      * @return void
      */
     public static function restored($class, $id)
@@ -223,6 +225,11 @@ class EntityEvents extends FOGBase
             }
             self::_write($class . '.created', $class, self::_ids([$id]), null, null, ['restored' => true]);
         } catch (\Throwable $e) {
+            // A deadlock rolled back the whole restore, not only this row.
+            // To go on would delete the entry of an object that is not back.
+            if ($e instanceof \PDOException && 1213 === (int)($e->errorInfo[1] ?? 0)) {
+                throw $e;
+            }
             self::_fault('restored', $e);
         }
     }

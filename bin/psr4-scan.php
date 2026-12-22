@@ -287,11 +287,13 @@ const TABLE = [
     'ApiVersion' => 'Router',
     'V2Entity' => 'Router',
     'V2Handler' => 'Router',
+    'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
     'V2Scope' => 'Router',
+    'V2Service' => 'Router',
     // Write safety of the REST API (phase 4): the entity tag and object lock,
     // the Idempotency-Key store and the rate limits. Each extends FOGBase for
     // the database link and the settings, which no RULES ancestry rule
@@ -630,6 +632,8 @@ const TABLE = [
     // agree about this column", which the group page and any mass edit over
     // a selection both need and neither owns. Not Items -- it is not a row.
     'SharedHostValues' => 'Util',
+    // Core allowlist and value rules shared by the peer API and management page.
+    'SharedSettings' => 'Util',
     // Util for the same reason: reducing a submission to leave/set/clear
     // belongs to whichever form is doing the editing, and to none of them.
     'MassEdit' => 'Util',
@@ -675,6 +679,9 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // The refusal of a capture of a protected image. No class it extends is
+    // placed by RULES.
+    'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column

@@ -1,6 +1,7 @@
 <?php
 /**
- * FOGFileDeleter keeps a snapin file that another snapin still names (#2949).
+ * FOGFileDeleter keeps a snapin file that another snapin still names (#2949),
+ * and an image folder that another image still uses.
  *
  * Deleting a snapin "with its file" queues the file in every group of the
  * snapin. FOGFileDeleter deleted it on each node without asking whether
@@ -12,9 +13,10 @@
  *    call, and the log says why;
  *  - the other node of the same queue row still gets the delete;
  *  - the queue row is completed either way;
- *  - a failed check (the association table is gone) refuses the delete and
- *    logs it;
- *  - an image item never asks the check and still deletes.
+ *  - a failed check (the association table is gone) refuses the delete,
+ *    logs it, and keeps the row queued;
+ *  - an image item asks about images, never about snapins;
+ *  - an image item has the same rule: (f) to (h).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -160,6 +162,8 @@ fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(c) a failed check deletes nothing', [] === $deleted);
+$states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('(c) both queue rows are tried again', ['1', '1'] === array_map('strval', $states));
 $t->check(
     '(c) the log says the check failed',
     false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
@@ -169,7 +173,7 @@ $pdo->exec(
     . ' `sgaStorageGroupID` int(11) NOT NULL, `sgaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`sgaID`))'
 );
 
-// (d) an image item never asks the check, even with a snapin of that name.
+// (d) an image item does not ask about snapins: one of that name is no reason.
 fdSeed($pdo, 'Image', true);
 list($deleted, $text) = fdRun($ssh, $log);
 sort($deleted);
@@ -190,6 +194,8 @@ $pdo->exec(
     . " `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`) VALUES ('f.exe', 2, NOW(), 'tester', 1, 'Snapin', NULL)"
 );
 (new \FOG\Items\Snapin(7))->destroy();
+// The purge. While the entry is there, it needs the file.
+$pdo->exec('DELETE FROM `deletedObjects`');
 // The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
 $t->check(
@@ -199,5 +205,95 @@ $t->check(
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(e) its own file is deleted on its group', ['10.9.0.2 /opt/fog/snapins/f.exe'] === $deleted);
 $t->check('(e) nothing is logged as kept', false === strpos($text, 'Not deleting'));
+
+/**
+ * fdSeed() for an image item, plus image 7 on group 2.
+ *
+ * @param \PDO   $pdo  the connection
+ * @param string $path the path of image 7
+ *
+ * @return void
+ */
+function fdSeedImage(\PDO $pdo, $path)
+{
+    fdSeed($pdo, 'Image', false);
+    $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = 'win11'");
+    $pdo->exec('DELETE FROM `images`');
+    $pdo->exec('DELETE FROM `imageGroupAssoc`');
+    $pdo->prepare("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (7, 'keeper', ?)")->execute([$path]);
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (7, 2, 1)');
+}
+$pdo->exec("SET SESSION sql_mode = ''");
+$both = ['10.9.0.1 /images/win11', '10.9.0.2 /images/win11'];
+
+// (f) image 7 uses the folder on group 2, also in another spelling that a disk
+// can take for the same one, or has its own folder in it: node 2 keeps it,
+// node 1 loses it.
+foreach (['win11', '/win11/', '//win11', './win11', 'WIN11', 'win11/office', 'win11//office', 'win11/./office'] as $path) {
+    fdSeedImage($pdo, $path);
+    list($deleted, $text) = fdRun($ssh, $log);
+    $t->check("(f) $path: only the node of group 1 gets the delete", ['10.9.0.1 /images/win11'] === $deleted);
+    $t->check(
+        "(f) $path: the log names the folder, node and image",
+        false !== strpos($text, 'Not deleting image folder win11 on n2: image keeper (id 7) still uses it.')
+    );
+    $states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+    $t->check("(f) $path: both queue rows are completed", ['4', '4'] === array_map('strval', $states));
+}
+// Group 1's node is the same place as group 2's: neither deletes.
+fdSeedImage($pdo, 'win11');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.2', `ngmFTPPath` = '/images/' WHERE `ngmGroupID` = 1");
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(f) two groups on one node: nothing is deleted', [] === $deleted);
+fdSeedImage($pdo, 'win11');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.9.0.2', `ngmFTPPath` = '/data//images' WHERE `ngmGroupID` = 1");
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/data/images' WHERE `ngmGroupID` = 2");
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(f) the same with a doubled slash in one node path', [] === $deleted);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images' WHERE `ngmGroupID` = 2");
+
+// (g) an image with another folder, or a name that only starts the same.
+foreach (['win10', 'win11x', 'office/win11'] as $path) {
+    fdSeedImage($pdo, $path);
+    list($deleted, $text) = fdRun($ssh, $log);
+    sort($deleted);
+    $t->check("(g) $path: both nodes get the delete", $both === $deleted && false === strpos($text, 'Not deleting'));
+}
+
+// (h) a failed check refuses every delete, and logs it.
+fdSeedImage($pdo, 'win11');
+$pdo->exec('DROP TABLE `imageGroupAssoc`');
+list($deleted, $text) = fdRun($ssh, $log);
+$t->check('(h) a failed check deletes nothing', [] === $deleted);
+$t->check(
+    '(h) the log says the check failed',
+    false !== strpos($text, 'Not deleting image folder win11 on n1: could not check whether another image uses it:')
+);
+
+// (i) one pass reads the copy of each entry once: a copy that breaks after the
+// first read stops a new pass, not this one.
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec("INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedAt`) VALUES ('image', 8,"
+    . " 'binned', '{\"root\":{\"row\":{\"imagePath\":\"win11\"}},\"tables\":{\"imageGroupAssoc\":[{\"igaStorageGroupID\":1}]}}', NOW())");
+$read = [];
+$needs = static function ($path, array &$read) {
+    return \FOG\Items\RecycleBin::itemNeedingAt('image', $path, 1, '10.9.0.1', '/images', $read);
+};
+$t->check('(i) the entry needs its folder', ['id' => 8, 'name' => 'binned'] === $needs('win11', $read));
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
+try {
+    $t->check('(i) the same pass does not read the copy again', null === $needs('other', $read) && null !== $needs('win11', $read));
+} catch (\RuntimeException $e) {
+    $t->check('(i) the same pass does not read the copy again: ' . $e->getMessage(), false);
+}
+$new = [];
+try {
+    $needs('other', $new);
+    $t->check('(i) a new pass reads it', false);
+} catch (\RuntimeException $e) {
+    $t->check('(i) a new pass reads it', false !== strpos($e->getMessage(), 'binned'));
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+$t->check('(i) an entry that is gone needs nothing', null === $needs('other', $read) && [] === $read['image']);
 
 $t->finish();

@@ -3688,6 +3688,7 @@ class FOGConfigurationPage extends FOGPage
                         );
                     }
                 }
+                Setting::assertRoleSetting($name, $set ?? '', $val);
                 switch ($name) {
                     case 'FOG_API_TOKEN':
                         // Stored as its hash (#3169). The field renders
@@ -4050,6 +4051,10 @@ class FOGConfigurationPage extends FOGPage
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
+            // A role the caller may not assign is a refusal, not bad input.
+            if (HTTPResponseCodes::HTTP_FORBIDDEN === (int)$e->getCode()) {
+                $code = HTTPResponseCodes::HTTP_FORBIDDEN;
+            }
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
@@ -4842,6 +4847,15 @@ class FOGConfigurationPage extends FOGPage
             . '</div>'
         ];
 
+        if (!Authorization::can('*')) {
+            $fields = [
+                self::makeLabel($labelClass, 'import', _('Import Database'))
+                => '<div class="form-control-plaintext" id="import">'
+                . _('Only a user with full access can import a database.')
+                . '</div>'
+            ];
+        }
+
         // The button follows the grant, the way the Login History tab does:
         // a role that cannot export should not be shown the control that
         // fails. The check in configPost() is the gate; this is the display.
@@ -4853,11 +4867,13 @@ class FOGConfigurationPage extends FOGPage
                 'btn btn-primary float-end'
             );
         }
-        $buttons .= self::makeButton(
-            'importdb',
-            _('Import'),
-            'btn btn-warning float-start'
-        );
+        if (Authorization::can('*')) {
+            $buttons .= self::makeButton(
+                'importdb',
+                _('Import'),
+                'btn btn-warning float-start'
+            );
+        }
 
         self::$HookManager->processEvent(
             'IMPORT_DB_FIELDS',
@@ -4949,6 +4965,18 @@ class FOGConfigurationPage extends FOGPage
                     ]
                 ));
             } else {
+                // The file is run as SQL, so it can change every account and
+                // role. The export half has its own permission above.
+                if (Authorization::refuses('*')) {
+                    $this->_jsonExit(
+                        HTTPResponseCodes::HTTP_FORBIDDEN,
+                        [
+                            'error' => _('Only a user with full access can '
+                                . 'import a database.'),
+                            'title' => _('Import Failed')
+                        ]
+                    );
+                }
                 if ($_FILES['dbFile']['error'] > 0) {
                     throw new UploadException($_FILES['dbFile']['error']);
                 }

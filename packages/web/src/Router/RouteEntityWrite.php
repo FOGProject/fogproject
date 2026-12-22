@@ -19,10 +19,12 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Plugin;
 use FOG\Items\RegProfile;
@@ -90,7 +92,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return string
      */
-    private static function _idempotencyBody()
+    public static function _idempotencyBody()
     {
         $raw = RouteRequest::_rawRequestBody();
         if ('' !== $raw
@@ -152,7 +154,7 @@ final class RouteEntityWrite extends FOGBase
         );
 
         return ApiVersion::isV2()
-            ? V2Entity::tag($tag, $classname, $entity->get('id'))
+            ? V2Entity::tag($tag, $classname, $entity)
             : $tag;
     }
     /**
@@ -173,14 +175,16 @@ final class RouteEntityWrite extends FOGBase
      * @param ReadScope $scope     The scope of the read. It gets the tag.
      * @param object    $entity    The loaded object.
      * @param string    $classname The lowercased class name.
+     * @param string    $route     What the route does, `indiv` or `update`, when
+     *                             its name does not say it (a v2 service).
      *
      * @throws RouteProblem 304 when If-None-Match names the tag.
      *
      * @return void
      */
-    public static function _recordETag(ReadScope $scope, $entity, $classname)
+    public static function _recordETag(ReadScope $scope, $entity, $classname, $route = '')
     {
-        $route = (string)(Route::$matches['name'] ?? '');
+        $route = '' !== $route ? $route : (string)(Route::$matches['name'] ?? '');
         if ('indiv' !== $route && 'update' !== $route) {
             return;
         }
@@ -575,7 +579,7 @@ final class RouteEntityWrite extends FOGBase
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
@@ -625,6 +629,10 @@ final class RouteEntityWrite extends FOGBase
             }
             $class->set($key, $vars->$key);
             unset($key);
+        }
+        // The bulk edit reaches this too.
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
         }
     }
     /**
@@ -923,13 +931,58 @@ final class RouteEntityWrite extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     * The lists of links the generic create and edit paths do not write.
      *
-     * The generic create and edit paths have no 'role' case in the
-     * association switch, so these keys answered 200 and wrote nothing
-     * (#2691). Making them write would add a second way to grant permissions,
-     * so the generic route refuses them and names the route that does the
-     * work. Runs before any write, for create and edit alike.
+     * Class => list => the class whose route writes the link, or '' when
+     * no route does. A list a GET sends back (a storage group's
+     * nodes) is not here, so a client can send back what it read.
+     *
+     * @var array
+     */
+    private static $_unwrittenLists = [
+        'host' => [
+            'softwares' => 'softwareassociation',
+            'bundles' => 'bundleassociation',
+            'powermanagementtasks' => 'powermanagement',
+        ],
+        'module' => ['hosts' => 'moduleassociation'],
+        'powermanagement' => ['hosts' => ''],
+        'regprofile' => ['groups' => ''],
+        'role' => [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ],
+        'site' => [
+            'users' => '',
+            'hosts' => '',
+            'groups' => '',
+            'usergroups' => '',
+            'grantroles' => '',
+            'grantusergroups' => '',
+        ],
+        'software' => ['hosts' => 'softwareassociation'],
+        'storagegroup' => [
+            'images' => 'imageassociation',
+            'snapins' => 'snapingroupassociation',
+        ],
+        'user' => [
+            'roles' => 'roleuserassociation',
+            'usergroups' => 'usergroupmember',
+        ],
+        'usergroup' => [
+            'roles' => 'roleusergroupassociation',
+            'users' => 'usergroupmember',
+        ],
+    ];
+    /**
+     * Refuse a body that carries a list of links this route does not write.
+     *
+     * The generic create and edit paths have no case for these keys in the
+     * association switch, so they answered 200 and wrote nothing (#2691).
+     * Making them write would add a second way to grant access, so the
+     * generic route refuses them and names the route that does the work.
+     * Runs before any write, for create and edit alike.
      *
      * @param string $classname The lowercased class name.
      * @param object $vars      The decoded request body.
@@ -938,25 +991,15 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return void
      */
-    private static function _refuseRoleAssociations($classname, $vars)
+    private static function _refuseUnwrittenLists($classname, $vars)
     {
-        if ('role' !== $classname) {
-            return;
-        }
-        $routes = [
-            'permissions' => 'rolepermission',
-            'users' => 'roleuserassociation',
-            'usergroups' => 'roleusergroupassociation',
-        ];
-        foreach ($routes as $key => $route) {
+        foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            $message = sprintf(
-                _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                $key,
-                $route
-            );
+            $message = '' === $route
+                ? sprintf(_('%s cannot be set here. Nothing was written.'), $key)
+                : sprintf(_('%1$s cannot be set here. Use the %2$s route.'), $key, $route);
             throw RouteProblem::message(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -1453,6 +1496,73 @@ final class RouteEntityWrite extends FOGBase
                 (int)$class->get('id')
             );
         }
+    }
+    /**
+     * What a task or a scheduled task would capture: its type, and its image
+     * or host. For a task also whether it is active. Read before the body is
+     * applied, for _assertCaptureAllowed().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [] for another class
+     */
+    public static function _captureKey($class, $classname)
+    {
+        $fields = [
+            'task' => ['typeID', 'imageID'],
+            'scheduledtask' => ['taskTypeID', 'hostID', 'isGroupTask']
+        ];
+        $key = [];
+        foreach ($fields[$classname] ?? [] as $field) {
+            $key[$field] = (int)$class->get($field);
+        }
+        if ('task' === $classname) {
+            $key['active'] = in_array(
+                (int)$class->get('stateID'),
+                array_merge(self::getQueuedStates(), [self::getProgressState()])
+            );
+        }
+        return $key;
+    }
+    /**
+     * Refuse a write that makes a task a capture of a protected image.
+     *
+     * createImagePackage() refuses such a task, so an edit must not make one
+     * either, or make a finished one active again. An edit that leaves the
+     * type and the image alone and does not do that passes: a capture that
+     * was queued before the image was protected goes on, and any task can be
+     * finished or canceled. A scheduled task has the check the host page has
+     * when it schedules one; a group schedule is refused when it runs. With
+     * no such host or image there is nothing to check: the other checks of
+     * the write answer that.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $before    _captureKey() before that; [] on a create
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
+     */
+    public static function _assertCaptureAllowed($class, $classname, $before)
+    {
+        $after = self::_captureKey($class, $classname);
+        // Free: nothing changed, or an active task was finished or canceled
+        // and nothing else changed ($before is $after, but active).
+        if ($before == $after || $before == ['active' => true] + $after) {
+            return;
+        }
+        $scheduled = 'scheduledtask' === $classname;
+        $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
+            return;
+        }
+        // By id: getImage() of a host that does not exist is no object.
+        $imageID = $scheduled
+            ? (new Host((int)$class->get('hostID')))->get('imageID')
+            : $class->get('imageID');
+        (new Image((int)$imageID))->assertCapturable();
     }
     /**
      * The stored firmware policy of a hardware model, read before the body is
@@ -2205,8 +2315,10 @@ final class RouteEntityWrite extends FOGBase
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
             $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+            $captureBefore = self::_captureKey($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, $captureBefore);
             self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledEditInScope(
@@ -2431,7 +2543,7 @@ final class RouteEntityWrite extends FOGBase
         // zone is collected too.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars, $problems);
         // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
@@ -2823,6 +2935,7 @@ final class RouteEntityWrite extends FOGBase
                 self::_assertCreateRequired($class, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertCaptureAllowed($class, $classname, []);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_assertScheduledGroupInScope($class, $classname);
@@ -2831,6 +2944,9 @@ final class RouteEntityWrite extends FOGBase
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
+            if ('filedeletequeue' === $classname) {
+                $class->assertObjectDeletable();
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {

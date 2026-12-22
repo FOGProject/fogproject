@@ -29,6 +29,7 @@ use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
@@ -55,6 +56,17 @@ use FOG\Webhook\EntityEvents;
  */
 final class RouteEntityDelete extends FOGBase
 {
+    /**
+     * The membership and permission row classes the last-administrator
+     * guard judges (#3346). Their guard reads the ids with
+     * _adminRowIds(), which refuses a failed query.
+     */
+    const ADMIN_ROW_CLASSES = [
+        'rolepermission',
+        'roleuserassociation',
+        'roleusergroupassociation',
+        'usergroupmember',
+    ];
     /**
      * Recursion depth of deletemass(), so the lockout guard runs once per
      * operation rather than once per cascaded table.
@@ -226,13 +238,17 @@ final class RouteEntityDelete extends FOGBase
     /**
      * Deletes an element.
      *
-     * @param string $class The class to work with.
-     * @param int    $id    The id of class to remove.
+     * @param string $class   The class to work with.
+     * @param int    $id      The id of class to remove.
+     * @param bool   $isAsked Whether the request asks for this row. False for
+     *                        a row that goes with the write of another object
+     *                        (V2Members): If-Match then names that object, and
+     *                        its own write checked it.
      *
      * @return object|null whatever deletemass() gave back; it is this
      *                     method's own return statement, not a side effect
      */
-    public static function delete($class, $id)
+    public static function delete($class, $id, $isAsked = true)
     {
         $lock = null;
         try {
@@ -242,7 +258,7 @@ final class RouteEntityDelete extends FOGBase
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
             // until the delete is done (see ETag). The finally below frees it.
-            $ifMatch = RouteEntityWrite::_ifMatch();
+            $ifMatch = $isAsked ? RouteEntityWrite::_ifMatch() : '';
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
@@ -991,6 +1007,52 @@ final class RouteEntityDelete extends FOGBase
         );
     }
     /**
+     * The ids a membership or permission row delete removes, for the
+     * last-administrator guard (#3346).
+     *
+     * The same filter as the DELETE in _deleteRows(), with no caller
+     * scope, so the guard judges the rows the DELETE takes. A query that
+     * fails refuses the delete; a query that matches nothing answers [].
+     *
+     * @param array  $classVars  The class's variables.
+     * @param array  $whereItems The filter the DELETE uses.
+     * @param string $operator   The operator for the SQL.
+     *
+     * @throws \Exception When the query fails.
+     *
+     * @return int[]
+     */
+    private static function _adminRowIds($classVars, $whereItems, $operator)
+    {
+        $table = $classVars['databaseTable'];
+        $key = $classVars['databaseFields']['id'];
+        $selection = RouteQuery::_buildSql(
+            'SELECT `' . $key . '` FROM `' . $table . '`',
+            $classVars,
+            $whereItems,
+            false,
+            $operator,
+            'id'
+        );
+        // Inside an outer transaction a plain read sees its snapshot, and
+        // would miss a row another request committed meanwhile (#3351).
+        $db = self::$DB->query(
+            Authorization::guardSql($selection['sql']),
+            [],
+            $selection['params']
+        );
+        // A refused statement sets ->error, and fetch_all on it can still
+        // hand back an empty array: check the query, not only the rows.
+        if ($db->error) {
+            Authorization::refuseGuardUnreadable($table);
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows)) {
+            Authorization::refuseGuardUnreadable($table);
+        }
+        return array_map('intval', array_column($rows, $key));
+    }
+    /**
      * The guards that judge the ids a top-level delete removes (#3158).
      *
      * Both arms of deletemass() call this: the plain arm with the ids it
@@ -1046,19 +1108,26 @@ final class RouteEntityDelete extends FOGBase
                 self::assertNoneProtected('snapin', $ids);
             },
         ];
-        if (!array_key_exists($classname, $guards)) {
+        // The four membership and permission row classes have the lockout
+        // guard and no entry here (#3346). A filter that matches none of
+        // their rows deletes nothing, so it cannot remove an administrator,
+        // and it keeps its success.
+        $listed = array_key_exists($classname, $guards);
+        if (!$listed
+            && !in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+        ) {
             return;
         }
         $ids = array_values(
             array_unique(array_filter(array_map('intval', $ids)))
         );
-        if ($filtered && !$ids) {
+        if ($listed && $filtered && !$ids) {
             throw new \Exception(
                 _('Nothing you can delete matches the request.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        if (null !== $guards[$classname]) {
+        if ($listed && null !== $guards[$classname]) {
             call_user_func($guards[$classname], $ids);
         }
     }
@@ -1136,10 +1205,11 @@ final class RouteEntityDelete extends FOGBase
      * @param array      $heldHosts       What _modelHostsBefore() read.
      * @param array|null $catchAllDeleted The catch-all site this delete
      *                                    removed, or null.
+     * @param array      $ids             The ids the delete removed.
      *
      * @return void
      */
-    private static function _afterDelete($classname, array $heldHosts, $catchAllDeleted)
+    private static function _afterDelete($classname, array $heldHosts, $catchAllDeleted, array $ids)
     {
         list($pinnedHosts, $modelHosts) = $heldHosts;
         if (count($pinnedHosts) || count($modelHosts)) {
@@ -1148,9 +1218,9 @@ final class RouteEntityDelete extends FOGBase
         // The rules and aliases left behind on a server without the
         // cascade keys (#2651); with the keys there is nothing to sweep.
         if ('hardwaremodel' === $classname) {
-            HardwareModel::dropOrphanRules();
+            HardwareModel::dropOrphanRules($ids);
         } elseif ('hardwaremanufacturer' === $classname) {
-            HardwareManufacturer::dropOrphanAliases();
+            HardwareManufacturer::dropOrphanAliases($ids);
         }
         if (null !== $catchAllDeleted) {
             Site::auditCatchAllDeleted($catchAllDeleted);
@@ -1188,6 +1258,10 @@ final class RouteEntityDelete extends FOGBase
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
         $entered = false;
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
+        $adminLocked = false;
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -1198,9 +1272,32 @@ final class RouteEntityDelete extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = RouteRead::_classVars($class);
+            // #3346: the lockout guard and the DELETE it judges run under one
+            // named lock, on both arms, so two deletes of the last two
+            // administrators cannot each see the other one. Taken before the
+            // ids are read, and before the archive transaction opens;
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || (self::$_deleteDepth < 1
+                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true))
+            ) {
+                Authorization::lockAdminGuard();
+                $adminLocked = true;
+            }
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            if ('site' === $classname && !$archive && !self::$DB->hasActiveTransaction()) {
+                // #3377: the catch-all check and the DELETE see the same
+                // locked rows. The archive arm has its own transaction; this
+                // is a cascade of a class that is not archived.
+                return self::$DB->transaction(
+                    static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
+                        return self::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
+                    }
+                );
+            }
             $archivePrinters = $archive && 'printer' === $classname;
             // Only the top-level delete of a type that holds files queues
             // them; the cascade below never does.
@@ -1227,13 +1324,30 @@ final class RouteEntityDelete extends FOGBase
                 // The archive arm has no ids yet. It runs these guards in its
                 // transaction, on the ids it locks (#3158).
                 if (!$archive) {
+                    $guardIDs = (array)$itemIDs;
+                    // #3346: a membership or permission row class has no
+                    // 404 for a filter that matches nothing, so the guard
+                    // must not read a failed query as "nothing". getIds()
+                    // turns one into []; this read refuses it.
+                    if (in_array($classname, self::ADMIN_ROW_CLASSES, true)) {
+                        $guardIDs = self::_adminRowIds(
+                            $classVars,
+                            $whereItems ?: RouteListing::getsearchbody($classname),
+                            $operator
+                        );
+                    }
                     self::_assertDeleteGuards(
                         $classname,
-                        (array)$itemIDs,
+                        $guardIDs,
                         count($whereItems ?: []) > 0
                     );
                 }
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
+                }
                 // Only a bundle delete is judged here. The row classes
                 // (bundleitem and the two grants) are deleted in the cascade
                 // of a software or snapin delete, which a scoped caller may
@@ -1249,7 +1363,7 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
             }
-            if ('site' === $classname) {
+            if ('site' === $classname && !$archive) {
                 // Deleting the catch-all site clears the flag, so only an
                 // unrestricted user may. The whole call is refused when its
                 // ids include it, before any write. At every depth, not only
@@ -1258,17 +1372,15 @@ final class RouteEntityDelete extends FOGBase
                 // Every site delete funnels here: REST DELETE, the UI single
                 // and mass delete, and Site::destroy(). The ids come from the
                 // same filter the delete itself uses, as the group case does.
+                // The archive arm runs this check in its transaction, on the
+                // ids it locks (#3308).
                 $siteWhere = count($whereItems ?: []) < 1
                     ? RouteListing::getsearchbody($classname)
                     : $whereItems;
+                // A transaction is open here, so this read locks the rows, and
+                // a read that fails refuses (#3377).
                 $catchAllDeleted = Site::assertCatchAllDeletable(
-                    (array)Route::getIds(
-                        $classname,
-                        $siteWhere,
-                        'id',
-                        $operator,
-                        $orderby
-                    )
+                    self::_adminRowIds($classVars, $siteWhere, $operator)
                 );
             }
             self::$_deleteDepth++;
@@ -1289,7 +1401,8 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 return self::$DB->transaction(
-                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted, $holdFiles) {
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $holdFiles) {
+                        $catchAllDeleted = null;
                         $table = $classVars['databaseTable'];
                         $key = $classVars['databaseFields']['id'];
                         $name = $classVars['databaseFields']['name'];
@@ -1349,6 +1462,13 @@ final class RouteEntityDelete extends FOGBase
                             $ids,
                             count($filters ?: []) > 0
                         );
+                        // #3308: the catch-all check reads the locked rows.
+                        // A site made the catch-all after the request read
+                        // its ids is the catch-all here, so a restricted
+                        // caller is refused.
+                        if ('site' === $classname) {
+                            $catchAllDeleted = Site::assertCatchAllDeletable($ids);
+                        }
                         $heldHosts = self::_modelHostsBefore($classname, $ids);
                         // #3216: before the cascade removes the site
                         // membership. The ids are the ones locked above.
@@ -1390,7 +1510,7 @@ final class RouteEntityDelete extends FOGBase
                             $orderby,
                             $preRead
                         );
-                        self::_afterDelete($classname, $heldHosts, $catchAllDeleted);
+                        self::_afterDelete($classname, $heldHosts, $catchAllDeleted, $ids);
                         foreach ($rows as $row) {
                             RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
                         }
@@ -1455,7 +1575,7 @@ final class RouteEntityDelete extends FOGBase
                 $orderby,
                 $preRead
             );
-            self::_afterDelete($classname, $heldHosts, $catchAllDeleted);
+            self::_afterDelete($classname, $heldHosts, $catchAllDeleted, (array)$itemIDs);
             // A deleted setting must not linger in other processes' cache
             // (#2684): the same flush Setting::save() does after a write.
             if ('setting' === $classname) {
@@ -1480,6 +1600,9 @@ final class RouteEntityDelete extends FOGBase
         } finally {
             if ($entered) {
                 self::$_deleteDepth--;
+            }
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
             }
         }
     }

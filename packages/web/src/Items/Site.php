@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Db\PDODB;
 use FOG\Managers\SiteGroupMemberManager;
 use FOG\Managers\SiteHostMemberManager;
 use FOG\Router\HTTPResponseCodes;
@@ -390,6 +391,10 @@ class Site extends FOGController
      * failure cannot leave the install with no catch-all at all, which
      * would quietly narrow every unassigned user's view to nothing.
      *
+     * The transaction locks this site's row first (#3308). A concurrent
+     * delete that took the row is refused here, before the incumbent is
+     * cleared, so the install keeps its catch-all.
+     *
      * @param bool $on true to make this the catch-all
      *
      * @return object
@@ -413,6 +418,16 @@ class Site extends FOGController
             return $this->set('catchall', null);
         }
         self::$DB->transaction(function () use ($id) {
+            // A site that is gone cannot take the flag. Refuse before the
+            // incumbent is cleared; the rollback keeps its flag.
+            $row = self::$DB->query(
+                'SELECT `siteID` FROM `sites` WHERE `siteID` = :id FOR UPDATE',
+                [],
+                ['id' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row) {
+                throw new \Exception(_('Unable to update the catch-all site'));
+            }
             self::$DB->query(
                 'UPDATE `sites` SET `siteCatchAll` = NULL '
                 . 'WHERE `siteCatchAll` IS NOT NULL AND `siteID` != :id',
@@ -859,9 +874,50 @@ class Site extends FOGController
             // Site::destroy()), so the membership rule is checked here and
             // not in a second place. Refuses before any write.
             self::_assertMember($ids, 'site.delete');
+            self::_assertSiteRemains($ids);
             return null;
         }
         throw self::_catchAllRefusal($found, 'site.delete', true);
+    }
+    /**
+     * Refuses a delete that leaves no ordinary site.
+     *
+     * With only the catch-all left, site limits stop for every user
+     * (SiteScope::sitesInUse()), so that delete needs full access. A read
+     * that fails refuses.
+     *
+     * @param array $ids the site ids being deleted, positive integers
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    private static function _assertSiteRemains(array $ids)
+    {
+        // guardSql(): in a delete's transaction the count must see a site
+        // that another request deleted before this one got the guard lock.
+        $left = self::$DB->query(
+            Authorization::guardSql(
+                'SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL '
+                . 'AND `siteID` NOT IN (' . implode(',', array_map('intval', $ids)) . ')'
+            )
+        );
+        $row = false === $left->error ? $left->fetch(\PDO::FETCH_ASSOC)->get() : [];
+        if ((int)($row['cnt'] ?? 0) > 0) {
+            return;
+        }
+        self::auditSiteGate(
+            (int)$ids[0],
+            (string)(new self((int)$ids[0]))->get('name'),
+            'site.delete',
+            Audit::DENIED,
+            _('Refused: tried to delete the last site'),
+            'site.manage'
+        );
+        throw new \Exception(
+            _('Only a user with full access can delete the last site, because site limits then stop for every user.'),
+            HTTPResponseCodes::HTTP_FORBIDDEN
+        );
     }
     /**
      * Writes the DENIED row and builds the 403 of a refused change of the
@@ -1100,10 +1156,14 @@ class Site extends FOGController
             $params['id' . $i] = (int)$id;
         }
         try {
+            // Inside an open transaction a plain read answers from the
+            // transaction's snapshot, which can miss a flag committed since
+            // (#3377). A locking read answers from the latest committed row.
             $res = self::$DB->query(
                 'SELECT `siteID` FROM `sites` WHERE `siteID` IN (:'
                 . implode(', :', array_keys($params))
-                . ') AND `siteCatchAll` IS NOT NULL',
+                . ') AND `siteCatchAll` IS NOT NULL'
+                . (self::$DB->hasActiveTransaction() ? ' FOR UPDATE' : ''),
                 [],
                 $params
             );
@@ -1145,7 +1205,8 @@ class Site extends FOGController
      * @param string $type       the audit type; site.manage for a refusal of
      *                           a site the caller does not belong to
      *
-     * @return object|false the AuditLog row, or false if it did not store
+     * @return object|false the AuditLog row, or false if it did not store or
+     *                      a refusal is written after the open transaction ends
      */
     public static function auditSiteGate(
         $id,
@@ -1155,20 +1216,29 @@ class Site extends FOGController
         $text,
         $type = 'site.catchall'
     ) {
-        if (Audit::DENIED === $outcome) {
-            Audit::markOutcome(Audit::DENIED, $text);
+        $row = [
+            'type' => $type,
+            'subjectType' => 'site',
+            'subjectID' => (int)$id,
+            'subjectLabel' => (string)$name,
+            'permission' => $permission,
+            'outcome' => $outcome,
+            'text' => $text
+        ];
+        // A refusal inside the delete's transaction (#3377) is rolled back
+        // with it, and its audit row with it. Write the row once the
+        // transaction has ended, with the mark on the gate row. The row is
+        // then not stored yet, so false.
+        $write = static function () use ($outcome, $text, $row) {
+            if (Audit::DENIED === $outcome) {
+                Audit::markOutcome(Audit::DENIED, $text);
+            }
+            return Audit::recordAside($row);
+        };
+        if (Audit::DENIED === $outcome && PDODB::afterTransaction($write)) {
+            return false;
         }
-        return Audit::recordAside(
-            [
-                'type' => $type,
-                'subjectType' => 'site',
-                'subjectID' => (int)$id,
-                'subjectLabel' => (string)$name,
-                'permission' => $permission,
-                'outcome' => $outcome,
-                'text' => $text
-            ]
-        );
+        return $write();
     }
     /**
      * Records that an unrestricted user deleted the catch-all site.
@@ -1190,5 +1260,17 @@ class Site extends FOGController
             Audit::ALLOWED,
             (string)($info['text'] ?? _('Cleared the catch-all site (site deleted)'))
         );
+    }
+    /**
+     * Destroy this particular object.
+     *
+     * @param string $key ignored: a site is always deleted by id (#3377)
+     *
+     * @return bool
+     */
+    public function destroy($key = 'id')
+    {
+        // Any other key would skip deletemass() and its guards.
+        return parent::destroy('id');
     }
 }

@@ -706,6 +706,12 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
         // A setting keeps its name.
         $edit['name'] = 'setting' === $class ? $names[0] : $names[1];
     }
+    // The fixture image is protected, so the edit may not make the task a
+    // capture (2) of it: 400. A deploy (1) is allowed.
+    if ('task' === $class) {
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", ['typeID' => 2] + $edit);
+        $edit['typeID'] = 1;
+    }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];
     if ('setting' === $class) {
@@ -717,6 +723,12 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ($has('PUT', "$tpl/join")) {
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => [$target]]);
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => []]);
+    }
+    // The fixture image and snapin are protected: 409 until that is cleared.
+    if (!empty($edit['protected'])) {
+        yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
+        $off = ['string' => '0', 'boolean' => false][gettype($edit['protected'])] ?? 0;
+        yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", ['protected' => $off]);
     }
     yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
     yield from $walk('GET', "$tpl/{id}", "$tpl/$target");
@@ -777,6 +789,10 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('GET', '/imagetransfer/versions', '/imagetransfer/versions', null, $bearer);
         $probes['peer versions without Bearer'] = (yield from $walk(
             'GET', '/imagetransfer/versions', '/imagetransfer/versions'
+        ))['status'];
+        yield from $walk('GET', '/imagetransfer/settings', '/imagetransfer/settings', null, $bearer);
+        $probes['peer settings without Bearer'] = (yield from $walk(
+            'GET', '/imagetransfer/settings', '/imagetransfer/settings'
         ))['status'];
         $probes['imagetransfer without Bearer'] = (yield from $walk('GET', '/imagetransfer', '/imagetransfer'))['status'];
         $r = yield from $walk('POST', '/imagetransfer/{id}', '/imagetransfer/' . $rowIds('images')[0], null, $bearer);
@@ -1285,6 +1301,10 @@ if ($cfg['versioned'] && !count($only)) {
     $t->check(
         'GET /imagetransfer/versions on the legacy token pair answers 401',
         401 === ($probes['peer versions without Bearer'] ?? null)
+    );
+    $t->check(
+        'GET /imagetransfer/settings on the legacy token pair answers 401',
+        401 === ($probes['peer settings without Bearer'] ?? null)
     );
 }
 $t->check('GET /system/export answered a SQL dump (' . ($probes['system export'] ?? 'not walked') . ')', 1 === preg_match('#^200 text/plain.* CREATE TABLE$#', (string)($probes['system export'] ?? '')));

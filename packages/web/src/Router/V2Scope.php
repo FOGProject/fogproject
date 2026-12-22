@@ -1,6 +1,6 @@
 <?php
 /**
- * The site boundary of the v2 classes that name no host in a column.
+ * The boundary of the v2 rows that v1 does not bound.
  *
  * PHP version 7.4+
  *
@@ -15,14 +15,17 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Webhook\Endpoints;
 
 /**
- * Which rows of `site`, `multicastsession` and `history` a caller may see.
+ * Which rows a caller may see, where RouteQuery::_ownerScopeWhere() does not
+ * say it.
  *
- * RouteQuery::_ownerScopeWhere() reads the owner of a row from its columns.
- * These three have no such column, so v1 lists every row. v2 does not
- * (ADR 0050). One SQL fragment decides for a list, its total, a single read
- * and a write, so they cannot disagree.
+ * That method reads the owner of a row from its columns. `site`,
+ * `multicastsession` and `history` have no such column, so v1 lists every row.
+ * A webhook belongs to a user and an image row to an image, which v1 checks in
+ * the fixed routes of each. One SQL fragment decides for a list, its total, a
+ * single read and a write, so they cannot disagree (ADR 0050).
  *
  * @category V2Scope
  * @package  FOGProject
@@ -65,6 +68,33 @@ class V2Scope extends FOGBase
                     . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts))";
             case 'history':
                 return self::_history();
+            case 'webhookendpoint':
+                // A webhook is its owner's (Endpoints::seesAll()), and what it
+                // sent goes with it.
+                return self::_ownWebhooks('`webhookEndpoints`.`wepID`');
+            case 'webhookdelivery':
+                return self::_ownWebhooks('`webhookDeliveries`.`wdlEndpointID`');
+            case 'webhookattempt':
+                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+
+                return null === $own
+                    ? null
+                    : '`webhookAttempts`.`watDeliveryID` IN ('
+                        . "SELECT `d`.`wdlID` FROM `webhookDeliveries` `d` WHERE $own)";
+            case 'webhookevent':
+                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+
+                return null === $own
+                    ? null
+                    : '`webhookEvents`.`wevID` IN ('
+                        . "SELECT `d`.`wdlEventID` FROM `webhookDeliveries` `d` WHERE $own)";
+            case 'imagearchive':
+                // As visible as the image, like the next two.
+                return Authorization::scopedObjectWhere('image', '`imageArchive`.`iaImageID`');
+            case 'imagerestore':
+                return Authorization::scopedObjectWhere('image', '`imageRestore`.`irSourceImageID`');
+            case 'imageverification':
+                return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
         }
 
         return null;
@@ -84,6 +114,35 @@ class V2Scope extends FOGBase
         if (!self::visible($class, $id)) {
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
         }
+    }
+    /**
+     * The ids of a class the caller may see, of the ones given.
+     *
+     * It asks for the boundary as SQL, which every plugin that bounds a list
+     * answers. The id form is optional for a plugin
+     * (docs/plugin-development.md, 8a), so a check on that form alone would
+     * miss its boundary.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $ids   The ids.
+     *
+     * @return array
+     */
+    public static function visibleIds($class, array $ids)
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        $vars = RouteRead::_classVars($class);
+        $table = $vars['databaseTable'];
+        $column = sprintf('`%s`.`%s`', $table, $vars['databaseFields']['id']);
+        $where = Authorization::scopedObjectWhere($class, $column);
+        if (null === $where || !count($ids)) {
+            return $ids;
+        }
+        $rows = (array)self::$DB->query(
+            sprintf('SELECT %1$s AS `oid` FROM `%2$s` WHERE %1$s IN (%3$s) AND %4$s', $column, $table, implode(',', $ids), $where)
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+
+        return array_map('intval', array_column($rows, 'oid'));
     }
     /**
      * Whether the caller may see one row.
@@ -113,6 +172,24 @@ class V2Scope extends FOGBase
         // A read that fails proves nothing, so it shows nothing.
         return false === $res->error
             && (int)($res->fetch()->get()['cnt'] ?? 0) > 0;
+    }
+    /**
+     * The webhooks the caller owns, or null for a caller who sees all.
+     *
+     * @param string $id The column that holds the webhook's id.
+     *
+     * @return string|null
+     */
+    private static function _ownWebhooks($id)
+    {
+        if (Endpoints::seesAll()) {
+            return null;
+        }
+        $caller = Endpoints::callerID();
+
+        return $caller < 1
+            ? '1=0'
+            : "$id IN (SELECT `o`.`wepID` FROM `webhookEndpoints` `o` WHERE `o`.`wepOwnerID` = $caller)";
     }
     /**
      * The history rows whose subject the caller may see.

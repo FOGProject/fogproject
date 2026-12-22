@@ -326,6 +326,18 @@ class RowSnapshot extends FOGBase
             'unrestorable' => [],
             'seen' => [$table => [self::_identity($table, $row) => true]]
         ];
+        // Count the links of a provider first: reading too many of them
+        // would use up the memory of the request, and refuse the delete.
+        foreach (RecyclePolicy::IDENTITY_LINKS as $child => $link) {
+            if ($table === $link['provider'] && self::_tableExists($child)) {
+                $size = self::_linkCopySize($child, $link, (int)$row[$entry['key']]);
+                $count = $size[0];
+                if ($count > RecyclePolicy::MAX_KEPT_LINKS || $size[1] > self::_linkCopyLimit()) {
+                    $state['omitted'][$child] = $count;
+                    $state['tooMany'][$child] = true;
+                }
+            }
+        }
         self::_captureChildren($table, $row, $state, [$table => true]);
         // A row the type makes again is not kept: the column that names it
         // is saved empty (RecyclePolicy::GENERATED).
@@ -392,6 +404,15 @@ class RowSnapshot extends FOGBase
             $table = (string)$vars['databaseTable'];
             $field = self::_ownerField($where, $ids);
             $column = null === $field ? null : ($vars['databaseFields'][$field] ?? null);
+            if (null !== $field && isset(RecyclePolicy::IDENTITY_LINKS[$table])) {
+                // Not the links captureRoot() counted and did not read.
+                $where[$field] = array_values(array_filter($ids, static function ($id) use ($pending, $table) {
+                    return !isset($pending[$id]['state']['tooMany'][$table]);
+                }));
+                if (!$where[$field]) {
+                    continue;
+                }
+            }
             $selection = RouteQuery::_buildSql(
                 'SELECT * FROM ' . self::_identifier($table),
                 $vars,
@@ -402,7 +423,7 @@ class RowSnapshot extends FOGBase
             );
             $kind = null;
             if (in_array($class, RecyclePolicy::RUNTIME, true) || in_array($table, $runtime, true)
-                || in_array($table, RecyclePolicy::CREDENTIAL_TABLES, true)
+                || RecyclePolicy::leftOut($table, $root)
             ) {
                 $kind = 'omitted';
             } elseif (null === $column
@@ -411,7 +432,24 @@ class RowSnapshot extends FOGBase
             ) {
                 $kind = 'unrestorable';
             }
-            foreach (self::rows($selection['sql'] . ' FOR UPDATE', $selection['params']) as $dependent) {
+            // Lock without the ORDER BY, and sort the rows here (#3327).
+            // ORDER BY the primary key makes the server scan the whole key
+            // of a small table, so the lock reads the rows of other owners
+            // too. The guards' plain reads came first, so on MariaDB 11.6+
+            // any such row that another connection changed since raises
+            // error 1020, and an unrelated write failed the delete.
+            // A change to the tail _buildSql() writes must fail here, not
+            // silently bring the whole-key scan back.
+            $unordered = preg_replace('/ ORDER BY `[^`]+` ASC$/', '', $selection['sql'], 1, $stripped);
+            if (1 !== $stripped || !is_string($unordered)) {
+                throw new \LogicException('RouteQuery::_buildSql() no longer ends with the ORDER BY this strips');
+            }
+            $dependents = self::rows($unordered . ' FOR UPDATE', $selection['params']);
+            $key = $vars['databaseFields']['id'];
+            usort($dependents, static function ($a, $b) use ($key) {
+                return $a[$key] <=> $b[$key];
+            });
+            foreach ($dependents as $dependent) {
                 $owner = null === $column
                     ? (1 === count($pending) ? (int)key($pending) : 0)
                     : (int)($dependent[$column] ?? 0);
@@ -459,7 +497,42 @@ class RowSnapshot extends FOGBase
             if (null !== $snap['extra']) {
                 $snapshot['extra'] = $snap['extra'];
             }
+            $links = array_intersect_key(RecyclePolicy::IDENTITY_LINKS, $state['tables']);
+            foreach ($links as $child => $link) {
+                $other = $link['users' === $root ? 'owner' : 'user'];
+                $ids = array_column($snapshot['tables'][$child], $other);
+                if ('users' === $root) {
+                    $proofs = self::_proofs($link['provider'], $link['pkey'], $link['same'], $ids, false);
+                    $snapshot['providers'][$link['provider']] = $proofs;
+                } else {
+                    $proofs = self::_proofs('users', 'uId', RecyclePolicy::ACCOUNT_PROOF, $ids, false);
+                    $snapshot['accounts'] = $proofs;
+                }
+                // JSON holds only UTF-8, and a link must not block the delete.
+                $unreadable = 0;
+                foreach ($snapshot['tables'][$child] as $n => $row) {
+                    if ('' === ($proofs[(int)$row[$other]] ?? null) || !preg_match('//u', implode('', $row))) {
+                        unset($snapshot['tables'][$child][$n]);
+                        $unreadable++;
+                    }
+                }
+                if ($unreadable) {
+                    $snapshot['tables'][$child] = array_values($snapshot['tables'][$child]);
+                    $snapshot['omitted'][$child] = ($snapshot['omitted'][$child] ?? 0) + $unreadable;
+                }
+            }
             $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+            // A provider can have more accounts than an entry can hold. Its
+            // delete must work: leave the links out, and count them.
+            if ($links && strlen($json) > self::_linkCopyLimit()) {
+                foreach (array_keys($links) as $child) {
+                    $snapshot['omitted'][$child]
+                        = ($snapshot['omitted'][$child] ?? 0) + count($snapshot['tables'][$child]);
+                    unset($snapshot['tables'][$child], $snapshot['edges'][$child]);
+                }
+                unset($snapshot['providers'], $snapshot['accounts']);
+                $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+            }
             // PDODB clears sql_mode, so an oversized value would be cut
             // short in silence and the object deleted with a broken copy.
             if (strlen($json) > RecyclePolicy::MAX_SNAPSHOT_BYTES) {
@@ -524,6 +597,7 @@ class RowSnapshot extends FOGBase
         $relations = self::_relations();
         self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
         $live = [];
+        list($links, $linksLeft) = self::_identityLinks($tables, $snapshot, $entry, $row);
         // D8: the columns a restore writes whatever the copy holds.
         $restoredAs = RecyclePolicy::RESTORE_AS[$table] ?? [];
         foreach ($restoredAs as $column => $value) {
@@ -677,6 +751,10 @@ class RowSnapshot extends FOGBase
                 $restored[$child][] = $dependent;
             }
         }
+        foreach ($links as $child => $rows) {
+            $linksLeft['taken'] += self::_insertLinks((string)$child, $rows);
+        }
+        $report['links'] = $linksLeft;
         // 3. Surviving rows the delete cleared (D10).
         foreach ($pointBack as $n => $items) {
             $affected = $snapshot['affected'][$n];
@@ -708,7 +786,317 @@ class RowSnapshot extends FOGBase
         return $report;
     }
 
-    /** The enabled declarations, by constraint name, core and plugin. */
+    /**
+     * The columns that prove a row is the same object, as JSON text. Empty
+     * when a column is missing or is not valid UTF-8.
+     */
+    private static function _proof(array $columns, array $row): string
+    {
+        $proof = array_intersect_key($row, array_flip($columns));
+        ksort($proof);
+        return count($proof) === count($columns) ? (string)json_encode(array_map('strval', $proof)) : '';
+    }
+
+    /**
+     * Reads the proof of many rows in batches, never one query for each.
+     *
+     * @param string $table   the table
+     * @param string $key     its key column
+     * @param array  $columns the columns that prove a row
+     * @param array  $ids     the keys to read
+     * @param bool   $lock    whether to lock the rows
+     *
+     * @return array key => proof, for each row that exists
+     */
+    private static function _proofs($table, $key, array $columns, array $ids, $lock): array
+    {
+        $proofs = [];
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $ids))), 1000) as $chunk) {
+            list($in, $bind) = self::_in($chunk);
+            foreach (self::rows(
+                'SELECT * FROM ' . self::_identifier($table) . ' WHERE ' . self::_identifier($key)
+                . $in . ($lock ? ' FOR UPDATE' : ''),
+                $bind
+            ) as $row) {
+                $proofs[(int)$row[$key]] = self::_proof($columns, $row);
+            }
+        }
+        return $proofs;
+    }
+
+    /** An IN list of ids with its bound values. */
+    private static function _in(array $ids): array
+    {
+        $bind = [];
+        foreach ($ids as $n => $id) {
+            $bind[':i' . $n] = (int)$id;
+        }
+        return [' IN (' . implode(',', array_keys($bind)) . ')', $bind];
+    }
+
+    /**
+     * Counts the identity links of a provider, and about how many bytes
+     * their JSON text needs, without reading them. JSON writes a character
+     * outside ASCII as six bytes, and this counts six or more for it.
+     *
+     * @param string $child the link table
+     * @param array  $link  its RecyclePolicy::IDENTITY_LINKS entry
+     * @param int    $id    the provider's id
+     *
+     * @return int[] [links, bytes]
+     */
+    private static function _linkCopySize($child, array $link, $id): array
+    {
+        $from = ' FROM ' . self::_identifier($child) . ' AS `l`';
+        $where = ' WHERE `l`.' . self::_identifier($link['owner']) . ' = :id';
+        $first = self::rows('SELECT `l`.*' . $from . $where . ' LIMIT 1', [':id' => $id])[0] ?? null;
+        if (null === $first) {
+            return [0, 0];
+        }
+        $bytes = [];
+        foreach (['l' => array_keys($first), 'u' => RecyclePolicy::ACCOUNT_PROOF] as $alias => $columns) {
+            foreach ($columns as $column) {
+                $value = "`$alias`." . self::_identifier($column);
+                $bytes[] = strlen($column) . " + IFNULL(LENGTH($value) + 4 * (LENGTH($value) - CHAR_LENGTH($value)), 0)";
+            }
+        }
+        $size = self::rows(
+            'SELECT COUNT(*) AS `n`, SUM(' . implode(' + ', $bytes) . ') AS `bytes`' . $from
+            . ' LEFT JOIN `users` AS `u` ON `u`.`uId` = `l`.' . self::_identifier($link['user']) . $where,
+            [':id' => $id]
+        )[0];
+        return [(int)$size['n'], (int)$size['bytes']];
+    }
+
+    /**
+     * The largest copy that may hold identity links. The server refuses a
+     * statement larger than max_allowed_packet, which can be less. The
+     * margin is for the rest of the statement.
+     */
+    private static function _linkCopyLimit(): int
+    {
+        $packet = (int)(self::rows('SELECT @@max_allowed_packet AS `size`')[0]['size'] ?? 0);
+        return min(RecyclePolicy::MAX_LINK_COPY_BYTES, $packet - 65536);
+    }
+
+    /**
+     * Takes the identity links out of the saved tables and says which come
+     * back (RecyclePolicy::IDENTITY_LINKS). The copy is of one side of each
+     * link, the user or the provider, and each link must name it. A link in
+     * the copy of any other object is left out. The other side must be live, and
+     * provably the same one: another account or provider can hold its id by
+     * now. This locks each other side and each live link that can conflict.
+     *
+     * A link whose other side is still in Recently Deleted moves to that
+     * entry, so it comes back whichever of the two is restored last.
+     * A plugin that is gone, or its table, leaves the link out; it does not
+     * refuse the restore.
+     *
+     * @param array $tables   the saved tables; the links are removed
+     * @param array $snapshot the decoded snapshot
+     * @param array $entry    the registry entry of the type
+     * @param array $root     the saved root row
+     *
+     * @throws \RuntimeException 409 when a link is not of this object
+     *
+     * @return array [table => rows to insert, reason => count left out]
+     */
+    private static function _identityLinks(array &$tables, array $snapshot, array $entry, array $root): array
+    {
+        $links = [];
+        $left = ['provider' => 0, 'account' => 0, 'linked' => 0, 'taken' => 0, 'moved' => 0, 'unkept' => 0];
+        $id = (int)$root[$entry['key']];
+        $ofUser = 'users' === $entry['table'];
+        foreach (array_intersect_key(RecyclePolicy::IDENTITY_LINKS, $tables) as $child => $link) {
+            $rows = (array)$tables[$child];
+            unset($tables[$child]);
+            list($mine, $other) = $ofUser ? [$link['user'], $link['owner']] : [$link['owner'], $link['user']];
+            // A link names a user and a provider. The copy of anything else
+            // has none, whatever its id is.
+            if (!$ofUser && $entry['table'] !== $link['provider']) {
+                $left['unkept'] += count($rows);
+                continue;
+            }
+            foreach ($rows as $row) {
+                if (!is_array($row) || $id !== (int)($row[$mine] ?? 0)) {
+                    throw new \RuntimeException(_('The saved copy contains an invalid assignment.'), 409);
+                }
+            }
+            try {
+                self::_lockPluginTable($child);
+                self::_lockPluginTable($link['provider']);
+            } catch (\RuntimeException $e) {
+                if (409 !== $e->getCode()) {
+                    throw $e;
+                }
+                $left[$ofUser ? 'provider' : 'unkept'] += count($rows);
+                continue;
+            }
+            $ids = array_column($rows, $other);
+            if ($ofUser) {
+                $saved = (array)($snapshot['providers'][$link['provider']] ?? []);
+                $live = self::_proofs($link['provider'], $link['pkey'], $link['same'], $ids, true);
+            } else {
+                $saved = (array)($snapshot['accounts'] ?? []);
+                $live = self::_proofs('users', 'uId', RecyclePolicy::ACCOUNT_PROOF, $ids, true);
+            }
+            $ready = [];
+            $waiting = [];
+            foreach ($rows as $row) {
+                $key = (int)($row[$other] ?? 0);
+                $now = $live[$key] ?? '';
+                if ('' === $now || $now !== ($saved[$key] ?? null)) {
+                    $waiting[$key][] = $row;
+                    continue;
+                }
+                $ready[] = $row;
+            }
+            if ($waiting) {
+                $moved = self::_moveLinks((string)$child, $link, $ofUser, $id, $root, $waiting, $saved);
+                $left['moved'] += $moved;
+                $left[$ofUser ? 'provider' : 'account'] += count($rows) - count($ready) - $moved;
+            }
+            // One read for a provider: all its live links.
+            $holders = $ofUser || !$ready ? [] : self::matching($child, [$link['owner'] => $id]);
+            $linked = array_flip(array_column($holders, $link['user']));
+            $held = array_flip(array_column($holders, $link['external']));
+            foreach ($ready as $row) {
+                $external = (string)($row[$link['external']] ?? '');
+                if ($ofUser) {
+                    // A table without its foreign key can still have the
+                    // user's old link: it is not another account's.
+                    $linked = self::matching(
+                        $child,
+                        [$link['owner'] => (int)$row[$link['owner']], $link['user'] => $id]
+                    ) ? [$id => true] : [];
+                }
+                if (isset($linked[$row[$link['user']]])) {
+                    $left['linked']++;
+                    continue;
+                }
+                if ($ofUser) {
+                    $held = array_flip(array_column(self::matching(
+                        $child,
+                        [$link['owner'] => (int)$row[$link['owner']], $link['external'] => $external]
+                    ), $link['external']));
+                }
+                // The column compares without case; an identity does not.
+                if (isset($held[$external])) {
+                    $left['taken']++;
+                    continue;
+                }
+                // A new id: nothing names it, and another link can have it.
+                unset($row[$link['key']]);
+                $links[$child][] = $row;
+            }
+        }
+        return [$links, $left];
+    }
+
+    /**
+     * Moves links to the Recently Deleted entries of their other side. That
+     * entry must be provably of the same object, and have room.
+     *
+     * @param string $child   the link table
+     * @param array  $link    its RecyclePolicy::IDENTITY_LINKS entry
+     * @param bool   $ofUser  whether the restored object is the user
+     * @param int    $id      the id of the restored object
+     * @param array  $root    its saved row
+     * @param array  $waiting other side's id => rows
+     * @param array  $saved   other side's id => proof, from the copy
+     *
+     * @return int the number of links moved
+     */
+    private static function _moveLinks(
+        $child,
+        array $link,
+        $ofUser,
+        $id,
+        array $root,
+        array $waiting,
+        array $saved
+    ): int {
+        $table = $ofUser ? $link['provider'] : 'users';
+        $type = RecyclePolicy::tableEntry($table)['class'] ?? null;
+        $proof = self::_proof($ofUser ? RecyclePolicy::ACCOUNT_PROOF : $link['same'], $root);
+        if (null === $type || '' === $proof) {
+            return 0;
+        }
+        $limit = self::_linkCopyLimit();
+        $moved = 0;
+        foreach (array_chunk(array_keys($waiting), 500) as $chunk) {
+            list($in, $bind) = self::_in($chunk);
+            foreach (self::rows(
+                'SELECT `doID`,`doType`,`doObjectID`,`doSnapshot` FROM `deletedObjects`'
+                . ' WHERE `doType` = :type AND `doObjectID`' . $in . ' FOR UPDATE',
+                [':type' => $type] + $bind
+            ) as $entry) {
+                $key = (int)$entry['doObjectID'];
+                $copy = json_decode((string)$entry['doSnapshot'], true);
+                $row = $copy['root']['row'] ?? null;
+                if ($type !== $entry['doType'] || !isset($waiting[$key], $saved[$key]) || !is_array($row)
+                    || $table !== ($copy['root']['table'] ?? null) || '' === $saved[$key]
+                    || self::_proof($ofUser ? $link['same'] : RecyclePolicy::ACCOUNT_PROOF, $row) !== $saved[$key]
+                ) {
+                    continue;
+                }
+                $copy['tables'][$child] = array_merge((array)($copy['tables'][$child] ?? []), $waiting[$key]);
+                if ($ofUser) {
+                    $copy['accounts'][$id] = $proof;
+                } else {
+                    $copy['providers'][$link['provider']][$id] = $proof;
+                }
+                $json = json_encode($copy, JSON_THROW_ON_ERROR);
+                if (strlen($json) > $limit) {
+                    continue;
+                }
+                self::$DB->query(
+                    'UPDATE `deletedObjects` SET `doSnapshot` = :snap WHERE `doID` = :id',
+                    [],
+                    [':snap' => $json, ':id' => (int)$entry['doID']]
+                );
+                $moved += count($waiting[$key]);
+                unset($waiting[$key]);
+            }
+        }
+        return $moved;
+    }
+
+    /**
+     * Inserts identity links in batches. A batch that a unique key refuses
+     * goes in row by row, so one link in use leaves only itself out.
+     *
+     * @return int the number of links a unique key refused
+     */
+    private static function _insertLinks(string $table, array $rows): int
+    {
+        // A link that moved between copies can have other columns.
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[implode(',', array_keys($row))][] = $row;
+        }
+        $refused = 0;
+        foreach ($groups as $group) {
+            foreach (array_chunk($group, 500) as $chunk) {
+                try {
+                    self::insertRows($table, $chunk);
+                } catch (\RuntimeException $e) {
+                    if (409 !== $e->getCode()) {
+                        throw $e;
+                    }
+                    if (1 === count($chunk)) {
+                        $refused++;
+                        continue;
+                    }
+                    foreach ($chunk as $row) {
+                        $refused += self::_insertLinks($table, [$row]);
+                    }
+                }
+            }
+        }
+        return $refused;
+    }
+
     /**
      * Refuses a snapshot whose tables, columns or links the engine would
      * not have written. The names in a stored copy are data: a forged or
@@ -756,6 +1144,7 @@ class RowSnapshot extends FOGBase
         }
     }
 
+    /** The enabled declarations, by constraint name, core and plugin. */
     private static function _relations(): array
     {
         $map = [];
@@ -770,6 +1159,11 @@ class RowSnapshot extends FOGBase
     /** Copies the installed CASCADE children of one row, recursively. */
     private static function _captureChildren($table, array $row, array &$state, array $path)
     {
+        // An identity link has no children. A provider can have thousands,
+        // so do not search the declarations for each.
+        if (isset(RecyclePolicy::IDENTITY_LINKS[$table])) {
+            return;
+        }
         $runtime = RecyclePolicy::runtimeTables();
         foreach (self::_relations() as $rel) {
             if ($rel['parent'] !== $table || 'CASCADE' !== $rel['action'] || !isset($row[$rel['pcolumn']])
@@ -778,10 +1172,13 @@ class RowSnapshot extends FOGBase
                 continue;
             }
             $child = $rel['child'];
+            if (isset($state['tooMany'][$child])) {
+                continue;
+            }
             $rows = self::matching($child, [$rel['column'] => $row[$rel['pcolumn']]]);
             $kind = null;
             if ('work' === $rel['class'] || in_array($child, $runtime, true)
-                || in_array($child, RecyclePolicy::CREDENTIAL_TABLES, true)
+                || RecyclePolicy::leftOut($child, $table)
             ) {
                 $kind = 'omitted';
             } elseif (!in_array($rel['class'], ['junction', 'satellite'], true)
@@ -900,6 +1297,9 @@ class RowSnapshot extends FOGBase
     private static function _identity($table, array $row)
     {
         $key = RecyclePolicy::primaryKey($table);
+        if (isset(RecyclePolicy::IDENTITY_LINKS[$table])) {
+            $key = [RecyclePolicy::IDENTITY_LINKS[$table]['key']];
+        }
         if (!$key) {
             return serialize($row);
         }
@@ -909,7 +1309,8 @@ class RowSnapshot extends FOGBase
     /** Removes the credential columns of a row. */
     private static function _strip($table, array $row)
     {
-        return array_diff_key($row, array_flip(RecyclePolicy::CREDENTIAL_COLUMNS[$table] ?? []));
+        $columns = RecyclePolicy::CREDENTIAL_COLUMNS[$table] ?? [];
+        return $columns ? array_diff_key($row, array_flip($columns)) : $row;
     }
 
     /** The filter term whose values are the deleted ids, or null. */
@@ -1117,6 +1518,15 @@ class RowSnapshot extends FOGBase
         return (array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
     }
 
+    /** Whether the database has this table. */
+    private static function _tableExists(string $table): bool
+    {
+        return (bool)self::rows(
+            'SELECT 1 FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = :t',
+            [':t' => $table]
+        );
+    }
+
     /** Keeps the plugin table definition stable for the rest of the restore transaction. */
     private static function _lockPluginTable(string $table): void
     {
@@ -1226,24 +1636,33 @@ class RowSnapshot extends FOGBase
     /** Inserts a row without updating any existing record. */
     public static function insert($table, array $row)
     {
-        $columns = [];
-        $placeholders = [];
-        $bind = [];
-        foreach ($row as $column => $value) {
-            $columns[] = self::_identifier($column);
-            $placeholder = ':p' . count($bind);
-            $placeholders[] = $placeholder;
-            $bind[$placeholder] = $value;
-        }
+        self::insertRows($table, [$row]);
+    }
+
+    /** Inserts rows that all have the same columns, in one statement. */
+    public static function insertRows($table, array $rows)
+    {
+        $columns = array_map([self::class, '_identifier'], array_keys((array)reset($rows)));
         if (!$columns) {
             throw new \RuntimeException(_('The snapshot contains an empty row.'), 409);
+        }
+        $values = [];
+        $bind = [];
+        foreach ($rows as $row) {
+            $placeholders = [];
+            foreach ($row as $value) {
+                $placeholder = ':p' . count($bind);
+                $placeholders[] = $placeholder;
+                $bind[$placeholder] = $value;
+            }
+            $values[] = '(' . implode(',', $placeholders) . ')';
         }
         $quiet = PDODB::$quietDuplicateKey;
         PDODB::$quietDuplicateKey = true;
         try {
             $query = self::$DB->query(
                 'INSERT INTO ' . self::_identifier($table)
-                . ' (' . implode(',', $columns) . ') VALUES (' . implode(',', $placeholders) . ')',
+                . ' (' . implode(',', $columns) . ') VALUES ' . implode(',', $values),
                 [],
                 $bind
             );

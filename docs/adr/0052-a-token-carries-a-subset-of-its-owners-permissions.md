@@ -382,6 +382,18 @@ parameter it may want. List this in the PR body.
 | D9 legacy credentials | 1.x documents; 2.0 retires | none |
 | D10 agent credential scopes | 1.x, amended 2026-12-14: explicit `agent.*` scope on a scoped token | Schema step 567 seeds roles |
 
+### Amendment, 2026-12-22: a token issued for another user
+
+A token with no scope list follows its owner, so it also gains what the owner
+gains later. When the issuer is not the owner and does not hold `*`, the token
+now stores the issuer's own permissions at issue time as its scope list. A
+permission that is not a valid scope is left out. A token that a user issues
+for themselves, and one that a user with full access issues, still store NULL.
+
+The list holds only what the issuer's roles grant. The `agent.*` scopes are
+explicit (D10), so such a token does not hold them unless a role of the issuer
+names them.
+
 ## Alternatives rejected
 
 | Alternative | Why not |

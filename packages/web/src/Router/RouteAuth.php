@@ -286,6 +286,13 @@ final class RouteAuth extends FOGBase
          * enroll or poll (forum topic 18241). The agent routes keep their
          * own gate below: enroll issues nothing without an approval, and
          * everything else needs a certificate bound to a host.
+         *
+         * Not a plugin route that declares itself public either. Those are
+         * the pages a browser signs in through (OpenID Connect, Kerberos),
+         * so the switch must not take the sign-in with it. The exact path
+         * only, and not its /api/v1 spelling. A plugin route that needs a
+         * login stays behind the switch. The plugins are asked last, so a
+         * request with the API on runs none of their code here.
          */
         $isAgentRoute = 0 === strpos(
             $requripath,
@@ -302,7 +309,12 @@ final class RouteAuth extends FOGBase
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute && !$isFosRoute) {
+        if (!self::$ajax
+            && !self::$_enabled
+            && !$isAgentRoute
+            && !$isFosRoute
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -433,12 +445,7 @@ final class RouteAuth extends FOGBase
          * carries no permission, so nothing in FOG's data is reachable
          * through it that the plugin did not deliberately expose.
          */
-        foreach (Route::pluginRoutes() as $pluginRoute) {
-            if ('public' !== $pluginRoute['auth']) {
-                continue;
-            }
-            $unauthexact[] = $webrootbase . ltrim($pluginRoute['path'], '/');
-        }
+        $unauthexact = array_merge($unauthexact, self::_publicPluginPaths());
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
@@ -1290,8 +1297,8 @@ final class RouteAuth extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'subjectID' => (int)$apiUser->get('id'),
-                    'subjectLabel' => (string)$authUser,
-                    'createdBy' => (string)$authUser,
+                    'subjectLabel' => (string)self::$FOGUser->get('name'),
+                    'createdBy' => (string)self::$FOGUser->get('name'),
                     'authSource' => 'basic',
                     'renderable' => 1
                 ]
@@ -1424,5 +1431,20 @@ final class RouteAuth extends FOGBase
         // in-memory host.
         \FOG\Agent\Seat::load($Host, $rows[0]);
         return $Host;
+    }
+    /**
+     * The request paths of the plugin routes that declare themselves public.
+     *
+     * @return string[]
+     */
+    private static function _publicPluginPaths()
+    {
+        $paths = [];
+        foreach (Route::pluginRoutes() as $route) {
+            if ('public' === $route['auth']) {
+                $paths[] = Route::$_webrootbase . ltrim($route['path'], '/');
+            }
+        }
+        return $paths;
     }
 }

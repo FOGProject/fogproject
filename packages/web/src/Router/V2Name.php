@@ -114,6 +114,13 @@ final class V2Name
         'usergroup' => 'user_group',
     ];
     /**
+     * Plural words that no rule of noun() turns back into their singular.
+     */
+    const SINGULARS = [
+        'aliases' => 'alias',
+        'statuses' => 'status',
+    ];
+    /**
      * The v2 name of a field.
      *
      * @param string $name The v1 name.
@@ -132,6 +139,92 @@ final class V2Name
         }
 
         return $words ? implode('', $words) : $name;
+    }
+    /**
+     * The path segment of a class: the plural of its name in kebab-case.
+     * LocationAssociation is location-associations.
+     *
+     * @param string $class The class name, in its declared case.
+     *
+     * @return string
+     */
+    public static function segment($class)
+    {
+        $words = array_map('strtolower', self::_split((string)$class));
+        $last = (string)array_pop($words);
+        if (1 === preg_match('/[^aeiou]y$/', $last)) {
+            $last = substr($last, 0, -1) . 'ies';
+        } elseif (1 === preg_match('/(x|z|ch|sh|ss)$/', $last)) {
+            $last .= 'es';
+        } elseif ('s' !== substr($last, -1)) {
+            $last .= 's';
+        }
+        $words[] = $last;
+
+        return implode('-', $words);
+    }
+    /**
+     * The noun of a path segment, for the names of the document: the last
+     * word made singular, and every word capitalized.
+     * mac-address-associations is MacAddressAssociation. It undoes segment().
+     *
+     * @param string $segment One kebab-case path segment.
+     *
+     * @return string
+     */
+    public static function noun($segment)
+    {
+        $words = explode('-', (string)$segment);
+        $last = (string)array_pop($words);
+        if (isset(self::SINGULARS[$last])) {
+            $last = self::SINGULARS[$last];
+        } elseif (1 === preg_match('/[^aeiou]ies$/', $last)) {
+            $last = substr($last, 0, -3) . 'y';
+        } elseif (1 === preg_match('/(x|z|ch|sh|ss)es$/', $last)) {
+            $last = substr($last, 0, -2);
+        } elseif (1 === preg_match('/(?<!s|tu)s$/', $last)) {
+            // segment() adds nothing to a word like status.
+            $last = substr($last, 0, -1);
+        }
+        $words[] = $last;
+
+        return self::pascal(implode('-', $words));
+    }
+    /**
+     * A kebab-case text in PascalCase: cancel-task is CancelTask.
+     *
+     * @param string $text The text.
+     *
+     * @return string
+     */
+    public static function pascal($text)
+    {
+        return implode('', array_map('ucfirst', explode('-', (string)$text)));
+    }
+    /**
+     * Whether a text is one kebab-case path segment.
+     *
+     * @param string $text The text.
+     *
+     * @return bool
+     */
+    public static function isSegment($text)
+    {
+        return 1 === preg_match('/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D', $text);
+    }
+    /**
+     * Whether a name may stand for a field: the letters of its key, in
+     * camelCase.
+     *
+     * @param string $name The declared name.
+     * @param string $key  The key of the model.
+     *
+     * @return bool
+     */
+    public static function isFieldName($name, $key)
+    {
+        return 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*$/D', $name)
+            && strtolower($name) === strtolower(str_replace('_', '', $key));
     }
     /**
      * The words a name shows: broken at an underscore, at a capital after a

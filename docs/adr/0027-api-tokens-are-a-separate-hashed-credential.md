@@ -201,3 +201,11 @@ token and an OAuth client are the replacements.
   headers are ignored, as before, and get no signal.
 - Off, nothing changes: every existing client gets the status and body it got
   before, plus the two headers.
+
+### 2026-12-22: the legacy token of another user needs full access
+
+- The legacy token has no scope list, so it cannot keep to what its issuer holds.
+- A caller sets another user's legacy token only with `*`. This replaces `apitoken.create` and the two subset checks for this token.
+- A user's own legacy token needs no check, as before.
+- Switching the API on for an account with no token still mints one. The value is never shown, so it needs no more than `user.edit`.
+- `fog_` tokens keep the rule of 2026-12-14. ADR 0052 records what such a token stores.

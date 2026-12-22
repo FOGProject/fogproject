@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Router\Route;
 
 /**
  * Permission granted to a role.
@@ -81,7 +82,38 @@ class RolePermission extends FOGController
      */
     public function save()
     {
-        Authorization::assertCanGrant($this->get('name'));
+        $this->assertAssignable();
         return parent::save();
+    }
+    /**
+     * Refuses a row that grants what the caller may not grant.
+     *
+     * The bulk edit asks this before its transaction, so the audit row of a
+     * refusal is kept (Route::_joiningUpdate()).
+     *
+     * @throws \Exception when the permission may not be granted
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        Authorization::assertCanGrant(
+            $this->get('name'),
+            self::storedNames($this->get('roleID'))
+        );
+    }
+    /**
+     * The permission names a role holds in the database now.
+     *
+     * @param mixed $roleID the role id
+     *
+     * @return array empty for a role that is not stored yet
+     */
+    public static function storedNames($roleID)
+    {
+        return (int)$roleID < 1 ? [] : array_map(
+            'strval',
+            (array)Route::getIds('rolepermission', ['roleID' => (int)$roleID], 'name')
+        );
     }
 }

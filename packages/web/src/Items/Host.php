@@ -48,6 +48,10 @@ use FOG\Util\ImagingEngine;
 class Host extends FOGController
 {
     /**
+     * The codes of a failed client authentication (recordAuthFailure()).
+     */
+    const AUTH_FAIL_CODES = ['ist', 'dec'];
+    /**
      * The host table
      *
      * @var string
@@ -2033,6 +2037,7 @@ class Host extends FOGController
                 // host's own capture task is not a conflict: re-tasking the
                 // same host stays "already a member of an active task".
                 if ($isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),

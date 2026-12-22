@@ -42,6 +42,10 @@ function apiRouteRigHook($db)
             return false;
         }
     });
+    // Only tests/api-v2.test.php sets it, and it loads the function.
+    if ('' !== (string)getenv('SNAP_HIDE')) {
+        v2fHide(...explode(':', (string)getenv('SNAP_HIDE')));
+    }
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {

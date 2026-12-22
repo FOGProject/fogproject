@@ -10,6 +10,7 @@
  *  - another snapin with no group row, lowest group the node's: it;
  *  - the same contents (hash) are no exemption: it;
  *  - a disabled snapin counts;
+ *  - a path that differs only in slashes, a '.' part or letter case: it;
  *  - another file name, another group without an alias, and the excepted
  *    snapin itself: none;
  *  - a failed read (the association table is gone) throws.
@@ -142,6 +143,14 @@ fnSeed($pdo);
 fnSnapin($pdo, 2, 'f.exe', 'h', [2 => 1]);
 $t->check('(f) the excepted snapin itself: none', 0 === fnOwner(2, 2));
 $t->check('(f) no exception: it', 2 === fnOwner(2, 0));
+
+// (f) another spelling that a disk can take for the same file.
+fnSeed($pdo);
+fnSnapin($pdo, 2, 'F.exe', 'h', [2 => 1]);
+$t->check('(f) another letter case: it', 2 === fnOwner());
+fnSeed($pdo);
+fnSnapin($pdo, 2, '/sub/.//f.exe', 'h', [2 => 1]);
+$t->check('(f) only slashes and a dot part differ: it', 2 === fnOwner(2, 0, 'sub/f.exe') && 2 === fnOwner(2, 0, 'sub//f.exe/'));
 
 // (g) a failed read throws.
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');

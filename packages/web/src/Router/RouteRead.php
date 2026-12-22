@@ -591,7 +591,8 @@ final class RouteRead extends FOGBase
             );
             // The REST list also hides rows on another site's host or
             // group (#2719). Not an in-process list: see ReadScope::takeOwnerRead().
-            if ($ownerScope) {
+            // V2Scope alone holds the rule of a v2 service class.
+            if ($ownerScope && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
                 $scopeWhere = RouteQuery::_andWhere(
                     $scopeWhere,
                     RouteQuery::_ownerScopeWhere($classname, $classVars, $table)

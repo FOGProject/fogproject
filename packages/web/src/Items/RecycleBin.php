@@ -273,7 +273,8 @@ class RecycleBin extends FOGBase
      * held by their Recently Deleted entries (#3158). The delete calls it in
      * its transaction, after captureDependents() and before the storage
      * group links go. A row with no path queues nothing: a snapin with no
-     * file. A write that fails refuses the whole delete.
+     * file. A path that would leave the storage folder, or a write that
+     * fails, refuses the whole delete.
      *
      * @param string $type the type
      * @param array  $rows the locked root rows
@@ -298,7 +299,8 @@ class RecycleBin extends FOGBase
             if ($doID < 1) {
                 throw new \RuntimeException(_('The files could not be kept in Recently Deleted, so nothing was deleted.'));
             }
-            $path = trim((string)($row[$spec['path']] ?? ''));
+            // An object can be stored with a slash in front.
+            $path = trim((string)($row[$spec['path']] ?? ''), "/ \t\n\r");
             if ('' === $path) {
                 continue;
             }
@@ -306,10 +308,151 @@ class RecycleBin extends FOGBase
                 'SELECT DISTINCT `' . $group . '` AS `g` FROM `' . $table . '` WHERE `' . $owner . '` = :id',
                 [':id' => $id]
             );
+            // No row means the lowest group, as for the object itself.
+            $groups = $groups ?: RowSnapshot::rows('SELECT MIN(`ngID`) AS `g` FROM `nfsGroups` HAVING `g` > 0');
             foreach ($groups as $g) {
-                // false: the queue refuses the path, so the file is kept.
-                FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                try {
+                    FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+                } catch (\PDOException $e) {
+                    throw $e;
+                } catch (\Exception $e) {
+                    // The path is refused. Many items can be selected.
+                    throw new \Exception(
+                        \Initiator::e($row[RecyclePolicy::registry()[$type]['name']]) . ': ' . $e->getMessage()
+                    );
+                }
             }
+        }
+    }
+
+    /**
+     * Finds an entry that needs a folder or a file at a node's location: a
+     * restore of it would come back without its files. For an image also a
+     * folder in it. FOGFileDeleter asks this before it deletes, as it asks
+     * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
+     * ones, with the same rule for the place. It reads the saved copies: an
+     * entry deleted without its files has no row in the delete queue.
+     *
+     * One pass of the deleter asks for each row and node, so $read keeps what
+     * each entry needs, and no copy is read twice. An answer that keeps the
+     * files can come from it. Before the answer that nothing needs them, the
+     * list of entries is read again, with the copy of each entry that is not
+     * in $read. A copy of an image or a snapin never changes, so none is
+     * missed.
+     *
+     * @param string $type     image or snapin
+     * @param string $path     the path the delete would remove
+     * @param int    $groupId  the node's group
+     * @param string $ip       the node's address
+     * @param string $nodePath the node's path for the type
+     * @param array  $read     what the pass read so far, by type
+     *
+     * @throws \Exception when an entry cannot be read, so the caller keeps
+     *                    the files
+     *
+     * @return array|null ['id' => int, 'name' => string] of the first entry,
+     *                    or null
+     */
+    public static function itemNeedingAt(
+        string $type,
+        string $path,
+        int $groupId,
+        string $ip,
+        string $nodePath,
+        array &$read = []
+    ): ?array {
+        $path = StorageNode::plainPath($path);
+        $read += [$type => []];
+        $found = self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+        if (null !== $found) {
+            return $found;
+        }
+        self::_readNeeds($type, $read[$type]);
+        return self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+    }
+
+    /**
+     * The first of these entries that needs the path at the node's location.
+     *
+     * @return array|null ['id' => int, 'name' => string]
+     */
+    private static function _needing(
+        array $needs,
+        string $type,
+        string $path,
+        int $groupId,
+        string $ip,
+        string $nodePath
+    ): ?array {
+        $here = $known = null;
+        foreach ($needs as $need) {
+            if ($need['path'] !== $path && ('image' !== $type || 0 !== strpos($need['path'], $path . '/'))) {
+                continue;
+            }
+            if (null === $here) {
+                $here = StorageNode::groupsAt($type, $groupId, $ip, $nodePath);
+                $known = array_map(
+                    'intval',
+                    self::$DB->link()->query('SELECT `ngID` FROM `nfsGroups` ORDER BY `ngID`')->fetchAll(\PDO::FETCH_COLUMN)
+                );
+            }
+            // A restore leaves out a group that is gone. With none left, the
+            // object uses the lowest group.
+            $groups = array_intersect($known, $need['groups']) ?: array_slice($known, 0, 1);
+            if (array_intersect($groups, $here)) {
+                return ['id' => $need['id'], 'name' => $need['name']];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Brings $needs up to date with the entries of a type. It reads every
+     * entry's key, and the copy of the new ones only, one copy at a time.
+     * The keys are compared, not the highest one: two deletes can commit in
+     * the other order than their ids.
+     *
+     * @param string $type  image or snapin
+     * @param array  $needs entry key => [id, name, path, groups]
+     *
+     * @throws \Exception when an entry cannot be read
+     *
+     * @return void
+     */
+    private static function _readNeeds(string $type, array &$needs): void
+    {
+        $spec = RecyclePolicy::HELD_FILES[$type];
+        list($table, , $group) = $spec['groups'];
+        $keys = self::$DB->link()->prepare(
+            'SELECT CONCAT(`doID`, \' \', `doDeletedAt`), `doID` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
+        );
+        $keys->execute([$type]);
+        $now = $keys->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $needs = array_intersect_key($needs, $now);
+        $copy = self::$DB->link()->prepare(
+            'SELECT `doType`, `doObjectID`, `doName`, `doSnapshot` FROM `deletedObjects` WHERE `doID` = ?'
+        );
+        foreach (array_diff_key($now, $needs) as $key => $id) {
+            $copy->execute([$id]);
+            $entry = $copy->fetch(\PDO::FETCH_ASSOC);
+            $copy->closeCursor();
+            // Gone since: the caller reads the live objects again. The type
+            // is compared exactly: the column matches 'IMAGE' to 'image'.
+            if (!$entry || $type !== $entry['doType']) {
+                continue;
+            }
+            $snapshot = json_decode((string)$entry['doSnapshot'], true);
+            if (!is_array($snapshot['root']['row'] ?? null)) {
+                throw new \RuntimeException(
+                    sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                );
+            }
+            $needs[$key] = [
+                'id' => (int)$entry['doObjectID'],
+                'name' => (string)$entry['doName'],
+                'path' => StorageNode::plainPath((string)($snapshot['root']['row'][$spec['path']] ?? '')),
+                'groups' => array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
+            ];
         }
     }
 
@@ -379,8 +522,45 @@ class RecycleBin extends FOGBase
         }
     }
 
-    /** Dispatches a shared-grid action without trusting a client-supplied type. */
+    /**
+     * Restores or purges the entry a caller selected.
+     *
+     * Two restores that touch the same rows (a user and their provider) can
+     * lock them in opposite orders. InnoDB then ends one of them (1213), and
+     * MariaDB can refuse a row that changed since it was read (1020). Both
+     * roll back everything, so the restore runs once more from the start.
+     * Everything a restore writes is in its transaction, so nothing happens
+     * twice. Inside a caller's transaction the caller's own work is gone
+     * too, so the error goes to the caller.
+     *
+     * @param int  $id      the deletedObjects id
+     * @param bool $restore whether to restore the object
+     *
+     * @throws \RuntimeException 409 when the second run lost too
+     *
+     * @return array what the restore skipped, cleared or pointed back
+     */
     public static function changeObject($id, $restore)
+    {
+        $runs = $restore && !self::$DB->hasActiveTransaction() ? 2 : 0;
+        do {
+            try {
+                return self::_changeOnce($id, $restore);
+            } catch (\PDOException $e) {
+                if (!$runs || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1020], true)) {
+                    throw $e;
+                }
+            }
+        } while (--$runs);
+        throw new \RuntimeException(
+            _('Nothing was restored, because another change to the same items ran at the same time. Try again.'),
+            409,
+            $e
+        );
+    }
+
+    /** Dispatches a shared-grid action without trusting a client-supplied type. */
+    private static function _changeOnce($id, $restore)
     {
         $row = RowSnapshot::rows(
             'SELECT `doType` FROM `deletedObjects` WHERE `doID` = :id',
