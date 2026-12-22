@@ -1177,11 +1177,31 @@ class RowSnapshot extends FOGBase
             $bind[$placeholder] = $row[$column];
             $predicates[] = self::_identifier($column) . ' = ' . $placeholder;
         }
-        $holder = self::rows(
-            'SELECT * FROM ' . self::_identifier($table)
-            . ' WHERE ' . implode(' AND ', $predicates) . ' LIMIT 1 FOR UPDATE',
-            $bind
-        )[0] ?? null;
+        // This lock comes after the scope checks, which read without a lock.
+        // On MariaDB 11.6+ a key row that changed after that plain read
+        // raises error 1020: someone else took the key, so it is a conflict.
+        $query = null;
+        try {
+            $query = self::$DB->query(
+                'SELECT * FROM ' . self::_identifier($table)
+                . ' WHERE ' . implode(' AND ', $predicates) . ' LIMIT 1 FOR UPDATE',
+                [],
+                $bind
+            );
+            $code = false !== $query->error ? (int)$query->errorCode : 0;
+        } catch (\PDOException $e) {
+            $code = (int)($e->errorInfo[1] ?? 0);
+            if (1020 !== $code) {
+                throw $e;
+            }
+        }
+        if (1020 === $code) {
+            throw new \RuntimeException(_('A live record conflicts with this snapshot.'), 409);
+        }
+        if (null === $query || false !== $query->error) {
+            throw new \PDOException('Unable to read snapshot rows');
+        }
+        $holder = ((array)$query->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get())[0] ?? null;
         if (null === $holder) {
             return;
         }
@@ -1195,7 +1215,7 @@ class RowSnapshot extends FOGBase
                     _('Not restored: %1$s #%2$d (%3$s) already uses the saved %4$s.'),
                     self::_label($table),
                     $id,
-                        (string)($holder[$holderEntry['name']] ?? ''),
+                    (string)($holder[$holderEntry['name']] ?? ''),
                     implode(', ', $columns)
                 )
                 : _('A live record conflicts with this snapshot.'),

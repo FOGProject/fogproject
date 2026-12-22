@@ -87,6 +87,11 @@ function pluginTypesFixtureHooks()
         ) {
             $arguments['allowed'] = false;
         }
+        // A plain read on the restore's own connection, as a site check
+        // or a plugin listener does, opens the transaction's read view.
+        if ('1' === getenv('BIN_SCOPE_READ') && 'ldap' === $arguments['node']) {
+            FogTestHarness::getStatic('PDODB', '_link')->query('SELECT COUNT(*) FROM LDAPGroups')->fetchAll();
+        }
     });
     // The real plugin's LDAPDeleteMassItems, for its own two classes.
     $hooks->register('DELETEMASS_API', static function ($arguments) {
@@ -671,5 +676,25 @@ $status('#3310: archive a node linked by a plugin row with a composite primary k
 $status('#3310: D10 does not extend to composite primary keys', 200, $restore('storagenode', 871));
 $t->check('#3310: the unsupported row is not pointed back',
     1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
+
+// MariaDB 11.6+ refuses a locking read of a row that changed after a plain
+// read in the same transaction (error 1020). The scope check of the live LDAP
+// server reads first. A rival then takes the group's global key just before
+// the plugin key lookups. The rival uses another server: the restore locks
+// server 821, and a rival row there would wait on that lock. Every server
+// must answer 409, not an internal error.
+$pdo->exec("INSERT INTO LDAPServers (lsID,lsName) VALUES (895,'race-rival-server')");
+$pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (890,821,'race-after-read','race-global')");
+$status('#3310: archive the LDAP group for the read-then-lock race', 200, $delete('ldapgroup', 890));
+$r = $restore('ldapgroup', 890, $createOnly + [
+    'BIN_SCOPE_READ' => '1',
+    'SNAP_RACE_MATCH' => '/^SELECT \\* FROM `LDAPGroups` WHERE .* LIMIT 1 FOR UPDATE$/',
+    'SNAP_RACE_SQL' => "INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (891,895,'race-rival','race-global')",
+    'SNAP_RACE_OWN_CONN' => '1'
+]);
+$status('#3310: a key taken after a plain read in the restore answers 409', 409, $r);
+$t->check('#3310: the read-then-lock race keeps the entry and the rival row',
+    $entry('ldapgroup', 890) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=890')
+    && 1 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=891'));
 
 $t->finish();
