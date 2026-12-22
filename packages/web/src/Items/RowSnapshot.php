@@ -417,10 +417,13 @@ class RowSnapshot extends FOGBase
             // too. The guards' plain reads came first, so on MariaDB 11.6+
             // any such row that another connection changed since raises
             // error 1020, and an unrelated write failed the delete.
-            $dependents = self::rows(
-                (string)preg_replace('/ ORDER BY `[^`]+` ASC$/', '', $selection['sql']) . ' FOR UPDATE',
-                $selection['params']
-            );
+            // A change to the tail _buildSql() writes must fail here, not
+            // silently bring the whole-key scan back.
+            $unordered = preg_replace('/ ORDER BY `[^`]+` ASC$/', '', $selection['sql'], 1, $stripped);
+            if (1 !== $stripped || !is_string($unordered)) {
+                throw new \LogicException('RouteQuery::_buildSql() no longer ends with the ORDER BY this strips');
+            }
+            $dependents = self::rows($unordered . ' FOR UPDATE', $selection['params']);
             $key = $vars['databaseFields']['id'];
             usort($dependents, static function ($a, $b) use ($key) {
                 return $a[$key] <=> $b[$key];

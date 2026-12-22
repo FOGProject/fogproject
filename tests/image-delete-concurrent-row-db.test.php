@@ -20,7 +20,9 @@
  *
  * A hardware model delete had the same fault in HardwareModel::dropOrphanRules(),
  * which swept the whole rule table: the last case changes model 2's rule
- * during the delete of model 1.
+ * during the delete of model 1. A printer delete locked its bundleItems rows
+ * with no usable index (schema step gh3327-owner-lookup-indexes): the printer
+ * case changes a snapin's bundle row during the delete of printer 1.
  *
  * The rival runs on a second, autocommitting connection from a DELETEMASS_API
  * listener: it fires after the guards and before captureDependents().
@@ -38,9 +40,35 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/api-route-cgi.php';
 
 $pdo = efdBoot('imgdelrace');
 $t = new FogChecks();
+
+$user = getenv('FOG_TEST_USER');
+$pass = getenv('FOG_TEST_PASS');
+$database = 'fog_editfield_imgdelrace_' . getmypid();
+$dsn = rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';')
+    . ';dbname=' . $database;
+// The application's connection: ApiRouteSlowPdo runs SNAP_RACE_SQL on a
+// second connection just before the first statement that matches
+// SNAP_RACE_MATCH. The printer case needs that: its race window is inside
+// the capture, where no hook fires. Only the link is swapped: a second
+// efdBind() would destroy the bound PDODB, whose destructor clears the link.
+FogTestHarness::setStatic(
+    \FOG\Db\PDODB::class,
+    '_link',
+    new ApiRouteSlowPdo(
+        $dsn,
+        false === $user ? 'root' : $user,
+        false === $pass ? '' : $pass,
+        [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
+        ]
+    )
+);
 
 // A router refusal comes back as an exception, not a terminal response.
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
@@ -48,11 +76,8 @@ $_SERVER['REQUEST_METHOD'] = 'DELETE';
 
 // The rival: a second connection to the same scratch database. It must not
 // wait for long on a lock the delete holds: that would hang this process.
-$user = getenv('FOG_TEST_USER');
-$pass = getenv('FOG_TEST_PASS');
 $rival = new \PDO(
-    rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';')
-    . ';dbname=fog_editfield_imgdelrace_' . getmypid(),
+    $dsn,
     false === $user ? 'root' : $user,
     false === $pass ? '' : $pass,
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
@@ -238,6 +263,47 @@ $rules = array_map('intval', $pdo->query('SELECT `hwrModelID` FROM `hardwareMode
 $t->check(
     "model 2's rule update: model 1's rule is gone, model 2's stays (" . implode(',', $rules) . ')',
     [2] === $rules
+);
+
+// --- a printer delete, while another item's bundle row changes ---------------
+// PrinterSnapshot::capture() locks the printer's bundleItems rows after the
+// group link's owner check, which loads the group with a plain read. Without
+// an index that starts with biItemID the lock scanned the whole table, so a
+// change to a snapin's bundle row failed the delete of printer 1 with 1020
+// (schema step gh3327-owner-lookup-indexes).
+foreach (['printers', 'groups', 'groupPrinterAssoc', 'bundleItems', 'deletedObjects'] as $table) {
+    $pdo->exec("DELETE FROM `$table`");
+}
+$pdo->exec("INSERT INTO `printers` (`pID`, `pAlias`) VALUES (1, 'idr-printer')");
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'idr-group')");
+$pdo->exec('INSERT INTO `groupPrinterAssoc` (`gpaGroupID`, `gpaPrinterID`, `gpaIsDefault`) VALUES (1, 1, 0)');
+$pdo->exec(
+    'INSERT INTO `bundleItems` (`biID`, `biBundleID`, `biType`, `biItemID`, `biSequence`) '
+    . "VALUES (2, 1, 'snapin', 7, 1)"
+);
+putenv('SNAP_RACE_MATCH=/FROM `bundleItems` WHERE .* FOR UPDATE$/');
+putenv('SNAP_RACE_SQL=UPDATE `bundleItems` SET `biSequence` = 5 WHERE `biID` = 2');
+putenv('SNAP_RACE_OWN_CONN=1');
+$status = 200;
+$text = '';
+try {
+    \FOG\Router\Route::delete('printer', 1);
+} catch (\Exception $e) {
+    $status = (int)$e->getCode();
+    $text = $e->getMessage();
+    if ($e->getPrevious()) {
+        $text .= ' / ' . $e->getPrevious()->getMessage();
+    }
+}
+putenv('SNAP_RACE_MATCH');
+$t->check(
+    'the snapin bundle row update ran during the delete',
+    5 === (int)$pdo->query('SELECT `biSequence` FROM `bundleItems` WHERE `biID` = 2')->fetchColumn()
+);
+$printers = (int)$pdo->query('SELECT COUNT(*) FROM `printers`')->fetchColumn();
+$t->check(
+    "a snapin's bundle row update during the delete of printer 1: the delete succeeds, got $status $text",
+    200 === $status && 0 === $printers
 );
 
 $t->finish();
