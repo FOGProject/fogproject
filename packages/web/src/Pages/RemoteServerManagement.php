@@ -2293,7 +2293,7 @@ class RemoteServerManagement extends FOGPage
             . '><p>'
             . \Initiator::e(
                 _(
-                    'Create an account and an API token for another FOG server. The token can pull images and read groups and hosts, nothing else. '
+                    'Create an account and an API token for another FOG server. The token can pull images and read groups, hosts, and shareable display settings. '
                     . 'Paste it on the Remote FOG Servers page of the other server.'
                 )
             )
