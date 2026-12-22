@@ -20159,7 +20159,7 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
 msgstr ""
 
-msgid "The snapin path cannot be inside the FOG web folder or a FOG program folder."
+msgid "The snapin path cannot be the FOG web folder or a FOG program folder, a folder in one, or a folder above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."

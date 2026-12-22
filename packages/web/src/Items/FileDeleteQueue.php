@@ -58,6 +58,12 @@ class FileDeleteQueue extends FOGController
         'pathtype',
         'storagegroupID'
     ];
+    /**
+     * What a queued path can belong to, in lowercase.
+     *
+     * @var string[]
+     */
+    const PATH_TYPES = ['image', 'snapin'];
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));
@@ -91,7 +97,7 @@ class FileDeleteQueue extends FOGController
         foreach ($types as $type) {
             $type = strtolower(trim((string)$type));
             Authorization::assertActorPermission(
-                in_array($type, ['image', 'snapin'], true) ? $type . '.delete' : '*',
+                in_array($type, self::PATH_TYPES, true) ? $type . '.delete' : '*',
                 _('You cannot queue a file delete for a type of object you cannot delete.')
             );
         }
@@ -101,7 +107,7 @@ class FileDeleteQueue extends FOGController
     {
         $this->assertAssignable();
         $type = strtolower(trim((string)$this->get('pathtype')));
-        if (!in_array($type, ['image', 'snapin'], true)) {
+        if (!in_array($type, self::PATH_TYPES, true)) {
             throw new \Exception(_('Invalid pathtype'));
         }
         $this->set('pathtype', ucfirst($type));

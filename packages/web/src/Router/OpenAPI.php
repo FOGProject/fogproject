@@ -3435,7 +3435,7 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.') . self::_roleAssignNote($class),
+                _('Also reachable as /create and /new.') . self::_writeRuleNote($class),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
@@ -3497,7 +3497,7 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.') . self::_roleAssignNote($class),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3772,7 +3772,7 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.') . self::_roleAssignNote($class),
+                        . 'changing anything.') . self::_writeRuleNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
@@ -5300,7 +5300,7 @@ class OpenAPI extends FOGBase
      *
      * @return string
      */
-    private static function _roleAssignNote($class)
+    private static function _writeRuleNote($class)
     {
         if ('rolepermission' === $class) {
             return ' ' . _('The caller must hold the permission. '

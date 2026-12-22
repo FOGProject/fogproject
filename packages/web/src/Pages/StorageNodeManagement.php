@@ -713,6 +713,8 @@ class StorageNodeManagement extends FOGPage
             $sshPort = self::_postPort('sshport', _('SSH Port'));
             $ftpPort = self::_postPort('ftpport', _('FTP Port'));
             $imagingBudget = self::_postImagingBudget();
+            // Before the connection check: a refused user opens none.
+            (new StorageNode())->assertAssignable();
             $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
             $exists = (new StorageNodeManager())
                 ->exists($storagenode);
@@ -1701,6 +1703,12 @@ class StorageNodeManagement extends FOGPage
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
+        $posted = clone $this->obj;
+        $posted
+            ->set('ip', $ip)
+            ->set('user', $user)
+            ->set('pass', $pass)
+            ->assertAssignable();
         $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
         $bandwidth = trim(
             (string)filter_input(INPUT_POST, 'bandwidth')

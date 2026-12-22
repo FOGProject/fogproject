@@ -274,7 +274,7 @@ class StorageNode extends FOGController
             && self::_isProgramPath($this->get('snapinpath'))
         ) {
             throw new \Exception(
-                _('The snapin path cannot be inside the FOG web folder or a FOG program folder.'),
+                _('The snapin path cannot be the FOG web folder or a FOG program folder, a folder in one, or a folder above one.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -313,10 +313,11 @@ class StorageNode extends FOGController
         return $changed;
     }
     /**
-     * Is this path inside the web root or a folder of FOG programs?
+     * Is this path in, or above, the web root or a folder of FOG programs?
      *
      * A snapin upload writes files to the snapin path, and those folders hold
-     * code that the web server or root runs.
+     * code that the web server or root runs. A folder above the web root can
+     * be the document root.
      *
      * @param string $path the path
      *
@@ -335,7 +336,8 @@ class StorageNode extends FOGController
             $roots[] = FOG_BASE_DIR . '/' . $dir;
         }
         foreach ($roots as $root) {
-            if (0 === strpos($path, self::_resolvePath($root) . '/')) {
+            $root = self::_resolvePath($root) . '/';
+            if (0 === strpos($path, $root) || 0 === strpos($root, $path)) {
                 return true;
             }
         }

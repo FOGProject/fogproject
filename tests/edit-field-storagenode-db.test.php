@@ -866,6 +866,20 @@ list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-gene
 $t->check("limited user: a new name is saved [$status $error]", 202 === $status && 'limited' === efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmMemberName']);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['path' => '/images9'] + $form));
 $t->check("limited user: a new path is a 403 [$status $error]", 403 === $status && '/images' === efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmRootPath']);
+// A refused address or a refused new node opens no connection.
+$probe = new class extends \FOG\Net\FOGURLRequests {
+    public $probes = 0;
+    public function isAvailable($urls, $timeout = 30, $port = -1, $machineurl = '')
+    {
+        $this->probes++;
+        return [false];
+    }
+};
+$real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
+$t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probe->probes} probes]", 403 === $status && 0 === $probe->probes);
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $real);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
 $t->finish();
