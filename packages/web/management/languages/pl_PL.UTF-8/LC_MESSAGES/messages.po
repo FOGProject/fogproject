@@ -18831,6 +18831,10 @@ msgstr ""
 msgid "The name of a built-in sync item cannot be changed."
 msgstr "Plik lub ścieżka są niedostępne"
 
+#, fuzzy
+msgid "The name of a setting cannot be changed"
+msgstr "Plik lub ścieżka są niedostępne"
+
 #, php-format
 msgid "The name of a sync item must have 1 to %d characters and no control characters."
 msgstr ""
