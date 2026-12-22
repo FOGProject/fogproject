@@ -3046,7 +3046,7 @@ class Authorization extends FOGBase
      * so single objects and lists cannot disagree about who is scoped.
      *
      * A plugin's own boundary is composed in afterward, by INTERSECTION:
-     * either side may narrow, neither may widen. See _pluginScopeIDs().
+     * either side may narrow, neither may widen. See _pluginBoundaryIDs().
      *
      * @param string   $node   the node being listed
      * @param int|null $userID acting user (defaults to current user)
