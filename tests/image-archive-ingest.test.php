@@ -99,6 +99,9 @@ if ($sqlite) {
         . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
         . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
     );
+    $pdo->exec(
+        'CREATE TABLE `imageDeploySources` (`idsArchiveID` int NOT NULL, `idsState` varchar(16) NOT NULL)'
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -147,6 +150,8 @@ if ($sqlite) {
     foreach ($alters[1] as $sql) {
         $pdo->exec($sql);
     }
+    $manifest = require $repo . '/packages/web/commons/schema-expected.php';
+    $pdo->exec(portableCreate($pdo, $manifest['tables']['imageDeploySources']['create']));
 }
 // The node rows, as far as nodeIDsWithPath() reads them: the id and the
 // ftppath. Portable SQL, on both drivers.

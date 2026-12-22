@@ -73,6 +73,15 @@ eval(
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { }'
     . '}'
+    . 'class ImageArchiveManager {'
+    . '  public static $captured = [];'
+    . '  public function capturedSettings(int $imageID, int $generation): ?string {'
+    . '    return 7 === $imageID && 2 === $generation ? "{\"format\":4}" : null;'
+    . '  }'
+    . '  public function recordCaptureSettings($image): void {'
+    . '    self::$captured[] = [$image->get("generation"), $image->get("format")];'
+    . '  }'
+    . '}'
     // The newest-copy flag turns landed after the move (#2961); its SQL runs
     // in tests/image-source-db.test.php.
     . 'class ImageSource {'
@@ -252,6 +261,14 @@ $backup = '/images/img7.movetmp';
 $pending = '/images/.chunks/fog-test-uuid/pending/img7.gen2';
 $t = new FogChecks();
 
+\FOGTest\ImageArchiveManager::$captured = [];
+$t->check('capture with archival succeeds', '' === runArchive(2));
+$t->check(
+    'the archive takes the previous settings and capture records the new generation',
+    '{"format":4}' === (\FOGTest\ImageArchive::$rows[0]['captureSettings'] ?? null)
+    && [[3, 0]] === \FOGTest\ImageArchiveManager::$captured
+);
+
 // 1. Setting absent, and 0: today's behavior.
 foreach ([null, 0] as $setting) {
     $label = null === $setting ? 'absent' : (string)$setting;
@@ -293,6 +310,7 @@ $t->check(
             'state' => 'pending',
             'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen2',
             'created' => '2030-01-01 10:00:00',
+            'captureSettings' => '{"format":4}',
         ] === \FOGTest\ImageArchive::$rows[0]
 );
 

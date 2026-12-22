@@ -28,6 +28,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
@@ -1057,14 +1058,21 @@ class TaskQueue extends TaskingElement
                 // save() returns false on some failures instead of
                 // throwing, so both are checked.
                 try {
-                    $archived = false !== (new ImageArchive())
+                    $archive = (new ImageArchive())
                         ->set('imageID', (int)$this->Image->get('id'))
                         ->set('generation', $archiveGen)
                         ->set('nodeID', (int)$this->StorageNode->get('id'))
                         ->set('state', 'pending')
                         ->set('pendingPath', $pendingRel)
-                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
-                        ->save();
+                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
+                    $settings = (new ImageArchiveManager())->capturedSettings(
+                        (int)$this->Image->get('id'),
+                        $archiveGen
+                    );
+                    if (null !== $settings) {
+                        $archive->set('captureSettings', $settings);
+                    }
+                    $archived = false !== $archive->save();
                     if (!$archived) {
                         $archiveError = 'the archive row was not saved';
                     }
@@ -1243,6 +1251,16 @@ class TaskQueue extends TaskingElement
                     $e->getMessage()
                 )
             );
+        }
+        if ($generationSaved) {
+            try {
+                (new ImageArchiveManager())->recordCaptureSettings($this->Image);
+            } catch (\Throwable $e) {
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf('Image captured; its generation settings were not recorded: %s', $e->getMessage())
+                );
+            }
         }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.

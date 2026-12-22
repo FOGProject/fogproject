@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\Image;
 
 /**
  * Image archive manager class
@@ -34,6 +35,128 @@ class ImageArchiveManager extends FOGManagerController
      * @var string
      */
     public $tablename = 'imageArchive';
+    /**
+     * An open source holds its exact archive row through preparation and use.
+     */
+    private const DEPLOY_HOLD = 'EXISTS (SELECT 1 FROM `imageDeploySources`'
+        . ' WHERE `idsArchiveID` = `iaID` AND `idsState` IN (\'preparing\', \'ready\'))';
+
+    /**
+     * The image settings read by the native boot and sender paths.
+     *
+     * @param Image $image The image at capture or legacy deployment selection.
+     *
+     * @return array<string, int|string>
+     */
+    public static function captureSettings($image): array
+    {
+        $compression = $image->get('compress');
+        return [
+            'imageTypeID' => (int)$image->get('imageTypeID'),
+            'imagePartitionTypeID' => (int)$image->get('imagePartitionTypeID'),
+            'format' => (int)$image->get('format'),
+            'compress' => is_numeric($compression) ? (int)$compression : -1,
+            'osID' => (int)$image->get('osID'),
+            'engine' => (string)$image->get('engine'),
+        ];
+    }
+
+    /**
+     * Record the settings after a successful capture generation save.
+     *
+     * @param Image $image The captured image.
+     *
+     * @return void
+     */
+    public function recordCaptureSettings($image): void
+    {
+        $generation = (int)$image->get('generation');
+        self::$DB->link()->prepare(
+            'UPDATE `images` SET `imageCaptureSettings` = ?'
+            . ' WHERE `imageID` = ? AND `imageGeneration` = ?'
+        )->execute([
+            json_encode(['generation' => $generation, 'settings' => self::captureSettings($image)], JSON_THROW_ON_ERROR),
+            (int)$image->get('id'),
+            $generation,
+        ]);
+    }
+
+    /**
+     * Retrieve only settings recorded for the generation being replaced.
+     *
+     * @param int $imageID The image.
+     * @param int $generation The archived generation.
+     *
+     * @return string|null The settings JSON, or null for a legacy generation.
+     */
+    public function capturedSettings(int $imageID, int $generation): ?string
+    {
+        $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
+        $query->execute([$imageID]);
+        $raw = $query->fetchColumn();
+        $snapshot = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($snapshot) || ($snapshot['generation'] ?? null) !== $generation
+            || !is_array($snapshot['settings'] ?? null)
+        ) {
+            return null;
+        }
+        return json_encode($snapshot['settings'], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Take an archive hold for an already-authorized task or session.
+     *
+     * The archive-row lock serializes with the guarded trim and delete
+     * updates. Call inside the caller's transaction to commit the owner and
+     * its hold together. No public API exposes this operation.
+     *
+     * @param int    $imageID    The source image.
+     * @param int    $generation The requested generation, including zero.
+     * @param int    $nodeID     The resolved serving node.
+     * @param string $ownerType  Task or multicast session.
+     * @param int    $ownerID    The existing owner ID.
+     * @param string $root       Root returned by the storage resolver.
+     * @param array<string, int|string> $legacySettings Current image settings for old archives.
+     *
+     * @return int The new source ID.
+     */
+    public function holdForDeployment(
+        int $imageID,
+        int $generation,
+        int $nodeID,
+        string $ownerType,
+        int $ownerID,
+        string $root,
+        array $legacySettings
+    ): int {
+        if ($imageID < 1 || $generation < 0 || $nodeID < 1 || $ownerID < 1
+            || !in_array($ownerType, ['task', 'session'], true) || '/' !== substr($root, 0, 1)
+        ) {
+            throw new \InvalidArgumentException('Invalid archive deployment source');
+        }
+        $db = self::$DB->link();
+        if (!$db->inTransaction()) {
+            throw new \LogicException('Archive deployment source requires a transaction');
+        }
+        $archive = $db->prepare(
+            'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
+            . ' FOR UPDATE'
+        );
+        $archive->execute([$imageID, $generation, $nodeID]);
+        $row = $archive->fetch(\PDO::FETCH_ASSOC);
+        $archive->closeCursor();
+        if (false === $row) {
+            throw new \RuntimeException('The archive generation is unavailable on the serving node');
+        }
+        $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        $source = $db->prepare(
+            'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
+            . ' VALUES (?, ?, ?, ?, ?)'
+        );
+        $source->execute([(int)$row['iaID'], $ownerType, $ownerID, $root, $settings]);
+        return (int)$db->lastInsertId();
+    }
     /**
      * The rows of some nodes in one state, oldest generation first (S2).
      *
@@ -125,7 +248,8 @@ class ImageArchiveManager extends FOGManagerController
             "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive`"
             . " WHERE (`iaState` <> 'deleting' OR EXISTS (SELECT 1 FROM `imageRestore`"
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
-            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . ')))'
+            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' OR ' . self::DEPLOY_HOLD . ')'
             . ' AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
@@ -294,6 +418,7 @@ class ImageArchiveManager extends FOGManagerController
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
             . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' AND NOT ' . self::DEPLOY_HOLD
         );
         $mark->execute($ids);
         return $mark->rowCount();
@@ -519,6 +644,7 @@ class ImageArchiveManager extends FOGManagerController
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = ? AND `irGeneration` = ?'
             . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' AND NOT ' . self::DEPLOY_HOLD
         );
         $st->execute(
             [(int)$imageID, (int)$generation, (int)$imageID, (int)$generation]
