@@ -13338,6 +13338,10 @@ class Route extends FOGBase
     public static function edit($class, $id)
     {
         $lock = null;
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -13411,6 +13415,7 @@ class Route extends FOGBase
             if ($class->save()) {
                 $class = new $class($id);
             } else {
+                self::_refuseBadReference($classname, $classVars, $vars);
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
@@ -13422,6 +13427,7 @@ class Route extends FOGBase
             // A MAC another host owns (#2763): nothing was written.
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
             self::_sendCaught($e);
         } finally {
             ETag::unlock($lock);
@@ -14202,6 +14208,110 @@ class Route extends FOGBase
         }
     }
     /**
+     * The body lists that write a link row, by the table each one names.
+     *
+     * @var array
+     */
+    private static $_listsByParent = [
+        'groups' => 'groups',
+        'hosts' => 'hosts',
+        'modules' => 'modules',
+        'nfsgroups' => 'storagegroups',
+        'printers' => 'printers',
+        'snapins' => 'snapins',
+    ];
+    /**
+     * Answers a failed write whose cause is a bad id that the client sent
+     * (#3392). Returns when the cause is anything else, so the caller's own
+     * answer stands.
+     *
+     * The database says which column it refused (PDODB), so no lookup is made
+     * before a write. A zero id in a required reference fails in save()
+     * before the database, so the sent value is read for that one.
+     * The scope checks have already run: a caller bound to sites never gets
+     * here with an id it may not see.
+     *
+     * @param string          $classname The lowercased class name.
+     * @param array           $classVars The class's reflected variables.
+     * @param object|null     $vars      The decoded request body.
+     * @param \Throwable|null $e         What was caught, if anything.
+     *
+     * @return void
+     */
+    private static function _refuseBadReference($classname, $classVars, $vars, \Throwable $e = null)
+    {
+        // A refusal with a status of its own keeps it.
+        if (null !== $e && $e->getCode() >= 400 && $e->getCode() < 500) {
+            return;
+        }
+        if (!is_object($vars)) {
+            return;
+        }
+        $field = null;
+        $violation = PDODB::$foreignKeyViolation;
+        if (null !== $violation) {
+            if (0 === strcasecmp($violation['table'], (string)$classVars['databaseTable'])) {
+                $key = array_search($violation['column'], $classVars['databaseFields'], true);
+            } else {
+                $key = self::$_listsByParent[strtolower($violation['parent'])] ?? false;
+            }
+            if (false !== $key && isset($vars->$key)) {
+                $field = $key;
+            }
+        }
+        if (null === $field) {
+            // save() refuses an empty or zero id in a required reference too,
+            // where the column takes NULL (images.imageOSID).
+            $columns = self::_referenceColumns((string)$classVars['databaseTable']);
+            $needed = array_merge(
+                self::createReferenceFields($classname, $classVars),
+                array_filter(
+                    (array)$classVars['databaseFieldsRequired'],
+                    function ($key) use ($classVars, $columns) {
+                        return isset($columns[$classVars['databaseFields'][$key] ?? '']);
+                    }
+                )
+            );
+            foreach ($needed as $key) {
+                // A whole number under 1 only. A value that is no number
+                // ('5.6', '') keeps the answer it had.
+                $sent = isset($vars->$key)
+                    ? filter_var($vars->$key, FILTER_VALIDATE_INT)
+                    : false;
+                if (false !== $sent && $sent < 1) {
+                    $field = $key;
+                    break;
+                }
+            }
+        }
+        if (null !== $field) {
+            self::_sendFieldProblems(
+                self::_fieldProblem(
+                    $field,
+                    'validation.invalid',
+                    _('A referenced object does not exist.')
+                )['errors']
+            );
+        }
+    }
+    /**
+     * The columns of a table that have a declared foreign key.
+     *
+     * @param string $table The database table.
+     *
+     * @return array column => true
+     */
+    private static function _referenceColumns($table)
+    {
+        $columns = [];
+        foreach (SchemaReconciler::constraints() as $key) {
+            if (!empty($key['enabled']) && $key['child'] === $table) {
+                $columns[$key['column']] = true;
+            }
+        }
+        return $columns;
+    }
+    /**
      * The fields of a class that are NOT NULL references (#3392).
      *
      * A create that leaves one out writes a 0 that no parent row has, and the
@@ -14220,12 +14330,7 @@ class Route extends FOGBase
         $table = (string)($classVars['databaseTable'] ?? '');
         $manifest = SchemaReconciler::manifest();
         $columns = (array)($manifest['tables'][$table]['columns'] ?? []);
-        $references = [];
-        foreach (SchemaReconciler::constraints() as $key) {
-            if (!empty($key['enabled']) && $key['child'] === $table) {
-                $references[$key['column']] = true;
-            }
-        }
+        $references = self::_referenceColumns($table);
         $server = array_merge(
             ['id'],
             (array)($classVars['databaseFieldsToIgnore'] ?? []),
@@ -14404,6 +14509,10 @@ class Route extends FOGBase
         // An Idempotency-Key makes a retry of this create safe: the same
         // key and request replays the first answer (see Idempotency).
         self::_idempotencyBegin();
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -14461,6 +14570,7 @@ class Route extends FOGBase
                     }
                 }
             } else {
+                self::_refuseBadReference($classname, $classVars, $vars);
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
@@ -14481,6 +14591,7 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
             self::_sendCaught($e);
         }
     }
@@ -19792,6 +19903,7 @@ class Route extends FOGBase
             if (!$saveFailed) {
                 throw $e;
             }
+            self::_refuseBadReference($classname, $classVars, $vars);
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -20022,6 +20134,10 @@ class Route extends FOGBase
      */
     public static function joining($class)
     {
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -20055,6 +20171,7 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
             self::_sendCaught($e);
         }
     }

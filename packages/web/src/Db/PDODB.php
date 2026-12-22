@@ -51,6 +51,16 @@ class PDODB extends DatabaseManager
     public static $quietDuplicateKey = false;
 
     /**
+     * The last write refused for a row that no parent holds (error 1452), as
+     * ['table', 'column', 'parent'], or null. Kept apart from lastErrorInfo,
+     * which the next query clears: save() writes history before the REST
+     * layer can ask (#3392).
+     *
+     * @var array|null
+     */
+    public static $foreignKeyViolation = null;
+
+    /**
      * Stores last errorcode for query.
      *
      * @var bool|int
@@ -613,6 +623,19 @@ class PDODB extends DatabaseManager
             $this->errorCode = isset($this->lastErrorInfo[1])
                 ? $this->lastErrorInfo[1]
                 : false;
+            if (1452 === (int)$this->errorCode
+                && preg_match(
+                    '/\(`[^`]+`\.`([^`]+)`, CONSTRAINT `[^`]+` FOREIGN KEY \(`([^`]+)`\) REFERENCES `([^`]+)`/',
+                    (string)($this->lastErrorInfo[2] ?? ''),
+                    $match
+                )
+            ) {
+                self::$foreignKeyViolation = [
+                    'table' => $match[1],
+                    'column' => $match[2],
+                    'parent' => $match[3]
+                ];
+            }
             // #2756: a plain INSERT create that hit a unique key is an
             // answer, not a fault, and the server's message, the bound
             // values and the debug dump all hold the entry the caller sent

@@ -5251,6 +5251,7 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
+            . self::_badReferenceNote()
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_protectedCaptureNote($class);
@@ -5266,10 +5267,22 @@ class OpenAPI extends FOGBase
         return _('The request body is not a JSON object, it sets name to '
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
+            . self::_badReferenceNote()
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 400 cause of a bad reference id (#3392).
+     *
+     * @return string
+     */
+    private static function _badReferenceNote()
+    {
+        return ' ' . _('Also answered when an id the body sends names no '
+            . 'object.');
     }
 
     /**
