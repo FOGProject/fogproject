@@ -1414,6 +1414,11 @@ class Route extends FOGBase
         if (self::$router) {
             return;
         }
+        // v2 has its own route table.
+        if (ApiVersion::isV2()) {
+            V2Router::run();
+            return;
+        }
         /**
          * GH-529: the base path was the literal '/fog', so every route was
          * registered somewhere the request could never reach on a custom

@@ -1,0 +1,193 @@
+<?php
+/**
+ * The route table of /api/v2.
+ *
+ * PHP version 7.4+
+ *
+ * @category V2Routes
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Auth\Authorization;
+
+/**
+ * Every operation of v2, in one table (ADR 0050).
+ *
+ * The dispatcher matches against all(), and V2OpenAPI describes all(), so a
+ * route cannot exist without its document.
+ *
+ * Each entry names the v1 route it replaces. The permission, the token scope
+ * and the site boundary come from that name.
+ *
+ * @category V2Routes
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class V2Routes
+{
+    /**
+     * The core classes by resource group: group => class => path segment.
+     *
+     * The groups are the ones the freeze rule of ADR 0050 counts. A core
+     * class that is in none of them has no v2 route, and
+     * tests/api-v2-routes.test.php fails.
+     */
+    const CLASSES = [
+    ];
+    /**
+     * The group of a class a plugin adds.
+     */
+    const PLUGIN_GROUP = 'plugins';
+    /**
+     * Where the class of a plugin lives. A plugin class can then never take a
+     * path that core adds later.
+     */
+    const PLUGIN_PREFIX = '/ext/';
+    /**
+     * The classes v1 reads and writes but never creates
+     * (RouteEntityWrite::assertCreatable()).
+     */
+    const NOT_CREATED = ['task', 'hostdirectory'];
+    /**
+     * The action sub-resources: v2 path => class, v1 route and the reason no
+     * resource fits. Every other operation is a resource.
+     */
+    const ACTIONS = [
+    ];
+    /**
+     * Every operation: a list of method, path, v1 route name, class,
+     * operation and group.
+     *
+     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>
+     */
+    public static function all()
+    {
+        $routes = [self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta')];
+        $create = Route::createEditClasses();
+        $write = Route::writableClasses();
+        foreach (self::groups() as $group => $classes) {
+            foreach ($classes as $class => $base) {
+                $one = $base . '/{id}';
+                $routes[] = self::_entry('GET', $base, 'list', $class, 'list', $group);
+                $routes[] = self::_entry('GET', $one, 'indiv', $class, 'get', $group);
+                if (in_array($class, $create, true)) {
+                    if (!in_array($class, self::NOT_CREATED, true)) {
+                        $routes[] = self::_entry('POST', $base, 'create', $class, 'create', $group);
+                    }
+                    $routes[] = self::_entry('PUT', $one, 'update', $class, 'replace', $group);
+                    $routes[] = self::_entry('PATCH', $one, 'update', $class, 'patch', $group);
+                }
+                if (in_array($class, $write, true)) {
+                    $routes[] = self::_entry('DELETE', $one, 'delete', $class, 'delete', $group);
+                }
+                if ('host' === $class || 'group' === $class) {
+                    $routes[] = self::_entry('POST', $one . '/tasks', 'task', $class, 'startTask', $group);
+                }
+                foreach (self::ACTIONS as $path => $action) {
+                    if ($action['class'] === $class) {
+                        $routes[] = self::_entry('POST', $path, $action['route'], $class, 'cancel', $group);
+                    }
+                }
+            }
+        }
+
+        return $routes;
+    }
+    /**
+     * The routed classes by group, plugin classes included: group => class
+     * => path.
+     *
+     * @return array
+     */
+    public static function groups()
+    {
+        $valid = (array)Route::$validClasses;
+        $groups = [];
+        $seen = [];
+        foreach (self::CLASSES as $group => $classes) {
+            foreach ($classes as $class => $segment) {
+                $seen[$class] = true;
+                if (in_array($class, $valid, true)) {
+                    $groups[$group][$class] = '/' . $segment;
+                }
+            }
+        }
+        foreach ($valid as $class) {
+            $class = strtolower((string)$class);
+            if (isset($seen[$class]) || isset(Authorization::API_CLASS_ENTITIES[$class])) {
+                continue;
+            }
+            $groups[self::PLUGIN_GROUP][$class] = self::PLUGIN_PREFIX
+                . $class . ('s' === substr($class, -1) ? '' : 's');
+        }
+
+        return $groups;
+    }
+    /**
+     * The path of a class, or '' when it has none.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string
+     */
+    public static function pathOf($class)
+    {
+        foreach (self::groups() as $classes) {
+            if (isset($classes[$class])) {
+                return $classes[$class];
+            }
+        }
+
+        return '';
+    }
+    /**
+     * Finds the operation of a request.
+     *
+     * An id is a whole number above 0, written one way: `07` is no path.
+     *
+     * @param string $method The HTTP method.
+     * @param string $path   The path after /api/v2.
+     *
+     * @return array [the entry or null, the id, the methods of the path]
+     */
+    public static function match($method, $path)
+    {
+        $method = 'HEAD' === $method ? 'GET' : $method;
+        $allowed = [];
+        foreach (self::all() as $route) {
+            $pattern = '#^' . str_replace('\{id\}', '([1-9][0-9]{0,18})', preg_quote($route['path'], '#')) . '$#D';
+            if (1 !== preg_match($pattern, $path, $found)) {
+                continue;
+            }
+            if ($route['method'] === $method) {
+                return [$route, (int)($found[1] ?? 0), []];
+            }
+            $allowed[$route['method']] = $route;
+        }
+
+        return [null, 0, $allowed];
+    }
+    /**
+     * One entry of all().
+     *
+     * @param string $method The HTTP method.
+     * @param string $path   The path after /api/v2.
+     * @param string $route  The v1 route name.
+     * @param string $class  The class, or ''.
+     * @param string $op     The operation.
+     * @param string $group  The resource group.
+     *
+     * @return array
+     */
+    private static function _entry($method, $path, $route, $class, $op, $group)
+    {
+        return compact('method', 'path', 'route', 'class', 'op', 'group');
+    }
+}
