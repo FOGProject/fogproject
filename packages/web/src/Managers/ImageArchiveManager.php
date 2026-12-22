@@ -55,7 +55,7 @@ class ImageArchiveManager extends FOGManagerController
             return null;
         }
         $db = self::$DB->link();
-        if (!$db->inTransaction()) {
+        if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('The archive delete guard requires a transaction');
         }
         $parent = $storageNodes ? '`iaNodeID`' : '`iaImageID`';
@@ -172,7 +172,7 @@ class ImageArchiveManager extends FOGManagerController
             throw new \InvalidArgumentException('Invalid archive deployment source');
         }
         $db = self::$DB->link();
-        if (!$db->inTransaction()) {
+        if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('Archive deployment source requires a transaction');
         }
         $archive = $db->prepare(
