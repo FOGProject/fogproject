@@ -2183,10 +2183,6 @@ msgstr ""
 msgid "All"
 msgstr "Wszystkie"
 
-#, php-format
-msgid "All %s"
-msgstr "Wszystkie: %s"
-
 msgid "All Boot Menu Items"
 msgstr "Wszystkie pozycje menu rozruchowego"
 
@@ -6034,6 +6030,10 @@ msgid "Export Image"
 msgstr "Obraz komputera"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Eksportuj %s"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "Eksportuj serwery LDAP"
 
@@ -8393,6 +8393,10 @@ msgid "Import Image"
 msgstr "Obraz komputera"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "Obraz komputera"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "Importuj"
 
@@ -9481,9 +9485,6 @@ msgstr "Linux i macOS, jako root:"
 
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
-
-msgid "List"
-msgstr "Lista"
 
 #, php-format
 msgid "List %s"
@@ -23155,6 +23156,10 @@ msgstr[2] "Problem"
 #~ msgid "Advanced"
 #~ msgstr "Zaawansowane"
 
+#, php-format
+#~ msgid "All %s"
+#~ msgstr "Wszystkie: %s"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "Wszystkie grupy magazynowania"
 
@@ -23379,6 +23384,9 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Link and sign in"
 #~ msgstr "Wersja klienta"
+
+#~ msgid "List"
+#~ msgstr "Lista"
 
 #~ msgid "Log contents."
 #~ msgstr "Zawartość dziennika."
