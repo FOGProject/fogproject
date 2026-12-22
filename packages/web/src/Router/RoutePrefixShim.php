@@ -501,7 +501,7 @@ final class RoutePrefixShim extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
-                Route::setErrorMessage(
+                throw RouteProblem::message(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     RouteEntityWrite::_fieldProblem((string)$property, 'validation.invalid', $message)

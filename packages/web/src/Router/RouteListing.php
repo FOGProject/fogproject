@@ -664,7 +664,7 @@ final class RouteListing extends FOGBase
             // caught internally-built filters -- see expandSearchWildcards).
             return RouteQuery::expandSearchWildcards($find);
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
     /**

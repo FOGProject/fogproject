@@ -193,7 +193,7 @@ final class RouteRequest extends FOGBase
     {
         $vars = self::_requestBody();
         if (!is_object($vars)) {
-            Route::setErrorMessage(
+            throw RouteProblem::message(
                 _('Request body must be a JSON object'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 ['code' => 'request.body_not_object']

@@ -248,7 +248,7 @@ final class RouteQuery extends FOGBase
         foreach ($owners as $node => $ids) {
             foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
                 if (!Authorization::objectInScope($node, $id)) {
-                    RouteResponse::sendResponse(
+                    throw new RouteProblem(
                         HTTPResponseCodes::HTTP_NOT_FOUND,
                         Problem::notFound(Problem::entity())
                     );
@@ -368,7 +368,7 @@ final class RouteQuery extends FOGBase
         if (count($unknown) < 1) {
             return;
         }
-        RouteResponse::_sendUnknownKeys(
+        throw RouteProblem::unknownKeys(
             _('Unknown filter field(s) for %s: %s'),
             'request.unknown_filter',
             $class,
@@ -486,7 +486,7 @@ final class RouteQuery extends FOGBase
                     );
                 }
                 if ('' !== $problem) {
-                    RouteResponse::_sendInvalid($problem);
+                    throw RouteProblem::invalid($problem);
                 }
             }
         }
@@ -527,7 +527,7 @@ final class RouteQuery extends FOGBase
                     ? V1Shape::operandIn($operand, $definition, RoutePrefixShim::_v1Context())
                     : [false, $operand];
                 if (!$accepted) {
-                    RouteResponse::_sendInvalid(
+                    throw RouteProblem::invalid(
                         V1Shape::DATE === V1Shape::kind($definition)
                             ? sprintf(
                                 _('The filter on %s needs a date as Y-m-d.'),
@@ -652,7 +652,7 @@ final class RouteQuery extends FOGBase
     {
         foreach ((array)$whereItems as $key => $value) {
             if (self::_isOperatorMap($value)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Filter operators on %s are not supported on this route. Use the list or count route.'),
                         $key
@@ -730,7 +730,7 @@ final class RouteQuery extends FOGBase
             $items[] = ['key' => $item, 'desc' => $desc];
         }
         if (count($unknown) > 0) {
-            RouteResponse::_sendUnknownKeys(
+            throw RouteProblem::unknownKeys(
                 _('Unknown field(s) for %s: %s'),
                 'validation.unknown_field',
                 $class,
@@ -766,7 +766,7 @@ final class RouteQuery extends FOGBase
         if (count($items) > Route::SORT_MAX_KEYS
             || count(array_unique($keys)) !== count($keys)
         ) {
-            RouteResponse::_sendInvalid(
+            throw RouteProblem::invalid(
                 sprintf(
                     _('sort takes at most %d different fields'),
                     Route::SORT_MAX_KEYS
@@ -815,7 +815,7 @@ final class RouteQuery extends FOGBase
         );
         // The decoder refuses a longer cursor, so never emit one.
         if (strlen($cursor) > Route::CURSOR_MAX_BYTES) {
-            RouteResponse::_sendInvalid(
+            throw RouteProblem::invalid(
                 _('The sort values are too long to make a cursor for this page.')
             );
         }
@@ -838,13 +838,13 @@ final class RouteQuery extends FOGBase
     {
         $bad = _('The cursor is not valid for this request.');
         if (strlen($raw) > Route::CURSOR_MAX_BYTES || 1 !== preg_match('/^[A-Za-z0-9_-]+$/', $raw)) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         $json = base64_decode(strtr($raw, '-_', '+/'), true);
         if (false === $json
             || rtrim(strtr(base64_encode($json), '+/', '-_'), '=') !== $raw
         ) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         $decoded = json_decode($json, true);
         $members = is_array($decoded) ? array_keys($decoded) : [];
@@ -856,13 +856,13 @@ final class RouteQuery extends FOGBase
             || !is_array($decoded['k'])
             || array_keys($decoded['k']) !== range(0, $count - 1)
         ) {
-            RouteResponse::_sendInvalid($bad);
+            throw RouteProblem::invalid($bad);
         }
         // The size of the whole cursor is capped above; a value has no cap of
         // its own.
         foreach ($decoded['k'] as $value) {
             if (!(is_int($value) || is_string($value))) {
-                RouteResponse::_sendInvalid($bad);
+                throw RouteProblem::invalid($bad);
             }
         }
         return ['k' => $decoded['k'], 'd' => $decoded['d']];
@@ -906,7 +906,7 @@ final class RouteQuery extends FOGBase
     ) {
         $start = RouteRequest::queryParam('start');
         if (null !== $start && '' !== $start) {
-            RouteResponse::_sendInvalid(_('The cursor parameter cannot be used with start.'));
+            throw RouteProblem::invalid(_('The cursor parameter cannot be used with start.'));
         }
         $table = $classVars['databaseTable'];
         $idColumn = (string)($classVars['databaseFields']['id'] ?? '');
@@ -926,7 +926,7 @@ final class RouteQuery extends FOGBase
         $spec = [];
         foreach ($keys as $item) {
             if ('' === $item['column'] || !in_array($item['column'], $selected, true)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(_('Cannot page by %s with a cursor.'), $item['key'])
                 );
             }
@@ -934,7 +934,7 @@ final class RouteQuery extends FOGBase
             if ($item['column'] !== $idColumn
                 && false === stripos($type, 'NOT NULL')
             ) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column can be NULL.'),
                         $item['key']
@@ -944,7 +944,7 @@ final class RouteQuery extends FOGBase
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
             if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
                         $item['key']
@@ -954,7 +954,7 @@ final class RouteQuery extends FOGBase
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
             if (1 === preg_match('/^(enum|set)\b/i', $type)) {
-                RouteResponse::_sendInvalid(
+                throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
                         $item['key']
@@ -1470,7 +1470,7 @@ final class RouteQuery extends FOGBase
 
             return ['sql' => $sql, 'params' => $params];
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            throw RouteProblem::caught($e);
         }
     }
 }

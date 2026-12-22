@@ -245,7 +245,7 @@ final class RouteFieldPolicy extends FOGBase
         if (count($blocked) < 1) {
             return;
         }
-        RouteResponse::sendResponse(
+        throw new RouteProblem(
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             json_encode(
                 [
@@ -593,7 +593,7 @@ final class RouteFieldPolicy extends FOGBase
                         _('%s is maintained by the server and cannot be set'),
                         $key
                     );
-                    Route::setErrorMessage(
+                    throw RouteProblem::message(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
                         RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
@@ -619,7 +619,7 @@ final class RouteFieldPolicy extends FOGBase
             _('%s is maintained by the server and cannot be set'),
             $key
         );
-        Route::setErrorMessage(
+        throw RouteProblem::message(
             $message,
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)

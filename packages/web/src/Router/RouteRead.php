@@ -2927,7 +2927,7 @@ final class RouteRead extends FOGBase
                 // exactly one thing to unwrap.
                 return ['data' => []];
             }
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(
                     [
@@ -3018,7 +3018,7 @@ final class RouteRead extends FOGBase
                 // exactly one thing to unwrap.
                 return ['data' => []];
             }
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(
                     [
@@ -3044,7 +3044,7 @@ final class RouteRead extends FOGBase
                     )
                 );
             } else {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     json_encode(
                         [

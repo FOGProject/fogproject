@@ -18,7 +18,6 @@ namespace FOG\Router;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\ScopeMissException;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 
@@ -33,6 +32,51 @@ use FOG\Db\PDODB;
  */
 final class RouteResponse extends FOGBase
 {
+    /**
+     * Sends a problem a service threw, and ends the request.
+     *
+     * The one place a RouteProblem becomes a response on the unversioned and
+     * v1 prefixes. A problem with a payload goes through printer(), as every
+     * setErrorMessage() answer does.
+     *
+     * @param ReadScope    $scope   The scope of the request.
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    public static function sendProblem(ReadScope $scope, RouteProblem $problem)
+    {
+        if (null === $problem->payload()) {
+            self::_emit($problem);
+            return;
+        }
+        Route::$data = $problem->payload();
+        self::printer($scope, Route::$data, $problem->getCode());
+    }
+    /**
+     * Sends a problem whose message is its encoded body.
+     *
+     * Each extra header is sent only while headers can still be sent, so a
+     * refusal that comes late never turns into a warning.
+     *
+     * @param RouteProblem $problem The problem.
+     *
+     * @return void
+     */
+    private static function _emit(RouteProblem $problem)
+    {
+        if (!headers_sent()) {
+            foreach ($problem->headers() as $line) {
+                header($line);
+            }
+        }
+        // Not while re-entered (getList/getItem/asValue): sendResponse() then
+        // throws, and the outer caller may answer something else.
+        if (null !== $problem->scopeMiss() && 0 === Route::$_rethrowDepth) {
+            Authorization::sendScopeHeader($problem->scopeMiss()->getScope());
+        }
+        self::sendResponse($problem->getCode(), $problem->body());
+    }
     /**
      * Sends the 400 for request keys the class does not offer.
      *
@@ -49,20 +93,7 @@ final class RouteResponse extends FOGBase
      */
     public static function _sendUnknownKeys($format, $code, $class, $unknown, $valid)
     {
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(
-                [
-                    'error' => sprintf(
-                        $format,
-                        strtolower($class),
-                        implode(', ', $unknown)
-                    ),
-                    'code' => $code,
-                    'valid' => $valid
-                ]
-            )
-        );
+        self::_emit(RouteProblem::unknownKeys($format, $code, $class, $unknown, $valid));
     }
     /**
      * Sends a 400 validation.invalid with a message.
@@ -73,10 +104,7 @@ final class RouteResponse extends FOGBase
      */
     public static function _sendInvalid($message)
     {
-        self::sendResponse(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(['error' => $message, 'code' => 'validation.invalid'])
-        );
+        self::_emit(RouteProblem::invalid($message));
     }
     /**
      * Refuses the request with an error body that names a code, and ends it.
@@ -95,15 +123,7 @@ final class RouteResponse extends FOGBase
      */
     public static function refuse($status, $code, $text, array $headers = [])
     {
-        if (!headers_sent()) {
-            foreach ($headers as $line) {
-                header($line);
-            }
-        }
-        self::sendResponse(
-            $status,
-            json_encode(['error' => $text, 'code' => $code])
-        );
+        self::_emit(RouteProblem::coded($status, $code, $text, $headers));
     }
     /**
      * Sends the response code through break head as needed.
@@ -217,24 +237,7 @@ final class RouteResponse extends FOGBase
     /**
      * Ends the response for an exception caught in a route handler.
      *
-     * DEC-5. Every one of these catches used to answer HTTP 406 and discard
-     * the code the inner failure chose. Over plain HTTP that was invisible:
-     * the inner sendResponse() exits inside breakHead(), so the wire status
-     * was whatever that inner call picked and the catch never ran. Under a
-     * getX()/asValue() result wrapper it is not -- there sendResponse()
-     * throws rather than exiting (see above), the catch below it does run,
-     * and a caller reading through the wrapper saw 406 for a refusal the
-     * source raised as 400.
-     *
-     * So re-raise the inner code when it is one, and keep 406 for everything
-     * else. "Is one" means 400-599 and nothing wider: a PDOException carries
-     * a SQLSTATE ('42S22'), which casts to a plausible-looking 42, and a
-     * hand-thrown Exception defaults to 0.
-     *
-     * ADR 0049 rule 5: a \PDOException and a PHP \Error are internal at any
-     * status. Their text goes to the server log and the body carries the
-     * generic sentence and a code. The callers still catch \Exception, so an
-     * \Error reaches here only from a caller that widens its catch.
+     * RouteProblem::caught() decides the status and the body.
      *
      * @param \Throwable $e The caught exception.
      *
@@ -242,100 +245,12 @@ final class RouteResponse extends FOGBase
      */
     public static function _sendCaught(\Throwable $e)
     {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_NOT_ACCEPTABLE;
-        }
-        if ($e instanceof \PDOException || $e instanceof \Error) {
-            Problem::logInternal($e, '_sendCaught');
-            // The versioned prefix would turn a 406 into a 422. This is not a
-            // refusal, so it goes out as the 500 it is.
-            if (Problem::$strict) {
-                $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            }
-            self::sendResponse(
-                $code,
-                Problem::internalBody(
-                    $e instanceof \PDOException
-                        ? 'server.database'
-                        : 'server.internal'
-                )
-            );
-            return;
-        }
-        // JSON, not the bare message. breakHead() echoes whatever it is
-        // given under a Content-Type of application/json, so a plain string
-        // arrives as a body no client can parse: jQuery leaves responseJSON
-        // undefined, notifyFromAPI() falls into its unreadable-response
-        // guard, and every one of the nineteen catches in this class draws
-        // "The server answered 406 with no readable message" over a message
-        // that was right there.
-        //
-        // `error` rather than `msg` is the shape the rest of the router
-        // already emits -- five sendResponse() call sites build exactly this
-        // -- and it is what the DataTables error handler reads first
-        // (fog.common.js, xhr.responseJSON.error). It is also what makes the
-        // toast red: notifyFromAPI() types a body carrying `msg` as a
-        // SUCCESS, which is the wrong color for anything reaching here.
-        //
-        // Encoded here rather than in sendResponse() for two reasons. Six
-        // callers already pass their own encoded body and would be
-        // double-encoded. And sendResponse() re-raises rather than emitting
-        // when a result wrapper is on the stack (ADR 0011): encoding there
-        // would wrap every re-raise, including the inner ones that carry a
-        // plain sentence and are handled in this class rather than sent, so
-        // a daemon reading a failure through asValue() would get a JSON
-        // document where it used to get the reason. Anything that reaches
-        // THIS function is on its way out as a response, which is the point
-        // at which a body is the right shape.
-        // ...unless the message IS already an encoded body. sendResponse()
-        // re-raises rather than emitting when a result wrapper is on the
-        // stack (ADR 0011), and it does that by putting the BODY into a
-        // RuntimeException's MESSAGE. So an inner refusal that built its own
-        // JSON -- _assertFilterKeys() sends {error, valid} -- arrives here
-        // as a message that is really a document, and wrapping it again
-        // buries the structure inside a string: the caller then sees
-        // {"error":"{\"error\":...,\"valid\":[...]}"} and every field
-        // below `error` is gone.
-        //
-        // Decided on SHAPE, not by guessing from content: a body built by
-        // this class is a JSON *object*, and a human-readable sentence never
-        // decodes to an array. A message that happens to be "404" decodes to
-        // an int and is still wrapped, which is correct.
-        // JSON_INVALID_UTF8_SUBSTITUTE because json_encode() returns FALSE
-        // on a byte sequence it cannot represent, and sendResponse() reads
-        // false as "send no body" -- so a message carrying one raw byte
-        // would be dropped entirely, which is worse than the bare string
-        // this replaces. A database error quoting a binary column value is
-        // exactly how that arrives. The flag substitutes U+FFFD for the bad
-        // bytes and keeps the rest of the sentence.
-        $body = $e->getMessage();
-        $decoded = json_decode($body, true);
-        // Row 75: a handler's own 403 for a scope its token lacks. Not
-        // while re-entered (getList/getItem/asValue): sendResponse() then
-        // throws, and the outer caller may answer something else.
-        if (HTTPResponseCodes::HTTP_FORBIDDEN === $code
-            && $e instanceof ScopeMissException
-            && 0 === Route::$_rethrowDepth
-        ) {
-            Authorization::sendScopeHeader($e->getScope());
-        }
-        self::sendResponse(
-            $code,
-            is_array($decoded)
-                ? $body
-                : json_encode(
-                    ['error' => $body],
-                    JSON_INVALID_UTF8_SUBSTITUTE
-                )
-        );
+        self::_emit(RouteProblem::caught($e));
     }
     /**
      * _sendCaught() for a route with no :class segment that names one object.
      *
-     * A 404 from the object's own lookup answers the not-found body of that
-     * class, the one an out-of-scope object gets on the versioned prefix.
-     * Without the class the emitter could only call it a missing route.
+     * RouteProblem::caughtFor() decides the status and the body.
      *
      * @param \Throwable $e     The caught exception.
      * @param string     $class The class of the object the route names.
@@ -344,20 +259,12 @@ final class RouteResponse extends FOGBase
      */
     public static function _sendCaughtFor(\Throwable $e, $class)
     {
-        if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound($class)
-            );
-        }
-        self::_sendCaught($e);
+        self::_emit(RouteProblem::caughtFor($e, $class));
     }
     /**
      * Ends the response for a \RuntimeException from an agent admin route.
      *
-     * The exception's own 4xx/5xx code is the status; anything else is a 500.
-     * A 5xx text goes to the log first, because the emitter redacts it
-     * (ADR 0049 rule 5) and the text can carry a helper's raw output.
+     * RouteProblem::runtime() decides the status and the body.
      *
      * @param \RuntimeException $e The caught exception.
      *
@@ -365,17 +272,7 @@ final class RouteResponse extends FOGBase
      */
     public static function _sendRuntime(\RuntimeException $e)
     {
-        $code = (int)$e->getCode();
-        if ($code < 400 || $code > 599) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-        }
-        if ($code >= 500) {
-            Problem::logInternal($e, 'agent admin route');
-        }
-        self::sendResponse(
-            $code,
-            json_encode(['error' => $e->getMessage()])
-        );
+        self::_emit(RouteProblem::runtime($e));
     }
     /**
      * The body of the 404 for a class that has no Import/Export page.

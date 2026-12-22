@@ -243,6 +243,7 @@ const TABLE = [
     // code that left Route.php and extends FOGBase as Route does. Router.
     'RouteAuth' => 'Router',
     'RoutePrefixShim' => 'Router',
+    'RouteProblem' => 'Router',
     'RouteRequest' => 'Router',
     'RouteResponse' => 'Router',
     'RouteFieldPolicy' => 'Router',

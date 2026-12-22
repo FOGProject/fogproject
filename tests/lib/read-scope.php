@@ -54,3 +54,20 @@ function fogScopeGet(string $name, ?ReadScope $scope = null)
     $prop->setAccessible(true);
     return $prop->getValue($scope ?? fogRequestScope());
 }
+
+/**
+ * Calls a service the way a Route facade does: a problem it throws is sent.
+ *
+ * @param callable $service Calls the service.
+ *
+ * @return mixed What the service returned.
+ */
+function fogAnswer(callable $service)
+{
+    try {
+        return $service();
+    } catch (\FOG\Router\RouteProblem $e) {
+        \FOG\Router\RouteResponse::sendProblem(fogRequestScope(), $e);
+    }
+    return null;
+}

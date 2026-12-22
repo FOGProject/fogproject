@@ -408,21 +408,41 @@ class Route extends FOGBase
         return self::$_scope;
     }
     /**
-     * Runs a service and gives back what it returned.
+     * Runs a service and sends the problem it throws.
      *
-     * A service throws on a failure and never prints. This is the one place
-     * that turns the failure into the response both prefixes send.
+     * Any other exception passes: the caller, or the uncaught handler,
+     * answers it. The service returns data; the caller shapes and prints it
+     * (ADR 0066).
      *
-     * @param callable $service Calls the service.
+     * @param callable $service Calls the service and returns its data.
      *
-     * @return mixed
+     * @return mixed What the service returned, or null after a problem.
+     */
+    private static function _handle(callable $service)
+    {
+        try {
+            return $service();
+        } catch (RouteProblem $e) {
+            RouteResponse::sendProblem(self::_scope(), $e);
+        }
+        return null;
+    }
+    /**
+     * _handle() for a service whose every exception is an answer.
+     *
+     * RouteProblem::caught() picks the status and the body, as the services
+     * did when they printed.
+     *
+     * @param callable $service Calls the service and returns its data.
+     *
+     * @return mixed What the service returned, or null after a problem.
      */
     private static function _answer(callable $service)
     {
         try {
             return $service();
         } catch (\Exception $e) {
-            RouteResponse::_sendCaught($e);
+            RouteResponse::sendProblem(self::_scope(), RouteProblem::caught($e));
         }
         return null;
     }
@@ -1512,7 +1532,9 @@ class Route extends FOGBase
      */
     public static function handleWhereItems($whereItems, $class = null, $resolved = false)
     {
-        return RouteQuery::handleWhereItems($whereItems, $class, $resolved);
+        return self::_handle(static function () use ($whereItems, $class, $resolved) {
+            return RouteQuery::handleWhereItems($whereItems, $class, $resolved);
+        });
     }
     /**
      * Forwards to RouteQuery::cursorUrl().
@@ -3085,7 +3107,9 @@ class Route extends FOGBase
      */
     public static function webhookCreate()
     {
-        RouteWebhooks::webhookCreate(self::_scope());
+        self::_handle(static function () {
+            RouteWebhooks::webhookCreate(self::_scope());
+        });
     }
     /**
      * Forwards to RouteWebhooks::webhookGet().
@@ -3111,7 +3135,9 @@ class Route extends FOGBase
      */
     public static function webhookUpdate($id)
     {
-        RouteWebhooks::webhookUpdate(self::_scope(), $id);
+        self::_handle(static function () use ($id) {
+            RouteWebhooks::webhookUpdate(self::_scope(), $id);
+        });
     }
     /**
      * Forwards to RouteWebhooks::webhookDelete().
@@ -3495,7 +3521,9 @@ class Route extends FOGBase
      */
     public static function edit($class, $id)
     {
-        RouteEntityWrite::edit(self::_scope(), $class, $id);
+        self::_handle(static function () use ($class, $id) {
+            RouteEntityWrite::edit(self::_scope(), $class, $id);
+        });
     }
     /**
      * Forwards to RouteTasking::task().
@@ -3509,7 +3537,9 @@ class Route extends FOGBase
      */
     public static function task($class, $id)
     {
-        RouteTasking::task($class, $id);
+        self::_handle(static function () use ($class, $id) {
+            RouteTasking::task($class, $id);
+        });
     }
     /**
      * Forwards to RouteTasking::createdTaskIDs().
@@ -3563,7 +3593,9 @@ class Route extends FOGBase
      */
     public static function create($class)
     {
-        RouteEntityWrite::create(self::_scope(), $class);
+        self::_handle(static function () use ($class) {
+            RouteEntityWrite::create(self::_scope(), $class);
+        });
     }
     /**
      * Forwards to RouteEntityWrite::createSnapinWithFile().
@@ -3640,7 +3672,9 @@ class Route extends FOGBase
      */
     public static function getsearchbody($class)
     {
-        return RouteListing::getsearchbody($class);
+        return self::_handle(static function () use ($class) {
+            return RouteListing::getsearchbody($class);
+        });
     }
     /**
      * Forwards to RouteListing::active().
@@ -3670,7 +3704,9 @@ class Route extends FOGBase
      */
     public static function delete($class, $id)
     {
-        return RouteEntityDelete::delete($class, $id);
+        return self::_handle(static function () use ($class, $id) {
+            return RouteEntityDelete::delete($class, $id);
+        });
     }
     /**
      * Forwards to RouteResponse::setErrorMessage().
@@ -4215,7 +4251,9 @@ class Route extends FOGBase
         $orderby = 'name',
         $archiveTopLevel = true
     ) {
-        return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
+        return self::_handle(static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
+            return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
+        });
     }
 
     /**
@@ -4253,7 +4291,9 @@ class Route extends FOGBase
      */
     public static function joining($class)
     {
-        RouteJoining::joining($class);
+        self::_handle(static function () use ($class) {
+            RouteJoining::joining($class);
+        });
     }
     /**
      * Forwards to RouteSystem::pendingmacs().
