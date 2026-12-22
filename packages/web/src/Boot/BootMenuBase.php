@@ -22,6 +22,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
@@ -438,6 +439,18 @@ abstract class BootMenuBase extends FOGBase
                             : $StorageGroup->{$getter}();
                     } catch (DeployRefused $e) {
                         // Require Verified and no verified node in the group.
+                        // A WIM deploy whose new copy is still being verified
+                        // on a node of the group waits, as the WIM transport
+                        // guard does (#3323). Nothing is saved or armed.
+                        if (null !== $winpe
+                            && self::_wimVerificationPending(
+                                $Image,
+                                (array)$StorageGroup->deployNodeIDs()
+                            )
+                        ) {
+                            $winpe(true);
+                            return;
+                        }
                         $this->_printDeployRefused($e->getMessage());
                         return;
                     }
@@ -510,6 +523,18 @@ abstract class BootMenuBase extends FOGBase
                             $TaskType->isMulticast()
                         );
                     } catch (DeployRefused $e) {
+                        // A WIM deploy whose new copy on this node is still
+                        // being verified waits (#3323). Nothing is saved or
+                        // armed here.
+                        if (null !== $winpe
+                            && self::_wimVerificationPending(
+                                $Image,
+                                [(int)$StorageNode->get('id')]
+                            )
+                        ) {
+                            $winpe(true);
+                            return;
+                        }
                         $this->_printDeployRefused($e->getMessage());
                         return;
                     }
@@ -522,8 +547,10 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused(_('No eligible storage node for the WinPE task.'));
                         return;
                     }
-                    $moved = (int)$Task->get('storagenodeID') !== (int)$StorageNode->get('id')
-                        || (int)$Task->get('storagegroupID') !== (int)$StorageGroup->get('id');
+                    $previousNodeID = $Task->get('storagenodeID');
+                    $previousGroupID = $Task->get('storagegroupID');
+                    $moved = (int)$previousNodeID !== (int)$StorageNode->get('id')
+                        || (int)$previousGroupID !== (int)$StorageGroup->get('id');
                     // Set before the transport guard: it checks that the
                     // node is the task's, as hostinfo.php does later.
                     $Task->set('storagenodeID', $StorageNode->get('id'))
@@ -533,16 +560,25 @@ abstract class BootMenuBase extends FOGBase
                     // node accepts HTTPS captures into its root path; a
                     // deploy node holds a verified copy of this generation.
                     list($winpeWeb, $winpePin) = $this->_winpeWeb();
+                    $verificationPending = false;
                     $reason = ImagingEngine::wimTransportRefusal(
                         $Task,
                         $TaskType,
                         $Image,
                         $StorageNode,
                         $winpeWeb,
-                        $winpePin
+                        $winpePin,
+                        [],
+                        $verificationPending
                     );
                     if ('' !== $reason) {
-                        $this->_printDeployRefused($reason);
+                        $Task->set('storagenodeID', $previousNodeID)
+                            ->set('storagegroupID', $previousGroupID);
+                        if ($verificationPending) {
+                            $winpe(true);
+                        } else {
+                            $this->_printDeployRefused($reason);
+                        }
                         return;
                     }
                     if ($moved && !self::_saveTaskNode($Task)) {
@@ -1422,6 +1458,37 @@ abstract class BootMenuBase extends FOGBase
                 )
             )
         );
+    }
+
+    /**
+     * Whether a WIM deploy that Require Verified refused waits instead
+     * (#3323): one of the nodes has an open verification request for the
+     * image's current generation. Any other refusal keeps its text, and a
+     * failed read keeps the refusal.
+     *
+     * @param object $Image   The image the task deploys.
+     * @param array  $nodeIDs The nodes the refusal was about.
+     *
+     * @return bool
+     */
+    private static function _wimVerificationPending($Image, array $nodeIDs): bool
+    {
+        try {
+            $rows = ContentToken::defaultIo()['rows'];
+            foreach ($nodeIDs as $nodeID) {
+                if (ImageVerificationManager::hasOpenRequestForCopy(
+                    (int)$Image->get('id'),
+                    (int)$nodeID,
+                    (int)$Image->get('generation'),
+                    $rows
+                )) {
+                    return true;
+                }
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return false;
     }
 
     /**
