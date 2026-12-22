@@ -103,8 +103,8 @@ final class RouteResponse extends FOGBase
         }
         // Not while re-entered (getList/getItem/asValue): sendResponse() then
         // throws, and the outer caller may answer something else.
-        if (null !== $problem->scopeMiss() && 0 === Route::$_rethrowDepth) {
-            Authorization::sendScopeHeader($problem->scopeMiss()->getScope());
+        if (null !== $problem->missedScope() && 0 === Route::$_rethrowDepth) {
+            Authorization::sendScopeHeader($problem->missedScope());
         }
         self::sendResponse($problem->getCode(), $problem->body());
     }

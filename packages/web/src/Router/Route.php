@@ -447,6 +447,20 @@ class Route extends FOGBase
         return null;
     }
     /**
+     * Sends an agent channel answer and ends the request.
+     *
+     * Not through sendResponse(): the agent channel keeps its own body shape
+     * (ADR 0049 section 3).
+     *
+     * @param array $answer [int $httpStatus, array $body]
+     *
+     * @return void
+     */
+    private static function _sendAgent(array $answer)
+    {
+        HTTPResponseCodes::breakHead($answer[0], json_encode($answer[1]));
+    }
+    /**
      * True only for requests that entered through the REST API
      * (api/index.php constructs a Route; the web UI calls the static
      * helpers). Lets listeners tell a genuine REST call apart from a web
@@ -2560,19 +2574,27 @@ class Route extends FOGBase
      */
     public static function userprefs()
     {
-        RoutePreferences::userprefs();
+        self::$data = RoutePreferences::userprefs();
     }
     /**
-     * Forwards to RoutePreferences::savedfilters().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RoutePreferences::savedfilters() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function savedfilters()
     {
-        RoutePreferences::savedfilters(self::_scope());
+        self::$data = self::_handle(static function () {
+            return RoutePreferences::savedfilters();
+        });
+        // /api/v1 types `modified` as a list types a datetime
+        // (scorecard row 13).
+        RoutePrefixShim::_armV1(
+            self::_scope(),
+            'savedfilters',
+            'savedfilter',
+            ['modified' => 'sfModifiedTime'],
+            'savedFilters'
+        );
     }
     /**
      * Forwards to RoutePreferences::savedfilter().
@@ -2585,7 +2607,9 @@ class Route extends FOGBase
      */
     public static function savedfilter($id)
     {
-        RoutePreferences::savedfilter($id);
+        self::$data = self::_handle(static function () use ($id) {
+            return RoutePreferences::savedfilter($id);
+        });
     }
     /**
      * Forwards to RoutePreferences::savedfiltertargets().
@@ -2597,7 +2621,7 @@ class Route extends FOGBase
      */
     public static function savedfiltertargets()
     {
-        RoutePreferences::savedfiltertargets();
+        self::$data = RoutePreferences::savedfiltertargets();
     }
     /**
      * The largest body accepted after decompression.
@@ -2620,7 +2644,9 @@ class Route extends FOGBase
      */
     public static function userpref($key)
     {
-        RoutePreferences::userpref($key);
+        self::$data = self::_handle(static function () use ($key) {
+            return RoutePreferences::userpref($key);
+        });
     }
     /**
      * Forwards to RouteSystem::status().
@@ -2647,114 +2673,95 @@ class Route extends FOGBase
         RouteAuth::oauthToken();
     }
     /**
-     * Forwards to RouteAgent::agentEnroll().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentEnroll() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentEnroll()
     {
-        RouteAgent::agentEnroll();
+        self::_sendAgent(RouteAgent::agentEnroll());
     }
     /**
-     * Forwards to RouteAgent::agentFeatures().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentFeatures() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentFeatures()
     {
-        RouteAgent::agentFeatures();
+        $features = RouteAgent::agentFeatures();
+        header('X-FOG-Agent-Features: ' . implode(', ', $features));
+        self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, ['status' => 'ok', 'features' => $features]]);
     }
     /**
-     * Forwards to RouteAgent::agentRejoinStart().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentRejoinStart() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentRejoinStart()
     {
-        RouteAgent::agentRejoinStart();
+        self::_sendAgent(RouteAgent::agentRejoinStart());
     }
     /**
-     * Forwards to RouteAgent::agentIdentityCheck().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentIdentityCheck() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentIdentityCheck()
     {
-        RouteAgent::agentIdentityCheck();
+        self::_sendAgent(RouteAgent::agentIdentityCheck());
     }
     /**
-     * Forwards to RouteAgent::fosTaskProgress().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::fosTaskProgress() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function fosTaskProgress()
     {
-        RouteAgent::fosTaskProgress();
+        $answer = self::_handle(static function () {
+            return RouteAgent::fosTaskProgress();
+        });
+        self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
     }
     /**
-     * Forwards to RouteAgent::agentPoll().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentPoll() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentPoll()
     {
-        RouteAgent::agentPoll();
+        self::_sendAgent(RouteAgent::agentPoll());
     }
     /**
-     * Forwards to RouteAgent::agentResult().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentResult() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentResult()
     {
-        RouteAgent::agentResult();
+        self::_sendAgent(RouteAgent::agentResult());
     }
     /**
-     * Forwards to RouteAgent::agentPayload().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentPayload() (ADR 0066).
      *
      * @param string $capability the capability
      * @param int    $id         the row under it
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentPayload($capability, $id)
     {
-        RouteAgent::agentPayload($capability, $id);
+        $answer = RouteAgent::agentPayload($capability, $id);
+        if (null !== $answer) {
+            self::_sendAgent($answer);
+        }
     }
     /**
-     * Forwards to RouteAgent::agentRenew().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentRenew() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentRenew()
     {
-        RouteAgent::agentRenew();
+        self::_sendAgent(RouteAgent::agentRenew());
     }
     /**
      * Forwards to RouteAgent::agentEnrollments().
@@ -2766,7 +2773,7 @@ class Route extends FOGBase
      */
     public static function agentEnrollments()
     {
-        RouteAgent::agentEnrollments();
+        self::$data = RouteAgent::agentEnrollments();
     }
     /**
      * Forwards to RouteAgent::agentEnrollmentDecide().
@@ -2780,7 +2787,9 @@ class Route extends FOGBase
      */
     public static function agentEnrollmentDecide($id, $action)
     {
-        RouteAgent::agentEnrollmentDecide($id, $action);
+        self::$data = self::_handle(static function () use ($id, $action) {
+            return RouteAgent::agentEnrollmentDecide($id, $action);
+        });
     }
     /**
      * Forwards to RouteAgent::agentSeatRemove().
@@ -2793,7 +2802,9 @@ class Route extends FOGBase
      */
     public static function agentSeatRemove($id)
     {
-        RouteAgent::agentSeatRemove($id);
+        self::$data = self::_handle(static function () use ($id) {
+            return RouteAgent::agentSeatRemove($id);
+        });
     }
     /**
      * Forwards to RouteAgent::agentTokens().
@@ -2805,7 +2816,7 @@ class Route extends FOGBase
      */
     public static function agentTokens()
     {
-        RouteAgent::agentTokens();
+        self::$data = RouteAgent::agentTokens();
     }
     /**
      * Forwards to RouteAgent::agentTokenMint().
@@ -2817,7 +2828,9 @@ class Route extends FOGBase
      */
     public static function agentTokenMint()
     {
-        RouteAgent::agentTokenMint();
+        self::$data = self::_handle(static function () {
+            return RouteAgent::agentTokenMint();
+        });
     }
     /**
      * Forwards to RouteAgent::agentTokenRevoke().
@@ -2830,7 +2843,9 @@ class Route extends FOGBase
      */
     public static function agentTokenRevoke($id)
     {
-        RouteAgent::agentTokenRevoke($id);
+        self::$data = self::_handle(static function () use ($id) {
+            return RouteAgent::agentTokenRevoke($id);
+        });
     }
     /**
      * The handler of RouteImages::multicastSessionPin() (ADR 0066).
@@ -3044,32 +3059,33 @@ class Route extends FOGBase
      */
     const IMAGE_TRANSFER_TTL = 3600;
     /**
-     * Forwards to RouteAgent::peerVersionInformation().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::peerVersionInformation() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function peerVersionInformation()
     {
-        self::_handle(static function () {
-            RouteAgent::peerVersionInformation();
+        $versions = self::_handle(static function () {
+            return RouteAgent::peerVersionInformation();
         });
+        header('Cache-Control: no-store');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($versions, JSON_INVALID_UTF8_SUBSTITUTE)
+        );
     }
     /**
-     * Forwards to RouteAgent::agentPeerApproval().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::agentPeerApproval() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function agentPeerApproval()
     {
-        self::_handle(static function () {
-            RouteAgent::agentPeerApproval();
+        $approval = self::_handle(static function () {
+            return RouteAgent::agentPeerApproval();
         });
+        header('Cache-Control: no-store');
+        self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, json_encode($approval));
     }
     /**
      * The handler of RouteImages::imageTransferList() (ADR 0066).

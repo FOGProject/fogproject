@@ -37,7 +37,7 @@ final class RoutePreferences extends FOGBase
     /**
      * Answers with every preference the calling user holds.
      *
-     * @return void
+     * @return array
      */
     public static function userprefs()
     {
@@ -50,7 +50,7 @@ final class RoutePreferences extends FOGBase
         if (Problem::$strict && !count((array)$prefs)) {
             $prefs = new \stdClass();
         }
-        Route::$data = [
+        return [
             'prefs' => $prefs,
             'msg' => _('success')
         ];
@@ -75,28 +75,24 @@ final class RoutePreferences extends FOGBase
     /**
      * Lists the caller's saved filters for one grid, or saves one.
      *
-     * @param ReadScope $scope The scope of the read.
-     *
-     * @return void
+     * @return array
      */
-    public static function savedfilters(ReadScope $scope)
+    public static function savedfilters()
     {
         $userID = (int)self::$FOGUser->get('id');
         if ($userID < 1) {
             // Same fail-closed stance as userpref(): unreachable, because the
             // router authenticates first, but acting as user 0 would pool
             // every anonymous write into one shared pile.
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(['error' => _('No user in session')])
             );
-
-            return;
         }
         $manager = new SavedFilterManager();
         $method = strtoupper(self::$reqmethod ?: 'GET');
         if ('GET' === $method) {
-            Route::$data = [
+            return [
                 'table' => (string)filter_input(INPUT_GET, 'table'),
                 'filters' => $manager->listFor(
                     $userID,
@@ -107,17 +103,6 @@ final class RoutePreferences extends FOGBase
                 'mayShareGlobally' => self::_mayManageGlobalFilters('create'),
                 'msg' => _('success')
             ];
-            // /api/v1 types `modified` as a list types a datetime
-            // (scorecard row 13).
-            RoutePrefixShim::_armV1(
-                $scope,
-                'savedfilters',
-                'savedfilter',
-                ['modified' => 'sfModifiedTime'],
-                'savedFilters'
-            );
-
-            return;
         }
         $body = RouteRequest::_jsonBody();
         $global = !empty($body['global']);
@@ -135,57 +120,43 @@ final class RoutePreferences extends FOGBase
                 : ($global && !self::_mayManageGlobalFilters('create')
                     ? HTTPResponseCodes::HTTP_FORBIDDEN
                     : HTTPResponseCodes::HTTP_BAD_REQUEST);
-            self::_filterScopeHeader($code, 'create');
-            RouteResponse::sendResponse($code, json_encode(['error' => $error]));
-
-            return;
+            throw self::_filterProblem($code, $error, 'create');
         }
-        Route::$data = [
+        return [
             'filters' => $manager->listFor(
                 $userID,
                 (string)($body['table'] ?? '')
             ),
             'msg' => _('success')
         ];
-        RoutePrefixShim::_armV1(
-            $scope,
-            'savedfilters',
-            'savedfilter',
-            ['modified' => 'sfModifiedTime'],
-            'savedFilters'
-        );
     }
     /**
      * Reads, renames, re-shares or deletes one saved filter.
      *
      * @param int $id the filter
      *
-     * @return void
+     * @return array
      */
     public static function savedfilter($id)
     {
         $userID = (int)self::$FOGUser->get('id');
         if ($userID < 1) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(['error' => _('No user in session')])
             );
-
-            return;
         }
         $manager = new SavedFilterManager();
         $method = strtoupper(self::$reqmethod ?: 'GET');
         if ('GET' === $method) {
             $filter = $manager->fetch((int)$id, $userID);
             if (!$filter) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     json_encode(['error' => _('No such filter')])
                 );
-
-                return;
             }
-            Route::$data = [
+            return [
                 'id' => (int)$filter['sfID'],
                 'name' => (string)$filter['sfName'],
                 'value' => (string)($filter['sfValue'] ?? ''),
@@ -199,8 +170,6 @@ final class RoutePreferences extends FOGBase
                 ),
                 'msg' => _('success')
             ];
-
-            return;
         }
         if ('DELETE' === $method) {
             list($ok, $error, $status) = $manager->remove(
@@ -209,13 +178,9 @@ final class RoutePreferences extends FOGBase
                 self::_mayManageGlobalFilters('delete')
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status, 'delete');
-
-                return;
+                throw self::_filterDenied($error, $status, 'delete');
             }
-            Route::$data = ['id' => (int)$id, 'msg' => _('success')];
-
-            return;
+            return ['id' => (int)$id, 'msg' => _('success')];
         }
         $body = RouteRequest::_jsonBody();
         $mayGlobal = self::_mayManageGlobalFilters('edit');
@@ -232,9 +197,7 @@ final class RoutePreferences extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status, 'edit');
-
-                return;
+                throw self::_filterDenied($error, $status, 'edit');
             }
         }
         if (array_key_exists('shares', $body)) {
@@ -245,12 +208,10 @@ final class RoutePreferences extends FOGBase
                 $mayGlobal
             ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error, $status, 'edit');
-
-                return;
+                throw self::_filterDenied($error, $status, 'edit');
             }
         }
-        Route::$data = ['id' => (int)$id, 'msg' => _('success')];
+        return ['id' => (int)$id, 'msg' => _('success')];
     }
     /**
      * The users, groups and roles a filter can be shared with.
@@ -261,7 +222,7 @@ final class RoutePreferences extends FOGBase
      * caller who holds none of the three gets three empty lists and can still
      * save private filters -- there is simply nobody they may name.
      *
-     * @return void
+     * @return array
      */
     public static function savedfiltertargets()
     {
@@ -298,10 +259,10 @@ final class RoutePreferences extends FOGBase
                 ];
             }
         }
-        Route::$data = $out + ['msg' => _('success')];
+        return $out + ['msg' => _('success')];
     }
     /**
-     * Answers a refused filter mutation.
+     * The answer for a refused filter mutation.
      *
      * 404 and 403 say different things and the manager already decided which:
      * "no such filter" covers both a row that is absent and one belonging to
@@ -313,32 +274,35 @@ final class RoutePreferences extends FOGBase
      * @param int|null $status the manager's status, or null to derive it
      * @param string   $action create, edit or delete, for the scope header
      *
-     * @return void
+     * @return RouteProblem
      */
     private static function _filterDenied($error, $status, $action)
     {
         $code = null !== $status ? $status : (false === stripos($error, 'everyone')
             ? HTTPResponseCodes::HTTP_NOT_FOUND
             : HTTPResponseCodes::HTTP_FORBIDDEN);
-        self::_filterScopeHeader($code, $action);
-        RouteResponse::sendResponse($code, json_encode(['error' => $error]));
+
+        return self::_filterProblem($code, $error, $action);
     }
     /**
-     * A saved filter 403 a token's scope list caused names the scope (row 75).
+     * A saved filter refusal. A 403 a token's scope list caused names the
+     * scope (row 75).
      *
-     * @param int    $code   the status about to be sent
+     * @param int    $code   the status
+     * @param string $error  the manager's message
      * @param string $action create, edit or delete
      *
-     * @return void
+     * @return RouteProblem
      */
-    private static function _filterScopeHeader($code, $action)
+    private static function _filterProblem($code, $error, $action)
     {
-        if (HTTPResponseCodes::HTTP_FORBIDDEN !== (int)$code) {
-            return;
+        $problem = new RouteProblem($code, json_encode(['error' => $error]));
+        if (HTTPResponseCodes::HTTP_FORBIDDEN === (int)$code) {
+            $problem->withMissedScope(
+                Authorization::scopeMissFor('savedfilter.' . $action)
+            );
         }
-        Authorization::sendScopeHeader(
-            Authorization::scopeMissFor('savedfilter.' . $action)
-        );
+        return $problem;
     }
     /**
      * Reads, writes or clears one preference of the calling user's.
@@ -357,7 +321,7 @@ final class RoutePreferences extends FOGBase
      *
      * @param string $key the preference key
      *
-     * @return void
+     * @return array
      */
     public static function userpref($key)
     {
@@ -368,23 +332,19 @@ final class RoutePreferences extends FOGBase
             // so this is unreachable. Storing against user 0 if it ever were
             // reachable would make one shared pile of preferences visible to
             // everybody, so it fails closed rather than defaulting.
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 json_encode(['error' => _('No user in session')])
             );
-
-            return;
         }
         $method = strtoupper(self::$reqmethod ?: 'GET');
         if ($method === 'GET') {
-            Route::$data = [
+            return [
                 'key' => $key,
                 'value' => (new UserPrefManager())
                     ->fetch($userID, $key),
                 'msg' => _('success')
             ];
-
-            return;
         }
         $value = '';
         if ($method !== 'DELETE') {
@@ -409,14 +369,12 @@ final class RoutePreferences extends FOGBase
                 $supplied = true;
             }
             if (!$supplied) {
-                RouteResponse::sendResponse(
+                throw new RouteProblem(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
                     json_encode(
                         ['error' => _('No value supplied; use DELETE to clear')]
                     )
                 );
-
-                return;
             }
         }
         // The language preference is the one key the server acts on, so it
@@ -427,12 +385,10 @@ final class RoutePreferences extends FOGBase
             && '' !== $value
             && !array_key_exists($value, \Initiator::LANGUAGES)
         ) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => _('Unknown language')])
             );
-
-            return;
         }
         // Same stance for the date and time format: an unknown key would be
         // stored and then quietly ignored.
@@ -441,22 +397,18 @@ final class RoutePreferences extends FOGBase
             && self::TIME_FORMAT_AUTO !== $value
             && !isset(self::TIME_FORMATS[$value])
         ) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => _('Unknown date and time format')])
             );
-
-            return;
         }
         if (!(new UserPrefManager())->store($userID, $key, $value)) {
-            RouteResponse::sendResponse(
+            throw new RouteProblem(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(
                     ['error' => _('Preference key or value is not storable')]
                 )
             );
-
-            return;
         }
         // Into the session now, so the reload after Save is already in the
         // new language. Cleared means the install default again.
@@ -467,7 +419,7 @@ final class RoutePreferences extends FOGBase
         if ($isLanguage && Identity::impersonatedUserID() < 1) {
             self::$FOGUser->applyLanguagePref();
         }
-        Route::$data = [
+        return [
             'key' => $key,
             'msg' => _('success')
         ];

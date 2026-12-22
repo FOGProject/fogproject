@@ -55,11 +55,11 @@ final class RouteProblem extends \RuntimeException
      */
     private $headers = [];
     /**
-     * The exception that says a token lacks a scope, or null.
+     * The scope a token lacks, or null.
      *
-     * @var ScopeMissException|null
+     * @var string|null
      */
-    private $scopeMiss = null;
+    private $missedScope = null;
     /**
      * A problem with a status and an encoded body.
      *
@@ -241,7 +241,7 @@ final class RouteProblem extends \RuntimeException
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $code
             && $e instanceof ScopeMissException
         ) {
-            $problem->scopeMiss = $e;
+            $problem->missedScope = $e->getScope();
         }
         return $problem;
     }
@@ -326,12 +326,24 @@ final class RouteProblem extends \RuntimeException
         return $this->headers;
     }
     /**
+     * Names the scope a 403 is for (RFC 6750 section 3.1).
+     *
+     * @param string|null $scope The scope, or null for none.
+     *
+     * @return self
+     */
+    public function withMissedScope($scope)
+    {
+        $this->missedScope = $scope;
+        return $this;
+    }
+    /**
      * The scope the token lacks, or null.
      *
-     * @return ScopeMissException|null
+     * @return string|null
      */
-    public function scopeMiss()
+    public function missedScope()
     {
-        return $this->scopeMiss;
+        return $this->missedScope;
     }
 }
