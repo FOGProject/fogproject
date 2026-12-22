@@ -182,9 +182,9 @@ $check(
         . "initrd $tls/ipxe/winpe/5/bcd BCD$fail\n"
         . "initrd $tls/ipxe/winpe/5/boot.sdi boot.sdi$fail\n"
         . "initrd $tls/ipxe/winpe/5/boot.wim boot.wim$fail\n"
-        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1$fail\n"
-        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini$fail\n"
-        . "initrd -n fog.ini $tls/winpe/config.php$fail\n"
+        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
+        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
+        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
         . "boot$fail\n"
     )
     && false === strpos($out, $NODE)
