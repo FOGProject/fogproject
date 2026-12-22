@@ -51,6 +51,10 @@ final class V2Routes
             'filedeletequeue' => 'file-deletions',
             'nodefailure' => 'node-failures',
         ],
+        'groups' => [
+            'group' => 'groups',
+            'groupassociation' => 'group-associations',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
@@ -82,6 +86,10 @@ final class V2Routes
         '/file-deletions/{id}/actions/cancel' => [
             'class' => 'filedeletequeue', 'route' => 'cancel',
             'why' => 'The row stays, in the canceled state.',
+        ],
+        '/groups/{id}/actions/cancel-tasks' => [
+            'class' => 'group', 'route' => 'cancel',
+            'why' => 'It cancels the active task of every host of the group in one step.',
         ],
     ];
     /**
