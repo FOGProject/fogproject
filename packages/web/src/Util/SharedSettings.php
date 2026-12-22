@@ -174,14 +174,14 @@ class SharedSettings extends FOGBase
             $current = $local[$key] ?? null;
             $source = $remote[$key] ?? null;
             if ($current === null || $current['id'] !== $preview[$key]['id']
-                || $current['value'] !== $preview[$key]['local']
+                || hash('sha256', $current['value']) !== $preview[$key]['localHash']
             ) {
                 $conflict = true;
                 $results[$key] = _('Local value changed since comparison.');
             } elseif ($source === null) {
                 $conflict = true;
                 $results[$key] = _('Setting disappeared from the source since comparison.');
-            } elseif ($source['value'] !== $preview[$key]['source']) {
+            } elseif (!is_string($source['value']) || hash('sha256', $source['value']) !== $preview[$key]['sourceHash']) {
                 // A selected row was valid at the comparison, so any new
                 // value, an invalid one included, means the source moved.
                 $conflict = true;
