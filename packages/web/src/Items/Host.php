@@ -2575,12 +2575,34 @@ class Host extends FOGController
                 if (!$host->isValid() || $host->get('pending') || $imageID !== (int)$host->get('imageID')) {
                     throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
                 }
-                $host->createImagePackage(
-                    $taskType, $options['name'], $options['shutdown'], $options['debug'],
-                    $options['snapins'], true, $options['username'], '', false, false, false,
-                    $options['snapinAbort'], 0, 0, false, NodeAddress::FAMILY_AUTO, 0, $imageID, false,
-                    $options['firmwareFirst'], $generation
-                );
+                // A refusal rolls back the whole batch; name the host that caused it.
+                try {
+                    $host->createImagePackage(
+                        $taskType,
+                        $options['name'],
+                        $options['shutdown'],
+                        $options['debug'],
+                        $options['snapins'],
+                        true,
+                        $options['username'],
+                        '',
+                        false,
+                        false,
+                        false,
+                        $options['snapinAbort'],
+                        0,
+                        0,
+                        false,
+                        NodeAddress::FAMILY_AUTO,
+                        0,
+                        $imageID,
+                        false,
+                        $options['firmwareFirst'],
+                        $generation
+                    );
+                } catch (\Exception $e) {
+                    throw new \Exception(sprintf('%s: %s', $host->get('name'), $e->getMessage()), (int)$e->getCode(), $e);
+                }
                 $queued[] = $host;
             }
             return $queued;

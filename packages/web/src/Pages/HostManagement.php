@@ -10897,19 +10897,22 @@ class HostManagement extends FOGPage
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
             // 400, unlike deployPost(), except a task type the role may not
-            // start, which is 403. Everything else this method can
-            // refuse is a property of the REQUEST -- an empty or
+            // start, which is 403, and the archived bulk path's database or
+            // save failure, which Host rethrows as 500. Everything else this
+            // method can refuse is a property of the REQUEST -- an empty or
             // out-of-scope selection, a task type the selection size cannot
             // support, hosts with no image -- and all of it is checked
             // before anything is written. What createImagePackage() itself
             // throws is configuration the caller has to fix as well (image
-            // not enabled, not replicated to the group), so there is no arm
-            // here that means "the server failed". $serverFault stays in the
-            // hook payload because a listener may still set it.
+            // not enabled, not replicated to the group). $serverFault stays
+            // in the hook payload because a listener may still set it.
             $code = (
                 HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
+                HTTPResponseCodes::HTTP_FORBIDDEN : (
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
             );
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(

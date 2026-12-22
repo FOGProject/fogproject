@@ -489,8 +489,26 @@ foreach ([-1, 2147483648, 77] as $invalidGeneration) {
     $t->check('invalid or unavailable generation leaves no task', 400 === $r['status']
         && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
 }
+// A generation sent as a string ("1") is refused, never cast to an integer,
+// on v2 (422, the schema) and on the unversioned and v1 task routes (400) (RouteTasking).
+$r = $call('POST', "$host/tasks", ['generation' => '1'] + $archiveRequest);
+$t->check('v2: a string generation is 422 and leaves no task, got ' . $r['status'], 422 === $r['status']
+    && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
+foreach (['unversioned' => '/fog', 'v1' => '/fog/api/v1'] as $label => $prefix) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        'POST',
+        "$prefix/host/$hostID/task",
+        json_encode(['taskTypeID' => 1, 'generation' => '1']),
+        ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER],
+        false
+    );
+    $t->check("$label: a string generation is 400 and leaves no task, got " . $r['status'] . ' ' . $r['body'],
+        400 === $r['status'] && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
+}
 $r = $call('POST', "$host/tasks", $archiveRequest);
-$taskID = (int)($r['json']['tasks'][0]['id'] ?? 0);
+$taskID =(int)($r['json']['tasks'][0]['id'] ?? 0);
 $t->check('the native route admits generation zero with its exact source: ' . $r['body'],
     201 === $r['status'] && $taskID > 0 && 1 === (int)$one(
         "SELECT COUNT(*) FROM tasks t JOIN imageDeploySources s ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID

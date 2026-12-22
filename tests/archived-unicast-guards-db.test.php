@@ -586,6 +586,20 @@ try {
     $checks->check('an unavailable generation leaves neither tasks nor new holds',
         0 === $bulkTaskCount() && $sourceCount === (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn());
 }
+// One host with an active imaging task refuses the whole batch and the
+// message names that host. 101 sorts first, so its task is written and rolled back.
+$db->exec("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon) VALUES (1, 'Queued', 'd', 1, 'queued') ON DUPLICATE KEY UPDATE tsName = tsName");
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskStateChangedTime) VALUES (9902, 'active fixture', 102, 1, 1, NOW())");
+try {
+    $bulk(0);
+    $checks->check('an active task on one host refuses the batch and names it', false);
+} catch (\Exception $error) {
+    $checks->check('an active task on one host refuses the batch and names it: ' . $error->getMessage(),
+        0 === strpos($error->getMessage(), 'bulk-archive-b: ') && false !== strpos($error->getMessage(), 'active task')
+        && 0 === (int)$db->query('SELECT COUNT(*) FROM tasks WHERE taskHostID = 101')->fetchColumn()
+        && 1 === (int)$db->query('SELECT COUNT(*) FROM tasks WHERE taskHostID = 102')->fetchColumn());
+}
+$db->exec('DELETE FROM tasks WHERE taskID = 9902');
 $placements->clear();
 $bulk(0);
 $checks->check('bulk applies native placement separately and pins both tasks to the holder',
