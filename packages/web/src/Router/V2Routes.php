@@ -99,6 +99,17 @@ final class V2Routes
             'syncpath' => 'sync-paths',
             'syncpathassociation' => 'sync-path-associations',
         ],
+        'software' => [
+            'software' => 'software',
+            'softwareassociation' => 'software-associations',
+            'groupsoftwareassociation' => 'group-software-associations',
+            'softwarestatus' => 'software-statuses',
+            'bundle' => 'bundles',
+            'bundleitem' => 'bundle-items',
+            'bundleassociation' => 'bundle-associations',
+            'groupbundleassociation' => 'group-bundle-associations',
+            'hardwaremodelbundleassociation' => 'hardware-model-bundle-associations',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
