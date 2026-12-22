@@ -16,11 +16,19 @@ namespace FOG\Agent;
 use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Boot\WinpeConfig;
 use FOG\Items\Host;
 use FOG\Items\HostFactState;
+use FOG\Items\Image;
 use FOG\Items\PowerManagement;
+use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Items\WinpeMedia;
+use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WinpeStore;
 
 /**
  * The convergence half of the protocol (design 0001 section 2): the server
@@ -184,6 +192,37 @@ class State extends FOGBase
     const PER_OS_FACTS = ['software'];
 
     /**
+     * The files wimboot injects on the PXE path, relative to the FOG web
+     * root (#3388). The web server serves both as static files.
+     *
+     * @var array<string, string>
+     */
+    const WINPE_SCRIPTS = [
+        'script' => 'service/winpe/fogwinpe.ps1',
+        'shell' => 'service/winpe/winpeshl.ini'
+    ];
+
+    /**
+     * A test replaces the web root that holds WINPE_SCRIPTS with this.
+     *
+     * @var string|null
+     */
+    private static $_winpeRoot = null;
+
+    /**
+     * Replaces the web root that holds WINPE_SCRIPTS. For tests.
+     *
+     * @param string|null $root the root with its trailing slash, or null to
+     *                          restore the default
+     *
+     * @return void
+     */
+    public static function useWinpeRoot(?string $root): void
+    {
+        self::$_winpeRoot = $root;
+    }
+
+    /**
      * The setting that gates fact collection for the whole install.
      */
     const FACTS_SETTING = 'FOG_AGENT_INVENTORY_ENABLED';
@@ -254,6 +293,144 @@ class State extends FOGBase
         return ['key' => self::productKeyFormat($key)];
     }
     /**
+     * The WinPE media of the task block (#3388), or null when the agent has
+     * nothing to stage.
+     *
+     * The agent stages these files on the local disk to boot WinPE without
+     * PXE, and trusts the hashes, so they are read from the media row on
+     * every call and never cached. Only a Windows seat with a WIM task that
+     * passes ImagingEngine::hostTaskRefusal(), with a node that passes
+     * wimTransportRefusal(), gets them. A media in the middle of a swap has
+     * empty hashes and is not picked.
+     *
+     * The block also carries what wimboot injects on the PXE path: the
+     * script and winpeshl.ini, hashed from the disk on every call, and the
+     * fog.ini values of service/winpe/config.php. Not ip=: a poll can
+     * arrive on any of the server's addresses, so it would move the
+     * revision. Without any one of these there is no block.
+     *
+     * A failure here is logged and answers null: a poll never fails for this
+     * block, and without it the agent uses PXE.
+     *
+     * @param Host $Host the principal
+     * @param Task $Task the host's waiting task
+     *
+     * @return array|null
+     */
+    private static function _winpeMedia(Host $Host, Task $Task)
+    {
+        try {
+            if (!Seat::isWindows($Host)) {
+                return null;
+            }
+            $TaskType = $Task->getTaskType();
+            $Image = $Task->getImage();
+            if (ImagingEngine::WIM !== $Image->get('engine')) {
+                return null;
+            }
+            // BootMenuBase::getTasking() refuses a WIM task for this MAC.
+            if ($Host->get('mac')->isImageIgnored()) {
+                return null;
+            }
+            if ('' !== ImagingEngine::hostTaskRefusal($Task, $TaskType, $Image, $Host)) {
+                return null;
+            }
+            $media = WinpeMedia::forWimTask(false, false);
+            if (null === $media) {
+                return null;
+            }
+            $id = (int)$media->get('id');
+            $files = [];
+            foreach (WinpeStore::KEYS as $key) {
+                $files[$key] = [
+                    // Relative to the FOG web root.
+                    'path' => 'service/ipxe/'
+                        . SiteBootFiles::winpeFileName($id, $key),
+                    'sha256' => (string)$media->get($key . 'SHA256'),
+                    'size' => (int)$media->get($key . 'Size')
+                ];
+            }
+            $root = self::$_winpeRoot ?? BASEPATH;
+            foreach (self::WINPE_SCRIPTS as $key => $path) {
+                $file = $root . $path;
+                // One read, so the hash and the size are of the same bytes.
+                $data = is_file($file) && is_readable($file)
+                    ? file_get_contents($file)
+                    : false;
+                if (false === $data || '' === $data) {
+                    return null;
+                }
+                $files[$key] = [
+                    'path' => $path,
+                    'sha256' => hash('sha256', $data),
+                    'size' => strlen($data)
+                ];
+            }
+            $config = WinpeConfig::values(WinpeConfig::requestWeb());
+            if (null === $config) {
+                return null;
+            }
+            if (!self::_winpeNodeAdmits($Task, $TaskType, $Image, $config)) {
+                return null;
+            }
+            return ['id' => $id, 'files' => $files, 'config' => $config];
+        } catch (\Throwable $e) {
+            error_log(
+                'FOG agent WinPE media: ' . self::shortName($e) . ': '
+                . $e->getMessage()
+            );
+            return null;
+        }
+    }
+    /**
+     * Whether any node of the image could serve this WIM task (#3388): an
+     * enabled node of the image's storage groups, for a capture a master,
+     * that ImagingEngine::wimTransportRefusal() admits.
+     *
+     * The script wipes a disk before it can learn that a transfer fails, and
+     * WIM has no NFS fallback. service/hostinfo.php chooses the node when the
+     * script asks, partly by load, so the choice is not made here: the
+     * revision would flap. Each node is tried on a clone of the task, and
+     * nothing is saved.
+     *
+     * @param Task     $Task     the host's waiting task
+     * @param TaskType $TaskType its type
+     * @param Image    $Image    its image
+     * @param array    $config   the web address and pin of fog.ini
+     *
+     * @return bool
+     */
+    private static function _winpeNodeAdmits(Task $Task, $TaskType, $Image, array $config)
+    {
+        $find = [
+            'storagegroupID' => (array)$Image->get('storagegroups'),
+            'isEnabled' => 1
+        ];
+        if ($TaskType->isCapture()) {
+            $find['isMaster'] = 1;
+        }
+        foreach (Route::getIds('storagenode', $find) as $nodeID) {
+            $StorageNode = new StorageNode($nodeID);
+            if (!$StorageNode->isValid()) {
+                continue;
+            }
+            $NodeTask = clone $Task;
+            $NodeTask->set('storagenodeID', $StorageNode->get('id'))
+                ->set('storagegroupID', $StorageNode->get('storagegroupID'));
+            if ('' === ImagingEngine::wimTransportRefusal(
+                $NodeTask,
+                $TaskType,
+                $Image,
+                $StorageNode,
+                $config['web'],
+                $config['pin']
+            )) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * The desired state, with its revision.
      *
      * @param Host   $Host the principal
@@ -300,6 +477,11 @@ class State extends FOGBase
                     // with users logged in.
                     'force' => (bool)self::getSetting('FOG_TASK_FORCE_REBOOT')
                 ];
+                // Absent, not null, when there is nothing to stage (#3388).
+                $winpe = self::_winpeMedia($Host, $Task);
+                if (null !== $winpe) {
+                    $state['task']['winpe'] = $winpe;
+                }
             }
         }
         if (in_array('snapin', $capabilities, true)) {

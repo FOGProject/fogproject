@@ -14,6 +14,7 @@
 use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\WinpeConfig;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
@@ -159,7 +160,55 @@ try {
          * still chooses its node (#2188).
          */
         $RecordedNode = $Task->getStorageNode();
-        if ('1' === (string)FOGCore::requestParam('taskinfo', '')
+        if (ImagingEngine::RUNNER_WINPE === $runner
+            && $TaskType->isImagingTask()
+            && !$TaskType->isMulticast()
+            && ImagingEngine::WIM === $Image->get('engine')
+            && '1' !== (string)FOGCore::requestParam('taskinfo', '')
+        ) {
+            /*
+             * A locally staged WinPE (#3388): no boot menu chose a node, so
+             * choose and bind it here as getTasking() does. A refusal comes
+             * before any token is minted and leaves the task as it was. The
+             * menu's tests come first: the media was staged earlier, so the
+             * image, the task or the MAC can have changed since.
+             */
+            $reason = FOGCore::$Host->get('mac')->isImageIgnored()
+                ? _('This MAC is set to be ignored for imaging.')
+                : ImagingEngine::hostTaskRefusal(
+                    $Task,
+                    $TaskType,
+                    $Image,
+                    FOGCore::$Host
+                );
+            if ('' !== $reason) {
+                throw new \Exception($reason);
+            }
+            list($StorageGroup, $StorageNode) = BootMenuBase::chooseTaskNode(
+                FOGCore::$Host,
+                $Task,
+                $TaskType,
+                $Image,
+                null,
+                (string)FOGCore::$remoteaddr,
+                false,
+                false
+            );
+            // The web address and pin the agent wrote to its fog.ini.
+            $config = WinpeConfig::values(WinpeConfig::requestWeb());
+            $reason = BootMenuBase::bindWinpeNode(
+                $Task,
+                $TaskType,
+                $Image,
+                $StorageGroup,
+                $StorageNode,
+                (string)($config['web'] ?? ''),
+                (string)($config['pin'] ?? '')
+            );
+            if ('' !== $reason) {
+                throw new \Exception($reason);
+            }
+        } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
             && $RecordedNode->isValid()
         ) {

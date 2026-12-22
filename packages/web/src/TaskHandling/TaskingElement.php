@@ -67,6 +67,14 @@ abstract class TaskingElement extends FOGBase
      */
     protected $imagingTask;
     /**
+     * Whether a host with no active task also answers X-FOG-Task: none
+     * (#3388). service/Pre_Stage1.php sets it: the body is translated, and
+     * the FOG WinPE script must tell a canceled task from a reason to wait.
+     *
+     * @var bool
+     */
+    public static $signalNoTask = false;
+    /**
      * Initializes the Tasking stuff
      *
      * @return void
@@ -87,6 +95,9 @@ abstract class TaskingElement extends FOGBase
                 // Only the host flow can come back without a task. A task
                 // the token found is valid, and the empty Host it leaves has
                 // no name or MAC to read.
+                if (self::$signalNoTask && !$this->Task->isValid()) {
+                    header('X-FOG-Task: none');
+                }
                 self::checkTasking(
                     $this->Task,
                     self::$Host->get('name'),

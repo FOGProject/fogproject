@@ -6962,6 +6962,70 @@ class OpenAPI extends FOGBase
                                             'capabilities' => [
                                                 'type' => 'array',
                                                 'items' => ['type' => 'string']
+                                            ],
+                                            'task' => [
+                                                'type' => 'object',
+                                                'nullable' => true,
+                                                'description' => _('The imaging or other task '
+                                                    . 'that needs the host to boot for it, with '
+                                                    . 'the taskreboot capability. Null when none '
+                                                    . 'waits.'),
+                                                'properties' => [
+                                                    'id' => ['type' => 'integer'],
+                                                    'type' => ['type' => 'string'],
+                                                    'force' => ['type' => 'boolean'],
+                                                    'winpe' => [
+                                                        'type' => 'object',
+                                                        'description' => _('The WinPE media the '
+                                                            . 'agent may stage for a WIM imaging '
+                                                            . 'task on a Windows seat, when a '
+                                                            . 'storage node can serve the task '
+                                                            . 'over HTTPS. Absent in every other '
+                                                            . 'case; the agent then uses PXE.'),
+                                                        'required' => ['id', 'files', 'config'],
+                                                        'properties' => [
+                                                            'id' => ['type' => 'integer'],
+                                                            'files' => [
+                                                                'type' => 'object',
+                                                                'description' => _('The wim, sdi '
+                                                                    . 'and bcd files, and the FOG '
+                                                                    . 'script and winpeshl.ini '
+                                                                    . 'that PXE injects. Each path '
+                                                                    . 'is relative to the FOG web '
+                                                                    . 'root.'),
+                                                                'required' => [
+                                                                    'wim', 'sdi', 'bcd', 'script', 'shell'
+                                                                ],
+                                                                'properties' => array_fill_keys(
+                                                                    ['wim', 'sdi', 'bcd', 'script', 'shell'],
+                                                                    [
+                                                                        'type' => 'object',
+                                                                        'required' => [
+                                                                            'path', 'sha256', 'size'
+                                                                        ],
+                                                                        'properties' => [
+                                                                            'path' => ['type' => 'string'],
+                                                                            'sha256' => ['type' => 'string'],
+                                                                            'size' => ['type' => 'integer']
+                                                                        ]
+                                                                    ]
+                                                                )
+                                                            ],
+                                                            'config' => [
+                                                                'type' => 'object',
+                                                                'description' => _('The fog.ini '
+                                                                    . 'values service/winpe/config.php '
+                                                                    . 'serves, without ip.'),
+                                                                'required' => ['web', 'pin', 'protocol'],
+                                                                'properties' => [
+                                                                    'web' => ['type' => 'string'],
+                                                                    'pin' => ['type' => 'string'],
+                                                                    'protocol' => ['type' => 'string']
+                                                                ]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ]
                                             ]
                                         ],
                                         'additionalProperties' => true
