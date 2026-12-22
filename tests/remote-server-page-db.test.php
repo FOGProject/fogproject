@@ -568,7 +568,13 @@ $document = static function (array $sourceRows): string {
 $peerBody = $document($sourceSettings('', 'Peer inventory'));
 $apply = static function (array $keys, array $preview) use ($call): array {
     $_SERVER['REQUEST_METHOD'] = 'POST';
-    \Initiator::sanitizeItems();
+    // The management bootstrap trims strings in the live session on the
+    // next request. The direct page fixture does not run that bootstrap.
+    array_walk_recursive($_SESSION, static function (&$value) {
+        if (is_string($value)) {
+            $value = trim(str_replace("\0", '', $value));
+        }
+    });
     Authorization::requirePagePermission('remoteserver', 'applysharedsettings');
     return $call('applySharedSettingsPost', ['id' => 1, 'preview' => $preview['preview'] ?? '', 'keys' => $keys]);
 };
