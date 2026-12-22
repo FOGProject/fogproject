@@ -382,9 +382,13 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
 ) && ok 'a manual-mode plan failure keeps the skipped warning' || bad 'the manual-mode plan failure warning is wrong'
 (
     STORAGE_rebuild_nfs_exports=yes
+    # Own paths, so the withdrawn check never reads pool files from the cwd.
+    nfsfogexports="$WORK/applyok.exports"
+    error_log="$WORK/apply-ok.log"
+    : > "$error_log"
     _runMaintenanceScript() { printf '42\t/new-pool\n'; }
     configureStoragePools() { return 1; }
-    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* ]]
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* && $output != *'withdrawn'* ]]
 ) && ok 'a pool apply failure is reported and returns success to the installer' || bad 'a pool failure stopped installer continuation'
 (
     STORAGE_rebuild_nfs_exports=yes
