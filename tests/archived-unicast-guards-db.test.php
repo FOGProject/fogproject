@@ -11,16 +11,13 @@
  *    deploy tree through a symlink;
  *  - ContentToken::forTask: no read token and no URL while the pinned source
  *    is not Ready, a token when it is Ready;
- *  - the archiveGeneration parse in HostManagement::deployPost(): a value that
- *    is not archive:<non-negative integer>, or that is sent for another kind
- *    of task, is refused;
+ *  - HostManagement::archiveGenerationFor(): a value that is not
+ *    archive:<non-negative integer>, or that is sent for another kind of
+ *    task, is refused, and deployPost() passes it the task kind;
  *  - Host::resolveStorageTarget(): a node a listener chose that does not hold
  *    the archive, is disabled or has maxClients below 1 is refused, as is
  *    another image's generation;
  *  - TaskQueue::checkIn(): a task whose source is Preparing is not checked in.
- *
- * The deployPost block is cut out of the file by its anchors, as
- * tests/hostinfo-deploy-policy.test.php does for hostinfo.php.
  */
 
 use FOG\Exception\DeployRefused;
@@ -31,6 +28,7 @@ use FOG\Items\Task;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentSender;
 use FOG\Net\ContentToken;
+use FOG\Pages\HostManagement;
 use FOG\TaskHandling\TaskQueue;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -219,57 +217,31 @@ $checks->check('token: an offer for the Ready source, on the pinned node',
     && false !== strpos($values['fogcontenturl'], '10.0.0.1')
     && $pin === $values['fogcontentpin']);
 
-// The archiveGeneration parse of HostManagement::deployPost(), cut out by its
-// anchors and run in a class that has FOGBase::requestParam().
-$source = (string)file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php'
-);
-$from = strpos($source, "            \$archiveGeneration = null;\n            \$generationChoice");
-$to = strpos($source, '            if ($diskSelect && $scheduleType != ');
-$block = (false === $from || false === $to || $from >= $to) ? '' : substr($source, $from, $to - $from);
-$checks->check('the archiveGeneration parse is found by its anchors', '' !== $block);
-class ArchiveGenerationProbe extends \FOG\Base\FOGBase
-{
-    /**
-     * Run the block.
-     *
-     * @return array [the parsed generation, the refusal message or '']
-     */
-    public static function run(string $block, $TaskType, string $scheduleType): array
-    {
-        try {
-            return eval($block . "\nreturn [\$archiveGeneration, ''];");
-        } catch (\Exception $error) {
-            return [null, $error->getMessage()];
-        }
-    }
-}
-$kind = static function (bool $deploy, bool $multicast) {
-    return (object)['isDeploy' => $deploy, 'isMulticast' => $multicast];
-};
-$parse = static function ($choice, $type, string $schedule = 'instant') use ($block): array {
-    $_POST = null === $choice ? [] : ['archiveGeneration' => $choice];
-    $_GET = [];
-    $answer = ArchiveGenerationProbe::run($block, $type, $schedule);
-    $_POST = [];
-    return $answer;
-};
+// The archiveGeneration parse of HostManagement::deployPost(). The second
+// argument is true only for an instant unicast deploy.
 $refusal = 'Select a valid archive generation for an instant unicast deploy';
-$checks->check('parse: no field is the current image', [null, ''] === $parse(null, $kind(true, false)));
-$checks->check('parse: current is the current image', [null, ''] === $parse('current', $kind(true, false)));
-$checks->check('parse: archive:3 is generation 3', [3, ''] === $parse('archive:3', $kind(true, false)));
-$checks->check('parse: archive:0 is generation 0', [0, ''] === $parse('archive:0', $kind(true, false)));
+$parse = static function ($choice, bool $instantUnicast): array {
+    try {
+        return [HostManagement::archiveGenerationFor($choice, $instantUnicast), ''];
+    } catch (\Exception $error) {
+        return [null, $error->getMessage()];
+    }
+};
+$checks->check('parse: an empty field is the current image', [null, ''] === $parse('', true));
+$checks->check('parse: current is the current image', [null, ''] === $parse('current', true));
+$checks->check('parse: archive:3 is generation 3', [3, ''] === $parse('archive:3', true));
+$checks->check('parse: archive:0 is generation 0', [0, ''] === $parse('archive:0', true));
 foreach (['archive:abc', 'archive:', 'archive:-1', 'archive:1.5', 'archive:1e2', 'archive:2147483648',
-    'archive: 3x', '3', 'archive', 'zzz'] as $bad) {
-    $checks->check("parse: '$bad' is refused", [null, $refusal] === $parse($bad, $kind(true, false)));
+    'archive: 3x', 'archive:03', '3', 'archive', 'zzz'] as $bad) {
+    $checks->check("parse: '$bad' is refused", [null, $refusal] === $parse($bad, true));
 }
-$checks->check('parse: an array value is refused', [null, $refusal] === $parse(['archive:1'], $kind(true, false)));
-$checks->check('parse: a generation on a task that is not a deploy is refused',
-    [null, $refusal] === $parse('archive:1', $kind(false, false)));
-$checks->check('parse: a generation on a multicast deploy is refused',
-    [null, $refusal] === $parse('archive:1', $kind(true, true)));
-$checks->check('parse: a generation on a scheduled deploy is refused',
-    [null, $refusal] === $parse('archive:1', $kind(true, false), 'single'));
+$checks->check('parse: an array value is refused', [null, $refusal] === $parse(['archive:1'], true));
+$checks->check('parse: a generation on a task that is not an instant unicast deploy is refused',
+    [null, $refusal] === $parse('archive:1', false));
+// deployPost() must pass the flag from the task type and the schedule.
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php');
+$checks->check('deployPost passes deploy, not multicast and instant to the parse',
+    false !== strpos($source, "\$TaskType->isDeploy && !\$TaskType->isMulticast && 'instant' === \$scheduleType"));
 
 // Host::resolveStorageTarget: a node a listener chose.
 /**
