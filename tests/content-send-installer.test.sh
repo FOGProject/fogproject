@@ -329,6 +329,23 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
 ) && ok 'a UUID mismatch preserves legacy exports and installer continuation' || bad 'a UUID mismatch did not isolate the additional pools'
 (
     STORAGE_rebuild_nfs_exports=yes
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    error_log="$WORK/plan-failure.log"
+    : > "$error_log"
+    output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
+        $output == *'/images export is unaffected'* && $output == *'run the installer again'* &&
+        $output == *'simulated plan failure'* ]] &&
+        grep -q 'exports were withdrawn' "$error_log" && grep -q 'run the installer again' "$error_log"
+) && ok 'an auto-mode plan failure says the pool exports were withdrawn' || bad 'the auto-mode plan failure warning is wrong'
+(
+    STORAGE_rebuild_nfs_exports=no
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    error_log="$WORK/plan-failure-manual.log"
+    : > "$error_log"
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'a manual-mode plan failure keeps the skipped warning' || bad 'the manual-mode plan failure warning is wrong'
+(
+    STORAGE_rebuild_nfs_exports=yes
     _runMaintenanceScript() { printf '42\t/new-pool\n'; }
     configureStoragePools() { return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* ]]
