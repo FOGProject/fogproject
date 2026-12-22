@@ -3524,7 +3524,9 @@ class OpenAPI extends FOGBase
                 sprintf(_('Delete a %s'), $class),
                 _('Also reachable as /delete and /remove. A success answers '
                     . '200 with no object or message; the body is a '
-                    . 'placeholder to ignore.'),
+                    . 'placeholder to ignore.')
+                . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : ''),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '

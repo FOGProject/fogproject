@@ -11121,6 +11121,9 @@ msgstr ""
 msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath inside the FOG web folder or a FOG program folder is refused for every caller."
 msgstr ""
 
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11134,6 +11137,9 @@ msgid "Only a task in a queued or in-progress state can be canceled. Naming a re
 msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
 msgstr ""
 
 msgid "Only a user with full access can upload a plugin."
@@ -12480,6 +12486,9 @@ msgid "Refused: tried to clear the catch-all site"
 msgstr ""
 
 msgid "Refused: tried to delete the catch-all site"
+msgstr ""
+
+msgid "Refused: tried to delete the last site"
 msgstr ""
 
 msgid "Refused: tried to set the catch-all site"

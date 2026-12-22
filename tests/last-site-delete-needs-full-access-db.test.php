@@ -1,0 +1,120 @@
+<?php
+/**
+ * Only a user with full access deletes the last ordinary site.
+ *
+ * With only the catch-all site left, site limits stop for every user
+ * (SiteScope::sitesInUse()). Every site delete goes through
+ * Site::assertCatchAllDeletable(); this drives the REST delete through the
+ * real router, and the mass delete and Site::destroy() in this process.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/last-site-delete-needs-full-access-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+use FOG\Auth\SiteScope;
+use FOG\Items\Site;
+use FOG\Router\Route;
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP last site delete: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/edit-field-db.php';
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+
+// Site 1 is the catch-all. The caller, user 1, is in sites 2 and 3.
+$reset = static function (array $sites) use ($pdo) {
+    foreach (['sites', 'siteUserMembers', 'auditLog'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`, `siteCatchAll`) VALUES (1,'all','',1)");
+    foreach ($sites as $id) {
+        $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`) VALUES ($id,'s$id','')");
+    }
+    $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2,1),(3,1)');
+};
+$left = static function () use ($pdo) {
+    return implode(',', $pdo->query('SELECT `siteID` FROM `sites` ORDER BY `siteID`')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$denied = static function () use ($pdo) {
+    return (int)$pdo->query(
+        "SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'site.manage' AND `alOutcome` = 'denied'"
+    )->fetchColumn();
+};
+
+// --- the REST delete ---------------------------------------------------------
+$limited = 'site.view,site.edit,site.delete';
+$delete = static function ($id, $perms) use ($db) {
+    return wsafeRequest(__FILE__, $db, 'DELETE', '/fog/site/' . $id, '', ['SNAP_PERMS' => $perms]);
+};
+$reset([2]);
+$r = $delete(2, $limited);
+$t->check(
+    'DELETE of the last site is 403, deletes nothing and is audited, got ' . $r['status'],
+    403 === $r['status'] && '1,2' === $left() && 1 === $denied()
+);
+$r = $delete(2, '*');
+$t->check('DELETE of the last site with full access works, got ' . $r['status'], 200 === $r['status'] && '1' === $left());
+$reset([2, 3]);
+$r = $delete(2, $limited);
+$t->check('DELETE of a site while one remains works, got ' . $r['status'], 200 === $r['status'] && '1,3' === $left());
+// A site the caller is not in counts as one that remains.
+$reset([2, 9]);
+$r = $delete(2, $limited);
+$t->check('a site of other users counts as remaining, got ' . $r['status'], 200 === $r['status'] && '1,9' === $left());
+
+// --- the mass delete and the model, in this process --------------------------
+FogTestHarness::boot('last-site-delete-db');
+$bound = wsafePdo($db);
+$bound->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
+$bound->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+efdBind($bound, $db);
+// A router refusal comes back as an exception, not a terminal response.
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+$as = static function ($perms) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => explode(',', $perms)]);
+};
+$code = static function (callable $call) {
+    SiteScope::forgetCaches();
+    try {
+        $call();
+    } catch (\Exception $e) {
+        return (int)$e->getCode();
+    }
+    return 0;
+};
+$mass = static function (array $ids) use ($code) {
+    return $code(static function () use ($ids) {
+        Route::deletemass('site', ['id' => $ids]);
+    });
+};
+$as($limited);
+$reset([2, 3]);
+$got = $mass([2, 3]);
+$t->check(
+    "a mass delete of every remaining site is refused whole, got $got",
+    403 === $got && '1,2,3' === $left() && 1 === $denied()
+);
+$got = $mass([3]);
+$t->check("a mass delete that leaves one works, got $got", 0 === $got && '1,2' === $left());
+$got = $code(static function () {
+    (new Site(2))->destroy();
+});
+$t->check("Site::destroy() of the last site is refused, got $got", 403 === $got && '1,2' === $left());
+$as('*');
+$reset([2, 3]);
+$got = $mass([2, 3]);
+$t->check("a mass delete of every site with full access works, got $got", 0 === $got && '1' === $left());
+
+$t->finish();
