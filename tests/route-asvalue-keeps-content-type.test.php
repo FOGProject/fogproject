@@ -32,6 +32,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 $childCase = isset($_GET['case']) ? (string)$_GET['case'] : null;
 
@@ -91,7 +92,7 @@ function child($case)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'ravct-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

@@ -32,6 +32,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 // Route::task() reads its body from php://input, which the CLI SAPI does
 // not fill, so that caller runs in a php-cgi child (the method of
@@ -349,7 +350,7 @@ if ('' !== $cgi) {
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'ap-err-');
     $proc = proc_open(
-        [$cgi, '-q'],
+        array_merge([$cgi, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
