@@ -162,8 +162,9 @@ class SharedSettings extends FOGBase
 
     /**
      * Plan the writes using the current source and the locked local rows.
-     * A stale selected value refuses the whole apply. Invalid source
-     * values can be reported separately without hiding valid changes.
+     * A selected row that moved since the preview refuses the whole apply:
+     * a changed value, a value that became invalid, or a changed type.
+     * A value already invalid at the preview is never selectable.
      */
     public static function plan(array $selected, array $preview, array $local, array $remote): array
     {
