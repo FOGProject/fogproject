@@ -191,7 +191,7 @@ $web = rtrim(BASEPATH, '/');
 foreach ([
     $web, $web . '/', $web . '/management/new', $web . '/../web/management', '/x/..' . $web, $link, $link . '/new',
     FOG_PLUGIN_DIR, FOG_BASE_DIR . '/service', FOG_BASE_DIR . '/utils/x', FOG_BASE_DIR . '//lib/', FOG_BASE_DIR . '/bin',
-    dirname($web), FOG_BASE_DIR, '/'
+    dirname($web), FOG_BASE_DIR, '/', '//'
 ] as $path) {
     $reset();
     $got = $snapin($path);

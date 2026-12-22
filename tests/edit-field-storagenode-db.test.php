@@ -879,6 +879,18 @@ $real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
 $t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probe->probes} probes]", 403 === $status && 0 === $probe->probes);
+// A posted baseline that matches the posted address makes save() skip it. The
+// address is still not contacted. The stored one is.
+$base = efdBaseline(EfnPage::class, 'storagenode');
+foreach (['ip' => '192.0.2.9', 'pass' => 'typed'] as $key => $value) {
+    $base['fields'][$key] = \FOG\Items\StorageNode::editHash($value);
+}
+$probe->probes = 0;
+list($status) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
+$t->check("limited user: an address the save skips is not contacted [$status, {$probe->probes} probes]", 202 === $status && 0 === $probe->probes);
+efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($form));
+$t->check("limited user: the stored node is contacted [{$probe->probes} probes]", $probe->probes > 0);
+$probe->probes = 0;
 $new = ['storagenode' => 'made', 'ip' => '192.0.2.10', 'user' => 'u', 'pass' => 'typed'] + $form;
 $add = static function () use ($new) {
     efdRequest('storagenode', '', $new);

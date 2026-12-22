@@ -271,7 +271,8 @@ class StorageNode extends FOGController
             _('Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields.')
         );
         if (in_array('snapinpath', $changed, true)
-            && self::_isProgramPath($this->get('snapinpath'))
+            // The value as sent: get() reads '//' as no path.
+            && self::_isProgramPath($this->data['snapinpath'] ?? '')
         ) {
             throw new \Exception(
                 _('The snapin path cannot be the FOG web folder or a FOG program folder, a folder in one, or a folder above one.'),

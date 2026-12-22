@@ -1709,7 +1709,19 @@ class StorageNodeManagement extends FOGPage
             ->set('user', $user)
             ->set('pass', $pass)
             ->assertAssignable();
-        $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
+        // An old page can post an old address that save() then skips. Without
+        // full access, only the stored node is contacted.
+        $stored = new StorageNode($this->obj->get('id'));
+        $contact = Authorization::can('*')
+            || [$ip, $user, $pass, $sshPort] == [
+                $stored->get('ip'),
+                $stored->get('user'),
+                $stored->get('pass'),
+                $stored->get('sshport')
+            ];
+        $warning = $contact
+            ? self::_connectionWarning($ip, $user, $pass, $sshPort)
+            : '';
         $bandwidth = trim(
             (string)filter_input(INPUT_POST, 'bandwidth')
         );
