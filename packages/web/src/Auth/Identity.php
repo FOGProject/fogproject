@@ -366,14 +366,14 @@ class Identity extends FOGBase
         if (in_array('*', $realPerms, true)) {
             return '';
         }
-        $target = self::expandPermissions(
-            Authorization::getPermissions($targetID)
-        );
-        if (in_array('*', Authorization::getPermissions($targetID), true)) {
-            return 'target holds full access and the impersonator does not';
-        }
+        // Read once: a second read that works would hide that this one failed.
+        $theirs = Authorization::getPermissions($targetID);
         if (Authorization::permissionsUnreadable($targetID)) {
             return 'the permissions of the target could not be read';
+        }
+        $target = self::expandPermissions($theirs);
+        if (in_array('*', $theirs, true)) {
+            return 'target holds full access and the impersonator does not';
         }
         $mine = self::expandPermissions($realPerms);
         $extra = array_diff_key($target, $mine);

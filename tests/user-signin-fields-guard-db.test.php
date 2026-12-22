@@ -173,19 +173,33 @@ $t->check('User::save() stores the caller\'s own password', 0 === $save(1, 'pass
 $t->check('User::save() stores the caller\'s own name', 0 === $save(1, 'name', 'me') && 'me' === $row(1)['uName']);
 $t->check('and the password is the new one', password_verify($new, $row(1)['uPass']));
 $t->check('a save without an id does not take over a name', 403 === $save(0, 'name', 'boss'));
+$t->check('nor does one with a space before the name', 403 === $save(0, 'name', ' boss'));
+$pdo->exec('RENAME TABLE `users` TO `usersAway`');
+$t->check('a name that cannot be looked up is not a free name', 500 === $save(0, 'name', 'boss'));
+$pdo->exec('RENAME TABLE `usersAway` TO `users`');
 // The page of the administrator was open while another one renamed it.
 $open = (new User(10))->editBaselineData();
-$pdo->exec("UPDATE `users` SET `uName` = 'boss-new' WHERE `uId` = 10");
+$pdo->exec("UPDATE `users` SET `uName` = 'boss-new', `uAPIOnly` = 1 WHERE `uId` = 10");
 $page = (new User(10))->setEditBaseline($open['fields'] ?? $open);
-$page->set('name', 'boss')->set('display', 'late');
+$page->set('name', 'boss')->set('apionly', 0)->set('display', 'late');
 $code = 0;
 try {
     $page->save();
 } catch (\Exception $e) {
     $code = (int)$e->getCode();
 }
-$t->check("an old page saves the display name, got $code", 0 === $code && 'late' === $row(10)['uDisplay'] && 'boss-new' === $row(10)['uName']);
-$pdo->exec("UPDATE `users` SET `uName` = 'boss' WHERE `uId` = 10");
+$t->check("an old page saves the display name, got $code", 0 === $code && 'late' === $row(10)['uDisplay'] && 'boss-new' === $row(10)['uName'] && 1 === (int)$row(10)['uAPIOnly']);
+$pdo->exec("UPDATE `users` SET `uName` = 'boss', `uAPIOnly` = 0 WHERE `uId` = 10");
+// A posted baseline of '' does not free an API switch: '' is stored as 0.
+$pdo->exec('UPDATE `users` SET `uAllowAPI` = 1 WHERE `uId` = 10');
+$page = (new User(10))->setEditBaseline(['api' => User::editHash('')]);
+$code = 0;
+try {
+    $page->set('api', '')->save();
+} catch (\Exception $e) {
+    $code = (int)$e->getCode();
+}
+$t->check("a false baseline does not turn the API off, got $code", 403 === $code && 1 === (int)$row(10)['uAllowAPI']);
 // A failed read of the account's permissions is not "holds nothing".
 $pdo->exec('RENAME TABLE `roleUserAssoc` TO `roleUserAssocAway`');
 $as($held);

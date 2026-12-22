@@ -16852,6 +16852,10 @@ msgstr "L'image n'est pas activée."
 msgid "The access token."
 msgstr "Jeton d'accès"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Impossible de créer le compte FOG"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
 

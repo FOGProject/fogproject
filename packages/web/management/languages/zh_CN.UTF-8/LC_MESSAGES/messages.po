@@ -18243,6 +18243,10 @@ msgstr "图片未启用"
 msgid "The access token."
 msgstr "访问令牌"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "无法读取临时文件"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 

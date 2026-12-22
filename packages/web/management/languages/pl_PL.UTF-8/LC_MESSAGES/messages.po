@@ -16775,6 +16775,10 @@ msgstr "Obraz nie jest włączony."
 msgid "The access token."
 msgstr "Token dostępu"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Nie udało się utworzyć konta FOG"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
 

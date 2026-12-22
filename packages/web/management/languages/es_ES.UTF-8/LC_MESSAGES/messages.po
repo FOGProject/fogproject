@@ -18341,6 +18341,10 @@ msgstr "La imagen no está habilitada"
 msgid "The access token."
 msgstr "impresora iPrint"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 

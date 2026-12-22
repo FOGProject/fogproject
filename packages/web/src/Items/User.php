@@ -19,6 +19,7 @@ use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Managers\UserPrefManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
 /**
@@ -1249,7 +1250,23 @@ class User extends FOGController
         $id = (int)$this->get('id');
         if ($id < 1 && !$this->plainInsertCreate) {
             // Without plainInsert() a taken name overwrites that account.
-            $id = (int)(new self())->set('name', $this->get('name'))->load('name')->get('id');
+            // The name is trimmed, as save() stores it. A read that fails is
+            // not a free name.
+            $res = self::$DB->query(
+                'SELECT `uId` FROM `users` WHERE `uName` = :name',
+                [],
+                ['name' => trim((string)$this->get('name'))]
+            );
+            $rows = empty($res->error)
+                ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+                : [];
+            if (!empty($res->error)) {
+                throw new \Exception(
+                    _('The account could not be read.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $id = (int)($rows[0]['uId'] ?? 0);
         }
         $stored = new self($id);
         $differs = function ($key) use ($stored) {
@@ -1257,9 +1274,15 @@ class User extends FOGController
             // as the column does.
             $was = trim((string)$stored->get($key)) ?: '';
             $now = trim((string)$this->get($key)) ?: '';
-            if ('name' === $key) {
-                // An old edit page posts back the old name, unchanged.
-                return 0 !== strcasecmp($was, $now) && !$this->editUntouched('name');
+            if ('name' === $key && 0 === strcasecmp($was, $now)) {
+                return false;
+            }
+            // An old edit page posts back the old value, and save() does not
+            // write it. Only for a value that is stored as it is compared.
+            if (('name' === $key || in_array((string)$this->get($key), ['0', '1'], true))
+                && $this->editUntouched($key)
+            ) {
+                return false;
             }
             return $was !== $now;
         };

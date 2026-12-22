@@ -18255,6 +18255,10 @@ msgstr "Image is not enabled"
 msgid "The access token."
 msgstr "Access Token"
 
+#, fuzzy
+msgid "The account could not be read."
+msgstr "Could not read temp file"
+
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
