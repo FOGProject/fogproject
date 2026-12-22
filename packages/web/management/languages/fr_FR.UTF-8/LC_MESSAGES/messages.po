@@ -11094,6 +11094,10 @@ msgid "No such linked image."
 msgstr "Utilisateur inexistant."
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "sessions multicast"
 

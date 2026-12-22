@@ -6999,12 +6999,6 @@ class Route extends FOGBase
         // cannot see (site scope); a plugin scope listener is consulted here.
         Authorization::requireApiObjectScope('multicastsession', (int)$id);
         try {
-            // Every host in it decides, as for its edit and its cancel. A
-            // session that has no host yet is one the PIN is there to fill.
-            self::_assertReferencesInScope(
-                'host',
-                self::_sessionHostIDs((int)$id, [])
-            );
             $issued = BootPin::issueForSession(
                 (int)$id,
                 (int)self::$FOGUser->get('id'),
@@ -14663,12 +14657,11 @@ class Route extends FOGBase
      * explains. A session with no task host, or a read that fails, names
      * UNPROVABLE_HOST.
      *
-     * @param int   $sessionID the multicast session
-     * @param int[] $none      what a session with no task host answers
+     * @param int $sessionID the multicast session
      *
      * @return int[] host ids
      */
-    private static function _sessionHostIDs($sessionID, array $none = [self::UNPROVABLE_HOST])
+    private static function _sessionHostIDs($sessionID)
     {
         $res = self::$DB->query(
             'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
@@ -14686,7 +14679,7 @@ class Route extends FOGBase
                 $hosts[] = (int)$row['hid'];
             }
         }
-        return count($hosts) > 0 ? $hosts : $none;
+        return count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST];
     }
     public static function cancel($class, $id)
     {

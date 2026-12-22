@@ -10429,6 +10429,9 @@ msgstr ""
 msgid "No such linked image."
 msgstr ""
 
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr ""
+
 msgid "No such multicast session."
 msgstr ""
 

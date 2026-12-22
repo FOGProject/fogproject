@@ -11052,6 +11052,10 @@ msgstr ""
 msgid "No such linked image."
 msgstr "Nie istnieje taki obraz."
 
+#, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "No such multicast session."
 msgstr "Nie istnieje taka sesja multicast."
 

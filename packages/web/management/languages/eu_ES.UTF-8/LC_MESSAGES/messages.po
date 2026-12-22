@@ -12020,6 +12020,10 @@ msgid "No such linked image."
 msgstr "Image wird nicht synchronisiert"
 
 #, fuzzy
+msgid "No such multicast session, or it has hosts outside your sites."
+msgstr "läuft nicht mehr"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "ungültige Multicast-Sitzung"
 
