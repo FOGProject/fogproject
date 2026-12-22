@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\Image;
+use FOG\Items\TaskState;
 
 /**
  * Image archive manager class
@@ -192,6 +193,158 @@ class ImageArchiveManager extends FOGManagerController
         );
         $source->execute([(int)$row['iaID'], $ownerType, $ownerID, $root, $settings]);
         return (int)$db->lastInsertId();
+    }
+
+    /**
+     * Accept an outcome from the worker on the source's serving node.
+     *
+     * A stale report cannot change a terminal source or reopen its hold.
+     *
+     * @param int    $sourceID The source being prepared.
+     * @param int    $nodeID   The authorized reporting node.
+     * @param string $state    The preparation outcome.
+     *
+     * @return bool Whether the source was changed.
+     */
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    {
+        if ($sourceID < 1 || $nodeID < 1 || !in_array($state, ['ready', 'failed'], true)) {
+            return false;
+        }
+        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state) {
+            $db = self::$DB->link();
+            $archive = $db->prepare(
+                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ?'
+                . ' AND a.`iaID` = (SELECT `idsArchiveID` FROM `imageDeploySources` WHERE `idsID` = ?)'
+                . ('ready' === $state ? " AND a.`iaState` = 'archived'" : '') . ' FOR UPDATE'
+            );
+            $archive->execute([$nodeID, $sourceID]);
+            $archiveID = $archive->fetchColumn();
+            $archive->closeCursor();
+            if (false === $archiveID) {
+                return false;
+            }
+            $change = $db->prepare(
+                "UPDATE `imageDeploySources` SET `idsState` = ? WHERE `idsID` = ? AND `idsArchiveID` = ? AND `idsState` = 'preparing'"
+            );
+            $change->execute([$state, $sourceID, $archiveID]);
+            return 1 === $change->rowCount();
+        });
+    }
+
+    /**
+     * Read deployment sources from the authoritative database or its node view.
+     * A database error propagates so a caller cannot sweep an empty keep list.
+     *
+     * @param int[] $nodeIDs The serving nodes.
+     * @return array<int, array<string, mixed>> Sources indexed by ID.
+     */
+    public function deploymentSources(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`'
+            . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . ' WHERE a.`iaNodeID` IN (' . $marks . ') ORDER BY s.`idsID`'
+        );
+        $query->execute($nodeIDs);
+        $sources = [];
+        foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $sources[(int)$row['idsID']] = $row;
+        }
+        return $sources;
+    }
+
+    /**
+     * Check an on-disk source ID against all nodes before discarding its tree.
+     *
+     * @phpstan-impure
+     */
+    public function deploymentSourceOpen(int $sourceID): bool
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT 1 FROM `imageDeploySources` WHERE `idsID` = ? AND `idsState` IN ('preparing', 'ready')"
+        );
+        $query->execute([$sourceID]);
+        return false !== $query->fetchColumn();
+    }
+
+    /**
+     * Resolve settings for an already-authorized owner using a freshly resolved root.
+     * Missing or invalid source data refuses archived delivery.
+     *
+     * @phpstan-impure
+     *
+     * @return array|null The bound source ID, generation and decoded settings.
+     */
+    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`'
+            . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND a.`iaNodeID` = ?"
+            . " AND s.`idsState` = 'ready' AND a.`iaState` = 'archived'"
+        );
+        $query->execute([$ownerType, $ownerID, $nodeID]);
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        if (false === $row || $root !== $row['idsRoot']) {
+            return null;
+        }
+        $settings = json_decode((string)$row['idsSettings'], true);
+        if (!is_array($settings)) {
+            return null;
+        }
+        return [
+            'id' => (int)$row['idsID'],
+            'generation' => (int)$row['iaGeneration'],
+            'settings' => self::decodeDeploymentSettings($settings),
+        ];
+    }
+
+    /**
+     * End sources whose owner disappeared or left the native active states.
+     * Run on the main server. This releases the archive hold before disk cleanup.
+     *
+     * @phpstan-impure
+     *
+     * @return int The number of sources ended.
+     */
+    public function reconcileDeploymentOwners(): int
+    {
+        $states = array_merge((array)TaskState::getQueuedStates(), [(int)TaskState::getProgressState()]);
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        $update = self::$DB->link()->prepare(
+            "UPDATE `imageDeploySources` s SET s.`idsState` = 'done'"
+            . " WHERE s.`idsState` IN ('preparing', 'ready') AND ("
+            . " (s.`idsOwnerType` = 'task' AND NOT EXISTS (SELECT 1 FROM `tasks` t"
+            . ' WHERE t.`taskID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . ')))'
+            . " OR (s.`idsOwnerType` = 'session' AND NOT EXISTS (SELECT 1 FROM `multicastSessions` m"
+            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))))'
+        );
+        $update->execute(array_merge($states, $states));
+        return $update->rowCount();
+    }
+
+    /**
+     * Restore the native unset values from a captured settings payload.
+     *
+     * @param array $settings The decoded source snapshot.
+     * @return array The settings with the historical sentinels decoded.
+     */
+    public static function decodeDeploymentSettings(array $settings): array
+    {
+        if (-1 === ($settings['compress'] ?? null)) {
+            $settings['compress'] = null;
+        }
+        foreach (['format', 'osID'] as $name) {
+            if (0 === ($settings[$name] ?? null)) {
+                $settings[$name] = null;
+            }
+        }
+        return $settings;
     }
     /**
      * The rows of some nodes in one state, oldest generation first (S2).
