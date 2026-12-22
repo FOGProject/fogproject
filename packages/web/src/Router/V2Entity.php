@@ -286,14 +286,22 @@ final class V2Entity extends FOGBase
         ) {
             return true;
         }
+        $row = RouteRead::_newEntity($class, $id);
+        $classVars = RouteRead::_classVars($class);
         try {
-            RouteQuery::_assertReadRowInScope(
-                RouteRead::_newEntity($class, $id),
-                $class,
-                RouteRead::_classVars($class)
-            );
+            RouteQuery::_assertReadRowInScope($row, $class, $classVars);
         } catch (RouteProblem $e) {
             return false;
+        }
+        if ('multicastsession' !== $class) {
+            return true;
+        }
+        // A session belongs to the host of each task in it. One with no task
+        // host is no caller's of a site, as for its own edit and delete.
+        foreach (RouteTasking::_rowHosts($class, $classVars, $row) as $host) {
+            if (!Authorization::objectInScope('host', $host)) {
+                return false;
+            }
         }
 
         return true;
@@ -590,6 +598,17 @@ final class V2Entity extends FOGBase
                     $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
                 }
             }
+        }
+        // The server makes the key of the entity tags (ETag::key()). A create
+        // too, so a deleted key cannot come back with a chosen value.
+        if ('setting' === $class
+            && isset($vars->value)
+            && 0 === strcasecmp(
+                trim((string)(null === $entity ? ($vars->name ?? '') : $entity->get('name'))),
+                ETag::KEY_SETTING
+            )
+        ) {
+            $errors[] = self::fieldError('value', 'validation.invalid', _('The server sets this field. It cannot be changed.'));
         }
         $error = self::_typedReference($class, $vars, $entity);
         if (null !== $error) {

@@ -177,6 +177,37 @@ $t->check('and writes nothing', $before === (int)$one('SELECT COUNT(*) FROM `sna
 $r = $call('PATCH', '/snapin-tasks/' . (int)$one('SELECT `stID` FROM `snapinTasks` JOIN `snapinJobs` ON `sjID` = `stJobID` WHERE `sjHostID` = 1 LIMIT 1'), ['jobId' => $job], $scoped);
 $refused('a move of a snapin task to such a job', $r, 422, 'validation.invalid');
 
+// 9002 holds a task of host 2, 9003 no task, 9001 a task of host 1.
+$group = (int)$one('SELECT MIN(`ngID`) FROM `nfsGroups`');
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) VALUES (9001, 'a', $group), (9002, 'b', $group), (9003, 'c', $group)");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9001, 'a', 1, 1, 1, 9001), (9002, 'b', 2, 1, 1, 9002), (9004, 'd', 1, 1, 1, NULL)");
+foreach ([9002, 9003] as $session) {
+    $r = $call('POST', '/multicast-session-associations', ['msId' => $session, 'taskId' => 9004], $scoped);
+    $refused("session $session for a caller of one site", $r, 422, 'validation.invalid');
+    $r = $call('PATCH', '/tasks/9004', ['multicastSessionId' => $session], $scoped);
+    $refused("session $session through the task", $r, 422, 'validation.invalid');
+}
+$t->check('and joins none', 0 === (int)$one('SELECT COUNT(*) FROM `multicastSessionsAssoc` WHERE `tID` = 9004'));
+$r = $call('POST', '/multicast-session-associations', ['msId' => 9001, 'taskId' => 9004], $scoped);
+$t->check('a session of the site is accepted: ' . $r['status'], 201 === $r['status']);
+$r = $call('POST', '/multicast-session-associations', ['msId' => 9003, 'taskId' => 9002]);
+$t->check('an administrator can use an empty one: ' . $r['status'], 201 === $r['status']);
+
+// ---- the key of the entity tags.
+$call('GET', '/hosts/1');
+$key = static function () use ($one) {
+    return $one("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+};
+$made = $key();
+$path = '/settings/' . (int)$one("SELECT `settingID` FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+$refused('a value for the tag key', $call('PATCH', $path, ['value' => 'x']), 422, 'validation.invalid');
+$t->check('which stays', '' !== (string)$made && $made === $key());
+$t->check('its description can change', 200 === $call('PATCH', $path, ['description' => 'x'])['status']);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
+$r = $call('POST', '/settings', ['name' => 'fog_api_etag_key', 'description' => 'd', 'category' => 'c', 'value' => 'x']);
+$refused('a create of the tag key', $r, 422, 'validation.invalid');
+
 // ---- lists.
 foreach (['limit=0', 'limit=1001', 'limit=x', 'limit[]=5', 'length=5', 'start=0', 'expand=image', 'cursor[]=x'] as $query) {
     $t->check("$query is a 422", 422 === $call('GET', '/hosts?' . $query)['status']);
