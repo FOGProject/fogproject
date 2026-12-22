@@ -30,6 +30,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
@@ -2455,6 +2456,13 @@ class Host extends FOGController
                 || PHP_SAPI === 'cli'
             ) {
                 throw new \Exception($message);
+            }
+            // /api/v2 answers in its own format, from its own handler.
+            if (ApiVersion::isV2()) {
+                throw new \Exception(
+                    $message,
+                    $busy ? MulticastSession::PORT_LOCK_BUSY : $errcode
+                );
             }
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');

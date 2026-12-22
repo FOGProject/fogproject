@@ -1,0 +1,841 @@
+<?php
+/**
+ * The shape of one object on /api/v2, out to the client and in from it.
+ *
+ * PHP version 7.4+
+ *
+ * @category V2Entity
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+
+/**
+ * Maps a model to its v2 object (ADR 0050).
+ *
+ * One table of fields per class, built from the model and the column types.
+ * The answer, the body check, the filters and the OpenAPI schema all read it,
+ * so they cannot disagree.
+ *
+ * @category V2Entity
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class V2Entity extends FOGBase
+{
+    /**
+     * A field a client may read and write.
+     */
+    const WRITABLE = 'writable';
+    /**
+     * A field only the server writes.
+     */
+    const READ_ONLY = 'readOnly';
+    /**
+     * A field that is never returned.
+     */
+    const WRITE_ONLY = 'writeOnly';
+    /**
+     * A field a create may set and an update may not change.
+     */
+    const CREATE_ONLY = 'createOnly';
+    /**
+     * Fields with a mode of their own. RegProfile::save() does not store
+     * menuID, or nextNumber on an edit (see Route::SAVE_REWRITES). The name of
+     * a setting is its key: FOG reads the setting by it, and the rules for its
+     * value follow it.
+     */
+    const MODES = [
+        'regprofile' => [
+            'menuID' => self::READ_ONLY,
+            'nextNumber' => self::CREATE_ONLY,
+        ],
+        'setting' => ['name' => self::CREATE_ONLY],
+    ];
+    /**
+     * The lists of related values an object carries: v2 name => where they
+     * are. `class` is the association class, `owner` its field for this
+     * object, `value` its field for the related one, `where` an extra filter,
+     * `body` the key the write services read, `node` the class to check
+     * against the caller's sites.
+     *
+     * A list is here when the object owns it. The other side reads the
+     * association resource, for example
+     * /snapin-associations?filter[snapinId]=3.
+     */
+    const RELATIONS = [
+        'host' => [
+            'macs' => ['class' => 'macaddressassociation', 'owner' => 'hostID', 'value' => 'mac', 'body' => 'macs'],
+            'snapinIds' => ['class' => 'snapinassociation', 'owner' => 'hostID', 'value' => 'snapinID', 'body' => 'snapins'],
+            'printerIds' => ['class' => 'printerassociation', 'owner' => 'hostID', 'value' => 'printerID', 'body' => 'printers'],
+            'moduleIds' => ['class' => 'moduleassociation', 'owner' => 'hostID', 'value' => 'moduleID', 'body' => 'modules', 'where' => ['state' => 1]],
+            'groupIds' => ['class' => 'groupassociation', 'owner' => 'hostID', 'value' => 'groupID', 'body' => 'groups', 'node' => 'group'],
+        ],
+        'group' => [
+            'hostIds' => ['class' => 'groupassociation', 'owner' => 'groupID', 'value' => 'hostID', 'body' => 'hosts', 'node' => 'host'],
+        ],
+        'image' => [
+            'storageGroupIds' => ['class' => 'imageassociation', 'owner' => 'imageID', 'value' => 'storagegroupID', 'body' => 'storagegroups'],
+        ],
+        'snapin' => [
+            'storageGroupIds' => ['class' => 'snapingroupassociation', 'owner' => 'snapinID', 'value' => 'storagegroupID', 'body' => 'storagegroups'],
+        ],
+    ];
+    /**
+     * Body keys of the write services that no field table holds.
+     */
+    const BODY_NAMES = ['primac' => 'macs', 'mac' => 'macs'];
+    /**
+     * A MAC address in a request, as a JSON Schema pattern.
+     */
+    const MAC_PATTERN = '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$';
+    /**
+     * A column whose value is a JSON number with decimals.
+     */
+    const DECIMAL_PATTERN = '/^(decimal|numeric|float|double)/i';
+    /**
+     * References whose table another field of the row names, so no foreign key
+     * can say it: class => field, the field that decides, and the table and
+     * id column for each of its values.
+     */
+    const REFERENCES_BY_TYPE = [
+        'scheduledtask' => [
+            'field' => 'hostID', 'by' => 'isGroupTask',
+            // Any other text is true (ScheduledTask::isGroupBased()).
+            'tables' => ['' => ['hosts', 'hostID'], '0' => ['hosts', 'hostID'], '*' => ['groups', 'groupID']],
+        ],
+        'bundleitem' => [
+            'field' => 'itemID', 'by' => 'type',
+            'tables' => [
+                'software' => ['software', 'swID'],
+                'snapin' => ['snapins', 'sID'],
+                'printer' => ['printers', 'pID'],
+            ],
+        ],
+    ];
+    /**
+     * The field tables built so far, by class.
+     *
+     * @var array
+     */
+    private static $_fields = [];
+    /**
+     * The declared foreign keys, by child table. Null until first read.
+     *
+     * @var array|null
+     */
+    private static $_constraints = null;
+    /**
+     * The class of each table. Null until first read.
+     *
+     * @var array|null
+     */
+    private static $_classes = null;
+    /**
+     * The fields of a class: v2 name => key, definition, mode, nullable,
+     * parent (the table and column a declared foreign key points at) and
+     * required (a create must send it).
+     *
+     * A field that is secret and server-owned is not listed: a client can
+     * neither read nor write it.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function fields($class)
+    {
+        if (isset(self::$_fields[$class])) {
+            return self::$_fields[$class];
+        }
+        $vars = RouteRead::_classVars($class);
+        $table = (string)($vars['databaseTable'] ?? '');
+        $server = array_merge(
+            ['id'],
+            (array)($vars['databaseFieldsToIgnore'] ?? []),
+            RouteFieldPolicy::serverOwnedFields($class)
+        );
+        $secret = RouteFieldPolicy::unfilterableFields($class);
+        $parents = self::_parents($table);
+        $fields = [];
+        foreach ((array)$vars['databaseFields'] as $key => $column) {
+            $mode = self::MODES[$class][$key] ?? self::WRITABLE;
+            $serverOwned = in_array($key, $server, true);
+            if (in_array($key, $secret, true)) {
+                if ($serverOwned) {
+                    continue;
+                }
+                $mode = self::WRITE_ONLY;
+            } elseif ($serverOwned) {
+                $mode = self::READ_ONLY;
+            }
+            $definition = (string)self::columnType($table, (string)$column);
+            $fields[V2Name::field($key)] = [
+                'key' => $key,
+                'definition' => $definition,
+                'mode' => $mode,
+                'nullable' => self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
+                'parent' => $parents[$column] ?? null,
+                // A NOT NULL reference has no default that exists.
+                'required' => self::READ_ONLY !== $mode
+                    && (in_array($key, (array)($vars['databaseFieldsRequired'] ?? []), true)
+                    || (isset($parents[$column]) && !V1Shape::nullable($definition))),
+            ];
+        }
+
+        return self::$_fields[$class] = $fields;
+    }
+    /**
+     * The declared foreign keys of a table: column => [table, column].
+     *
+     * @param string $table The table.
+     *
+     * @return array
+     */
+    private static function _parents($table)
+    {
+        if (null === self::$_constraints) {
+            self::$_constraints = [];
+            foreach (require dirname(__DIR__, 2) . '/commons/schema-constraints.php' as $key) {
+                if (!empty($key['enabled'])) {
+                    self::$_constraints[$key['child']][$key['column']] = [$key['parent'], $key['pcolumn']];
+                }
+            }
+        }
+
+        return self::$_constraints[$table] ?? [];
+    }
+    /**
+     * The first id that names no object the caller may use, or null.
+     *
+     * An id of another site's object reads the same as one that does not
+     * exist, so the answer does not say which ids are in use. The rules are
+     * the ones a read of the object has.
+     *
+     * @param array $parent The table and its id column.
+     * @param array $ids    The ids the client sent.
+     *
+     * @return int|null
+     */
+    public static function missing(array $parent, array $ids)
+    {
+        list($table, $column) = $parent;
+        $marks = [];
+        foreach (array_values($ids) as $i => $id) {
+            $marks['id' . $i] = (int)$id;
+        }
+        $rows = (array)Route::$DB->query(
+            sprintf(
+                'SELECT `%2$s` FROM `%1$s` WHERE `%2$s` IN (:%3$s)',
+                $table,
+                $column,
+                implode(', :', array_keys($marks))
+            ),
+            [],
+            $marks
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $found = array_map('intval', array_column($rows, $column));
+        $class = self::_classOf($table);
+        if ('' !== $class) {
+            $found = RouteEntityWrite::_visibleMembers($class, $found);
+            $found = array_filter($found, static function ($id) use ($class) {
+                return self::_ownerInScope($class, $id);
+            });
+        }
+
+        return array_values(array_diff($marks, $found))[0] ?? null;
+    }
+    /**
+     * The class that a table holds, or ''.
+     *
+     * @param string $table The table.
+     *
+     * @return string
+     */
+    private static function _classOf($table)
+    {
+        if (null === self::$_classes) {
+            self::$_classes = [];
+            foreach (Route::$validClasses as $class) {
+                self::$_classes[(string)(RouteRead::_classVars($class)['databaseTable'] ?? '')] = strtolower($class);
+            }
+        }
+
+        return self::$_classes[$table] ?? '';
+    }
+    /**
+     * Whether the host or group that owns a row is one the caller may see.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return bool
+     */
+    private static function _ownerInScope($class, $id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')
+            && null === Authorization::scopedObjectIDs('group')
+        ) {
+            return true;
+        }
+        $row = RouteRead::_newEntity($class, $id);
+        $classVars = RouteRead::_classVars($class);
+        try {
+            RouteQuery::_assertReadRowInScope($row, $class, $classVars);
+        } catch (RouteProblem $e) {
+            return false;
+        }
+        if ('multicastsession' !== $class) {
+            return true;
+        }
+        // A session belongs to the host of each task in it. One with no task
+        // host is no caller's of a site, as for its own edit and delete.
+        foreach (RouteTasking::_rowHosts($class, $classVars, $row) as $host) {
+            if (!Authorization::objectInScope('host', $host)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+    /**
+     * The related lists of a class.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function relations($class)
+    {
+        return self::RELATIONS[$class] ?? [];
+    }
+    /**
+     * The v2 names a filter or `fields` may use: every field a client can
+     * read.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function readable($class)
+    {
+        return array_keys(
+            array_filter(
+                self::fields($class),
+                static function (array $field) {
+                    return self::WRITE_ONLY !== $field['mode'];
+                }
+            )
+        );
+    }
+    /**
+     * The v2 names a list can be sorted by.
+     *
+     * A cursor compares a stored value, so the column must hold one that is
+     * never null, is not long text and does not sort by an enum's position.
+     * The rules are the ones RouteQuery::_cursorPlan() refuses on.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function sortable($class)
+    {
+        $fields = self::fields($class);
+
+        // A masked value would be readable from the order of the rows.
+        $hidden = array_map([V2Name::class, 'field'], RouteFieldPolicy::_hiddenValueFields($class));
+
+        return array_values(
+            array_filter(
+                array_diff(self::readable($class), $hidden),
+                static function ($name) use ($fields) {
+                    $definition = $fields[$name]['definition'];
+
+                    return 'id' === $name
+                        || ('' !== $definition
+                        && !V1Shape::nullable($definition)
+                        && 1 !== preg_match('/^((tiny|medium|long)?(text|blob)|enum|set)\b/i', $definition));
+                }
+            )
+        );
+    }
+    /**
+     * Shapes stored rows for the client.
+     *
+     * @param string     $class The lowercased class.
+     * @param array      $rows  The rows, keyed by the model's field names.
+     * @param array|null $only  The v2 names to answer, or null for all.
+     *
+     * @return array A list of objects, in the order of the rows.
+     */
+    public static function rows($class, array $rows, $only = null)
+    {
+        $ctx = RoutePrefixShim::_v1Context();
+        $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
+        $out = [];
+        foreach ($rows as $row) {
+            // The one strip for every secret, a masked setting included. A
+            // key it removes answers null.
+            $row = RouteFieldPolicy::stripSensitive($class, (array)$row);
+            $object = [];
+            foreach (self::fields($class) as $name => $field) {
+                if (self::WRITE_ONLY === $field['mode']
+                    || (null !== $only && !in_array($name, $only, true))
+                ) {
+                    continue;
+                }
+                $value = V1Shape::value(
+                    $row[$field['key']] ?? null,
+                    $field['definition'],
+                    $ctx
+                );
+                $object[$name] = is_numeric($value) && 1 === preg_match(self::DECIMAL_PATTERN, $field['definition'])
+                    ? (float)$value
+                    : $value;
+            }
+            foreach ($lists as $name => $byOwner) {
+                $object[$name] = $byOwner[(int)$row['id']] ?? [];
+            }
+            $out[] = $object;
+        }
+
+        return $out;
+    }
+    /**
+     * Shapes one loaded object.
+     *
+     * @param string $class  The lowercased class.
+     * @param object     $entity The loaded object.
+     *
+     * @return array
+     */
+    public static function one($class, $entity)
+    {
+        $row = [];
+        foreach (self::fields($class) as $field) {
+            $row[$field['key']] = $entity->get($field['key']);
+        }
+
+        return self::rows($class, [$row])[0];
+    }
+    /**
+     * The related values of many objects, with one query for each list.
+     *
+     * @param string     $class The lowercased class.
+     * @param array      $ids   The object ids.
+     * @param array|null $only  The v2 names to answer, or null for all.
+     *
+     * @return array v2 name => object id => list of values.
+     */
+    private static function _relatedValues($class, array $ids, $only = null)
+    {
+        $out = [];
+        foreach (self::relations($class) as $name => $relation) {
+            if (null !== $only && !in_array($name, $only, true)) {
+                continue;
+            }
+            $out[$name] = [];
+            if (!count($ids)) {
+                continue;
+            }
+            $macs = 'macaddressassociation' === $relation['class'];
+            $rows = Route::getIds(
+                $relation['class'],
+                [$relation['owner'] => $ids] + ($relation['where'] ?? []),
+                array_merge(['id', $relation['owner'], $relation['value']], $macs ? ['primary'] : []),
+                'AND',
+                'id'
+            );
+            if (isset($relation['node'])) {
+                $seen = array_flip(
+                    RouteEntityWrite::_visibleMembers(
+                        $relation['node'],
+                        array_column($rows, $relation['value'])
+                    )
+                );
+                $rows = array_filter(
+                    $rows,
+                    static function ($row) use ($seen, $relation) {
+                        return isset($seen[$row[$relation['value']]]);
+                    }
+                );
+            }
+            foreach ($rows as $row) {
+                $owner = (int)$row[$relation['owner']];
+                $value = $macs ? (string)$row['mac'] : (int)$row[$relation['value']];
+                // The first MAC of a host is its primary one.
+                if ($macs && '1' === (string)$row['primary']) {
+                    $out[$name][$owner] = array_merge([$value], $out[$name][$owner] ?? []);
+                    continue;
+                }
+                $out[$name][$owner][] = $value;
+            }
+        }
+
+        return $out;
+    }
+    /**
+     * The entity tag of an object, with its related lists.
+     *
+     * The v1 tag covers the stored row. The v2 body also holds the lists, so
+     * a changed list must change the tag.
+     *
+     * @param string $tag   The v1 tag, with its quotes.
+     * @param string $class The lowercased class.
+     * @param int    $id    The object id.
+     *
+     * @return string The tag with its quotes.
+     */
+    public static function tag($tag, $class, $id)
+    {
+        return '"' . substr(
+            hash_hmac(
+                'sha256',
+                (string)json_encode([$tag, self::_relatedValues($class, [(int)$id])]),
+                ETag::key()
+            ),
+            0,
+            32
+        ) . '"';
+    }
+    /**
+     * Turns a request body into the body the write services read.
+     *
+     * Every problem of the body is collected, so one answer names them all.
+     *
+     * @param string      $class   The lowercased class.
+     * @param object      $body    The decoded body.
+     * @param object|null $entity  The stored object, or null on a create.
+     * @param bool        $replace Whether every writable field must be there.
+     *
+     * @throws RouteProblem 422 when a field is not acceptable.
+     *
+     * @return object
+     */
+    public static function body($class, $body, $entity = null, $replace = false)
+    {
+        $fields = self::fields($class);
+        $relations = self::relations($class);
+        $stored = null === $entity ? [] : self::one($class, $entity);
+        $given = get_object_vars($body);
+        $vars = new \stdClass();
+        $errors = [];
+        foreach ($given as $name => $value) {
+            $name = (string)$name;
+            if (!isset($fields[$name]) && !isset($relations[$name])) {
+                $errors[] = self::fieldError($name, 'validation.unknown_field', _('There is no such field.'));
+                continue;
+            }
+            // Unchanged: nothing to write and nothing to check, so a client
+            // can send back what it read.
+            if (array_key_exists($name, $stored) && $stored[$name] === $value) {
+                continue;
+            }
+            if (isset($relations[$name])) {
+                $problem = self::_listProblem($relations[$name], $value, null === $entity);
+                if ('' !== $problem) {
+                    $errors[] = self::fieldError($name, 'validation.invalid', $problem);
+                    continue;
+                }
+                if (null === $entity && !count($value)) {
+                    continue;
+                }
+                $relation = self::fields($relations[$name]['class'])[V2Name::field($relations[$name]['value'])];
+                $missing = null !== $relation['parent'] && count($value)
+                    ? self::missing($relation['parent'], $value)
+                    : null;
+                if (null !== $missing) {
+                    $errors[] = self::noReference($name, $missing);
+                    continue;
+                }
+                if ('macs' === $name) {
+                    // Stored in lowercase, and compared as text by the
+                    // write service. The first one is the primary.
+                    $value = array_values(array_unique(array_map('strtolower', $value)));
+                    $vars->primac = $value[0];
+                }
+                $vars->{$relations[$name]['body']} = $value;
+                continue;
+            }
+            $field = $fields[$name];
+            if (self::READ_ONLY === $field['mode']
+                || (self::CREATE_ONLY === $field['mode'] && null !== $entity)
+            ) {
+                $errors[] = self::fieldError($name, 'validation.invalid', _('The server sets this field. It cannot be changed.'));
+                continue;
+            }
+            if ($field['required'] && (null === $value || '' === $value)) {
+                $errors[] = self::fieldError($name, 'validation.required', _('This field cannot be empty.'));
+                continue;
+            }
+            list($problem, $converted) = self::_valueIn($field, $value);
+            if ('' !== $problem) {
+                $errors[] = self::fieldError($name, 'validation.invalid', $problem);
+                continue;
+            }
+            if (null !== $field['parent'] && null !== $converted && null !== self::missing($field['parent'], [$converted])) {
+                $errors[] = self::noReference($name, $converted);
+                continue;
+            }
+            // '' clears a nullable field in the write services; a null there
+            // reads as a field the body left out.
+            $vars->{$field['key']} = null === $converted ? '' : $converted;
+        }
+        if ($replace) {
+            foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {
+                if (!array_key_exists($name, $given)
+                    && (isset($relations[$name]) || self::WRITABLE === $fields[$name]['mode'])
+                ) {
+                    $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
+                }
+            }
+        }
+        // The server makes the key of the entity tags (ETag::key()). A create
+        // too, so a deleted key cannot come back with a chosen value.
+        if ('setting' === $class
+            && isset($vars->value)
+            && 0 === strcasecmp(
+                trim((string)(null === $entity ? ($vars->name ?? '') : $entity->get('name'))),
+                ETag::KEY_SETTING
+            )
+        ) {
+            $errors[] = self::fieldError('value', 'validation.invalid', _('The server sets this field. It cannot be changed.'));
+        }
+        $error = self::_typedReference($class, $vars, $entity);
+        if (null !== $error) {
+            $errors[] = $error;
+        }
+        if (null === $entity) {
+            foreach ($fields as $name => $field) {
+                if ($field['required'] && !array_key_exists($name, $given)) {
+                    $errors[] = self::fieldError($name, 'validation.required', _('This field is required.'));
+                }
+            }
+        }
+        if (count($errors)) {
+            throw self::refuse($errors);
+        }
+
+        return $vars;
+    }
+    /**
+     * The errors[] entry for a REFERENCES_BY_TYPE id that names no object, or
+     * null. Checked when the body changes the id or the field that decides.
+     *
+     * @param string      $class  The lowercased class.
+     * @param object      $vars   The body the write services read.
+     * @param object|null $entity The stored object, or null on a create.
+     *
+     * @return array|null
+     */
+    private static function _typedReference($class, $vars, $entity)
+    {
+        $rule = self::REFERENCES_BY_TYPE[$class] ?? null;
+        if (null === $rule || (!isset($vars->{$rule['field']}) && !isset($vars->{$rule['by']}))) {
+            return null;
+        }
+        $id = $vars->{$rule['field']} ?? ($entity ? $entity->get($rule['field']) : 0);
+        $by = $vars->{$rule['by']} ?? ($entity ? $entity->get($rule['by']) : '0');
+        $parent = $rule['tables'][(string)$by] ?? $rule['tables']['*'] ?? null;
+        if (null === $parent || null === self::missing($parent, [$id])) {
+            return null;
+        }
+
+        return self::noReference(V2Name::field($rule['field']), $id);
+    }
+    /**
+     * A 422 that names each field it refuses.
+     *
+     * @param array $errors The errors[] entries.
+     *
+     * @return RouteProblem
+     */
+    public static function refuse(array $errors)
+    {
+        return RouteProblem::message(
+            1 === count($errors)
+                ? $errors[0]['field'] . ': ' . $errors[0]['message']
+                : _('Some fields are not valid. The errors list names each one.'),
+            HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+            [
+                'code' => 1 === count($errors) ? $errors[0]['code'] : 'validation.failed',
+                'errors' => $errors,
+                // renameProblem() leaves the names: they are the client's.
+                'v2' => true
+            ]
+        );
+    }
+    /**
+     * One errors[] entry.
+     *
+     * @param string $field   The v2 name.
+     * @param string $code    The problem code.
+     * @param string $message The text.
+     *
+     * @return array
+     */
+    public static function fieldError($field, $code, $message)
+    {
+        return ['field' => $field, 'code' => $code, 'message' => $message];
+    }
+    /**
+     * The errors[] entry for an id that names no object.
+     *
+     * @param string $name The v2 field name.
+     * @param int    $id   The id.
+     *
+     * @return array
+     */
+    public static function noReference($name, $id)
+    {
+        return self::fieldError($name, 'validation.invalid', sprintf(_('There is no object with the id %d.'), $id));
+    }
+    /**
+     * Checks and converts one value.
+     *
+     * The type only. The write services check the length, the range and the
+     * enum, as for v1.
+     *
+     * @param array $field One entry of fields().
+     * @param mixed $value The value the client sent.
+     *
+     * @return array [problem text or '', the value to store]
+     */
+    private static function _valueIn(array $field, $value)
+    {
+        $definition = $field['definition'];
+        if (null === $value) {
+            return [$field['nullable'] ? '' : _('This field cannot be null.'), null];
+        }
+        switch (V1Shape::kind($definition)) {
+            case V1Shape::BOOL:
+                return is_bool($value) ? ['', $value ? 1 : 0] : [_('This field takes true or false.'), null];
+            case V1Shape::INT:
+                return is_int($value) ? ['', $value] : [_('This field takes a whole number.'), null];
+            case V1Shape::DATE:
+                return is_string($value) && $value === V1Shape::dateOut($value)
+                    ? ['', $value]
+                    : [_('This field takes a date, for example 2026-12-12.'), null];
+            case V1Shape::DATETIME:
+            case V1Shape::TIMESTAMP:
+                $converted = self::instant($value, $definition);
+
+                return null !== $converted
+                    ? ['', $converted]
+                    : [_('This field takes a date and time with a zone, for example 2026-12-12T14:03:00Z.'), null];
+        }
+        if (1 === preg_match(self::DECIMAL_PATTERN, $definition)) {
+            return is_int($value) || is_float($value) ? ['', $value] : [_('This field takes a number.'), null];
+        }
+
+        return is_string($value) ? ['', $value] : [_('This field takes a string.'), null];
+    }
+    /**
+     * An instant as its column stores it, or null when it is not one.
+     *
+     * A DATETIME from before the server moved its storage to UTC is read in
+     * the earlier zone (V1Shape::dateTimeOut()), so it is written in that
+     * zone too. V1Shape::valueIn() writes every DATETIME in the new one.
+     *
+     * @param mixed  $value      The RFC 3339 text.
+     * @param string $definition The column definition.
+     *
+     * @return string|null
+     */
+    public static function instant($value, $definition)
+    {
+        $ctx = RoutePrefixShim::_v1Context();
+        if (V1Shape::DATETIME === V1Shape::kind($definition) && null !== $ctx['prior']) {
+            $early = V1Shape::instantIn($value, $ctx['prior']);
+            if (null !== $early && $early < $ctx['boundary']->format('Y-m-d H:i:s')) {
+                return $early;
+            }
+        }
+        list($ok, $stored) = V1Shape::operandIn($value, $definition, $ctx);
+
+        return $ok ? $stored : null;
+    }
+    /**
+     * What is wrong with a related list, or ''.
+     *
+     * @param array $relation One entry of RELATIONS.
+     * @param mixed $value    The value the client sent.
+     * @param bool  $create   Whether the object is new. A new host may have
+     *                        no MAC address; a stored one keeps at least one.
+     *
+     * @return string
+     */
+    private static function _listProblem(array $relation, $value, $create)
+    {
+        $macs = 'macaddressassociation' === $relation['class'];
+        if (!is_array($value)) {
+            return $macs ? _('This field takes a list of MAC addresses.') : _('This field takes a list of ids.');
+        }
+        foreach ($value as $item) {
+            if ($macs
+                ? !is_string($item) || 1 !== preg_match('/' . self::MAC_PATTERN . '/D', $item)
+                : !is_int($item) || $item < 1
+            ) {
+                return $macs
+                    ? _('Each MAC address has the form 00:11:22:aa:bb:cc.')
+                    : _('Each id is a whole number above 0.');
+            }
+        }
+        if ($macs && !$create && !count($value)) {
+            return _('A host needs at least one MAC address.');
+        }
+
+        return '';
+    }
+    /**
+     * Renames the fields a service named, in a finished problem.
+     *
+     * A service speaks the model's names. The client reads the v2 ones.
+     *
+     * @param array $problem The problem document.
+     *
+     * @return array
+     */
+    public static function renameProblem(array $problem)
+    {
+        if (isset($problem['v2'])) {
+            unset($problem['v2']);
+
+            return $problem;
+        }
+        $class = Problem::entity();
+        $names = self::BODY_NAMES;
+        foreach (self::relations($class) as $name => $relation) {
+            $names[$relation['body']] = $name;
+        }
+        $v2 = '' === $class ? [] : self::fields($class) + self::relations($class);
+        foreach (['errors', 'valid'] as $member) {
+            foreach ((array)($problem[$member] ?? []) as $i => $entry) {
+                $old = (string)(is_array($entry) ? ($entry['field'] ?? '') : $entry);
+                if ('' === $old || isset($v2[$old])) {
+                    continue;
+                }
+                $new = $names[$old] ?? V2Name::field($old);
+                if (!is_array($entry)) {
+                    $problem[$member][$i] = $new;
+                    continue;
+                }
+                $problem[$member][$i]['field'] = $new;
+                $whole = '/\b' . preg_quote($old, '/') . '\b/';
+                $problem[$member][$i]['message'] = preg_replace($whole, $new, (string)($entry['message'] ?? ''));
+                $problem['detail'] = preg_replace($whole, $new, (string)$problem['detail']);
+            }
+        }
+
+        return $problem;
+    }
+}

@@ -8690,6 +8690,253 @@ _stripFogExportsFrom() {
     }
     return 0
 }
+# One plan line from create_update_node.php poolPlan: a pool ID and an
+# absolute path with the characters that script accepts. Any other line is
+# refused, so an empty or stray line can never render an export of "/dev".
+_storagePoolPlanLineValid() {
+    local id="$1" path="$2"
+    [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
+    [[ /$path/ != */./* && /$path/ != */../* ]]
+}
+# Render extra pools separately from the legacy export pair. Keep the IDs in
+# the previous managed file and reserve IDs named by the administrator.
+renderStoragePoolExports() {
+    local plan="$1" old="$2" id path escaped offset fsid
+    shift 2
+    local -A used=([0]=1 [1]=1) previous=() adminPaths=()
+    local input
+    for input in "$@"; do
+        [[ -f $input && $input != "$old" ]] || continue
+        while IFS=$'\t' read -r path fsid; do
+            if [[ -n $path ]]; then adminPaths[$path]=1; fi
+            if [[ -n $fsid ]]; then used[$fsid]=1; fi
+        done < <(awk '
+            /^[[:space:]]*($|#)/ { next }
+            {
+                path = $1
+                if ($0 ~ /^[[:space:]]*"/) {
+                    split($0, quoted, "\"")
+                    path = quoted[2]
+                }
+                gsub(/\\040/, " ", path)
+                sub(/\/+$/, "", path)
+                if (path != "") printf "%s\t\n", path
+                sub(/#.*/, "", $0)
+                while (match($0, /fsid=[0-9]+/)) {
+                    printf "%s\t%d\n", path, substr($0,RSTART+5,RLENGTH-5)+0
+                    $0=substr($0,RSTART+RLENGTH)
+                }
+            }
+        ' "$input")
+    done
+    if [[ -f $old ]]; then
+        while IFS=$'\t' read -r path fsid; do
+            previous[$path]=$fsid
+        done < <(awk '!/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
+    fi
+    # Reserve existing IDs before allocating new ones, even if a new path
+    # happens to come first in the database order.
+    local -A kept=()
+    for path in "${!previous[@]}"; do
+        fsid=${previous[$path]}
+        if [[ ! ${used[$fsid]+set} ]]; then
+            kept[$path]=$fsid
+            used[$fsid]=1
+        fi
+    done
+    local uid gid
+    uid=$(id -u "$SVC_user") && gid=$(id -g "$SVC_user") || return 1
+    printf '# Written by the FOG installer for additional storage pools.\n'
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        if ! _storagePoolPlanLineValid "$id" "$path"; then
+            printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
+            return 1
+        fi
+        escaped=${path// /\\040}
+        if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
+            printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
+            return 1
+        fi
+        for offset in root dev; do
+            local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
+            local exportpath="$escaped"
+            if [[ $offset == dev ]]; then
+                exportpath+=/dev
+                opts='rw,async,no_wdelay,subtree_check,all_squash'
+            fi
+            if [[ ${kept[$exportpath]+set} ]]; then
+                fsid=${kept[$exportpath]}
+            else
+                fsid=2
+                while [[ ${used[$fsid]+set} ]]; do ((fsid+=1)); done
+                used[$fsid]=1
+            fi
+            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+        done
+    done <<< "$plan"
+}
+
+# These fragments are included by the regular installer-generated vhost.
+# PHP receives only paths the same installer has given to the web server.
+renderStoragePoolSend() {
+    local plan="$1" nginxLocations="$2" nginxPhp="$3" apache="$4"
+    local id path encoded entries=''
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
+        entries+="${entries:+,}$id:$encoded"
+        printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
+        printf 'XSendFilePath "%s"\n' "$path" >> "$apache" || return 1
+    done <<< "$plan"
+    if [[ -n $entries ]]; then
+        printf 'fastcgi_param FOG_SEND_POOLS %s;\n' "$entries" >> "$nginxPhp" || return 1
+        printf 'SetEnv FOG_SEND_POOLS %s\n' "$entries" >> "$apache" || return 1
+    fi
+}
+
+# Refresh only installer-owned additional-pool fragments. A failed parse or
+# service reload restores the previous fragments before reapplying them.
+configureStoragePools() {
+    local plan="$1" dir="${2:-/etc/fog}"
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    local oldExports="$exports"
+    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
+    local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
+    [[ -n $plan || -e $oldExports ]] || return 0
+    if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
+        printf 'Additional storage pool exports are managed by the administrator.\n' >> "$error_log"
+        return 1
+    fi
+    if [[ -n $plan && ${novhost,,} == y* ]]; then
+        printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
+        return 1
+    fi
+    local service="${WEB_server_engine}" check i rc=0
+    case $service in
+        nginx) check=nginx ;;
+        *)
+            check=$(command -v apache2ctl || command -v apachectl || command -v httpd) || return 1
+            [[ ${FOG_os_id} == 4 ]] && service=httpd
+            ;;
+    esac
+    mkdir -p "$(dirname "$exports")" "$dir" || return 1
+    local -a next=() previous=() installed=()
+    for i in "${!files[@]}"; do
+        next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
+        if [[ -f ${files[i]} ]]; then
+            previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
+        fi
+    done
+    if [[ $rc -eq 0 ]]; then
+        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
+    fi
+    if [[ $rc -eq 0 ]]; then
+        for i in "${!files[@]}"; do
+            if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
+                installed+=("$i")
+                # As configureNFS does for fog.exports: give the new file the
+                # SELinux label of its neighbors so mountd and the web server
+                # can read it. A no-op where restorecon is absent.
+                command -v restorecon >/dev/null 2>&1 && restorecon -F "${files[i]}" >>"$error_log" 2>&1
+            else
+                rc=1
+                break
+            fi
+        done
+    fi
+    if [[ $rc -eq 0 ]]; then
+        "$check" -t && exportfs -ra && _reloadStoragePoolWeb "$service" || rc=1
+    fi >> "$error_log" 2>&1
+    if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
+        for i in "${installed[@]}"; do
+            if [[ ${previous[i]+set} ]]; then
+                mv -f "${previous[i]}" "${files[i]}"
+            else
+                rm -f "${files[i]}"
+            fi
+        done
+        exportfs -ra >> "$error_log" 2>&1
+        _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
+    fi
+    rm -f "${next[@]}" "${previous[@]}"
+    if [[ $rc -eq 0 && $oldExports != "$exports" ]]; then
+        rm -f "$oldExports"
+    fi
+    return "$rc"
+}
+
+_reloadStoragePoolWeb() {
+    case ${FOG_os_id} in
+        3) rc-service "$1" reload ;;
+        *) systemctl reload "$1" ;;
+    esac
+}
+
+_installerOwnsPoolExports() {
+    [[ -f $1 && ! -L $1 ]] &&
+        grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
+}
+
+# The legacy NFS setup restarts mountd. Hold the previous generated pool file
+# outside the exports glob until the additional filesystems are verified.
+# Its previous IDs are reused on a successful run.
+suspendManagedStoragePoolExports() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
+    _installerOwnsPoolExports "$exports" || return 0
+    if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
+        ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
+        printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+    fi
+    return 0
+}
+
+# True when suspendManagedStoragePoolExports set the previous pool exports file
+# aside: the set-aside copy is installer-written and the live file is gone.
+_storagePoolExportsWithdrawn() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 1
+    [[ ! -e $exports && ! -L $exports ]] && _installerOwnsPoolExports "$exports.inactive"
+}
+
+configureAdditionalStoragePools() {
+    local plan id path paths='' mode=auto
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
+    if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
+            printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
+            return 0
+        fi
+        printf 'Warning: additional storage pool provisioning skipped. %s\n' "$plan"
+        printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
+        return 0
+    fi
+    if [[ $mode == manual ]]; then
+        while IFS=$'\t' read -r id path; do
+            [[ -n $id ]] || continue
+            _storagePoolPlanLineValid "$id" "$path" || continue
+            printf -v paths '%s %q' "$paths" "$path"
+        done <<< "$plan"
+        if [[ -n $paths ]]; then
+            printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
+        fi
+        return 0
+    fi
+    if ! configureStoragePools "$plan"; then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
+        else
+            printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+        fi
+    fi
+    return 0
+}
+
 configureNFS() {
     dots "Setting up NFS configuration file"
     if [[ -f "/etc/nfs.conf" ]]; then
@@ -13420,6 +13667,7 @@ emitNginxPhpBody() {
     if [[ -n $(_sendRoot) ]]; then
         echo "    fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;" >> "$1"
         echo "    fastcgi_param FOG_SEND_ROOT $(_sendRoot);" >> "$1"
+        echo '    include /etc/fog/fog-pools-nginx-php[.]conf;' >> "$1"
     fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
@@ -13445,6 +13693,7 @@ emitNginxSendLocation() {
     echo "        internal;" >> "$1"
     echo "        alias $(_sendRoot)/;" >> "$1"
     echo "    }" >> "$1"
+    echo '    include /etc/fog/fog-pools-nginx-location[.]conf;' >> "$1"
 }
 # The Apache half of the send path. mod_proxy_fcgi passes SetEnv values to
 # PHP in $_SERVER. The guard keeps Apache starting when mod_xsendfile is
@@ -13457,6 +13706,7 @@ emitApacheSendFile() {
     echo "        XSendFilePath $(_sendRoot)" >> "$1"
     echo "        SetEnv FOG_SEND_HEADER X-Sendfile" >> "$1"
     echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
+    echo '        IncludeOptional /etc/fog/fog-pools-apache.conf' >> "$1"
     echo "    </IfModule>" >> "$1"
 }
 # The body cap of service/content.php on Apache (#3028): a capture upload sends

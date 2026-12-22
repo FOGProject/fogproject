@@ -1,0 +1,142 @@
+<?php
+/**
+ * The v2 route table and names, without a database (ADR 0050).
+ *
+ * - every core class v1 routes is in a resource group, or in V2R_PENDING;
+ * - no path is there twice, and every path is plural kebab-case;
+ * - an action sub-resource is one V2Routes::ACTIONS lists, with its reason;
+ * - a class v1 does not write has no v2 write;
+ * - every field of every core class has its pinned v2 name, and no two fields
+ *   of a class share one (tests/fixtures/api-v2-names.txt);
+ * - every reader of Problem::$strict is one the ADR lists, so a rule for v1
+ *   does not reach v2, or miss it, unseen.
+ *
+ * `php tests/api-v2-routes.test.php --write` writes the names file again.
+ *
+ * Usage: php tests/api-v2-routes.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Router\Route;
+use FOG\Router\V2Entity;
+use FOG\Router\V2Name;
+use FOG\Router\V2Routes;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+/** Core classes with no v2 route yet. Empty before v2 is frozen. */
+const V2R_PENDING = [];
+/** Files that read Problem::$strict, and how many times. ADR 0050, "How it is built". */
+const V2R_STRICT = [
+    'OpenAPI.php' => 1,
+    'Problem.php' => 2,
+    'Route.php' => 4,
+    'RouteEntityWrite.php' => 2,
+    'RouteFieldPolicy.php' => 1,
+    'RouteImages.php' => 1,
+    'RoutePreferences.php' => 1,
+    'RoutePrefixShim.php' => 3,
+    'RouteQuery.php' => 3,
+    'RouteRead.php' => 1,
+    'RouteWebhooks.php' => 3,
+    'ApiVersion.php' => 1,
+];
+
+FogTestHarness::boot('api-v2-routes');
+FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+$routed = [];
+foreach (V2Routes::CLASSES as $classes) {
+    $routed = array_merge($routed, array_keys($classes));
+}
+$valid = array_map('strtolower', Route::$validClasses);
+$missing = array_values(array_diff($valid, $routed, V2R_PENDING));
+$t->check('every core class is in a resource group: missing ' . implode(',', $missing), !$missing);
+$t->check('no group names a class v1 does not route', !array_diff($routed, $valid));
+$t->check('no class is in two groups', count($routed) === count(array_unique($routed)));
+$t->check('no pending class has a route', !array_intersect($routed, V2R_PENDING));
+
+$seen = [];
+$verbs = [];
+foreach (V2Routes::all() as $route) {
+    $key = $route['method'] . ' ' . $route['path'];
+    $t->check("$key is there once", !isset($seen[$key]));
+    $seen[$key] = true;
+    $verbs[$route['class']][] = $route['method'];
+    $t->check("$key is kebab-case", 1 === preg_match('#^(/([a-z0-9]+(-[a-z0-9]+)*|\{id\}))+$#', $route['path']));
+    if (false !== strpos($route['path'], '/actions/')) {
+        $t->check("$key has a reason", '' !== (string)(V2Routes::ACTIONS[$route['path']]['why'] ?? ''));
+    }
+}
+foreach (array_keys(V2Routes::ACTIONS) as $path) {
+    $t->check("the action $path is a route", isset($seen['POST ' . $path]));
+}
+foreach (Route::$readOnlyClasses as $class) {
+    $t->check("$class is read-only", isset($verbs[$class]) && ['GET'] === array_values(array_unique($verbs[$class])));
+}
+foreach (V2Routes::NOT_CREATED as $class) {
+    $t->check("$class has no create", !isset($seen['POST ' . V2Routes::pathOf($class)]));
+}
+list($found, $id) = V2Routes::match('GET', '/hosts/12');
+$t->check('a path gives its route and id', 'indiv' === ($found['route'] ?? '') && 12 === $id);
+$t->check('HEAD is GET', 'get' === (V2Routes::match('HEAD', '/hosts/12')[0]['op'] ?? ''));
+foreach (['/hosts/', '/hosts/012', '/hosts/0', '/hosts/1/', '/hosts/1%20', "/hosts/1\n", '/Hosts', '/host/1', ''] as $path) {
+    $t->check('not a path: ' . json_encode($path), [null, 0, []] === V2Routes::match('GET', $path));
+}
+
+// ---- the names.
+$lines = [];
+foreach ($routed as $class) {
+    $vars = \FOG\Base\FOGCore::getClass($class, '', true);
+    $names = [];
+    foreach (array_keys((array)$vars['databaseFields']) as $key) {
+        $name = V2Name::field($key);
+        $t->check("$class.$key: $name is camelCase", 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]*)*$/', $name) && 1 !== preg_match('/[A-Z]{2}/', $name));
+        $names[] = $name;
+        $lines[] = "$class.$key $name";
+    }
+    $names = array_merge($names, array_keys(V2Entity::relations($class)));
+    $t->check("$class: no two fields share a name", count($names) === count(array_unique($names)));
+}
+$file = __DIR__ . '/fixtures/api-v2-names.txt';
+if (in_array('--write', $argv, true)) {
+    file_put_contents($file, implode("\n", $lines) . "\n");
+}
+$pinned = is_file($file) ? file($file, FILE_IGNORE_NEW_LINES) : [];
+$t->check(
+    'the names are the pinned ones: ' . implode('; ', array_slice(array_merge(array_diff($lines, $pinned), array_diff($pinned, $lines)), 0, 6)),
+    $lines === $pinned
+);
+$t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
+
+// ---- the readers of the v1 flag.
+$readers = [];
+foreach (glob(dirname(__DIR__) . '/packages/web/src/Router/*.php') as $source) {
+    $code = '';
+    foreach (token_get_all((string)file_get_contents($source)) as $token) {
+        if (!is_array($token)) {
+            $code .= $token;
+        } elseif (!in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) {
+            $code .= $token[1];
+        }
+    }
+    $class = 'Problem.php' === basename($source) ? '(?:Problem|self)' : 'Problem';
+    $count = preg_match_all('/\b' . $class . '::\$strict\b/', $code);
+    if ($count) {
+        $readers[basename($source)] = $count;
+    }
+}
+$known = V2R_STRICT;
+ksort($known);
+ksort($readers);
+$t->check('the readers of Problem::$strict are the listed ones, got ' . json_encode($readers), $known === $readers);
+$t->finish();

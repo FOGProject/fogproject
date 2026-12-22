@@ -586,6 +586,10 @@ function cfxOverrides($table)
             'taskStateID' => static function ($k) {
                 return 0 === $k % 2 ? 4 : 5;
             },
+            // These are ordinary tasks without an archived source.
+            'taskArchiveGeneration' => static function () {
+                return null;
+            },
         ],
         'users' => [
             'uName' => static function ($k) {

@@ -82,8 +82,10 @@ final class HttpMetrics
             // The answer is not sent yet. An error here must not change it,
             // and a log line would repeat on every request.
             try {
+                $route = is_array(Route::$matches) ? (Route::$matches['name'] ?? null) : null;
                 self::record(
-                    is_array(Route::$matches) ? (Route::$matches['name'] ?? null) : null,
+                    // A v2 route has the name of the v1 route it replaces.
+                    null !== $route && ApiVersion::isV2() ? 'v2.' . $route : $route,
                     $_SERVER['REQUEST_METHOD'] ?? 'GET',
                     http_response_code(),
                     microtime(true) - (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true))

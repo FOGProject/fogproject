@@ -30,6 +30,7 @@ use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImageChunker;
+use FOG\Util\StoragePaths;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -395,8 +396,8 @@ class ContentEndpoint extends FOGBase
         )[0] ?? null;
         if (null === $node
             || !$io['isLocal'](trim((string)$node['ngmHostname']))
-            || !ContentSender::available()
-            || rtrim((string)($archive['root'] ?? $node['ngmRootPath']), '/') !== ContentSender::root()
+            || !ContentSender::available($archive['root'] ?? null)
+            || (null === $archive && rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root())
         ) {
             return self::_text(503, 'unavailable');
         }
@@ -442,7 +443,7 @@ class ContentEndpoint extends FOGBase
             $archive['path'] ?? (string)$image['imagePath'],
             $who,
             $io,
-            null !== $archive
+            $archive['root'] ?? null
         );
     }
     /**
@@ -760,6 +761,7 @@ class ContentEndpoint extends FOGBase
     {
         return [
             'rows' => [ContentToken::class, 'rows'],
+            'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
                 return FosTlsPin::isLocalHost($host);
             },
@@ -1132,7 +1134,7 @@ class ContentEndpoint extends FOGBase
         string $imagePath,
         string $who,
         array $io,
-        bool $archived = false
+        ?string $archiveRoot = null
     ): array {
         $refused = sprintf('FOG content: could not send a file of %s', $who);
         $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
@@ -1140,9 +1142,9 @@ class ContentEndpoint extends FOGBase
             return $target['response'];
         }
         $folder = $target['folder'];
-        $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
-        if ($archived) {
-            $root = realpath(ContentSender::root());
+        $abs = rtrim($archiveRoot ?? ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        if (null !== $archiveRoot) {
+            $root = realpath($archiveRoot);
             if (false === $root || realpath($abs) !== $root . '/' . $folder . '/' . $path) {
                 return self::_text(503, 'unavailable');
             }
@@ -1161,7 +1163,7 @@ class ContentEndpoint extends FOGBase
         }
         // The file is there, so a refusal is the web server's (a directory,
         // an unreadable file, a symlink that leaves the store).
-        if (!ContentSender::send($abs)) {
+        if (!ContentSender::send($abs, $archiveRoot)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }
@@ -1417,6 +1419,11 @@ class ContentEndpoint extends FOGBase
             || false === ($real = realpath($root))
             || '/' === $real
         ) {
+            return ['response' => self::_text(503, 'unavailable')];
+        }
+        try {
+            $io['poolWrite']((int)$row['taskNFSMemberID'], $root);
+        } catch (\RuntimeException $e) {
             return ['response' => self::_text(503, 'unavailable')];
         }
         // The folder name comes from the task's host, never from the request.
