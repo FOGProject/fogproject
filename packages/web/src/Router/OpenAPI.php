@@ -4532,6 +4532,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
+            'peersharedsettings' => 'GetSharedSettings',
             'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
@@ -4603,6 +4604,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
             'peerversioninformation' => 'Imagetransfer',
+            'peersharedsettings' => 'Imagetransfer',
             'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
@@ -8737,6 +8739,41 @@ class OpenAPI extends FOGBase
         ]]];
         return [
             '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/settings' => [
+                'get' => self::_op(
+                    '',
+                    'peersharedsettings',
+                    _('Read shareable settings for a paired server'),
+                    _('Returns installed, allowlisted display settings over HTTPS. Missing settings are omitted. An empty string is a stored value. Each key occurs at most once.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('Shareable settings.'),
+                            'headers' => [
+                                'Cache-Control' => ['schema' => ['type' => 'string', 'enum' => ['no-store']]],
+                            ],
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['format', 'fogVersion', 'settings'],
+                                'properties' => [
+                                    'format' => ['type' => 'integer', 'enum' => [1]],
+                                    'fogVersion' => $string,
+                                    'settings' => ['type' => 'array', 'items' => [
+                                        'type' => 'object',
+                                        'required' => ['key', 'type', 'value'],
+                                        'properties' => [
+                                            'key' => $string,
+                                            'type' => ['type' => 'string', 'enum' => ['string', 'bool', 'int', 'enum']],
+                                            'value' => $string,
+                                        ],
+                                    ]],
+                                ],
+                            ]]],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS and the pairing permission are required.'))
+                        + self::_errorResponse('500', _('The shared settings could not be exported.'))
+                ),
+            ],
             '/imagetransfer/versions' => [
                 'get' => self::_op(
                     '',

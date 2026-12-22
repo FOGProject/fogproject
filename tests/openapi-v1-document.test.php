@@ -215,7 +215,10 @@ $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/tok
 // (ADR 0054 D1).
 // The image transfer and paired version paths are v1-only, as are peer
 // approval and the metrics (ADR 0067 D1).
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/agent-peer-approval', '/system/metrics'];
+$v1Only = [
+    '/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/imagetransfer/settings',
+    '/agent-peer-approval', '/system/metrics',
+];
 $t->check(
     'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
