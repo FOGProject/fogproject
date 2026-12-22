@@ -170,6 +170,10 @@ $watching = new class extends \FOG\Db\PDODB {
     }
 };
 $watching->other = wsafePdo($db);
+// A call, so that phpstan does not take the last assigned value as the answer.
+$free = static function () use ($watching): array {
+    return $watching->free;
+};
 foreach ([0, 1] as $depth) {
     $reset([2, 3]);
     $watching->free = [];
@@ -181,7 +185,7 @@ foreach ([0, 1] as $depth) {
     $after = (int)$pdo->query("SELECT IS_FREE_LOCK(CONCAT('fog_admin_guard_', MD5(DATABASE())))")->fetchColumn();
     $t->check(
         "a site delete at depth $depth counts under the guard lock and frees it, got $got",
-        0 === $got && [0] === $watching->free && 1 === $after && '1,2' === $left()
+        0 === $got && [0] === $free() && 1 === $after && '1,2' === $left()
     );
 }
 $as('*');
