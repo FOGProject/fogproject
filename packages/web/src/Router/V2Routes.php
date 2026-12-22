@@ -133,6 +133,14 @@ final class V2Routes
             'pxemenuoptions' => 'pxe-menu-options',
             'regprofile' => 'registration-profiles',
         ],
+        'server' => [
+            'setting' => 'settings',
+            'plugin' => 'plugins',
+            'hookevent' => 'hook-events',
+            'notifyevent' => 'notify-events',
+            'history' => 'history-entries',
+            'oui' => 'ouis',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
