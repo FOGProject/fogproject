@@ -205,6 +205,10 @@ msgstr "%2$s 上の %1$s"
 msgid "%1$s on %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
 
+#, php-format
+msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "%2$s 上の %1$s"
@@ -2628,6 +2632,10 @@ msgstr "保留中のエージェントを承認"
 msgid "Approve Pending Hosts"
 msgstr "保留中のホストを承認"
 
+#, fuzzy
+msgid "Approve Sign-in Link"
+msgstr "保留中のエージェントを承認"
+
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
 
@@ -3903,6 +3911,10 @@ msgstr "このノードはこのグループのマスターではありません
 msgid "City or locality (L)"
 msgstr "市区町村（L）"
 
+#, fuzzy
+msgid "Claimed Name"
+msgstr "ロール名"
+
 msgid "Class"
 msgstr "クラス"
 
@@ -4193,6 +4205,10 @@ msgstr "新しい initrd をダウンロードしてもよろしいですか？"
 
 msgid "Confirm you would like to download a new kernel"
 msgstr "新しいカーネルをダウンロードしてもよろしいですか？"
+
+#, fuzzy
+msgid "Confirm your FOG account"
+msgstr "不明な電源操作"
 
 #, fuzzy
 msgid "Confirmed"
@@ -5368,6 +5384,9 @@ msgstr ""
 msgid "Disks with an issue"
 msgstr ""
 
+msgid "Dismiss"
+msgstr ""
+
 msgid "Display Name Attribute"
 msgstr "表示名属性"
 
@@ -6167,6 +6186,10 @@ msgid "FOG Version Information"
 msgstr "FOG バージョン情報"
 
 #, fuzzy
+msgid "FOG account"
+msgstr "アカウント"
+
+#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
@@ -6225,6 +6248,10 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
+
+#, fuzzy
+msgid "FOG password"
+msgstr "パスワードを表示"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -6878,6 +6905,9 @@ msgstr "開始日時"
 #, fuzzy
 msgid "From address"
 msgstr "自宅住所"
+
+msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
+msgstr ""
 
 msgid "Full"
 msgstr ""
@@ -7860,6 +7890,18 @@ msgstr "識別情報"
 msgid "Identity Provider"
 msgstr "ID プロバイダー"
 
+#, fuzzy
+msgid "Identity Provider Link"
+msgstr "ID プロバイダー"
+
+#, fuzzy
+msgid "Identity Provider Link Fail"
+msgstr "ID プロバイダー"
+
+#, fuzzy
+msgid "Identity Provider Links"
+msgstr "ID プロバイダー"
+
 msgid "Identity mismatch, conflict or unresolved live identity. host_id is 0."
 msgstr ""
 
@@ -7878,6 +7920,9 @@ msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
+
+msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
+msgstr ""
 
 #, php-format
 msgid "If the network never comes up, use %1$s instead (arm64: %2$s)."
@@ -9395,6 +9440,10 @@ msgstr "Slack アカウントのリンクに失敗しました"
 msgid "Link Slack Account Success"
 msgstr "Slack アカウントをリンクしました"
 
+#, fuzzy
+msgid "Link and sign in"
+msgstr "クライアントバージョン"
+
 msgid "Link ntfy Topic"
 msgstr "ntfy トピックをリンク"
 
@@ -9410,6 +9459,13 @@ msgstr "すべてのソフトウェアを一覧表示"
 
 #, fuzzy
 msgid "Link speed"
+msgstr "すべてのソフトウェアを一覧表示"
+
+msgid "Linked Identities"
+msgstr ""
+
+#, fuzzy
+msgid "Linked On"
 msgstr "すべてのソフトウェアを一覧表示"
 
 msgid "Linux"
@@ -10530,6 +10586,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr "%s に対応する FOG アカウントが存在しません"
 
+msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "イメージが指定されていません"
 
@@ -11599,6 +11658,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Nothing was selected"
+msgstr "ホストが選択されていません"
+
 msgid "Null for a task that has no host."
 msgstr ""
 
@@ -11873,6 +11936,10 @@ msgstr ""
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to an identity provider."
+msgstr "キャッチオールサイトを作成できませんでした"
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
@@ -12091,6 +12158,10 @@ msgstr "その他タグ #1"
 
 msgid "Other Tag #2"
 msgstr "その他タグ #2"
+
+#, php-format
+msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
+msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -12975,6 +13046,10 @@ msgstr "プロバイダーグループの関連付けを更新しました！"
 msgid "Provider Groups"
 msgstr "プロバイダーグループ"
 
+#, fuzzy
+msgid "Provider Subject"
+msgstr "プロバイダーグループ"
+
 msgid "Provider added!"
 msgstr "プロバイダーを追加しました！"
 
@@ -12986,6 +13061,10 @@ msgstr "プロバイダーグループの更新に失敗しました！"
 
 msgid "Provider group updated!"
 msgstr "プロバイダーグループを更新しました！"
+
+#, fuzzy, php-format
+msgid "Provider subject: %s"
+msgstr "プロバイダーグループ"
 
 msgid "Provider update failed!"
 msgstr "プロバイダーの更新に失敗しました！"
@@ -15161,6 +15240,9 @@ msgstr "%s でサインイン"
 msgid "Sign in with Kerberos"
 msgstr "%s でサインイン"
 
+msgid "Sign-in Link Requests"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr "サインインに失敗しました"
 
@@ -15615,6 +15697,9 @@ msgstr ""
 
 msgid "Some nice description, should be short."
 msgstr "簡潔で分かりやすい説明を入力してください。"
+
+msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
+msgstr ""
 
 msgid "Source"
 msgstr "ソース"
@@ -16729,11 +16814,19 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
-msgid "The FOG account could not be created"
+msgid "The FOG account changed during the sign-in; please start again"
+msgstr ""
+
+#, fuzzy
+msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "FOG アカウントを作成できませんでした"
 
 msgid "The FOG account for this identity no longer exists"
 msgstr "この ID に対応する FOG アカウントは既に存在しません"
+
+#, fuzzy
+msgid "The FOG account no longer exists"
+msgstr "ホストは既に存在しません"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
 msgstr "このプラグインを更新する前に FOG のデータベーススキーマを更新する必要があります。users.uAuthSource がまだ存在しません。"
@@ -16915,8 +17008,16 @@ msgstr "イメージが有効ではありません"
 msgid "The access token."
 msgstr "アクセストークン"
 
+#, php-format
+msgid "The account also keeps its sign-in through %s."
+msgstr ""
+
 #, fuzzy
 msgid "The account could not be read."
+msgstr "FOG アカウントを作成できませんでした"
+
+#, fuzzy
+msgid "The account could not be updated"
 msgstr "FOG アカウントを作成できませんでした"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -16979,6 +17080,9 @@ msgstr ""
 #, fuzzy
 msgid "The approval could not be saved."
 msgstr "アーカイブを読み取れませんでした。"
+
+msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
+msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr "アーキテクチャ用の列がまだ存在しません。データベーススキーマのインストーラー/アップデーターを実行してから、このページを再読み込みしてください。"
@@ -17227,6 +17331,10 @@ msgstr "このサーバーには %s がありません"
 msgid "The created object."
 msgstr "作成されたオブジェクト。"
 
+#, fuzzy
+msgid "The credentials of the account could not be removed"
+msgstr "%s を削除できませんでした。"
+
 msgid "The current user is invalid."
 msgstr "現在のユーザーが無効です。"
 
@@ -17237,6 +17345,10 @@ msgstr "この項目は対象ホストの有効なレコードではありませ
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
+msgid "The database could not be read"
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -17491,6 +17603,10 @@ msgid "The form still shows your value, but it is not saved again. Reload the pa
 msgstr ""
 
 #, fuzzy
+msgid "The form was out of date; please try again"
+msgstr "サインイン処理がタイムアウトしました。最初からやり直してください"
+
+#, fuzzy
 msgid "The free space on the storage node could not be read"
 msgstr "ID プロバイダーに接続できませんでした"
 
@@ -17589,6 +17705,13 @@ msgstr "パッケージマネージャーが認識するパッケージ ID で�
 msgid "The idempotency store is not available."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+msgid "The identity is linked. The person can now sign in with the identity provider."
+msgstr ""
+
+#, fuzzy
+msgid "The identity is unlinked."
+msgstr "アーカイブを展開できませんでした。"
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -17602,6 +17725,12 @@ msgstr "ID プロバイダーがサインインを拒否しました（%s）"
 #, php-format
 msgid "The identity provider returned no ID token (%s)"
 msgstr "ID プロバイダーから ID トークンが返されませんでした（%s）"
+
+msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
+msgstr ""
+
+msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
+msgstr ""
 
 msgid "The identity provider sent an unreadable response"
 msgstr "ID プロバイダーから読み取り可能な応答が返されませんでした"
@@ -17850,7 +17979,15 @@ msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<windo
 msgstr ""
 
 #, fuzzy
+msgid "The link could not be removed. Load the page again."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
 msgid "The link could not be saved."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The link could not be stored"
 msgstr "%s を削除できませんでした。"
 
 msgid "The list could not be refreshed. FOG tries again."
@@ -18210,6 +18347,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The password is not correct for this FOG account"
+msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
 msgstr ""
@@ -18467,8 +18608,16 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "インポートに失敗しました！"
 
 #, fuzzy
+msgid "The request is dismissed."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "The request is too large"
 msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The request or the link no longer exists. Load the page again."
+msgstr "ホストは既に存在しません"
 
 #, fuzzy
 msgid "The request was refused"
@@ -19215,6 +19364,13 @@ msgstr ""
 msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
+#, fuzzy
+msgid "These identities can sign in to this FOG account."
+msgstr "この ID は複数の FOG アカウントに関連付けられています"
+
+msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -19255,6 +19411,9 @@ msgstr "このアカウントには「%s」という名前のトークンが既�
 
 msgid "This account is for API access only and cannot sign in."
 msgstr "このアカウントは API アクセス専用のため、サインインできません。"
+
+msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
+msgstr ""
 
 #, fuzzy
 msgid "This action is not known."
@@ -19434,6 +19593,9 @@ msgstr ""
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "このホストではパッケージマネージャーがインストールされていないと報告されています。ソフトウェアを管理するには、先にホストへ Chocolatey をインストールしてください。"
 
+msgid "This identity can no longer sign in to this account. A session that is open now stays open."
+msgstr ""
+
 msgid "This identity is linked to a different FOG account"
 msgstr "この ID は別の FOG アカウントに関連付けられています"
 
@@ -19604,6 +19766,10 @@ msgstr "これは PXE メニューから登録した後、MokManager の「View 
 
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr "これはホストがインストール済みとして報告したソフトウェア（エージェントの報告値）であり、FOG がインストールするよう設定しているソフトウェアではありません。"
+
+#, fuzzy
+msgid "This links the identity to the account."
+msgstr "このノードはこのグループのマスターではありません"
 
 #, fuzzy
 msgid "This location does not exist."
@@ -19934,6 +20100,9 @@ msgstr "この操作を行うと、FOG を管理できるアカウントがな�
 msgid "This would leave no account able to sign in and administer FOG."
 msgstr "この操作を行うと、サインインして FOG を管理できるアカウントがなくなります。"
 
+msgid "This would leave no administrator who can sign in to FOG. Make sure that another administrator can sign in first."
+msgstr ""
+
 msgid "Those images should be activated with the associated"
 msgstr "これらのイメージは、関連付けられた対象とともに有効化する必要があります"
 
@@ -19977,6 +20146,9 @@ msgstr ""
 
 msgid "To get started please select an item from the menu."
 msgstr "開始するにはメニューから項目を選択してください。"
+
+msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
+msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
 msgstr "独自の CA で FOG の Web 証明書を発行するには、インストーラーを再実行して CA 証明書と秘密鍵をインポートしてください。これにより、Web サーバー証明書とストレージノード証明書に署名する CA だけが置き換わります。fog-client がピン留めするルート証明書は変更されないため、クライアントの再登録は不要です。"
@@ -20481,6 +20653,10 @@ msgstr "オンライン"
 #, fuzzy
 msgid "Unlink Fail"
 msgstr "ログインに失敗しました"
+
+#, fuzzy
+msgid "Unlink Identity"
+msgstr "識別情報"
 
 #, fuzzy
 msgid "Unlink Success"

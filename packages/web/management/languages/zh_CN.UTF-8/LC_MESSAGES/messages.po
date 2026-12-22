@@ -215,6 +215,10 @@ msgstr ""
 msgid "%1$s on %2$s: %3$s"
 msgstr "打印机已经存在"
 
+#, php-format
+msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "打印机已经存在"
@@ -2788,6 +2792,10 @@ msgid "Approve Pending Hosts"
 msgstr "待主机"
 
 #, fuzzy
+msgid "Approve Sign-in Link"
+msgstr "待主机"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "主机批准"
 
@@ -4147,6 +4155,10 @@ msgid "City or locality (L)"
 msgstr ""
 
 #, fuzzy
+msgid "Claimed Name"
+msgstr "模块名称"
+
+#, fuzzy
 msgid "Class"
 msgstr "任务"
 
@@ -4455,6 +4467,10 @@ msgstr "错误：无法下载内核"
 #, fuzzy
 msgid "Confirm you would like to download a new kernel"
 msgstr "错误：无法下载内核"
+
+#, fuzzy
+msgid "Confirm your FOG account"
+msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
 msgid "Confirmed"
@@ -5740,6 +5756,9 @@ msgstr ""
 msgid "Disks with an issue"
 msgstr ""
 
+msgid "Dismiss"
+msgstr ""
+
 #, fuzzy
 msgid "Display Name Attribute"
 msgstr "用户名"
@@ -6612,6 +6631,10 @@ msgid "FOG Version Information"
 msgstr "FOG版本信息"
 
 #, fuzzy
+msgid "FOG account"
+msgstr "所有访问控制"
+
+#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "有此服务器上没有snapins。"
 
@@ -6669,6 +6692,10 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
+
+#, fuzzy
+msgid "FOG password"
+msgstr "管理密码"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -7372,6 +7399,9 @@ msgstr ""
 #, fuzzy
 msgid "From address"
 msgstr "IP地址"
+
+msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
+msgstr ""
 
 msgid "Full"
 msgstr ""
@@ -8466,6 +8496,18 @@ msgstr "服务器外壳"
 msgid "Identity Provider"
 msgstr ""
 
+#, fuzzy
+msgid "Identity Provider Link"
+msgstr "图片未启用"
+
+#, fuzzy
+msgid "Identity Provider Link Fail"
+msgstr "图片未启用"
+
+#, fuzzy
+msgid "Identity Provider Links"
+msgstr "图片未启用"
+
 msgid "Identity mismatch, conflict or unresolved live identity. host_id is 0."
 msgstr ""
 
@@ -8483,6 +8525,9 @@ msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+msgstr ""
+
+msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
 #, php-format
@@ -10176,6 +10221,10 @@ msgid "Link Slack Account Success"
 msgstr "链接松弛账户"
 
 #, fuzzy
+msgid "Link and sign in"
+msgstr "CPU版本"
+
+#, fuzzy
 msgid "Link ntfy Topic"
 msgstr "链接松弛账户"
 
@@ -10193,6 +10242,13 @@ msgstr "列表中的所有分钟s"
 
 #, fuzzy
 msgid "Link speed"
+msgstr "列表中的所有分钟s"
+
+msgid "Linked Identities"
+msgstr ""
+
+#, fuzzy
+msgid "Linked On"
 msgstr "列表中的所有分钟s"
 
 msgid "Linux"
@@ -11418,6 +11474,9 @@ msgstr ""
 msgid "No FOG account exists for %s"
 msgstr ""
 
+msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
+msgstr ""
+
 msgid "No Image specified"
 msgstr "没有指定的Image"
 
@@ -12531,6 +12590,10 @@ msgstr ""
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
+#, fuzzy
+msgid "Nothing was selected"
+msgstr "在任务主机"
+
 msgid "Null for a task that has no host."
 msgstr ""
 
@@ -12822,6 +12885,10 @@ msgstr ""
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to an identity provider."
+msgstr "无法创建管理单元工作"
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
@@ -13051,6 +13118,10 @@ msgstr "其他标签＃1"
 
 msgid "Other Tag #2"
 msgstr "其他标签＃2"
+
+#, php-format
+msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
+msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -14031,6 +14102,10 @@ msgid "Provider Groups"
 msgstr "主要组"
 
 #, fuzzy
+msgid "Provider Subject"
+msgstr "主要组"
+
+#, fuzzy
 msgid "Provider added!"
 msgstr "打印机名称"
 
@@ -14045,6 +14120,10 @@ msgstr "用户更新失败"
 #, fuzzy
 msgid "Provider group updated!"
 msgstr "用户更新"
+
+#, fuzzy, php-format
+msgid "Provider subject: %s"
+msgstr "主要组"
 
 #, fuzzy
 msgid "Provider update failed!"
@@ -16343,6 +16422,9 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
+msgid "Sign-in Link Requests"
+msgstr ""
+
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "加载失败： %s"
@@ -16867,6 +16949,9 @@ msgid "Some hosts would slow the multicast down"
 msgstr ""
 
 msgid "Some nice description, should be short."
+msgstr ""
+
+msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
 msgstr ""
 
 msgid "Source"
@@ -18102,12 +18187,19 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
+msgid "The FOG account changed during the sign-in; please start again"
+msgstr ""
+
 #, fuzzy
-msgid "The FOG account could not be created"
+msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "The FOG account for this identity no longer exists"
+msgstr "不复存在"
+
+#, fuzzy
+msgid "The FOG account no longer exists"
 msgstr "不复存在"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
@@ -18291,8 +18383,16 @@ msgstr "图片未启用"
 msgid "The access token."
 msgstr "访问令牌"
 
+#, php-format
+msgid "The account also keeps its sign-in through %s."
+msgstr ""
+
 #, fuzzy
 msgid "The account could not be read."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The account could not be updated"
 msgstr "无法读取临时文件"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -18354,6 +18454,9 @@ msgstr ""
 #, fuzzy
 msgid "The approval could not be saved."
 msgstr "无法读取临时文件"
+
+msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
+msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr ""
@@ -18605,6 +18708,10 @@ msgid "The created object."
 msgstr ""
 
 #, fuzzy
+msgid "The credentials of the account could not be removed"
+msgstr "已成功更新"
+
+#, fuzzy
 msgid "The current user is invalid."
 msgstr "任务类型无效"
 
@@ -18615,6 +18722,10 @@ msgstr "发现主机没有活动任务"
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "The database could not be read"
+msgstr "无法读取临时文件"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
@@ -18868,6 +18979,9 @@ msgstr "|文件或无法达成通道"
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
+msgid "The form was out of date; please try again"
+msgstr ""
+
 #, fuzzy
 msgid "The free space on the storage node could not be read"
 msgstr "无法读取临时文件"
@@ -18968,6 +19082,13 @@ msgstr ""
 msgid "The idempotency store is not available."
 msgstr "有此服务器上没有组。"
 
+msgid "The identity is linked. The person can now sign in with the identity provider."
+msgstr ""
+
+#, fuzzy
+msgid "The identity is unlinked."
+msgstr "无法读取临时文件"
+
 msgid "The identity or required AD directory feature declaration is invalid."
 msgstr ""
 
@@ -18981,6 +19102,12 @@ msgstr ""
 
 #, php-format
 msgid "The identity provider returned no ID token (%s)"
+msgstr ""
+
+msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
+msgstr ""
+
+msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The identity provider sent an unreadable response"
@@ -19231,7 +19358,15 @@ msgid "The limit this request counted against, as `\"<name>\";q=<quota>;w=<windo
 msgstr ""
 
 #, fuzzy
+msgid "The link could not be removed. Load the page again."
+msgstr "已成功更新"
+
+#, fuzzy
 msgid "The link could not be saved."
+msgstr "已成功更新"
+
+#, fuzzy
+msgid "The link could not be stored"
 msgstr "已成功更新"
 
 msgid "The list could not be refreshed. FOG tries again."
@@ -19586,6 +19721,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The password is not correct for this FOG account"
+msgstr "没有FOGPage类中找到此节点"
+
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
 msgstr ""
@@ -19849,8 +19988,16 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "图片更新"
 
 #, fuzzy
+msgid "The request is dismissed."
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "The request is too large"
 msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The request or the link no longer exists. Load the page again."
+msgstr "不复存在"
 
 #, fuzzy
 msgid "The request was refused"
@@ -20610,6 +20757,12 @@ msgstr ""
 msgid "These hosts have an inventory and no model. Create rule opens a rule with the strings of the host filled in."
 msgstr ""
 
+msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -20649,6 +20802,9 @@ msgid "This account already has a token called \"%s\". Pick a different name."
 msgstr ""
 
 msgid "This account is for API access only and cannot sign in."
+msgstr ""
+
+msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
 msgstr ""
 
 #, fuzzy
@@ -20827,6 +20983,9 @@ msgstr ""
 msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr ""
 
+msgid "This identity can no longer sign in to this account. A session that is open now stays open."
+msgstr ""
+
 msgid "This identity is linked to a different FOG account"
 msgstr ""
 
@@ -20994,6 +21153,10 @@ msgstr ""
 
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
+
+#, fuzzy
+msgid "This links the identity to the account."
+msgstr "|这不是主要组"
 
 #, fuzzy
 msgid "This location does not exist."
@@ -21322,6 +21485,9 @@ msgstr ""
 msgid "This would leave no account able to sign in and administer FOG."
 msgstr ""
 
+msgid "This would leave no administrator who can sign in to FOG. Make sure that another administrator can sign in first."
+msgstr ""
+
 #, fuzzy
 msgid "Those images should be activated with the associated"
 msgstr "没有与此主机关联snapins"
@@ -21366,6 +21532,9 @@ msgid "To change the name, password, type or API fields of another account, the 
 msgstr ""
 
 msgid "To get started please select an item from the menu."
+msgstr ""
+
+msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
@@ -21911,6 +22080,10 @@ msgstr ""
 #, fuzzy
 msgid "Unlink Fail"
 msgstr "加载失败： %s"
+
+#, fuzzy
+msgid "Unlink Identity"
+msgstr "服务器外壳"
 
 #, fuzzy
 msgid "Unlink Success"
