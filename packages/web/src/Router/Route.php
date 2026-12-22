@@ -13999,8 +13999,8 @@ class Route extends FOGBase
         // Every problem in one answer, so a client fixes the payload once
         // (#3294). One missing field answers exactly as it always did.
         $errors = [];
-        foreach ($classVars['databaseFieldsRequired'] as &$key) {
-            $key = $class->key($key);
+        foreach ($classVars['databaseFieldsRequired'] as $required) {
+            $key = (string)$class->key($required);
             $val = $class->get($key);
             // get() answers '' for a field nobody set, never null, so a
             // null-only test never fired and save() failed later as a 500.
@@ -14013,7 +14013,6 @@ class Route extends FOGBase
                 ];
             }
         }
-        unset($key);
         // A registration profile's slug and mask have a format of their
         // own, which save() would refuse one at a time.
         if ($class instanceof RegProfile) {
