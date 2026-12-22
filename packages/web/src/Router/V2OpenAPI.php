@@ -33,6 +33,7 @@ use FOG\Items\ImageRestore;
 use FOG\Items\Printer;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\Snapin;
 use FOG\Items\Software;
 use FOG\Items\TaskLog;
 use FOG\Items\UserTracking;
@@ -97,7 +98,7 @@ final class V2OpenAPI extends FOGBase
     /**
      * What a create-only field of a write body says.
      */
-    const CREATE_ONLY_TEXT = 'It is set on create. A later write must send the stored value.';
+    const CREATE_ONLY_TEXT = 'It is set on create. A later write may leave it out, or send the stored value.';
     /**
      * What an object schema says about `required`.
      */
@@ -679,8 +680,12 @@ final class V2OpenAPI extends FOGBase
             }
             if (isset($sets[$field])) {
                 $values = $sets[$field];
-                // A column that can be empty, as well as one of the values.
-                if ($def['nullable'] || false !== strpos($def['definition'], "DEFAULT ''")) {
+                // A column that can be empty, as well as one of the values. A
+                // read-only column that can be null is null, not empty.
+                if (!in_array('', $values, true)
+                    && (false !== strpos($def['definition'], "DEFAULT ''")
+                    || ($def['nullable'] && V2Entity::READ_ONLY !== $def['mode']))
+                ) {
                     array_unshift($values, '');
                 }
                 $enum = $name . ucfirst($field);
@@ -733,8 +738,8 @@ final class V2OpenAPI extends FOGBase
             $create[$field] = $schema;
             $update[$field] = in_array($def['key'], $hidden, true) ? $answer : $schema;
             if (V2Entity::CREATE_ONLY === $def['mode']) {
-                $text = trim(($update[$field]['description'] ?? '') . ' ' . self::CREATE_ONLY_TEXT);
-                $update[$field] = ['readOnly' => true, 'description' => $text] + $update[$field];
+                // Not the v1 text: v1 ignores another value, v2 refuses it.
+                $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
             }
             if (V2Entity::WRITABLE === $def['mode']) {
                 $replaced[] = $field;
@@ -848,6 +853,7 @@ final class V2OpenAPI extends FOGBase
             'imagearchive' => ['state' => ImageArchive::STATES],
             'imagerestore' => ['state' => ImageRestore::STATES, 'checked' => ImageRestore::CHECKED],
             'printer' => ['config' => Printer::TYPES],
+            'snapin' => ['os' => Snapin::OSES],
             'scheduledtask' => ['type' => ScheduledTask::TYPES],
             'snapintask' => [
                 'status' => array_merge(
@@ -926,11 +932,11 @@ final class V2OpenAPI extends FOGBase
                 strtr($data['description'] ?? '', $paths)
                 . ' The names are the ones version 1 uses, as the event is sent.'
             );
+            // A later release can add a member to the event or to its data.
+            unset($data['unevaluatedProperties'], $body['unevaluatedProperties']);
             $schemas[$name . 'Data'] = $data;
             $body['properties']['type'] = ['type' => 'string', 'const' => $wire];
             $body['properties']['data'] = ['$ref' => '#/components/schemas/' . $name . 'Data'];
-            // A later release can add a member.
-            unset($body['unevaluatedProperties']);
             $schemas[$name] = $body;
             $envelope = $body;
             $post = $item['post'];

@@ -329,10 +329,20 @@ $t->check(
     '#/components/schemas/ProblemCode' === ($schemas['ProblemField']['properties']['code']['$ref'] ?? '')
 );
 
+// ---- the events a strict consumer reads, and a create-only field.
+$closed = array_filter(array_keys($schemas), static function ($name) use ($schemas) {
+    return 0 === strpos($name, 'Event') && isset($schemas[$name]['unevaluatedProperties']);
+});
+$t->check('an event and its data may gain a member: ' . implode(', ', $closed), [] === $closed);
+$t->check(
+    'a create-only field does not carry the v1 text',
+    false === strpos((string)json_encode($schemas['RegistrationProfileReplace']['properties']['nextNumber']), 'ignored')
+);
+
 // ---- a field the server sets is readOnly in a write body too, so that a
 // generator leaves it out of the type it writes.
 $unmarked = $listed = [];
-$once = 'It is set on create. A later write must send the stored value.';
+$once = 'It is set on create. A later write may leave it out, or send the stored value.';
 foreach (V2Routes::all() as $route) {
     if ('list' !== $route['op']) {
         continue;
@@ -397,7 +407,8 @@ $sets = [
     'HistoryEntry.type' => ['', 'update', 'update_failed', 'delete', 'delete_failed', 'log'],
     'Host.printerLevel' => array_merge([''], \FOG\Assign\Resolver::PRINTER_LEVELS),
     'Host.pingMethod' => ['', 'icmp', 'tcp'],
-    'Host.sbState' => array_merge([''], \FOG\Boot\SecureBootState::all()),
+    // Null until the first report, never empty.
+    'Host.sbState' => \FOG\Boot\SecureBootState::all(),
     'Host.sbEnrollVia' => ['', 'db', 'trusted', 'mok', 'mok-pending', 'registration', 'manual'],
     'Host.agentUpdateState' => ['', 'ok', 'pending', 'refused', 'cannot'],
     'Host.authFailCode' => array_merge([''], \FOG\Items\Host::AUTH_FAIL_CODES),
@@ -413,6 +424,7 @@ $sets = [
     'ImageVerificationFailuresItem.problem' => \FOG\Util\ImageIntegrity::PROBLEMS,
     'TaskLog.type' => ['state', 'error', 'warning'],
     'UserTrackingEntry.action' => ['', '0', '1', '99'],
+    'Snapin.os' => \FOG\Items\Snapin::OSES,
     'Printer.config' => array_merge([''], \FOG\Items\Printer::TYPES),
     'ScheduledTask.type' => \FOG\Items\ScheduledTask::TYPES,
 ];
