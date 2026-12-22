@@ -245,4 +245,242 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
 }
 $pdo->exec('DROP TRIGGER `bad_arch`');
 
+// ------------------------------------- the references are checked first
+// A refused request changes nothing: no link is removed, no object is left
+// behind. Each case compares the stored state before and after.
+$tables = [
+    'hosts', 'hostMAC', 'groups', 'groupMembers', 'snapinAssoc', 'printerAssoc',
+    'moduleStatusByHost', 'groupSnapinAssoc', 'groupPrinterAssoc',
+    'groupModuleAssoc', 'images', 'imageGroupAssoc', 'snapins',
+    'snapinGroupAssoc', 'printers', 'scheduledTasks', 'nfsGroupMembers',
+    'multicastSessions', 'snapinTasks', 'fileDeleteQueue',
+];
+$state = static function () use ($dump, $tables) {
+    return array_map($dump, array_combine($tables, $tables));
+};
+$seed = static function () use ($pdo, $tables) {
+    $pdo->exec('SET SESSION foreign_key_checks = 0');
+    foreach (array_merge($tables, ['inventory', 'siteHostMembers', 'siteGroupMembers', 'siteUserMembers', 'sites']) as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec('SET SESSION foreign_key_checks = 1');
+    foreach (
+        [
+            "INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (1, 'host1'), (2, 'host2')",
+            "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'group1'), (3, 'group3')",
+            "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (1, 'snapin1', 'f')",
+            // A printer with no known type reads as no printer.
+            "INSERT INTO `printers` (`pID`, `pAlias`, `pConfig`) VALUES (1, 'printer1', 'Local')",
+            "INSERT IGNORE INTO `modules` (`id`, `name`, `short_name`) VALUES (1, 'm1', 'm1')",
+            "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (1, 'kept', 'kept', 1, 1, 1)",
+            "INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1)",
+            "INSERT INTO `snapinAssoc` (`saHostID`, `saSnapinID`) VALUES (1, 1)",
+            "INSERT INTO `printerAssoc` (`paHostID`, `paPrinterID`) VALUES (1, 1)",
+            "INSERT INTO `moduleStatusByHost` (`msHostID`, `msModuleID`, `msState`) VALUES (1, 1, 1)",
+            "INSERT INTO `groupSnapinAssoc` (`gsaGroupID`, `gsaSnapinID`) VALUES (1, 1)",
+            "INSERT INTO `groupPrinterAssoc` (`gpaGroupID`, `gpaPrinterID`) VALUES (1, 1)",
+            "INSERT INTO `groupModuleAssoc` (`gmaGroupID`, `gmaModuleID`) VALUES (1, 1)",
+            "INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`) VALUES (1, 1)",
+            "INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`) VALUES (1, 1)",
+            "INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stTaskTypeID`, `stIsGroup`, `stGroupHostID`) VALUES (1, 'host task', 'S', 1, 0, 2), (2, 'orphan', 'S', 1, 0, 888888)",
+        ] as $sql
+    ) {
+        $pdo->exec($sql);
+    }
+};
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttType`, `ttIsAdvanced`, `ttIsAccess`) VALUES (1, 'Deploy', 'fog', '0', 'both')");
+
+$newImage = ['path' => 'new', 'imageTypeID' => 1, 'osID' => 1, 'imagePartitionTypeID' => 1, 'name' => 'new'];
+// class => [create body, id to update, lists].
+$lists = [
+    'host' => [['name' => 'newhost'], 1, ['snapins', 'printers', 'modules', 'groups']],
+    'group' => [['name' => 'newgroup'], 1, ['hosts', 'snapins', 'printers', 'modules']],
+    'image' => [$newImage, 1, ['hosts', 'storagegroups']],
+    'snapin' => [['name' => 'newsnapin', 'file' => 'f', 'storagegroups' => [1]], 1, ['hosts', 'storagegroups']],
+    'printer' => [['name' => 'newprinter'], 1, ['hosts']],
+];
+foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
+    $label = $v1 ? 'v1' : 'unversioned';
+    $refused = $v1 ? 422 : 400;
+    $atomic = static function ($what, $method, $uri, array $body, $field) use ($req, $state, $refusal, $t, $seed, $label, $prefix, $refused) {
+        $seed();
+        $before = $state();
+        $r = $req($method, $prefix . '/' . $uri, json_encode((object)$body));
+        $refusal("$label $what", $r, $field, $refused);
+        $changed = array_keys(array_diff_assoc($state(), $before));
+        $t->check("$label $what: nothing changes (changed: " . implode(',', $changed) . ')', [] === $changed);
+    };
+    foreach ($lists as $class => list($body, $id, $fields)) {
+        foreach ($fields as $field) {
+            // A good id beside the bad one is not added either.
+            $atomic("update $class $field", 'PUT', "$class/$id", [$field => [999999]], $field);
+            $atomic("create $class $field", 'POST', $class, [$field => [999999]] + $body, $field);
+        }
+    }
+    $atomic('update group imageID', 'PUT', 'group/1', ['imageID' => 999999], 'imageID');
+    $atomic('update group imageID 0', 'PUT', 'group/1', ['imageID' => 0], 'imageID');
+    $atomic('update group imageID beside empty grants', 'PUT', 'group/1', ['imageID' => 999999, 'snapins' => [], 'hosts' => [2]], 'imageID');
+    $atomic('create group imageID', 'POST', 'group', ['name' => 'newgroup', 'hosts' => [1], 'imageID' => 999999], 'imageID');
+    $atomic('bulk update group imageID', 'PUT', 'group/join', ['ids' => [1], 'imageID' => 999999], 'imageID');
+    $atomic('bulk update group hosts', 'PUT', 'group/join', ['ids' => [1], 'hosts' => [999999]], 'hosts');
+    $atomic('bulk update image hosts', 'PUT', 'image/join', ['ids' => [1], 'hosts' => [999999]], 'hosts');
+    $atomic('bulk update host snapins', 'PUT', 'host/join', ['ids' => [1, 2], 'snapins' => [999999]], 'snapins');
+    $atomic('group join by name', 'POST', 'group/join', ['names' => ['joined'], 'hosts' => [999999]], 'hosts');
+
+    // A scheduled task names a host, or a group when isGroupTask is set. The
+    // column has no foreign key.
+    $task = ['name' => 'new task', 'type' => 'S', 'taskTypeID' => 1];
+    $atomic('create scheduledtask host', 'POST', 'scheduledtask', ['hostID' => 999999] + $task, 'hostID');
+    $atomic('create scheduledtask group', 'POST', 'scheduledtask', ['hostID' => 2, 'isGroupTask' => 1] + $task, 'hostID');
+    $atomic('update scheduledtask host', 'PUT', 'scheduledtask/1', ['hostID' => 999999], 'hostID');
+    $atomic('update scheduledtask made a group task', 'PUT', 'scheduledtask/1', ['isGroupTask' => 1], 'hostID');
+    $atomic('bulk update scheduledtask host', 'PUT', 'scheduledtask/join', ['ids' => [1], 'hostID' => 999999], 'hostID');
+
+    // What works today still works.
+    $ok = static function ($what, $method, $uri, array $body) use ($req, $t, $seed, $label, $prefix, $v1) {
+        $seed();
+        $r = $req($method, $prefix . '/' . $uri, json_encode((object)$body));
+        $want = 'POST' === $method && $v1 ? [201] : [200, 201, 202, 204];
+        $t->check("$label $what: accepted (got {$r['status']} {$r['body']})", in_array($r['status'], $want, true));
+    };
+    foreach ($lists as $class => list($body, $id, $fields)) {
+        foreach ($fields as $field) {
+            $good = 'storagegroups' === $field || 'hosts' !== $field ? 1 : 2;
+            $ok("update $class $field with strings and duplicates", 'PUT', "$class/$id", [$field => [(string)$good, $good, $good]]);
+            $ok("update $class $field empty", 'PUT', "$class/$id", [$field => []]);
+        }
+    }
+    $ok('update group imageID', 'PUT', 'group/1', ['imageID' => '1']);
+    $ok('update group imageID empty', 'PUT', 'group/1', ['imageID' => '']);
+    $ok('create scheduledtask', 'POST', 'scheduledtask', ['hostID' => '1'] + $task);
+    $ok('create scheduledtask for a group', 'POST', 'scheduledtask', ['hostID' => 1, 'isGroupTask' => 1] + $task);
+    $ok('update a scheduledtask, its missing host re-sent', 'PUT', 'scheduledtask/2', ['hostID' => 888888, 'name' => 'renamed']);
+}
+
+// A required reference that is not a whole number of 1 or more.
+// class => [table, create body, field].
+$required = [
+    ['image', $newImage, 'imagePartitionTypeID'],
+    ['image', $newImage, 'imageTypeID'],
+    ['image', $newImage, 'osID'],
+    ['storagenode', ['name' => 'n9', 'ip' => '192.0.2.60', 'path' => '/i', 'ftppath' => '/i', 'user' => 'u', 'pass' => 'p'], 'storagegroupID'],
+    ['multicastsession', [], 'storagegroupID'],
+    ['snapintask', ['jobID' => 1, 'snapinID' => 1], 'stateID'],
+    ['filedeletequeue', ['path' => 'gone9', 'pathtype' => 'image', 'storagegroupID' => 1], 'stateID'],
+    ['filedeletequeue', ['path' => 'gone9', 'pathtype' => 'image', 'stateID' => 1], 'storagegroupID'],
+    ['scheduledtask', ['name' => 'new task', 'type' => 'S', 'taskTypeID' => 1], 'hostID'],
+];
+foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
+    $label = $v1 ? 'v1' : 'unversioned';
+    $refused = $v1 ? 422 : 400;
+    foreach ($required as list($class, $body, $field)) {
+        foreach (['abc', '5.6', '', true, [1]] as $value) {
+            $seed();
+            $what = "$label create $class $field=" . json_encode($value);
+            $before = $state();
+            $r = $req('POST', $prefix . '/' . $class, json_encode([$field => $value] + $body));
+            $out = json_decode($r['body'], true) ?: [];
+            $t->check("$what: answers $refused (got {$r['status']} {$r['body']})", $refused === $r['status']);
+            $t->check("$what: errors[] names $field", in_array($field, array_column((array)($out['errors'] ?? []), 'field'), true));
+            $t->check("$what: nothing changes", $before === $state() && !$leaks($r['body']));
+        }
+    }
+    foreach (['imagePartitionTypeID', 'imageTypeID', 'osID'] as $field) {
+        foreach (['abc', '5.6', '', true, [1]] as $value) {
+            $seed();
+            $what = "$label update image $field=" . json_encode($value);
+            $before = $state();
+            $r = $req('PUT', $prefix . '/image/1', json_encode([$field => $value]));
+            $out = json_decode($r['body'], true) ?: [];
+            $t->check("$what: answers $refused (got {$r['status']} {$r['body']})", $refused === $r['status']);
+            $t->check("$what: errors[] names $field", in_array($field, array_column((array)($out['errors'] ?? []), 'field'), true));
+            $t->check("$what: nothing changes", $before === $state() && !$leaks($r['body']));
+        }
+    }
+}
+
+// A caller bound to a site: a hidden object and a missing one read the same,
+// on every list. The user is in site 2. Host 1 and group 1 are in it; host 2
+// and group 3 are in site 3.
+$perms = [];
+foreach (['host', 'group', 'image', 'snapin', 'printer', 'scheduledtask', 'storagenode', 'task'] as $node) {
+    foreach (['view', 'create', 'edit', 'deploy'] as $verb) {
+        $perms[] = "$node.$verb";
+    }
+}
+$perms = implode(',', $perms);
+$sited = static function () use ($pdo, $seed) {
+    $seed();
+    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (2, 'A'), (3, 'B')");
+    $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+    $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (2, 1), (3, 2)');
+    $pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (2, 1), (3, 3)');
+};
+$as = static function ($method, $uri, array $body) use ($db, $sited, $state, $perms) {
+    $sited();
+    $before = $state();
+    $r = wsafeRequest(__FILE__, $db, $method, '/fog/' . $uri, json_encode((object)$body), ['SNAP_PERMS' => $perms]);
+    $out = json_decode($r['body'], true) ?: [];
+
+    return [$r['status'], $out['error'] ?? null, $before === $state()];
+};
+$pairs = [];
+foreach ($lists as $class => list($body, $id, $fields)) {
+    foreach (array_intersect($fields, ['hosts', 'groups']) as $field) {
+        $hiddenID = 'hosts' === $field ? 2 : 3;
+        $pairs["update $class $field"] = ['PUT', "$class/$id", [$field => [$hiddenID]], [$field => [999999]]];
+        $pairs["create $class $field"] = ['POST', $class, [$field => [$hiddenID]] + $body, [$field => [999999]] + $body];
+    }
+}
+$task = ['name' => 'new task', 'type' => 'S', 'taskTypeID' => 1];
+$pairs['create scheduledtask host'] = ['POST', 'scheduledtask', ['hostID' => 2] + $task, ['hostID' => 999999] + $task];
+$pairs['create scheduledtask group'] = ['POST', 'scheduledtask', ['hostID' => 3, 'isGroupTask' => 1] + $task, ['hostID' => 999999, 'isGroupTask' => 1] + $task];
+$pairs['group join by name hosts'] = ['POST', 'group/join', ['names' => ['joined'], 'hosts' => [2]], ['names' => ['joined'], 'hosts' => [999999]]];
+foreach ($pairs as $what => list($method, $uri, $hiddenBody, $missingBody)) {
+    $hidden = $as($method, $uri, $hiddenBody);
+    $missing = $as($method, $uri, $missingBody);
+    $t->check("site-bound $what: hidden is 404 and changes nothing (got " . json_encode($hidden) . ')', 404 === $hidden[0] && $hidden[2]);
+    $t->check("site-bound $what: missing reads the same (got " . json_encode($missing) . ')', $hidden === $missing);
+}
+
+// A caller without full access who leaves out the storage group of a node is
+// told which field is missing. It is the order of every class.
+$seed();
+$before = $state();
+$r = wsafeRequest(
+    __FILE__,
+    $db,
+    'POST',
+    '/fog/storagenode',
+    json_encode(['name' => 'n9', 'ip' => '192.0.2.60', 'path' => '/i', 'ftppath' => '/i', 'user' => 'u', 'pass' => 'p']),
+    ['SNAP_PERMS' => 'storagenode.view,storagenode.create']
+);
+$out = json_decode($r['body'], true) ?: [];
+$t->check("limited caller, storagenode without storagegroupID: 400 (got {$r['status']} {$r['body']})", 400 === $r['status']);
+$t->check('... and errors[] names storagegroupID', ['storagegroupID'] === array_column((array)($out['errors'] ?? []), 'field'));
+$t->check('... and no node is added', $before === $state());
+
+// The API document names the checked fields, and only those.
+$doc = json_decode($req('GET', '/fog/system/openapi', '')['body'], true) ?: [];
+$note = static function ($path, $verb, $status = '400') use ($doc) {
+    $text = (string)($doc['paths'][$path][$verb]['responses'][$status]['description'] ?? '');
+    preg_match('/names no object: ([^.]*)\./', $text, $m);
+
+    return isset($m[1]) ? explode(', ', $m[1]) : [];
+};
+foreach (
+    [
+        ['/group/{id}', 'put', ['imageID', 'hosts', 'modules', 'printers', 'snapins']],
+        ['/group/join', 'put', ['imageID', 'hosts', 'modules', 'printers', 'snapins']],
+        ['/group/join', 'post', ['hosts']],
+        ['/group', 'post', ['imageID (with hosts)', 'hosts', 'modules', 'printers', 'snapins']],
+        ['/scheduledtask/{id}', 'put', ['imageID', 'hostID']],
+        ['/printer/{id}', 'put', ['hosts']],
+        ['/rolepermission', 'post', []],
+    ] as list($path, $verb, $fields)
+) {
+    $got = $note($path, $verb);
+    $t->check("document: $verb $path lists " . json_encode($fields) . ' (got ' . json_encode($got) . ')', $fields === $got);
+}
+
 $t->finish();

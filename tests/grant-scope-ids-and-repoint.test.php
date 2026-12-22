@@ -633,10 +633,13 @@ foreach (grantSpecs() as $cls => $s) {
             [$ownerField => 9, $itemField => '5.6'],
             'star'
         );
-        // Not the whole-number 400: the ORM's own save() check answers (500).
+        // Not the whole-number 400: the ORM's own save() check refuses it,
+        // and the API answers that as a bad reference (#3392).
         $t->check(
             "R1 a '*' user's POST $cls with \"5.6\" is not refused by R1",
-            400 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+            !grantRefusedAs($line, 400, GRANT_WHOLE_MSG)
+            && 403 !== grantStatusOf($line)
+            && 0 === grantWritesTo($w, $table)
         );
 
         // --- R2: a new item on a mixed group --------------------------------

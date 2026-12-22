@@ -11380,6 +11380,30 @@ class Route extends FOGBase
             }
             self::_assertReferencesInScope($node, [$val]);
         }
+        // After the scope check above (#3392).
+        $bad = [];
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            $isTaskTarget = 'scheduledtask' === $classname && 'hostID' === $key;
+            if (!isset($vars->$key) && !$isTaskTarget) {
+                continue;
+            }
+            $val = isset($vars->$key) ? $vars->$key : $class->get($key);
+            // A task target sent back unchanged is not a new reference, even
+            // when the host it named is gone.
+            if ($isTaskTarget
+                && is_scalar($val)
+                && !is_bool($val)
+                && (string)$val === (string)$class->get($key)
+                && self::_referenceNode($classname, $key, $vars, $class)
+                === self::_referenceNode($classname, $key, $stored, $class)
+            ) {
+                continue;
+            }
+            if (self::_refusedReference($classname, $classVars, $key, $val, $vars, $class)) {
+                $bad[] = $key;
+            }
+        }
+        self::_sendBadReferences($bad);
     }
     /**
      * Refuses an edit whose hosts or groups list adds an object outside the
@@ -11556,6 +11580,8 @@ class Route extends FOGBase
     {
         // Before any arm writes (#2295).
         self::_assertEditListsInScope($class, $classname, $vars);
+        // Every new id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars, $class);
         switch ($classname) {
             case 'host':
                 // Before any write below: a MAC another host owns refuses
@@ -13948,6 +13974,9 @@ class Route extends FOGBase
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = self::serverOwnedFields($classname);
+        // The loop below rewrites the column names in $classVars into keys;
+        // the reference check needs the columns as declared.
+        $columnVars = $classVars;
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);
             if (property_exists($vars, $key)) {
@@ -13981,6 +14010,14 @@ class Route extends FOGBase
             }
             if ($key === (self::SESSION_FIELDS[$classname] ?? null)) {
                 self::_assertSessionInScope($val);
+            }
+            // After the scope check, so a hidden object and a missing one
+            // answer alike for a bounded caller (#3392). '' stays "required".
+            if ('' !== $val
+                && self::_refusedReference($classname, $columnVars, $key, $val, $vars)
+            ) {
+                $problems[$key] = self::_badReference($key);
+                continue;
             }
             $class->set($key, $val);
             unset($key);
@@ -14120,6 +14157,8 @@ class Route extends FOGBase
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
         self::_assertListsInScope($vars);
+        // Every id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars, null, true);
         switch ($classname) {
             case 'host':
                 // A MAC another host owns refuses the create with 409,
@@ -14221,6 +14260,271 @@ class Route extends FOGBase
         'snapins' => 'snapins',
     ];
     /**
+     * The body lists of link ids, by class: list field => the class each id
+     * names.
+     *
+     * @var array
+     */
+    private static $_listReferences = [
+        'group' => [
+            'hosts' => 'host',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'host' => [
+            'groups' => 'group',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'image' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+        'printer' => ['hosts' => 'host'],
+        'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+    ];
+    /**
+     * Refuses a body whose list, or a group's imageID, names no object
+     * (#3392).
+     *
+     * Runs before anything of the request is written: the list writes are
+     * separate statements, so a failure on one of them left the earlier ones
+     * done. It comes after the scope check, which answers for an object out of
+     * scope and a missing one alike. So the query here asks only whether the
+     * row is there.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit: an id it
+     *                               already links is not looked up.
+     * @param bool        $create    A group create reads imageID only with
+     *                               hosts.
+     *
+     * @return void
+     */
+    private static function _assertListIdsExist($classname, $vars, $class = null, $create = false)
+    {
+        $problems = [];
+        foreach (self::$_listReferences[$classname] ?? [] as $field => $node) {
+            if (!isset($vars->$field)) {
+                continue;
+            }
+            // The ids the writers keep: they drop 0 and blanks.
+            $ids = self::positiveIntIds((array)$vars->$field);
+            if (null !== $class && count($ids) > 0) {
+                $ids = array_diff(
+                    $ids,
+                    self::positiveIntIds(self::_linkedIds($class, $classname, $field))
+                );
+            }
+            if (!self::_idsExist($node, $ids)) {
+                $problems[] = $field;
+            }
+        }
+        if ('group' === $classname
+            && isset($vars->imageID)
+            && (!$create || isset($vars->hosts))
+        ) {
+            $image = $vars->imageID;
+            // '' and false clear the image, as Group::addImage() reads them.
+            if ('' !== $image
+                && false !== $image
+                && !((is_int($image) || (is_scalar($image) && ctype_digit((string)$image)))
+                && self::_idsExist('image', [(int)$image]))
+            ) {
+                $problems[] = 'imageID';
+            }
+        }
+        self::_sendBadReferences($problems);
+    }
+    /**
+     * The ids an object already links in one of its lists.
+     *
+     * @param object $class     The stored object.
+     * @param string $classname The lowercased class name.
+     * @param string $field     The list field.
+     *
+     * @return array
+     */
+    private static function _linkedIds($class, $classname, $field)
+    {
+        // A group's grants are not fields of the group.
+        $grants = [
+            'modules' => ['groupmoduleassociation', 'moduleID'],
+            'printers' => ['groupprinterassociation', 'printerID'],
+            'snapins' => ['groupsnapinassociation', 'snapinID'],
+        ];
+        if ('group' === $classname && isset($grants[$field])) {
+            return (array)self::getIds(
+                $grants[$field][0],
+                ['groupID' => $class->get('id')],
+                $grants[$field][1]
+            );
+        }
+        return (array)$class->get($field);
+    }
+    /**
+     * Whether every id names a row of the class. One query.
+     *
+     * Not a scoped read: the scope check has answered before this.
+     *
+     * @param string $node The class.
+     * @param array  $ids  Integer ids.
+     *
+     * @return bool
+     */
+    private static function _idsExist($node, array $ids)
+    {
+        $ids = array_values(array_unique($ids));
+        if (count($ids) < 1) {
+            return true;
+        }
+        $classVars = self::_classVars($node);
+        $column = $classVars['databaseFields']['id'];
+        $params = [];
+        foreach ($ids as $i => $id) {
+            $params['ref_' . $i] = $id;
+        }
+        $rows = self::$DB->query(
+            'SELECT `' . $column . '` FROM `' . $classVars['databaseTable']
+            . '` WHERE `' . $column . '` IN (:' . implode(',:', array_keys($params)) . ')',
+            [],
+            $params
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        return count($rows) === count($ids);
+    }
+    /**
+     * The validation answer for fields that name no object. Returns when the
+     * list is empty.
+     *
+     * @param array $fields The field names.
+     *
+     * @return void
+     */
+    private static function _sendBadReferences(array $fields)
+    {
+        $errors = [];
+        foreach ($fields as $field) {
+            $errors[] = self::_badReference($field);
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
+     * One errors[] entry for a field that names no object.
+     *
+     * @param string $field The field name.
+     *
+     * @return array
+     */
+    private static function _badReference($field)
+    {
+        return self::_fieldProblem(
+            $field,
+            'validation.invalid',
+            _('A referenced object does not exist.')
+        )['errors'][0];
+    }
+    /**
+     * Whether a sent reference is refused before the write (#3392).
+     *
+     * A scheduled task's hostID names a host, or a group when isGroupTask is
+     * set, so it has no foreign key and a wrong id was stored. A boolean in a
+     * required reference stored 1.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param array       $classVars The class's field definitions.
+     * @param string      $key       The field.
+     * @param mixed       $value     The value sent, or the stored one.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit, else null.
+     *
+     * @return bool
+     */
+    private static function _refusedReference($classname, $classVars, $key, $value, $vars, $class = null)
+    {
+        if ('scheduledtask' === $classname && 'hostID' === $key) {
+            return !self::_isReferenceId($value)
+                || !self::_idsExist(
+                    self::_referenceNode($classname, $key, $vars, $class),
+                    [(int)$value]
+                );
+        }
+        return is_bool($value)
+            && in_array($key, self::_requiredReferenceFields($classname, $classVars), true);
+    }
+    /**
+     * Whether a value is a whole number of 1 or more, as save() reads a
+     * required reference. A boolean is not one.
+     *
+     * @param mixed $value The value.
+     *
+     * @return bool
+     */
+    private static function _isReferenceId($value)
+    {
+        return !is_bool($value)
+            && false !== filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    }
+    /**
+     * The reference fields a row cannot do without: NOT NULL ones, and the
+     * ones the model requires.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    private static function _requiredReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)$classVars['databaseTable']);
+        return array_merge(
+            self::createReferenceFields($classname, $classVars),
+            array_filter(
+                (array)$classVars['databaseFieldsRequired'],
+                function ($key) use ($classVars, $columns) {
+                    return isset($columns[$classVars['databaseFields'][$key] ?? '']);
+                }
+            )
+        );
+    }
+    /**
+     * Every body field of a class that answers validation.invalid when it
+     * names no object. The API document lists them.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)($classVars['databaseTable'] ?? ''));
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname),
+            // A rule of the class answers these first, with another status.
+            [
+                'pxemenuoptions' => ['parent'],
+                'rolepermission' => ['roleID'],
+                'scheduledtask' => ['taskTypeID'],
+                'task' => ['typeID'],
+            ][$classname] ?? []
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($columns[$column]) && !in_array($field, $server, true)) {
+                $fields[] = $field;
+            }
+        }
+        if ('scheduledtask' === $classname) {
+            $fields[] = 'hostID';
+        }
+        if ('group' === $classname) {
+            $fields[] = 'imageID';
+        }
+        return array_merge($fields, array_keys(self::$_listReferences[$classname] ?? []));
+    }
+    /**
      * Answers a failed write whose cause is a bad id that the client sent
      * (#3392). Returns when the cause is anything else, so the caller's own
      * answer stands.
@@ -14260,38 +14564,17 @@ class Route extends FOGBase
             }
         }
         if (null === $field) {
-            // save() refuses an empty or zero id in a required reference too,
-            // where the column takes NULL (images.imageOSID).
-            $columns = self::_referenceColumns((string)$classVars['databaseTable']);
-            $needed = array_merge(
-                self::createReferenceFields($classname, $classVars),
-                array_filter(
-                    (array)$classVars['databaseFieldsRequired'],
-                    function ($key) use ($classVars, $columns) {
-                        return isset($columns[$classVars['databaseFields'][$key] ?? '']);
-                    }
-                )
-            );
-            foreach ($needed as $key) {
-                // A whole number under 1 only. A value that is no number
-                // ('5.6', '') keeps the answer it had.
-                $sent = isset($vars->$key)
-                    ? filter_var($vars->$key, FILTER_VALIDATE_INT)
-                    : false;
-                if (false !== $sent && $sent < 1) {
+            // save() refuses a required reference that is no whole number of
+            // 1 or more, where the column takes NULL too (images.imageOSID).
+            foreach (self::_requiredReferenceFields($classname, $classVars) as $key) {
+                if (isset($vars->$key) && !self::_isReferenceId($vars->$key)) {
                     $field = $key;
                     break;
                 }
             }
         }
         if (null !== $field) {
-            self::_sendFieldProblems(
-                self::_fieldProblem(
-                    $field,
-                    'validation.invalid',
-                    _('A referenced object does not exist.')
-                )['errors']
-            );
+            self::_sendBadReferences([$field]);
         }
     }
     /**
@@ -19705,6 +19988,8 @@ class Route extends FOGBase
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
         self::_assertGrantIdsWhole($classname, $vars);
+        // Every id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars);
         Route::listem(
             $classname,
             ['id' => $ids]
@@ -20047,6 +20332,12 @@ class Route extends FOGBase
         }
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
+        // Only `hosts` is applied here. A bad id refuses before the first
+        // group is made (#3392).
+        self::_assertListIdsExist(
+            $classname,
+            (object)['hosts' => ($vars->hosts ?? null) ?: []]
+        );
         // Every name as the writer stores it (see _requestName()), all of
         // them before the first save, so a bad name refuses the request with
         // nothing written. " lab" is saved as "lab", so an untrimmed lookup

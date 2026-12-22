@@ -3797,6 +3797,7 @@ class OpenAPI extends FOGBase
                         self::_bodyNotObject() . ' ' . _('Or ids holds an id '
                             . 'that is not a whole number, such as "%". '
                             . 'Nothing is read or written.')
+                        . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
@@ -3832,7 +3833,9 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         self::$_v1 ? '422' : '400',
                         self::_joinHostsInvalid() . ' '
-                        . self::_joinNamesInvalid()
+                        . self::_joinNamesInvalid() . ' '
+                        . _('Also answered when one of these names no object: '
+                            . 'hosts.')
                     )
                     + self::_errorResponse(
                         '409',
@@ -5251,7 +5254,7 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
-            . self::_badReferenceNote()
+            . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_protectedCaptureNote($class);
@@ -5267,7 +5270,7 @@ class OpenAPI extends FOGBase
         return _('The request body is not a JSON object, it sets name to '
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
-            . self::_badReferenceNote()
+            . self::_badReferenceNote($class)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
@@ -5275,14 +5278,31 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The 400 cause of a bad reference id (#3392).
+     * The 400 cause of a bad reference id (#3392). It names the fields that
+     * are checked, and is empty for a class that has none.
+     *
+     * @param string $class  The class the operation writes.
+     * @param bool   $create True for a create.
      *
      * @return string
      */
-    private static function _badReferenceNote()
+    private static function _badReferenceNote($class, $create = false)
     {
-        return ' ' . _('Also answered when an id the body sends names no '
-            . 'object.');
+        $vars = self::_classVars($class);
+        $fields = null === $vars
+            ? []
+            : Route::checkedReferenceFields($class, $vars);
+        if (count($fields) < 1) {
+            return '';
+        }
+        // A new group reads imageID only with hosts.
+        if ($create && 'group' === $class) {
+            $fields = str_replace('imageID', _('imageID (with hosts)'), $fields);
+        }
+        return ' ' . sprintf(
+            _('Also answered when one of these names no object: %s.'),
+            implode(', ', $fields)
+        );
     }
 
     /**
