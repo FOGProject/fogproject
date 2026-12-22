@@ -1075,6 +1075,16 @@ class TaskQueue extends TaskingElement
                         );
                     } catch (\Throwable $e) {
                         $settings = null;
+                        // Not an Audit outcome: the capture itself worked.
+                        // The line makes a NULL snapshot traceable.
+                        self::logFault(
+                            sprintf(
+                                'The settings of image %d generation %d could not be read: %s. The archive was kept without a settings snapshot.',
+                                (int)$this->Image->get('id'),
+                                $archiveGen,
+                                $e->getMessage()
+                            )
+                        );
                     }
                     if (null !== $settings) {
                         $archive->set('captureSettings', $settings);
