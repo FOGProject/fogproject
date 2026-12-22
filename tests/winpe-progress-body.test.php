@@ -83,7 +83,9 @@ fclose($pipes[1]);
 $rc = proc_close($proc);
 $err = (string)file_get_contents($errFile);
 unlink($errFile);
-$lines = array_values(array_filter(array_map('trim', explode("\n", (string)$out)), 'strlen'));
+$lines = array_values(array_filter(array_map('trim', explode("\n", (string)$out)), static function (string $l): bool {
+    return '' !== $l;
+}));
 if (!$t->check(
     "pwsh printed one body per case (exit $rc, " . count($lines) . ' lines)' . ('' === trim((string)$err) ? '' : ': ' . trim((string)$err)),
     0 === $rc && count($lines) === count($cases)
