@@ -392,6 +392,10 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+// 'groupRefusal' makes the group's deploy pick refuse, as Require Verified
+// does with no verified node (#3323); 'groupDeployNodes' are its nodes.
+\FOG\StorageGroup::$optimalRefusal = $scenario['groupRefusal'] ?? null;
+\FOG\StorageGroup::$deployNodes = (array)($scenario['groupDeployNodes'] ?? [1]);
 // The node ids with a verified copy: the one data source of the real deploy
 // policy (#2429). The mode is the IMAGEVERIFYDEPLOYPOLICY setting above.
 // Reflection: the real FOGBase::$DB is protected, which is all PHPStan knows.
