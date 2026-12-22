@@ -666,20 +666,20 @@ final class RouteAgent extends FOGBase
     /**
      * Read-only firmware export for a server paired with HTTPS and a Bearer.
      *
-     * @return void
+     * @throws RouteProblem 404, 401 or 403.
+     *
+     * @return string|resource The manifest as a JSON string, or the open
+     *                         export file for the handler to send.
      */
     public static function peerFirmwareCache()
     {
-        if (RouteImages::_imageTransferRefused('peerfirmwarecache')) {
-            return;
-        }
+        RouteImages::_requireImageTransfer('peerfirmwarecache');
         if (!HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))) {
-            RouteResponse::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 'auth.tls_required',
                 _('Firmware cache transfer requires HTTPS.')
             );
-            return;
         }
         $cache = new FirmwareCache(FirmwareCache::storeDir());
         $file = filter_input(INPUT_GET, 'file');
@@ -688,27 +688,18 @@ final class RouteAgent extends FOGBase
             $manifest = $cache->manifest();
             $body = $manifest === null ? false : json_encode($manifest);
             if ($body !== false && strlen($body) <= FirmwareCache::MANIFEST_MAX) {
-                RouteResponse::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $body);
-                return;
+                return $body;
             }
         } elseif (is_string($file)) {
             $handle = $cache->openExport($file);
             if ($handle !== null) {
-                $info = fstat($handle);
-                if ($info !== false) {
-                    while (ob_get_level() > 0) {
-                        ob_end_clean();
-                    }
-                    header('Content-Type: application/octet-stream');
-                    header('Content-Length: ' . $info['size']);
-                    fpassthru($handle);
-                    fclose($handle);
-                    exit;
+                if (fstat($handle) !== false) {
+                    return $handle;
                 }
                 fclose($handle);
             }
         }
-        RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('imagetransfer'));
+        throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('imagetransfer'));
     }
     /**
      * Read-only approval evidence for an explicitly paired scoped Bearer.

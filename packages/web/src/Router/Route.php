@@ -3062,16 +3062,28 @@ class Route extends FOGBase
     }
 
     /**
-     * Forwards to RouteAgent::peerFirmwareCache().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::peerFirmwareCache() (ADR 0066).
      *
      * @return void
-     *
-     * @route-split-forwarder
      */
     public static function peerFirmwareCache()
     {
-        RouteAgent::peerFirmwareCache();
+        $answer = self::_handle(static function () {
+            return RouteAgent::peerFirmwareCache();
+        });
+        if (is_string($answer)) {
+            self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $answer);
+            return;
+        }
+        $info = fstat($answer);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . $info['size']);
+        fpassthru($answer);
+        fclose($answer);
+        exit;
     }
     /**
      * The handler of RouteAgent::agentPeerApproval() (ADR 0066).
