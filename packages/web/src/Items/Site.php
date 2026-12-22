@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Db\PDODB;
 use FOG\Managers\SiteGroupMemberManager;
 use FOG\Managers\SiteHostMemberManager;
 use FOG\Router\HTTPResponseCodes;
@@ -1155,10 +1156,14 @@ class Site extends FOGController
             $params['id' . $i] = (int)$id;
         }
         try {
+            // Inside an open transaction a plain read answers from the
+            // transaction's snapshot, which can miss a flag committed since
+            // (#3377). A locking read answers from the latest committed row.
             $res = self::$DB->query(
                 'SELECT `siteID` FROM `sites` WHERE `siteID` IN (:'
                 . implode(', :', array_keys($params))
-                . ') AND `siteCatchAll` IS NOT NULL',
+                . ') AND `siteCatchAll` IS NOT NULL'
+                . (self::$DB->hasActiveTransaction() ? ' FOR UPDATE' : ''),
                 [],
                 $params
             );
@@ -1200,7 +1205,8 @@ class Site extends FOGController
      * @param string $type       the audit type; site.manage for a refusal of
      *                           a site the caller does not belong to
      *
-     * @return object|false the AuditLog row, or false if it did not store
+     * @return object|false the AuditLog row, or false if it did not store or
+     *                      a refusal is written after the open transaction ends
      */
     public static function auditSiteGate(
         $id,
@@ -1210,20 +1216,29 @@ class Site extends FOGController
         $text,
         $type = 'site.catchall'
     ) {
-        if (Audit::DENIED === $outcome) {
-            Audit::markOutcome(Audit::DENIED, $text);
+        $row = [
+            'type' => $type,
+            'subjectType' => 'site',
+            'subjectID' => (int)$id,
+            'subjectLabel' => (string)$name,
+            'permission' => $permission,
+            'outcome' => $outcome,
+            'text' => $text
+        ];
+        // A refusal inside the delete's transaction (#3377) is rolled back
+        // with it, and its audit row with it. Write the row once the
+        // transaction has ended, with the mark on the gate row. The row is
+        // then not stored yet, so false.
+        $write = static function () use ($outcome, $text, $row) {
+            if (Audit::DENIED === $outcome) {
+                Audit::markOutcome(Audit::DENIED, $text);
+            }
+            return Audit::recordAside($row);
+        };
+        if (Audit::DENIED === $outcome && PDODB::afterTransaction($write)) {
+            return false;
         }
-        return Audit::recordAside(
-            [
-                'type' => $type,
-                'subjectType' => 'site',
-                'subjectID' => (int)$id,
-                'subjectLabel' => (string)$name,
-                'permission' => $permission,
-                'outcome' => $outcome,
-                'text' => $text
-            ]
-        );
+        return $write();
     }
     /**
      * Records that an unrestricted user deleted the catch-all site.
@@ -1245,5 +1260,17 @@ class Site extends FOGController
             Audit::ALLOWED,
             (string)($info['text'] ?? _('Cleared the catch-all site (site deleted)'))
         );
+    }
+    /**
+     * Destroy this particular object.
+     *
+     * @param string $key ignored: a site is always deleted by id (#3377)
+     *
+     * @return bool
+     */
+    public function destroy($key = 'id')
+    {
+        // Any other key would skip deletemass() and its guards.
+        return parent::destroy('id');
     }
 }
