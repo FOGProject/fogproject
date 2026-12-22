@@ -16981,7 +16981,7 @@ msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to p
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18144,10 +18144,6 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -21031,6 +21027,10 @@ msgstr "Wynik działania agenta dla jednej możliwości i rewizji, zapisany na k
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "Certyfikat wyświetlany w przeglądarce. Zastępowany podczas odnawiania ACME, jeśli skonfigurowano."
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "Zaufane urzędy tego serwera: główny CA FOG i inne certyfikaty główne zaimportowane poniżej."
 
@@ -21317,8 +21317,15 @@ msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
@@ -23258,6 +23265,10 @@ msgstr[2] "Problem"
 
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."

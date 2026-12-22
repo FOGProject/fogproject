@@ -17074,7 +17074,7 @@ msgstr "各機能に属する項目の実データです。スナップインの
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18243,10 +18243,6 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -21134,6 +21130,10 @@ msgstr "エージェントが特定のリビジョンで 1 つの機能に対し
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "ブラウザーに提示される証明書です。ACME による更新が設定されている場合は、その更新時に置き換えられます。"
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "ID プロバイダーに接続できませんでした"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "このサーバー自身が信頼する証明書です。FOG のルート CA と、以下でインポートしたルート CA が含まれます。"
 
@@ -21423,8 +21423,15 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "これは展開先ホストに必要な最小ディスク容量です。"
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
@@ -25027,6 +25034,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "The order software is applied in when the agent reconciles this host."
 #~ msgstr "エージェントがこのホストの構成を目標状態に合わせる際の、ソフトウェアの適用順序です。"
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."

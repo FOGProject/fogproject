@@ -18461,7 +18461,7 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "There are no snapins on this server."
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -19631,10 +19631,6 @@ msgstr "has failed to save"
 
 msgid "The payload bytes."
 msgstr ""
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -22639,6 +22635,10 @@ msgstr ""
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr ""
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "Could not read temp file"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr ""
 
@@ -22940,8 +22940,15 @@ msgstr ""
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "No connection to the database"
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
@@ -25538,6 +25545,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "There are no groups on this server."
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "Could not read temp file"
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."

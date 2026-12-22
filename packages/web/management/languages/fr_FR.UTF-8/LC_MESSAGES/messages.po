@@ -17059,7 +17059,7 @@ msgstr "Les octets associés à un élément d'une capacité. Pour snapin, il s'
 msgid "The cached manifest is missing on the FOG server"
 msgstr "qu’occupe cette image sur le serveur."
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18231,10 +18231,6 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
-
-#, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "Impossible de joindre le fournisseur d'identité"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -21118,6 +21114,10 @@ msgstr "Ce que l'agent a fait avec une capacité à une révision donnée est en
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "Ce qui est affiché dans le navigateur. Remplacé par un renouvellement ACME lorsqu'il est configuré."
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "Impossible de joindre le fournisseur d'identité"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "Ce serveur lui-même fait confiance : la racine de FOG, plus toute racine importée ci-dessous."
 
@@ -21407,8 +21407,15 @@ msgstr "Cette machine n'est pas l'hôte auquel appartient son adresse MAC."
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "Cette machine n'est pas l'hôte auquel appartient son adresse MAC."
 
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
@@ -23969,6 +23976,10 @@ msgstr[1] "Problème"
 
 #~ msgid "The order software is applied in when the agent reconciles this host."
 #~ msgstr "Le logiciel de commande est appliqué lorsque l'agent réconcilie cet hôte."
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "Impossible de joindre le fournisseur d'identité"
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."

@@ -4866,6 +4866,9 @@ class Authorization extends FOGBase
      * With no signed-in user (the installer, a daemon) there is nobody to
      * compare with, and the check does not apply. asSignIn() turns it off.
      *
+     * A role can also grant sites, which are no permission, so they are
+     * checked after the permissions (_assertCanGiveSites()).
+     *
      * @param array $roleIDs the roles that a user is about to gain
      *
      * @throws \Exception code 403 when a role grants more than the caller
@@ -4911,14 +4914,21 @@ class Authorization extends FOGBase
                 $perm
             );
         }
+        self::_assertCanGiveSites(
+            'SELECT `srgRoleID` AS `id`, `srgSiteID` AS `value` FROM `siteRoleGrants` WHERE `srgRoleID` IN (%s)',
+            $roleIDs,
+            'role',
+            _('You cannot assign a role that grants a site you do not belong to.')
+        );
     }
     /**
-     * The same check for user groups: a new member gains the group's roles.
+     * The same check for user groups: a new member gains the group's roles
+     * and the sites granted to the group.
      *
      * @param array $groupIDs the user groups that a user is about to join
      *
-     * @throws \Exception code 403 when a role of a group grants more than the
-     *                    caller holds
+     * @throws \Exception code 403 when a group, or a role of a group, grants
+     *                    more than the caller holds
      * @return void
      */
     public static function assertCanJoinUserGroups(array $groupIDs)
@@ -4932,6 +4942,55 @@ class Authorization extends FOGBase
             $groupIDs
         );
         self::assertCanAssignRoles(array_column($rows, 'value'));
+        self::_assertCanGiveSites(
+            'SELECT `suggGroupID` AS `id`, `suggSiteID` AS `value` FROM `siteUserGroupGrants` WHERE `suggGroupID` IN (%s)',
+            $groupIDs,
+            'usergroup',
+            _('You cannot add a user to a user group that grants a site you do not belong to.')
+        );
+    }
+    /**
+     * Refuses to give a user a site that the caller is not in.
+     *
+     * Not limited: a sign-in, a run with no signed-in user, full access, a
+     * member of the catch-all site, and a server that uses no site. A read
+     * that fails refuses: sitesInUse() then answers true, isUnscoped() false,
+     * userSiteIDs() an empty list, and _grantRows() throws.
+     *
+     * @param string $sql     as for _grantRows()
+     * @param array  $ids     the roles or user groups, positive integers
+     * @param string $subject what the ids are, for the audit row
+     * @param string $message the refusal the user reads
+     *
+     * @throws \Exception code 403 when one grants a site the caller is not in
+     * @return void
+     */
+    private static function _assertCanGiveSites($sql, array $ids, $subject, $message)
+    {
+        if (self::$_signIn
+            || !self::_hasActor()
+            || self::isUnrestricted()
+            || !SiteScope::sitesInUse()
+        ) {
+            return;
+        }
+        $userID = (int)self::$FOGUser->get('id');
+        if (SiteScope::isUnscoped($userID)) {
+            return;
+        }
+        $own = SiteScope::userSiteIDs($userID);
+        foreach (self::_grantRows($sql, $ids) as $grant) {
+            if (in_array((int)$grant['value'], $own, true)) {
+                continue;
+            }
+            self::_auditRefusal(
+                'guard.assign',
+                'the ' . $subject . ' grants a site the caller is not in: ' . (int)$grant['value'],
+                $subject,
+                [(int)$grant['id']]
+            );
+            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
+        }
     }
     /**
      * Rows for the assignment check. A read that fails throws, because an
@@ -4951,7 +5010,7 @@ class Authorization extends FOGBase
             : null;
         if (!is_array($rows)) {
             throw new \Exception(
-                _('The permissions of the role could not be read.'),
+                _('What the role or the user group grants could not be read.'),
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }

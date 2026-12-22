@@ -5326,6 +5326,7 @@ class OpenAPI extends FOGBase
         }
         return ' ' . _('The caller must hold every permission that the role grants. '
             . 'For a user group, that is every role of the group. '
+            . 'The caller must also be in every site that the role or the user group grants. '
             . 'Otherwise the answer is 403 and nothing is written.');
     }
 
