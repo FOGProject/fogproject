@@ -1821,7 +1821,11 @@ class IpxeBootMenu extends BootMenuBase
             return null;
         }
         $mediaID = (int)$media->get('id');
-        return function () use ($mediaID): void {
+        return function (bool $verificationPending = false) use ($mediaID): void {
+            if ($verificationPending) {
+                $this->_printWimVerificationWait();
+                return;
+            }
             // The files the FOG WinPE script needs (#3029 U2): the script
             // (U4), the winpeshl.ini that starts it, and fog.ini
             // (service/winpe/config.php). From the pinned https origin, as
@@ -1842,6 +1846,36 @@ class IpxeBootMenu extends BootMenuBase
             $lines[] = 'exit';
             $this->_parseMe(['winpetask' => $lines]);
         };
+    }
+    /**
+     * Wait for the selected copy to verify. Retry runs the live task lookup
+     * again, including storage selection and all WinPE boot checks.
+     *
+     * @return void
+     */
+    private function _printWimVerificationWait(): void
+    {
+        $lines = [
+            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+            'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
+            'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
+            // An unattended deploy has nobody to choose: after the timeout
+            // the default retries, so the boot checks again on its own.
+            // 15 seconds, as the deploy refusal screen waits.
+            'choose --default wimverifyretry --timeout 15000 wimverifychoice'
+            . ' || goto wimverifyexit',
+            'goto ${wimverifychoice}',
+            ':wimverifyretry',
+        ];
+        $retry = $this->_chainParams([], true, true);
+        $retry[count($retry) - 1] .= ' || goto wimverifyerror';
+        $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
+            ':wimverifyerror',
+            'echo ' . self::_setSafe(_('Could not contact the FOG server to retry the deployment.')),
+            'sleep 15',
+            ':wimverifyexit',
+            'exit',
+        ])]);
     }
     /**
      * Prints the current tasking for the host

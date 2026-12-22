@@ -708,6 +708,8 @@ class VerifyDb extends \VerifiedSetDb
      * @var bool
      */
     public static $offerThrows = false;
+    /** @var int[] Nodes for which the open verification query finds work. */
+    public static $openVerifyNodes = [];
     /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
@@ -744,7 +746,8 @@ class VerifyDb extends \VerifiedSetDb
             if (self::$offerThrows) {
                 throw new \PDOException('verification read failed');
             }
-            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', self::$verified), true)
+            $nodes = isset($binds[':pending']) ? self::$openVerifyNodes : self::$verified;
+            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', $nodes), true)
                 ? [['ivID' => 1]]
                 : [];
             return $this;

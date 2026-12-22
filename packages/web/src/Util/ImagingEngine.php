@@ -15,6 +15,7 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\TaskType;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
 use FOG\Net\UploadToken;
 
@@ -267,6 +268,7 @@ final class ImagingEngine
      * @param string      $web         the web address the boot gives WinPE
      * @param string      $pin         the bare pin of that address
      * @param array       $io          seams: rows, isLocal, livePin
+     * @param bool|null   $verificationPending Pass false to also report an open verification request
      *
      * @return string
      */
@@ -277,9 +279,13 @@ final class ImagingEngine
         $StorageNode,
         string $web,
         string $pin,
-        array $io = []
+        array $io = [],
+        ?bool &$verificationPending = null
     ): string {
         try {
+            if (null !== $verificationPending) {
+                $verificationPending = false;
+            }
             return self::_wimTransportRefusal(
                 $Task,
                 $TaskType,
@@ -287,7 +293,8 @@ final class ImagingEngine
                 $StorageNode,
                 $web,
                 $pin,
-                $io + ContentToken::defaultIo()
+                $io + ContentToken::defaultIo(),
+                $verificationPending
             );
         } catch (\Throwable $e) {
             // Fail closed, and leave the cause where an admin can find it.
@@ -306,6 +313,7 @@ final class ImagingEngine
      * @param string      $web         the web address
      * @param string      $pin         the pin
      * @param array       $io          the seams, defaults filled
+     * @param bool|null   $verificationPending Whether the copy has open verification work, or null to skip the read
      *
      * @return string
      */
@@ -316,7 +324,8 @@ final class ImagingEngine
         $StorageNode,
         string $web,
         string $pin,
-        array $io
+        array $io,
+        ?bool &$verificationPending
     ): string {
         if ($TaskType->isMulticast()) {
             return _('WIM images do not support multicast.');
@@ -376,6 +385,14 @@ final class ImagingEngine
             return $noPin;
         }
         if (null === ContentToken::nodeOffer($Image, $StorageNode, $io)) {
+            if (null !== $verificationPending) {
+                $verificationPending = ImageVerificationManager::hasOpenRequestForCopy(
+                    (int)$Image->get('id'),
+                    (int)$StorageNode->get('id'),
+                    (int)$Image->get('generation'),
+                    $io['rows']
+                );
+            }
             return sprintf(
                 _('WIM deploy needs a verified copy of the image on the storage node %s.'),
                 $name
