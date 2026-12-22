@@ -58,6 +58,8 @@ class ImageArchive extends FOGController
         'pendingPath' => 'iaPendingPath',
         'bytes' => 'iaBytes',
         'created' => 'iaCreated',
+        'protected' => 'iaProtected',
+        'label' => 'iaLabel',
         'captureSettings' => 'iaCaptureSettings'
     ];
     /**

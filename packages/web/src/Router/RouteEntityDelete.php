@@ -237,13 +237,17 @@ final class RouteEntityDelete extends FOGBase
     /**
      * Deletes an element.
      *
-     * @param string $class The class to work with.
-     * @param int    $id    The id of class to remove.
+     * @param string $class   The class to work with.
+     * @param int    $id      The id of class to remove.
+     * @param bool   $isAsked Whether the request asks for this row. False for
+     *                        a row that goes with the write of another object
+     *                        (V2Members): If-Match then names that object, and
+     *                        its own write checked it.
      *
      * @return object|null whatever deletemass() gave back; it is this
      *                     method's own return statement, not a side effect
      */
-    public static function delete($class, $id)
+    public static function delete($class, $id, $isAsked = true)
     {
         $lock = null;
         try {
@@ -253,7 +257,7 @@ final class RouteEntityDelete extends FOGBase
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
             // until the delete is done (see ETag). The finally below frees it.
-            $ifMatch = RouteEntityWrite::_ifMatch();
+            $ifMatch = $isAsked ? RouteEntityWrite::_ifMatch() : '';
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
@@ -1200,10 +1204,11 @@ final class RouteEntityDelete extends FOGBase
      * @param array      $heldHosts       What _modelHostsBefore() read.
      * @param array|null $catchAllDeleted The catch-all site this delete
      *                                    removed, or null.
+     * @param array      $ids             The ids the delete removed.
      *
      * @return void
      */
-    private static function _afterDelete($classname, array $heldHosts, $catchAllDeleted)
+    private static function _afterDelete($classname, array $heldHosts, $catchAllDeleted, array $ids)
     {
         list($pinnedHosts, $modelHosts) = $heldHosts;
         if (count($pinnedHosts) || count($modelHosts)) {
@@ -1212,9 +1217,9 @@ final class RouteEntityDelete extends FOGBase
         // The rules and aliases left behind on a server without the
         // cascade keys (#2651); with the keys there is nothing to sweep.
         if ('hardwaremodel' === $classname) {
-            HardwareModel::dropOrphanRules();
+            HardwareModel::dropOrphanRules($ids);
         } elseif ('hardwaremanufacturer' === $classname) {
-            HardwareManufacturer::dropOrphanAliases();
+            HardwareManufacturer::dropOrphanAliases($ids);
         }
         if (null !== $catchAllDeleted) {
             Site::auditCatchAllDeleted($catchAllDeleted);
@@ -1488,7 +1493,7 @@ final class RouteEntityDelete extends FOGBase
                             $orderby,
                             $preRead
                         );
-                        self::_afterDelete($classname, $heldHosts, $catchAllDeleted);
+                        self::_afterDelete($classname, $heldHosts, $catchAllDeleted, $ids);
                         foreach ($rows as $row) {
                             RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
                         }
@@ -1553,7 +1558,7 @@ final class RouteEntityDelete extends FOGBase
                 $orderby,
                 $preRead
             );
-            self::_afterDelete($classname, $heldHosts, $catchAllDeleted);
+            self::_afterDelete($classname, $heldHosts, $catchAllDeleted, (array)$itemIDs);
             // A deleted setting must not linger in other processes' cache
             // (#2684): the same flush Setting::save() does after a write.
             if ('setting' === $classname) {

@@ -59,40 +59,74 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
+        'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
+        'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],
+        'printerassociation' => ['hostID' => self::READ_ONLY, 'printerID' => self::READ_ONLY],
+        'imageassociation' => ['imageID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
+        'snapingroupassociation' => ['snapinID' => self::READ_ONLY, 'storagegroupID' => self::READ_ONLY],
     ];
     /**
      * The lists of related values an object carries: v2 name => where they
      * are. `class` is the association class, `owner` its field for this
      * object, `value` its field for the related one, `where` an extra filter,
      * `body` the key the write services read, `node` the class to check
-     * against the caller's sites.
+     * against the caller's sites. `mode` is READ_ONLY for a list that another
+     * path writes. `rows` is true for a list whose members V2Members writes
+     * through the v1 services of the join rows, with their permissions.
      *
-     * A list is here when the object owns it. The other side reads the
-     * association resource, for example
-     * /snapin-associations?filter[snapinId]=3.
+     * Each relation has one writer (ADR 0050).
      */
     const RELATIONS = [
         'host' => [
             'macs' => ['class' => 'macaddressassociation', 'owner' => 'hostID', 'value' => 'mac', 'body' => 'macs'],
-            'snapinIds' => ['class' => 'snapinassociation', 'owner' => 'hostID', 'value' => 'snapinID', 'body' => 'snapins'],
-            'printerIds' => ['class' => 'printerassociation', 'owner' => 'hostID', 'value' => 'printerID', 'body' => 'printers'],
-            'moduleIds' => ['class' => 'moduleassociation', 'owner' => 'hostID', 'value' => 'moduleID', 'body' => 'modules', 'where' => ['state' => 1]],
-            'groupIds' => ['class' => 'groupassociation', 'owner' => 'hostID', 'value' => 'groupID', 'body' => 'groups', 'node' => 'group'],
+            'snapinIds' => ['class' => 'snapinassociation', 'owner' => 'hostID', 'value' => 'snapinID', 'body' => 'snapins', 'node' => 'snapin'],
+            'printerIds' => ['class' => 'printerassociation', 'owner' => 'hostID', 'value' => 'printerID', 'body' => 'printers', 'node' => 'printer'],
+            'moduleIds' => ['class' => 'moduleassociation', 'owner' => 'hostID', 'value' => 'moduleID', 'body' => 'modules', 'node' => 'module', 'where' => ['state' => 1], 'mode' => self::READ_ONLY],
+            'groupIds' => ['class' => 'groupassociation', 'owner' => 'hostID', 'value' => 'groupID', 'body' => 'groups', 'node' => 'group', 'mode' => self::READ_ONLY],
         ],
         'group' => [
             'hostIds' => ['class' => 'groupassociation', 'owner' => 'groupID', 'value' => 'hostID', 'body' => 'hosts', 'node' => 'host'],
+            'snapinIds' => ['class' => 'groupsnapinassociation', 'owner' => 'groupID', 'value' => 'snapinID', 'body' => 'snapins', 'node' => 'snapin'],
+            'printerIds' => ['class' => 'groupprinterassociation', 'owner' => 'groupID', 'value' => 'printerID', 'body' => 'printers', 'node' => 'printer'],
+            'moduleIds' => ['class' => 'groupmoduleassociation', 'owner' => 'groupID', 'value' => 'moduleID', 'body' => 'modules', 'node' => 'module'],
         ],
         'image' => [
-            'storageGroupIds' => ['class' => 'imageassociation', 'owner' => 'imageID', 'value' => 'storagegroupID', 'body' => 'storagegroups'],
+            'storageGroupIds' => ['class' => 'imageassociation', 'owner' => 'imageID', 'value' => 'storagegroupID', 'body' => 'storagegroups', 'node' => 'storagegroup'],
         ],
         'snapin' => [
-            'storageGroupIds' => ['class' => 'snapingroupassociation', 'owner' => 'snapinID', 'value' => 'storagegroupID', 'body' => 'storagegroups'],
+            'storageGroupIds' => ['class' => 'snapingroupassociation', 'owner' => 'snapinID', 'value' => 'storagegroupID', 'body' => 'storagegroups', 'node' => 'storagegroup'],
         ],
+        'usergroup' => [
+            'userIds' => ['class' => 'usergroupmember', 'owner' => 'usergroupID', 'value' => 'userID', 'body' => 'users', 'node' => 'user', 'rows' => true],
+            'roleIds' => ['class' => 'roleusergroupassociation', 'owner' => 'usergroupID', 'value' => 'roleID', 'body' => 'roles', 'node' => 'role', 'rows' => true],
+        ],
+        'role' => [
+            'userIds' => ['class' => 'roleuserassociation', 'owner' => 'roleID', 'value' => 'userID', 'body' => 'users', 'node' => 'user', 'rows' => true],
+        ],
+        'multicastsession' => [
+            'taskIds' => ['class' => 'multicastsessionassociation', 'owner' => 'msID', 'value' => 'taskID', 'body' => 'tasks', 'node' => 'task', 'mode' => self::READ_ONLY],
+        ],
+    ];
+    /**
+     * Where each read-only list is written: class => list => the sentence of
+     * the document.
+     */
+    const READ_ONLY_LISTS = [
+        'host' => [
+            'moduleIds' => 'The modules a /module-associations row turns on for this host.',
+            'groupIds' => 'The groups of the host. `hostIds` of a group writes them.',
+        ],
+        'multicastsession' => ['taskIds' => 'The tasks in the session. A task start adds them.'],
     ];
     /**
      * Body keys of the write services that no field table holds.
      */
-    const BODY_NAMES = ['primac' => 'macs', 'mac' => 'macs'];
+    const BODY_NAMES = [
+        'primac' => 'macs',
+        'mac' => 'macs',
+        V2Service::UPLOAD_SOURCE => V2Service::UPLOAD_FIELD,
+    ];
     /**
      * A MAC address in a request, as a JSON Schema pattern.
      */
@@ -141,8 +175,11 @@ final class V2Entity extends FOGBase
     private static $_classes = null;
     /**
      * The fields of a class: v2 name => key, definition, mode, nullable,
-     * parent (the table and column a declared foreign key points at) and
-     * required (a create must send it).
+     * parent (the table and column a declared foreign key points at),
+     * required (a create must send it), computed (the answer is not the stored
+     * value) and schema (its JSON schema, when the column does not say it).
+     *
+     * A service class shows only the fields V2Service::SHOWN lists.
      *
      * A field that is secret and server-owned is not listed: a client can
      * neither read nor write it.
@@ -165,9 +202,18 @@ final class V2Entity extends FOGBase
         );
         $secret = RouteFieldPolicy::unfilterableFields($class);
         $parents = self::_parents($table);
+        $shown = V2Service::SHOWN[$class] ?? null;
+        $computed = V2Service::computed($class);
+        $needed = array_merge(
+            (array)($vars['databaseFieldsRequired'] ?? []),
+            V2Service::REQUIRED[$class] ?? []
+        );
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
-            $mode = self::MODES[$class][$key] ?? self::WRITABLE;
+            if (null !== $shown && !isset($shown[$key])) {
+                continue;
+            }
+            $mode = $shown[$key] ?? self::MODES[$class][$key] ?? self::WRITABLE;
             $serverOwned = in_array($key, $server, true);
             if (in_array($key, $secret, true)) {
                 if ($serverOwned) {
@@ -178,20 +224,61 @@ final class V2Entity extends FOGBase
                 $mode = self::READ_ONLY;
             }
             $definition = (string)self::columnType($table, (string)$column);
-            $fields[V2Name::field($key)] = [
+            $name = self::_name($class, $key);
+            if (isset($fields[$name])) {
+                // Only a plugin model can get here: a test pins the core names.
+                error_log(sprintf('FOG API v2: two fields of %s have the name %s. The second is %s.', $class, $name, strtolower($key)));
+                $name = strtolower($key);
+            }
+            $fields[$name] = [
                 'key' => $key,
                 'definition' => $definition,
                 'mode' => $mode,
-                'nullable' => self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
+                'schema' => $computed[$key] ?? null,
+                'computed' => array_key_exists($key, $computed),
+                // A computed value with the type of its column is null when
+                // it is not shown.
+                'nullable' => array_key_exists($key, $computed)
+                    ? null === $computed[$key]
+                    : self::WRITE_ONLY !== $mode && V1Shape::nullable($definition),
                 'parent' => $parents[$column] ?? null,
                 // A NOT NULL reference has no default that exists.
                 'required' => self::READ_ONLY !== $mode
-                    && (in_array($key, (array)($vars['databaseFieldsRequired'] ?? []), true)
+                    && (in_array($key, $needed, true)
                     || (isset($parents[$column]) && !V1Shape::nullable($definition))),
             ];
         }
 
         return self::$_fields[$class] = $fields;
+    }
+    /**
+     * The v2 name of a field: the one a plugin declares for it, else the one
+     * V2Name makes.
+     *
+     * @param string $class The lowercased class.
+     * @param string $key   The key of the model.
+     *
+     * @return string
+     */
+    private static function _name($class, $key)
+    {
+        $declared = Route::apiClassPolicy($class)['v2Fields'][$key] ?? null;
+        if (null === $declared) {
+            return V2Name::field($key);
+        }
+        if (is_string($declared) && V2Name::isFieldName($declared, $key)) {
+            return $declared;
+        }
+        error_log(
+            sprintf(
+                'FOG API v2: the v2Fields name of %s.%s is not used: %s does not have the letters of the key in camelCase.',
+                $class,
+                $key,
+                json_encode($declared)
+            )
+        );
+
+        return V2Name::field($key);
     }
     /**
      * The declared foreign keys of a table: column => [table, column].
@@ -245,7 +332,7 @@ final class V2Entity extends FOGBase
         $found = array_map('intval', array_column($rows, $column));
         $class = self::_classOf($table);
         if ('' !== $class) {
-            $found = RouteEntityWrite::_visibleMembers($class, $found);
+            $found = V2Scope::visibleIds($class, $found);
             $found = array_filter($found, static function ($id) use ($class) {
                 return self::_ownerInScope($class, $id);
             });
@@ -321,8 +408,7 @@ final class V2Entity extends FOGBase
         return self::RELATIONS[$class] ?? [];
     }
     /**
-     * The v2 names a filter or `fields` may use: every field a client can
-     * read.
+     * The v2 names `fields` may use: every field a client can read.
      *
      * @param string $class The lowercased class.
      *
@@ -335,6 +421,27 @@ final class V2Entity extends FOGBase
                 self::fields($class),
                 static function (array $field) {
                     return self::WRITE_ONLY !== $field['mode'];
+                }
+            )
+        );
+    }
+    /**
+     * The v2 names a filter may use: a readable field that answers its stored
+     * value.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    public static function filterable($class)
+    {
+        $fields = self::fields($class);
+
+        return array_values(
+            array_filter(
+                self::readable($class),
+                static function ($name) use ($fields) {
+                    return !$fields[$name]['computed'];
                 }
             )
         );
@@ -355,12 +462,15 @@ final class V2Entity extends FOGBase
         $fields = self::fields($class);
 
         // A masked value would be readable from the order of the rows.
-        $hidden = array_map([V2Name::class, 'field'], RouteFieldPolicy::_hiddenValueFields($class));
+        $hidden = RouteFieldPolicy::_hiddenValueFields($class);
 
         return array_values(
             array_filter(
-                array_diff(self::readable($class), $hidden),
-                static function ($name) use ($fields) {
+                self::filterable($class),
+                static function ($name) use ($fields, $hidden) {
+                    if (in_array($fields[$name]['key'], $hidden, true)) {
+                        return false;
+                    }
                     $definition = $fields[$name]['definition'];
 
                     return 'id' === $name
@@ -384,6 +494,7 @@ final class V2Entity extends FOGBase
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
+        $rows = V2Service::shape($class, $rows);
         $out = [];
         foreach ($rows as $row) {
             // The one strip for every secret, a masked setting included. A
@@ -423,9 +534,10 @@ final class V2Entity extends FOGBase
      */
     public static function one($class, $entity)
     {
+        // Every column: a computed value can read one that is not shown.
         $row = [];
-        foreach (self::fields($class) as $field) {
-            $row[$field['key']] = $entity->get($field['key']);
+        foreach (array_keys((array)RouteRead::_classVars($class)['databaseFields']) as $key) {
+            $row[$key] = $entity->get($key);
         }
 
         return self::rows($class, [$row])[0];
@@ -460,7 +572,7 @@ final class V2Entity extends FOGBase
             );
             if (isset($relation['node'])) {
                 $seen = array_flip(
-                    RouteEntityWrite::_visibleMembers(
+                    V2Scope::visibleIds(
                         $relation['node'],
                         array_column($rows, $relation['value'])
                     )
@@ -490,20 +602,26 @@ final class V2Entity extends FOGBase
      * The entity tag of an object, with its related lists.
      *
      * The v1 tag covers the stored row. The v2 body also holds the lists, so
-     * a changed list must change the tag.
+     * a changed list must change the tag. A computed value can change while the
+     * row stays the same (an image verification expires), so it is covered too.
      *
-     * @param string $tag   The v1 tag, with its quotes.
-     * @param string $class The lowercased class.
-     * @param int    $id    The object id.
+     * @param string $tag    The v1 tag, with its quotes.
+     * @param string $class  The lowercased class.
+     * @param object $entity The loaded object.
      *
      * @return string The tag with its quotes.
      */
-    public static function tag($tag, $class, $id)
+    public static function tag($tag, $class, $entity)
     {
+        $parts = [$tag, self::_relatedValues($class, [(int)$entity->get('id')])];
+        if (isset(V2Service::SHOWN[$class])) {
+            $parts[] = self::one($class, $entity);
+        }
+
         return '"' . substr(
             hash_hmac(
                 'sha256',
-                (string)json_encode([$tag, self::_relatedValues($class, [(int)$id])]),
+                (string)json_encode($parts, JSON_INVALID_UTF8_SUBSTITUTE),
                 ETag::key()
             ),
             0,
@@ -541,6 +659,10 @@ final class V2Entity extends FOGBase
             // Unchanged: nothing to write and nothing to check, so a client
             // can send back what it read.
             if (array_key_exists($name, $stored) && $stored[$name] === $value) {
+                continue;
+            }
+            if (self::READ_ONLY === ($relations[$name]['mode'] ?? '')) {
+                $errors[] = self::fieldError($name, 'validation.invalid', _('Another path writes this list. It cannot be changed here.'));
                 continue;
             }
             if (isset($relations[$name])) {
@@ -596,7 +718,7 @@ final class V2Entity extends FOGBase
         if ($replace) {
             foreach (array_merge(array_keys($fields), array_keys($relations)) as $name) {
                 if (!array_key_exists($name, $given)
-                    && (isset($relations[$name]) || self::WRITABLE === $fields[$name]['mode'])
+                    && self::WRITABLE === ($relations[$name]['mode'] ?? $fields[$name]['mode'] ?? self::WRITABLE)
                 ) {
                     $errors[] = self::fieldError($name, 'validation.required', _('PUT replaces the object, so it needs every writable field. Use PATCH to change some.'));
                 }
@@ -719,6 +841,10 @@ final class V2Entity extends FOGBase
         if (null === $value) {
             return [$field['nullable'] ? '' : _('This field cannot be null.'), null];
         }
+        // The service checks what is in the list.
+        if (null !== $field['schema']) {
+            return is_array($value) ? ['', $value] : [_('This field takes a list.'), null];
+        }
         switch (V1Shape::kind($definition)) {
             case V1Shape::BOOL:
                 return is_bool($value) ? ['', $value ? 1 : 0] : [_('This field takes true or false.'), null];
@@ -827,7 +953,7 @@ final class V2Entity extends FOGBase
                 if ('' === $old || isset($v2[$old])) {
                     continue;
                 }
-                $new = $names[$old] ?? V2Name::field($old);
+                $new = $names[$old] ?? self::_name($class, $old);
                 if (!is_array($entry)) {
                     $problem[$member][$i] = $new;
                     continue;

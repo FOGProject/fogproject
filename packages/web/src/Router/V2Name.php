@@ -134,6 +134,54 @@ final class V2Name
         return $words ? implode('', $words) : $name;
     }
     /**
+     * The path segment of a class: the plural of its name in kebab-case.
+     * LocationAssociation is location-associations.
+     *
+     * @param string $class The class name, in its declared case.
+     *
+     * @return string
+     */
+    public static function segment($class)
+    {
+        $words = array_map('strtolower', self::_split((string)$class));
+        $last = (string)array_pop($words);
+        if (1 === preg_match('/[^aeiou]y$/', $last)) {
+            $last = substr($last, 0, -1) . 'ies';
+        } elseif (1 === preg_match('/(x|z|ch|sh|ss)$/', $last)) {
+            $last .= 'es';
+        } elseif ('s' !== substr($last, -1)) {
+            $last .= 's';
+        }
+        $words[] = $last;
+
+        return implode('-', $words);
+    }
+    /**
+     * Whether a text is one kebab-case path segment.
+     *
+     * @param string $text The text.
+     *
+     * @return bool
+     */
+    public static function isSegment($text)
+    {
+        return 1 === preg_match('/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D', $text);
+    }
+    /**
+     * Whether a name may stand for a field: the letters of its key, in
+     * camelCase.
+     *
+     * @param string $name The declared name.
+     * @param string $key  The key of the model.
+     *
+     * @return bool
+     */
+    public static function isFieldName($name, $key)
+    {
+        return 1 === preg_match('/^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*$/D', $name)
+            && strtolower($name) === strtolower(str_replace('_', '', $key));
+    }
+    /**
      * The words a name shows: broken at an underscore, at a capital after a
      * lowercase letter or a digit, and before the last capital of a run
      * (NFSFailures is NFS, Failures).

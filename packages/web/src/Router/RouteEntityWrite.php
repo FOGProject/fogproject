@@ -90,7 +90,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return string
      */
-    private static function _idempotencyBody()
+    public static function _idempotencyBody()
     {
         $raw = RouteRequest::_rawRequestBody();
         if ('' !== $raw
@@ -152,7 +152,7 @@ final class RouteEntityWrite extends FOGBase
         );
 
         return ApiVersion::isV2()
-            ? V2Entity::tag($tag, $classname, $entity->get('id'))
+            ? V2Entity::tag($tag, $classname, $entity)
             : $tag;
     }
     /**
@@ -173,14 +173,16 @@ final class RouteEntityWrite extends FOGBase
      * @param ReadScope $scope     The scope of the read. It gets the tag.
      * @param object    $entity    The loaded object.
      * @param string    $classname The lowercased class name.
+     * @param string    $route     What the route does, `indiv` or `update`, when
+     *                             its name does not say it (a v2 service).
      *
      * @throws RouteProblem 304 when If-None-Match names the tag.
      *
      * @return void
      */
-    public static function _recordETag(ReadScope $scope, $entity, $classname)
+    public static function _recordETag(ReadScope $scope, $entity, $classname, $route = '')
     {
-        $route = (string)(Route::$matches['name'] ?? '');
+        $route = '' !== $route ? $route : (string)(Route::$matches['name'] ?? '');
         if ('indiv' !== $route && 'update' !== $route) {
             return;
         }
