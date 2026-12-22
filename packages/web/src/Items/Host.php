@@ -2508,6 +2508,12 @@ class Host extends FOGController
                 _('Message'),
                 $message
             ));
+            // Archived admission is used by callers that own the response
+            // or an enclosing transaction. Let them handle the refusal.
+            if (null !== $archiveGeneration) {
+                $code = $e instanceof \PDOException ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR : $errcode;
+                throw new \Exception($message, $code, $e);
+            }
             // Rethrow for the iPXE boot script, and for any CLI caller:
             // FOGTaskScheduler wraps this call in try/catch and skips the one
             // scheduled task, but the exit below would end the whole daemon.

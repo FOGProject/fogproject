@@ -472,15 +472,13 @@ final class V2OpenAPI extends FOGBase
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
             'passreset' => 'Password reset only: the local account name.',
             'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
+            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
         ];
         $properties = [];
-        foreach (V2Handler::TASK_FIELDS as $key => $types) {
-            if ('group' !== $class && in_array($key, V2Handler::GROUP_TASK, true)) {
-                continue;
-            }
+        foreach (V2Handler::taskFields($class) as $key => $types) {
             $schema = 1 === count($types)
                 ? ['type' => $types[0]]
                 : [
@@ -493,6 +491,10 @@ final class V2OpenAPI extends FOGBase
                 ];
             if ('conflicts' === $key) {
                 $schema['enum'] = ['exclude', 'replace'];
+            }
+            if ('generation' === $key) {
+                $schema['minimum'] = 0;
+                $schema['maximum'] = 2147483647;
             }
             if (isset($texts[$key])) {
                 $schema['description'] = $texts[$key];

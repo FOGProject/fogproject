@@ -116,6 +116,24 @@ final class RouteTasking extends FOGBase
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }
+        $generation = null;
+        if (property_exists($task, 'archiveGeneration')) {
+            throw RouteProblem::message(_('Use generation to select an archived image'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        if (property_exists($task, 'generation')) {
+            $generation = $task->generation;
+            if (!($class instanceof Host) || !$TaskType->isDeploy || $TaskType->isMulticast
+                || !is_int($generation) || $generation < 0 || $generation > 2147483647
+            ) {
+                throw RouteProblem::message(_('Select a valid archive generation for a host unicast deploy'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            }
+            try {
+                Authorization::assertApiObjectScope('host', (int)$id);
+                Authorization::assertApiObjectScope('image', (int)$class->get('imageID'));
+            } catch (\Exception $e) {
+                throw RouteProblem::caught($e);
+            }
+        }
         // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
         // needs the Firmware Update permission, as the UI forms and the
         // generic task routes do. Checked here, outside the try below, so
@@ -201,6 +219,9 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = 0;
                 $packageArgs[] = false;
                 $packageArgs[] = $firmwareFirst;
+                if (null !== $generation) {
+                    $packageArgs[] = $generation;
+                }
             }
             if ($class instanceof Group) {
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
@@ -237,6 +258,9 @@ final class RouteTasking extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
+            if (null !== $generation && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()) {
+                throw RouteProblem::caught($e);
+            }
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way
             // ETag answers its own busy lock.

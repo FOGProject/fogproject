@@ -2562,6 +2562,7 @@ class OpenAPI extends FOGBase
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
             'TaskRequest' => self::_taskRequestSchema(),
+            'HostTaskRequest' => self::_taskRequestSchema(true),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -4287,7 +4288,7 @@ class OpenAPI extends FOGBase
                             'application/json' => [
                                 'schema' => [
                                     '$ref' => '#/components/schemas/'
-                                        . 'TaskRequest'
+                                        . ('host' === $class ? 'HostTaskRequest' : 'TaskRequest')
                                 ]
                             ]
                         ]
@@ -5322,16 +5323,14 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * Written inline at the route, which meant one anonymous copy per
-     * tasking class even though every copy was identical. Shared and named,
-     * because the body genuinely is the same body -- queueing a task against
-     * a host and against a group take the same fields.
+     * The host variant accepts an archived generation for native unicast.
      *
+     * @param bool $host Whether this is the host task entry point.
      * @return array
      */
-    private static function _taskRequestSchema()
+    private static function _taskRequestSchema(bool $host = false)
     {
-        return [
+        $schema = [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5407,6 +5406,15 @@ class OpenAPI extends FOGBase
                 ]
             ]
         ];
+        if ($host) {
+            $schema['properties']['generation'] = [
+                'type' => 'integer',
+                'minimum' => 0,
+                'maximum' => 2147483647,
+                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
+            ];
+        }
+        return $schema;
     }
 
     /**

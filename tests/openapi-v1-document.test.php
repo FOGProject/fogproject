@@ -134,6 +134,16 @@ $t->check('v1 documents the Location header once', isset($v1['components']['head
 $t->check('unversioned create stays 200', isset($opost['200']) && !isset($opost['201']));
 $t->check('unversioned has no Location header', !isset($old['components']['headers']['Location']));
 
+foreach ([$old, $v1] as $document) {
+    $schemas = $document['components']['schemas'];
+    $generation = $schemas['HostTaskRequest']['properties']['generation'] ?? [];
+    $t->check('only native host task admission documents the optional generation',
+        '#/components/schemas/HostTaskRequest' === ($document['paths']['/host/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+        && 'integer' === ($generation['type'] ?? null) && 0 === ($generation['minimum'] ?? null)
+        && !in_array('generation', $schemas['HostTaskRequest']['required'] ?? [], true)
+        && !isset($schemas['TaskRequest']['properties']['generation']));
+}
+
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
 $t->check('v1 create body says a datetime needs a zone', false !== strpos($vbody, 'zone') && false !== strpos($vbody, '422'));
