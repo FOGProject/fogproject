@@ -59,7 +59,33 @@ class RecyclePolicy extends FOGBase
         'hardwaremanufacturer', 'syncpath', 'architecture', 'os',
         'imagetype', 'imagepartitiontype', 'keysequence',
         // Unit 3.
-        'group', 'regprofile', 'storagegroup'
+        'group', 'regprofile', 'storagegroup',
+        // Unit 4.
+        'image', 'snapin'
+    ];
+
+    /**
+     * The types whose delete can queue their files (#3158, unit 4). The
+     * Recently Deleted entry holds the queued rows: a restore cancels them,
+     * a purge or the retention sweep releases them. Each names the root
+     * column with the path, the file delete type, and the table, owner
+     * column and group column of its storage groups.
+     *
+     * The delete of these types also cancels work: an image its tasks and
+     * boot PINs, a snapin its tasks and jobs. A restore does not bring the
+     * work back.
+     *
+     * @var array type => spec
+     */
+    const HELD_FILES = [
+        'image' => [
+            'path' => 'imagePath', 'pathtype' => 'Image',
+            'groups' => ['imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
+        ],
+        'snapin' => [
+            'path' => 'sFilePath', 'pathtype' => 'Snapin',
+            'groups' => ['snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID']
+        ]
     ];
 
     /**
@@ -197,6 +223,7 @@ class RecyclePolicy extends FOGBase
             'hardwaremanufacturer' => _('Hardware Manufacturer'),
             'hardwaremodel' => _('Hardware Model'),
             'host' => _('Host'),
+            'image' => _('Image'),
             'imagepartitiontype' => _('Image Partition Type'),
             'imagetype' => _('Image Type'),
             'group' => _('Group'),
@@ -206,6 +233,7 @@ class RecyclePolicy extends FOGBase
             'printer' => _('Printer'),
             'pxemenuoptions' => _('iPXE Menu Item'),
             'regprofile' => _('Registration Profile'),
+            'snapin' => _('Snapin'),
             'software' => _('Software'),
             'storagegroup' => _('Storage Group'),
             'syncpath' => _('Sync Path')

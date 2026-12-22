@@ -30,6 +30,7 @@ use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\RecycleBin;
+use FOG\Items\RecyclePolicy;
 use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
 use FOG\Items\Site;
@@ -59,6 +60,33 @@ final class RouteEntityDelete extends FOGBase
      * @var int
      */
     private static $_deleteDepth = 0;
+    /**
+     * Set by withFileDelete(): the image or snapin delete it runs also
+     * queues the files, held by the Recently Deleted entry (#3158).
+     *
+     * @var bool
+     */
+    private static $_queueFiles = false;
+    /**
+     * Runs an image or snapin delete that also deletes the files (the
+     * "remove files" box of the delete). The delete queues them in its own
+     * transaction, held by the Recently Deleted entry: they go when the
+     * entry is purged or ages out, and a restore keeps them (#3158).
+     *
+     * @param callable $delete the delete, such as a destroy() call
+     *
+     * @return mixed what the delete returns
+     */
+    public static function withFileDelete(callable $delete)
+    {
+        $before = self::$_queueFiles;
+        self::$_queueFiles = true;
+        try {
+            return $delete();
+        } finally {
+            self::$_queueFiles = $before;
+        }
+    }
     /**
      * Refuse deleting a bundle, bundle items, or a bundle grant when that
      * would shed or use the lock on a bundle shared outside the user's
@@ -1121,6 +1149,9 @@ final class RouteEntityDelete extends FOGBase
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
             $archivePrinters = $archive && 'printer' === $classname;
+            // Only the top-level delete of a type that holds files queues
+            // them; the cascade below never does.
+            $holdFiles = $archive && self::$_queueFiles && isset(RecyclePolicy::HELD_FILES[$classname]);
             $vars = RouteRequest::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
@@ -1205,7 +1236,7 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 return self::$DB->transaction(
-                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted) {
+                    static function () use ($classVars, $classname, $filters, $operator, $orderby, $archivePrinters, $firedIDs, $fired, $catchAllDeleted, $holdFiles) {
                         $table = $classVars['databaseTable'];
                         $key = $classVars['databaseFields']['id'];
                         $name = $classVars['databaseFields']['name'];
@@ -1271,6 +1302,13 @@ final class RouteEntityDelete extends FOGBase
                             // #3158: the copy keeps the rows of the map a
                             // listener left, before they go.
                             RecycleBin::captureDependents($classname, $ids, $removeItems);
+                            // #3158: the file deletes, held by the entries
+                            // just stored, while the storage group links
+                            // still name the groups. They commit with the
+                            // delete or not at all.
+                            if ($holdFiles) {
+                                RecycleBin::holdFiles($classname, $rows);
+                            }
                             self::_removeDependents($removeItems);
                         } elseif ($ids) {
                             self::_preDeleteEffectsFor($classname, $ids);

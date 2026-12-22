@@ -25,12 +25,12 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
+use FOG\Items\RecycleBin;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
@@ -2944,7 +2944,12 @@ abstract class FOGPage extends FOGBase
                         _('Confirm delete'),
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
-                        '<p>' . _('This cannot be undone.') . '</p>'
+                        // A type Recently Deleted keeps can be restored (#3158).
+                        '<p>' . (
+                            isset(RecycleBin::types()[$node])
+                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                : _('This cannot be undone.')
+                        ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
                             self::makeLabel(
@@ -2971,7 +2976,7 @@ abstract class FOGPage extends FOGBase
                                 . ' '
                                 . (
                                     in_array($node, ['snapin', 'image']) ?
-                                    _('Remove associated files') :
+                                    _('Remove associated files when they leave Recently Deleted') :
                                     _('Delete associated hosts')
                                 )
                             ) :
@@ -3276,61 +3281,13 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
-            // Before the files are queued: deletemass() refuses a protected
-            // image or snapin, and a queued file goes whether or not the row
-            // does (#3158).
+            // A protected image or snapin is refused before any write.
+            // deletemass() judges the ids it locks again.
             RouteEntityDelete::assertNoneProtected($this->childClass, (array)$remitems);
-            if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $insert_values = [];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-            }
+            // The files of an image or snapin are queued by the delete
+            // itself, in its transaction, and held by the Recently Deleted
+            // entry until it is purged or ages out (#3158).
+            $andfiles = $andfiles && in_array(strtolower($this->childClass), ['snapin', 'image'], true);
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
             // Same scope rule as deletePost() (#2384): targetHostIDs().
@@ -3346,7 +3303,15 @@ abstract class FOGPage extends FOGBase
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
-            Route::deletemass($this->childClass, $where);
+            $childClass = $this->childClass;
+            $delete = static function () use ($childClass, $where) {
+                Route::deletemass($childClass, $where);
+            };
+            if ($andfiles) {
+                RouteEntityDelete::withFileDelete($delete);
+            } else {
+                $delete();
+            }
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4311,7 +4276,7 @@ abstract class FOGPage extends FOGBase
                     self::fogNoField()
                 )
                 . ' '
-                . _('Remove file data')
+                . _('Remove file data when it leaves Recently Deleted')
             );
         } elseif ($this->obj instanceof SyncPath) {
             // Deleting a sync item removes the row only (#2336).
@@ -4968,17 +4933,21 @@ abstract class FOGPage extends FOGBase
                     );
                 }
             }
+            $andFile = false;
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
                 // == 1, for the reason given on andHosts above. This one
                 // queues the image or snapin file for deletion, so reading
                 // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
+                $andFile = isset($_POST['andFile']) && $_POST['andFile'] == 1;
             }
-            if (!$this->obj->destroy()) {
+            $obj = $this->obj;
+            $destroy = static function () use ($obj) {
+                return $obj->destroy();
+            };
+            // The delete queues the files in its transaction, held by the
+            // Recently Deleted entry (#3158).
+            $destroyed = $andFile ? RouteEntityDelete::withFileDelete($destroy) : $destroy();
+            if (!$destroyed) {
                 $serverFault = true;
                 throw new \Exception(
                     _('Failed to remove')

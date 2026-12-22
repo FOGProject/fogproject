@@ -138,6 +138,54 @@ class ImageArchiveManager extends FOGManagerController
         return $keep;
     }
     /**
+     * The archived generations of the images in Recently Deleted, on these
+     * nodes (#3158, D5). Their rows left with the image and are in its saved
+     * copy; a restore puts them back. Until the entry goes, the archive
+     * sweep keeps their recipe folders and their pending folders, as it
+     * keeps the files of a deleted image.
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @throws \RuntimeException when an entry cannot be read: the caller
+     *                           does not sweep (fails closed)
+     *
+     * @return array ['keep' => "<imageID>/<generation>"[], 'pending' => path[]]
+     */
+    public function binnedKeep(array $nodeIDs)
+    {
+        $nodes = array_flip(array_map('intval', $nodeIDs));
+        $keep = [];
+        $pending = [];
+        if (!$nodes) {
+            return ['keep' => $keep, 'pending' => $pending];
+        }
+        $st = self::$DB->link()->prepare(
+            "SELECT `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+            . " AND `doSnapshot` LIKE '%\"imageArchive\"%'"
+        );
+        $st->execute();
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $entry) {
+            // Exact: the column collation matches 'IMAGE' to 'image'.
+            if ('image' !== $entry['doType']) {
+                continue;
+            }
+            $snapshot = json_decode((string)$entry['doSnapshot'], true);
+            if (!is_array($snapshot)) {
+                throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+            }
+            foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $row) {
+                if (!isset($nodes[(int)($row['iaNodeID'] ?? 0)]) || 'deleting' === ($row['iaState'] ?? '')) {
+                    continue;
+                }
+                $keep[] = (int)$row['iaImageID'] . '/' . (int)$row['iaGeneration'];
+                if ('pending' === ($row['iaState'] ?? '') && '' !== (string)($row['iaPendingPath'] ?? '')) {
+                    $pending[] = (string)$row['iaPendingPath'];
+                }
+            }
+        }
+        return ['keep' => $keep, 'pending' => $pending];
+    }
+    /**
      * Marks a pending row archived, with the bytes it added to the store.
      *
      * @param int $id    The row.
