@@ -151,12 +151,13 @@ $t->check(
 );
 $needsAll = RecyclePolicy::restoreNeedsAll();
 sort($needsAll);
-$t->check('A: D3: a restore of a user, role, user group or site needs *', ['role', 'site', 'user', 'usergroup'] === $needsAll);
+$t->check('A: D3: a restore of a user, role, user group, site or storage node needs *', ['role', 'site', 'storagenode', 'user', 'usergroup'] === $needsAll);
 $t->check(
     'A: D3: restorePermission() answers * for them, and <node>.create for the rest',
     '*' === RecyclePolicy::restorePermission('user', 'user') && '*' === RecyclePolicy::restorePermission('site', 'site')
     && '*' === RecyclePolicy::restorePermission('role', 'role') && '*' === RecyclePolicy::restorePermission('usergroup', 'usergroup')
-    && 'storagenode.create' === RecyclePolicy::restorePermission('storagenode', 'storagenode')
+    && '*' === RecyclePolicy::restorePermission('storagenode', 'storagenode')
+    && 'snapin.create' === RecyclePolicy::restorePermission('snapin', 'snapin')
 );
 $t->check('A: a restore needs <node>.create', 'image.create' === RecyclePolicy::restorePermission('os', 'image'));
 $t->check(

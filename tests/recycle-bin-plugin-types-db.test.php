@@ -655,12 +655,15 @@ $status('#3310: missing plugin table gives a conflict', 409, $restore('storageno
 $pdo->exec('RENAME TABLE missingLocation TO location');
 $pdo->exec('DELETE FROM location WHERE lID=874');
 $pdo->exec('UPDATE location SET lStorageNodeID=872 WHERE lID=875');
-$status('#3310: storagenode.create alone can restore the node', 200,
+$status('#3310: storagenode.create alone cannot restore the node', 403,
     $restore('storagenode', 871, ['BIN_GRANTS' => 'storagenode.create', 'BIN_DENY_LOCATION' => '876']));
-$t->check('#3310: restore points the in-scope Location row back without a location.edit grant',
+$status('#3310: full access restores the node', 200,
+    $restore('storagenode', 871, ['BIN_GRANTS' => '*', 'BIN_DENY_LOCATION' => '876']));
+$t->check('#3310: restore points the in-scope Location row back',
     1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID=871'));
-$t->check('#3310: restore skips the Location row hidden by its scope hook',
-    1 === $count('SELECT COUNT(*) FROM location WHERE lID=876 AND lStorageNodeID IS NULL'));
+// Only full access restores a node, and no scope hook limits full access.
+$t->check('#3310: restore points back the Location row that its scope hook hides from others',
+    1 === $count('SELECT COUNT(*) FROM location WHERE lID=876 AND lStorageNodeID=871'));
 $t->check('#3310: restore leaves deleted and reassigned Location rows alone',
     0 === $count('SELECT COUNT(*) FROM location WHERE lID=874')
     && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=875 AND lStorageNodeID=872'));
