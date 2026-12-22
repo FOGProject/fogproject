@@ -1012,17 +1012,11 @@ final class RouteEntityDelete extends FOGBase
     private static function _assertDeleteGuards($classname, array $ids, $filtered)
     {
         // One list: a class is guarded when it has an entry here. The lockout
-        // guard below covers user, role, usergroup and the four membership
-        // and permission row classes, so theirs is null. A row class left
-        // out let the last administrator's role row or '*' row go (#3346).
+        // guard below covers user, role and usergroup, so theirs is null.
         $guards = [
             'user' => null,
             'role' => null,
             'usergroup' => null,
-            'rolepermission' => null,
-            'roleuserassociation' => null,
-            'roleusergroupassociation' => null,
-            'usergroupmember' => null,
             // A bounded caller cannot delete a model that grants bundles
             // (#3178): the grants go with it.
             'hardwaremodel' => [HardwareModelBundleAssociation::class, 'assertModelsDeletable'],
@@ -1047,21 +1041,28 @@ final class RouteEntityDelete extends FOGBase
                 self::assertNoneProtected('snapin', $ids);
             },
         ];
-        if (!array_key_exists($classname, $guards)) {
+        // The four membership and permission row classes have the lockout
+        // guard and no entry here (#3346). A filter that matches none of
+        // their rows deletes nothing, so it cannot remove an administrator,
+        // and it keeps its success.
+        $listed = array_key_exists($classname, $guards);
+        if (!$listed
+            && !in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+        ) {
             return;
         }
         $ids = array_values(
             array_unique(array_filter(array_map('intval', $ids)))
         );
-        if ($filtered && !$ids) {
+        if ($listed && $filtered && !$ids) {
             throw new \Exception(
                 _('Nothing you can delete matches the request.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        // Lockout guard: user, role, usergroup and the four row classes.
+        // Lockout guard: Authorization::ADMIN_GUARD_CLASSES.
         Authorization::assertAdminRemainsAfterDelete($classname, $ids);
-        if (null !== $guards[$classname]) {
+        if ($listed && null !== $guards[$classname]) {
             call_user_func($guards[$classname], $ids);
         }
     }
@@ -1191,6 +1192,8 @@ final class RouteEntityDelete extends FOGBase
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
         $entered = false;
+        // Set when this call holds the last-administrator guard lock.
+        $adminLocked = false;
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -1201,6 +1204,16 @@ final class RouteEntityDelete extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = RouteRead::_classVars($class);
+            // #3346: the lockout guard and the DELETE it judges run under one
+            // named lock, on both arms, so two deletes of the last two
+            // administrators cannot each see the other one. Taken before the
+            // ids are read; released in the finally below.
+            if (self::$_deleteDepth < 1
+                && in_array($classname, Authorization::ADMIN_GUARD_CLASSES, true)
+            ) {
+                Authorization::lockAdminGuard();
+                $adminLocked = true;
+            }
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
@@ -1483,6 +1496,9 @@ final class RouteEntityDelete extends FOGBase
         } finally {
             if ($entered) {
                 self::$_deleteDepth--;
+            }
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
             }
         }
     }
