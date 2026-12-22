@@ -12940,7 +12940,7 @@ class Route extends FOGBase
      * joins by name.
      *
      * @param Host     $Host     the host the task is for
-     * @param TaskType $TaskType the task type
+     * @param object   $TaskType the task type, as the REST read answers it
      * @param object   $task     the decoded request body
      *
      * @throws \Exception 404 when a host of the session is out of scope
