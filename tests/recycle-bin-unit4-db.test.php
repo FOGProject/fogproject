@@ -234,8 +234,8 @@ $pageDelete = static function ($node, $id, $mode = 'mass', $andFile = 1, array $
         ['BIN_PAGE' => $node, 'BIN_MODE' => $mode, 'BIN_ID' => (string)$id, 'QUERY_STRING' => $query] + $more
     );
 };
-$deleter = static function () use ($page, $t) {
-    $r = $page('deleter');
+$deleter = static function (array $env = []) use ($page, $t) {
+    $r = $page('deleter', '', $env);
     $out = json_decode((string)$r['body'], true);
     $t->check('deleter: the pass ran (' . substr((string)$r['body'], 0, 200) . ')', is_array($out));
     return is_array($out) ? $out : ['deleted' => ['unreadable'], 'log' => ''];
@@ -638,6 +638,54 @@ foreach (['image' => 'u4bad', 'snapin' => 'u4bad.exe'] as $type => $path) {
     $pdo->exec("DELETE FROM deletedObjects WHERE doName='u4-bad'");
     $t->check("$label: with the entry gone, the files go", 1 === count($deleter()['deleted']));
 }
+
+// A restore lands after the first read of the live images and before the read
+// of the entries: neither read has the image. The last live read finds it.
+$keysRead = '/FROM `deletedObjects` WHERE `doType` = \? ORDER BY `doID`/';
+$pdo->exec('DELETE FROM fileDeleteQueue');
+$pdo->exec('DELETE FROM deletedObjects');
+$a = $add('image', 'u4late', 801);
+$b = $add('image', 'u4late', 801);
+$status('restore during the check: the first delete, with its files', 200, $pageDelete('image', $a));
+$status('restore during the check: the second delete', 200, $pageDelete('image', $b, 'mass', 0));
+$status('restore during the check: purge the first', 200, $page('purge', 'remitems[]=' . $entry('image', $a)));
+$b = $add('image', 'u4late-not-yet', 801);
+$age();
+$run = $deleter([
+    'SNAP_RACE_MATCH' => $keysRead,
+    'SNAP_RACE_SQL' => "UPDATE images, deletedObjects SET imagePath='u4late', doType='restored' WHERE imageID=$b AND doType='image'"
+]);
+$t->check(
+    'restore during the check: the files stay, and the log names the live image (' . json_encode($run) . ')',
+    [] === $run['deleted'] && false !== strpos($run['log'], "image u4-image-$b (id $b) still uses it.")
+);
+// An entry that arrives during the pass, with a lower id than one that the
+// pass has read: the next check in the same pass finds it.
+$pdo->exec('DELETE FROM fileDeleteQueue');
+$pdo->exec('DELETE FROM deletedObjects');
+foreach (['u4first', 'u4second'] as $path) {
+    $a = $add('image', $path, 801);
+    $status("a new entry in the pass, $path: the delete, with its files", 200, $pageDelete('image', $a));
+    $status("a new entry in the pass, $path: purge", 200, $page('purge', 'remitems[]=' . $entry('image', $a)));
+}
+$b = $add('image', 'u4second', 801);
+$status('a new entry in the pass: the late delete', 200, $pageDelete('image', $b, 'mass', 0));
+$pdo->exec("UPDATE deletedObjects SET doType='not-yet' WHERE doObjectID=$b");
+$a = $add('image', 'u4other', 801);
+$status('a new entry in the pass: an entry with a higher id', 200, $pageDelete('image', $a, 'mass', 0));
+$age();
+$run = $deleter([
+    'SNAP_RACE_MATCH' => $keysRead,
+    'SNAP_RACE_SKIP' => '1',
+    'SNAP_RACE_SQL' => "UPDATE deletedObjects SET doType='image' WHERE doType='not-yet'"
+]);
+$t->check(
+    'a new entry in the pass: only the first path is deleted, and the log names the entry (' . json_encode($run) . ')',
+    ['192.0.2.20 /images/u4first'] === $run['deleted']
+    && false !== strpos($run['log'], "u4-image-$b (id $b) in Recently Deleted still needs it.")
+);
+$pdo->exec('DELETE FROM deletedObjects');
+$pdo->exec('DELETE FROM fileDeleteQueue');
 
 // --- Edge: an old row with an empty path -----------------------------------
 // The list page used to queue a snapin with no file as an empty path. That

@@ -333,11 +333,19 @@ class RecycleBin extends FOGBase
      * ones, with the same rule for the place. It reads the saved copies: an
      * entry deleted without its files has no row in the delete queue.
      *
+     * One pass of the deleter asks for each row and node, so $read keeps what
+     * each entry needs, and no copy is read twice. An answer that keeps the
+     * files can come from it. Before the answer that nothing needs them, the
+     * list of entries is read again, with the copy of each entry that is not
+     * in $read. A copy of an image or a snapin never changes, so none is
+     * missed.
+     *
      * @param string $type     image or snapin
      * @param string $path     the path the delete would remove
      * @param int    $groupId  the node's group
      * @param string $ip       the node's address
      * @param string $nodePath the node's path for the type
+     * @param array  $read     what the pass read so far, by type
      *
      * @throws \Exception when an entry cannot be read, so the caller keeps
      *                    the files
@@ -345,29 +353,40 @@ class RecycleBin extends FOGBase
      * @return array|null ['id' => int, 'name' => string] of the first entry,
      *                    or null
      */
-    public static function itemNeedingAt(string $type, string $path, int $groupId, string $ip, string $nodePath): ?array
-    {
-        $spec = RecyclePolicy::HELD_FILES[$type];
-        list($table, , $group) = $spec['groups'];
+    public static function itemNeedingAt(
+        string $type,
+        string $path,
+        int $groupId,
+        string $ip,
+        string $nodePath,
+        array &$read = []
+    ): ?array {
         $path = StorageNode::plainPath($path);
+        $read += [$type => []];
+        $found = self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+        if (null !== $found) {
+            return $found;
+        }
+        self::_readNeeds($type, $read[$type]);
+        return self::_needing($read[$type], $type, $path, $groupId, $ip, $nodePath);
+    }
+
+    /**
+     * The first of these entries that needs the path at the node's location.
+     *
+     * @return array|null ['id' => int, 'name' => string]
+     */
+    private static function _needing(
+        array $needs,
+        string $type,
+        string $path,
+        int $groupId,
+        string $ip,
+        string $nodePath
+    ): ?array {
         $here = $known = null;
-        $st = self::$DB->link()->prepare(
-            'SELECT `doType`, `doObjectID`, `doName`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
-        );
-        $st->execute([$type]);
-        while ($entry = $st->fetch(\PDO::FETCH_ASSOC)) {
-            // Exact: the column collation matches 'IMAGE' to 'image'.
-            if ($type !== $entry['doType']) {
-                continue;
-            }
-            $snapshot = json_decode((string)$entry['doSnapshot'], true);
-            if (!is_array($snapshot['root']['row'] ?? null)) {
-                throw new \RuntimeException(
-                    sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
-                );
-            }
-            $used = StorageNode::plainPath((string)($snapshot['root']['row'][$spec['path']] ?? ''));
-            if ($used !== $path && ('image' !== $type || 0 !== strpos($used, $path . '/'))) {
+        foreach ($needs as $need) {
+            if ($need['path'] !== $path && ('image' !== $type || 0 !== strpos($need['path'], $path . '/'))) {
                 continue;
             }
             if (null === $here) {
@@ -379,15 +398,62 @@ class RecycleBin extends FOGBase
             }
             // A restore leaves out a group that is gone. With none left, the
             // object uses the lowest group.
-            $groups = array_intersect(
-                $known,
-                array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
-            ) ?: array_slice($known, 0, 1);
+            $groups = array_intersect($known, $need['groups']) ?: array_slice($known, 0, 1);
             if (array_intersect($groups, $here)) {
-                return ['id' => (int)$entry['doObjectID'], 'name' => (string)$entry['doName']];
+                return ['id' => $need['id'], 'name' => $need['name']];
             }
         }
         return null;
+    }
+
+    /**
+     * Brings $needs up to date with the entries of a type. It reads every
+     * entry's key, and the copy of the new ones only, one copy at a time.
+     * The keys are compared, not the highest one: two deletes can commit in
+     * the other order than their ids.
+     *
+     * @param string $type  image or snapin
+     * @param array  $needs entry key => [id, name, path, groups]
+     *
+     * @throws \Exception when an entry cannot be read
+     *
+     * @return void
+     */
+    private static function _readNeeds(string $type, array &$needs): void
+    {
+        $spec = RecyclePolicy::HELD_FILES[$type];
+        list($table, , $group) = $spec['groups'];
+        $keys = self::$DB->link()->prepare(
+            'SELECT CONCAT(`doID`, \' \', `doDeletedAt`), `doID` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
+        );
+        $keys->execute([$type]);
+        $now = $keys->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $needs = array_intersect_key($needs, $now);
+        $copy = self::$DB->link()->prepare(
+            'SELECT `doType`, `doObjectID`, `doName`, `doSnapshot` FROM `deletedObjects` WHERE `doID` = ?'
+        );
+        foreach (array_diff_key($now, $needs) as $key => $id) {
+            $copy->execute([$id]);
+            $entry = $copy->fetch(\PDO::FETCH_ASSOC);
+            $copy->closeCursor();
+            // Gone since: the caller reads the live objects again. The type
+            // is compared exactly: the column matches 'IMAGE' to 'image'.
+            if (!$entry || $type !== $entry['doType']) {
+                continue;
+            }
+            $snapshot = json_decode((string)$entry['doSnapshot'], true);
+            if (!is_array($snapshot['root']['row'] ?? null)) {
+                throw new \RuntimeException(
+                    sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                );
+            }
+            $needs[$key] = [
+                'id' => (int)$entry['doObjectID'],
+                'name' => (string)$entry['doName'],
+                'path' => StorageNode::plainPath((string)($snapshot['root']['row'][$spec['path']] ?? '')),
+                'groups' => array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
+            ];
+        }
     }
 
     /**

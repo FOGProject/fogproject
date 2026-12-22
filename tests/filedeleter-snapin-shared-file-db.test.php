@@ -270,4 +270,30 @@ $t->check(
     false !== strpos($text, 'Not deleting image folder win11 on n1: could not check whether another image uses it:')
 );
 
+// (i) one pass reads the copy of each entry once: a copy that breaks after the
+// first read stops a new pass, not this one.
+$pdo->exec('DELETE FROM `deletedObjects`');
+$pdo->exec("INSERT INTO `deletedObjects` (`doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedAt`) VALUES ('image', 8,"
+    . " 'binned', '{\"root\":{\"row\":{\"imagePath\":\"win11\"}},\"tables\":{\"imageGroupAssoc\":[{\"igaStorageGroupID\":1}]}}', NOW())");
+$read = [];
+$needs = static function ($path, array &$read) {
+    return \FOG\Items\RecycleBin::itemNeedingAt('image', $path, 1, '10.9.0.1', '/images', $read);
+};
+$t->check('(i) the entry needs its folder', ['id' => 8, 'name' => 'binned'] === $needs('win11', $read));
+$pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
+try {
+    $t->check('(i) the same pass does not read the copy again', null === $needs('other', $read) && null !== $needs('win11', $read));
+} catch (\RuntimeException $e) {
+    $t->check('(i) the same pass does not read the copy again: ' . $e->getMessage(), false);
+}
+$new = [];
+try {
+    $needs('other', $new);
+    $t->check('(i) a new pass reads it', false);
+} catch (\RuntimeException $e) {
+    $t->check('(i) a new pass reads it', false !== strpos($e->getMessage(), 'binned'));
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+$t->check('(i) an entry that is gone needs nothing', null === $needs('other', $read) && [] === $read['image']);
+
 $t->finish();

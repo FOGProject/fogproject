@@ -227,6 +227,8 @@ class FileDeleter extends FOGService
                 );
             }
             $currTime = time();
+            // What the items in Recently Deleted need, read once per pass.
+            $binNeeds = [];
             foreach ($filedeletes->data as $filedelete) {
                 if (isset($held[(int)$filedelete->id])) {
                     continue;
@@ -355,7 +357,8 @@ class FileDeleter extends FOGService
                             $queued,
                             (int)$filedelete->storagegroupID,
                             (string)$StorageNode->ip,
-                            (string)($isSnapin ? $StorageNode->snapinpath : $StorageNode->ftppath)
+                            (string)($isSnapin ? $StorageNode->snapinpath : $StorageNode->ftppath),
+                            $binNeeds
                         );
                         // Again: a restore between the two reads is in neither.
                         $other = $other ?? $binned ?? $live();
