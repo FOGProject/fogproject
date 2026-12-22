@@ -5304,6 +5304,12 @@ class OpenAPI extends FOGBase
                 . 'Only an administrator can grant `*`: for another caller '
                 . 'the answer is 406, or 422 on `/api/v1`.');
         }
+        if ('user' === $class) {
+            return ' ' . _('To change the name, password, type or API fields of another account, '
+                . 'the caller must hold every permission and site of that account. '
+                . 'The sign-in source, and the name of an account that has one, need full access. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
         if ('setting' === $class) {
             return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
                 . 'The caller must hold every permission of that role. '

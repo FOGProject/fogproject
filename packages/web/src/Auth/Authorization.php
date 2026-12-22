@@ -4819,7 +4819,8 @@ class Authorization extends FOGBase
      * A sign-in through a directory (LDAP, OIDC) stores the roles that the
      * directory grants. Another account can still hold the browser session at
      * that moment, and its permissions say nothing about that grant. The role
-     * assignment check is off for the call only.
+     * assignment check and the check of the sign-in fields are off for the
+     * call only.
      *
      * @param callable $work the work to run
      *
@@ -4926,15 +4927,15 @@ class Authorization extends FOGBase
      * No check at a sign-in, or with no signed-in user, as in
      * assertCanAssignRoles().
      *
-     * @param int  $userID the account, 0 for a new one
-     * @param bool $source the change decides which directory person gets the
-     *                     account, so it needs full access
+     * @param int  $userID          the account, 0 for a new one
+     * @param bool $needsFullAccess the change decides which directory person
+     *                              gets the account
      *
      * @throws \Exception code 403 when the caller may not make the change
      *
      * @return void
      */
-    public static function assertCanChangeSignIn($userID, $source = false)
+    public static function assertCanChangeSignIn($userID, $needsFullAccess = false)
     {
         if (self::$_signIn || !self::_hasActor()) {
             return;
@@ -4942,7 +4943,7 @@ class Authorization extends FOGBase
         $userID = (int)$userID;
         $callerID = (int)self::$FOGUser->get('id');
         $missing = '*';
-        if ($source) {
+        if ($needsFullAccess) {
             $why = self::can('*') ? '' : 'only an administrator may change the sign-in source';
             $text = _('Only a user with full access can change the sign-in source of an account, or rename an account that has one.');
         } elseif ($userID === $callerID) {

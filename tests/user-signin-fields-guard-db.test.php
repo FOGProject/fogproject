@@ -26,6 +26,15 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
     exit(0);
 }
+if (getenv('SIGNIN_IMPORT')) {
+    require_once __DIR__ . '/lib/edit-field-db.php';
+    FogTestHarness::boot('user-signin-import');
+    efdBind(wsafePdo((string)getenv('SIGNIN_DB')), (string)getenv('SIGNIN_DB'));
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => explode(',', (string)getenv('SIGNIN_IMPORT'))]);
+    $_FILES['dbFile'] = ['error' => UPLOAD_ERR_NO_FILE];
+    (new \ReflectionClass(\FOG\Pages\FOGConfigurationPage::class))->newInstanceWithoutConstructor()->configPost();
+    exit(0);
+}
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP user signin fields guard db: FOG_TEST_DSN not set\n";
     exit(0);
@@ -165,20 +174,25 @@ $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'one'), (902
 $pdo->exec('DELETE FROM `siteUserMembers`');
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 1), (901, 11), (902, 12)');
 foreach ([11 => 200, 12 => 403] as $id => $want) {
-    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/user/' . $id, json_encode(['password' => $new]), ['SNAP_PERMS' => $held]);
+    $code = $save($id, 'password', $new);
     $t->check(
-        "a user of site " . (11 === $id ? 'one' : 'two') . " for a caller in site one: $want, got " . $r['status'],
-        $want === $r['status'] || (403 === $want && 404 === $r['status'])
+        'a user of site ' . (11 === $id ? 'one' : 'two') . " for a caller in site one: $want, got $code",
+        (200 === $want ? 0 : 403) === $code
     );
 }
 
 // --- the database import -----------------------------------------------------
-// The page needs an upload to run, so its order is read here.
-$src = file_get_contents(__DIR__ . '/../packages/web/src/Pages/FOGConfigurationPage.php');
-$ask = strpos($src, "if (Authorization::refuses('*')) {");
-$t->check(
-    'the import asks for full access before it reads the file',
-    false !== $ask && $ask < strpos($src, "\$_FILES['dbFile']")
-);
+// The page ends with exit, so each request runs in a child.
+foreach (['settings.view,settings.edit' => false, '*' => true] as $perms => $allowed) {
+    $out = shell_exec(
+        'SIGNIN_IMPORT=' . escapeshellarg($perms) . ' SIGNIN_DB=' . escapeshellarg($db) . ' '
+        . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' 2>/dev/null'
+    );
+    $refused = false !== strpos((string)$out, 'Only a user with full access can import a database.');
+    $t->check(
+        "an import with '$perms' is " . ($allowed ? 'read' : 'refused') . ', got ' . substr((string)$out, 0, 200),
+        $allowed ? !$refused && false !== strpos((string)$out, 'No file was uploaded') : $refused
+    );
+}
 
 $t->finish();
