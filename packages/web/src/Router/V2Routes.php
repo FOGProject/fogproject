@@ -55,6 +55,21 @@ final class V2Routes
             'group' => 'groups',
             'groupassociation' => 'group-associations',
         ],
+        'hosts' => [
+            'host' => 'hosts',
+            'inventory' => 'inventories',
+            'macaddressassociation' => 'mac-address-associations',
+            'hostautologout' => 'host-auto-logouts',
+            'hostfactstate' => 'host-fact-states',
+            'hostsoftware' => 'host-software',
+            'hostdirectory' => 'host-directories',
+            'hostnetwork' => 'host-networks',
+            'hostprinter' => 'host-printers',
+            'hostspooler' => 'host-spoolers',
+            'hostusersession' => 'host-user-sessions',
+            'powermanagement' => 'power-management-entries',
+            'agentwake' => 'agent-wakes',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
@@ -86,6 +101,10 @@ final class V2Routes
         '/file-deletions/{id}/actions/cancel' => [
             'class' => 'filedeletequeue', 'route' => 'cancel',
             'why' => 'The row stays, in the canceled state.',
+        ],
+        '/hosts/{id}/actions/cancel-task' => [
+            'class' => 'host', 'route' => 'cancel',
+            'why' => 'It cancels the active task of the host, whatever its id is.',
         ],
         '/groups/{id}/actions/cancel-tasks' => [
             'class' => 'group', 'route' => 'cancel',
