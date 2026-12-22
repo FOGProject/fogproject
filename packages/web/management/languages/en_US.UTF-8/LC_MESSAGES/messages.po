@@ -2301,10 +2301,6 @@ msgstr ""
 msgid "All"
 msgstr "All"
 
-#, fuzzy, php-format
-msgid "All %s"
-msgstr "All Hosts"
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -6442,6 +6438,10 @@ msgid "Export Image"
 msgstr "Export Images"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Export"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "Host Location"
 
@@ -9059,6 +9059,10 @@ msgid "Import Image"
 msgstr "Import Images"
 
 #, fuzzy
+msgid "Import Items"
+msgstr "Import Images"
+
+#, fuzzy
 msgid "Import LDAP"
 msgstr "Host Location"
 
@@ -10267,10 +10271,6 @@ msgstr ""
 
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
-
-#, fuzzy
-msgid "List"
-msgstr "Host List"
 
 #, fuzzy, php-format
 msgid "List %s"
@@ -24967,6 +24967,10 @@ msgstr[1] "Not a number"
 #~ msgid "Advanced"
 #~ msgstr "Advanced"
 
+#, fuzzy, php-format
+#~ msgid "All %s"
+#~ msgstr "All Hosts"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "All Storage Groups"
 
@@ -25483,6 +25487,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Latest SVN Version"
 #~ msgstr "Latest Version"
+
+#, fuzzy
+#~ msgid "List"
+#~ msgstr "Host List"
 
 #, fuzzy
 #~ msgid "Login accepted"
