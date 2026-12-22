@@ -31,6 +31,17 @@
 function apiRouteRigHook($db)
 {
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    // LoadGlobals builds FOGSSH too. A task start syncs the U-Boot files over
+    // it: here it cannot connect, as on a server whose TFTP host is down.
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class {
+        public $username;
+        public $password;
+        public $host;
+        public function connect()
+        {
+            return false;
+        }
+    });
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {

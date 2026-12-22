@@ -247,6 +247,7 @@ final class RouteTasking extends FOGBase
             }
             // A model refuses with a plain \Exception. On v2 that is the
             // caller's to fix, unless the model gave it a 5xx (ADR 0050).
+            // class-name consumer: compared with a built-in class.
             if (ApiVersion::isV2()
                 && 'Exception' === get_class($e)
                 && $e->getCode() < 500
