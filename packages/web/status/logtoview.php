@@ -229,7 +229,8 @@ if ($ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')) {
 $url = sprintf(
     '%s://%s/fog/status/logtoview.php',
     FOGCore::$httpproto,
-    $ip
+    // Bracket an IPv6 literal: URL host part.
+    FOGCore::urlHost($ip)
 );
 $process = [
     'ip' => base64_encode($ip),
