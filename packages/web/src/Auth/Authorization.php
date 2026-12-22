@@ -4914,6 +4914,59 @@ class Authorization extends FOGBase
         self::assertCanAssignRoles(array_column($rows, 'value'));
     }
     /**
+     * Refuses to change how an account signs in, unless the caller holds
+     * everything the account holds.
+     *
+     * Whoever sets a password can sign in with it, so the change hands over
+     * the account. The rule is the one for issuing a token to another user
+     * (Identity::subsetRefusal()): permissions and sites both count. An
+     * account may change its own fields, but a token with a scope list
+     * changes them only when the list covers the whole account.
+     *
+     * No check at a sign-in, or with no signed-in user, as in
+     * assertCanAssignRoles().
+     *
+     * @param int  $userID the account, 0 for a new one
+     * @param bool $source the change decides which directory person gets the
+     *                     account, so it needs full access
+     *
+     * @throws \Exception code 403 when the caller may not make the change
+     *
+     * @return void
+     */
+    public static function assertCanChangeSignIn($userID, $source = false)
+    {
+        if (self::$_signIn || !self::_hasActor()) {
+            return;
+        }
+        $userID = (int)$userID;
+        $callerID = (int)self::$FOGUser->get('id');
+        $missing = '*';
+        if ($source) {
+            $why = self::can('*') ? '' : 'only an administrator may change the sign-in source';
+            $text = _('Only a user with full access can change the sign-in source of an account, or rename an account that has one.');
+        } elseif ($userID === $callerID) {
+            $held = self::getPermissions();
+            $lost = array_filter(
+                self::ownerPermissions($userID),
+                static function ($perm) use ($held) {
+                    return !self::_holds($held, $perm);
+                }
+            );
+            $missing = (string)reset($lost);
+            $why = count($lost) ? 'the token does not cover the account: ' . $missing : '';
+            $text = _('This token cannot change how its account signs in, because the account holds more than the token.');
+        } else {
+            $why = Identity::subsetRefusal($callerID, $userID);
+            $text = _('You cannot change how an account signs in when it has access that you do not have.');
+        }
+        if ('' === $why) {
+            return;
+        }
+        self::_auditRefusal('guard.signin', $why, 'user', [$userID]);
+        self::_throwForbidden($text, $missing);
+    }
+    /**
      * Rows for the assignment check. A read that fails throws, because an
      * empty answer would let the assignment through.
      *

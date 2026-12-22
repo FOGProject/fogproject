@@ -12815,6 +12815,12 @@ msgstr ""
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
 
+msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
+msgstr ""
+
+msgid "Only a user with full access can import a database."
+msgstr ""
+
 msgid "Only administrators may use it until the plugin declares a permission for the route."
 msgstr ""
 
@@ -21232,6 +21238,9 @@ msgstr "Das Image kann während eines Tasks nicht geändert werden"
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
+msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
 msgid "This user cannot view anything that you can also view and that a client may have, so a read-only client would grant nothing."
 msgstr ""
 
@@ -22940,6 +22949,9 @@ msgid "You can only set a token for a user whose permissions and sites are withi
 msgstr ""
 
 msgid "You cannot assign a role that grants a permission you do not hold."
+msgstr ""
+
+msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
 
 #, fuzzy, php-format

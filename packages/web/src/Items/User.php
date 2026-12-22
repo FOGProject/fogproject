@@ -495,9 +495,15 @@ class User extends FOGController
             && preg_match('#^[a-f0-9]{32}$#i', $tmpUser->get('password'))
             && md5($password) === $tmpUser->get('password')
         ) {
-            $tmpUser
-                ->set('password', $password)
-                ->save();
+            // The person who signs in changes their own row. An account that
+            // is still signed in does not judge it.
+            Authorization::asSignIn(
+                static function () use ($tmpUser, $password) {
+                    $tmpUser
+                        ->set('password', $password)
+                        ->save();
+                }
+            );
         }
         // $isExternal implies $authenticated by the guard above, which
         // returned for every other external case.
@@ -1223,6 +1229,46 @@ class User extends FOGController
         return Authorization::can($perm, (int)$this->get('id'));
     }
     /**
+     * Refuses a save that gives access the caller does not hold.
+     *
+     * Roles and user groups are one way. The fields that decide how an
+     * account signs in are the other: whoever sets them can sign in as it.
+     *
+     * The bulk edit asks this before its transaction.
+     *
+     * @throws \Exception code 403 when the caller may not make the change
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
+        Authorization::assertCanJoinUserGroups(
+            $this->assocAdded('UserGroupMember', 'usergroup', true)
+        );
+        $id = (int)$this->get('id');
+        $stored = new self($id);
+        $differs = function ($key) use ($stored) {
+            // Off is stored as '0', '' or null. Names compare without case,
+            // as the column does.
+            $was = trim((string)$stored->get($key)) ?: '';
+            $now = trim((string)$this->get($key)) ?: '';
+            return 'name' === $key ? 0 !== strcasecmp($was, $now) : $was !== $now;
+        };
+        // A sign-in plugin finds its account by name and source, so these
+        // decide which person in the directory gets this account.
+        if ($differs('authsource')
+            || ($id > 0 && '' !== trim((string)$stored->get('authsource')) && $differs('name'))
+        ) {
+            Authorization::assertCanChangeSignIn($id, true);
+        }
+        if ($id > 0
+            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs))
+        ) {
+            Authorization::assertCanChangeSignIn($id);
+        }
+    }
+    /**
      * Stores the user, syncing role associations when loaded.
      * assocSetter no-ops unless 'roles' has been loaded/set, so save
      * paths that never touch roles (e.g. password migration) are safe.
@@ -1249,10 +1295,7 @@ class User extends FOGController
         $this->_assertAuthSourceKeepsBreakGlass();
         $this->_assertApiOnlyKeepsInteractiveLogin();
         // Before the row is written, so a refusal leaves no half-made user.
-        Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
-        Authorization::assertCanJoinUserGroups(
-            $this->assocAdded('UserGroupMember', 'usergroup', true)
-        );
+        $this->assertAssignable();
         // Captured before the save, because that is what stamps the id on.
         $isNew = (int)$this->get('id') < 1;
         // Propagate a failed write rather than reporting success; the

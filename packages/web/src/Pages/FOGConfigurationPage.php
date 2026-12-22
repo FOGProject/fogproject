@@ -4727,6 +4727,18 @@ class FOGConfigurationPage extends FOGPage
                     ]
                 ));
             } else {
+                // The file is run as SQL, so it can change every account and
+                // role. The export half has its own permission above.
+                if (Authorization::refuses('*')) {
+                    $this->_jsonExit(
+                        HTTPResponseCodes::HTTP_FORBIDDEN,
+                        [
+                            'error' => _('Only a user with full access can '
+                                . 'import a database.'),
+                            'title' => _('Import Failed')
+                        ]
+                    );
+                }
                 if ($_FILES['dbFile']['error'] > 0) {
                     throw new UploadException($_FILES['dbFile']['error']);
                 }
