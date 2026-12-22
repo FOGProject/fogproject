@@ -117,26 +117,20 @@ $pdo->exec('SET SESSION sql_mode=' . $pdo->quote($serverMode));
 $err = $runSteps($before);
 $t->check('the named steps before this one run: ' . (string)$err, null === $err);
 
-$cloneN = 0;
+$baseState = null;
 /**
- * A fresh copy of the database with the steps before this one applied.
+ * A working copy of the database with the steps before this one applied.
+ * One copy serves every call: each call copies back only the tables the last
+ * run changed (#3329), not every table into a new database.
  *
- * @return string The new database name, already in use.
+ * @return string The working database name, already in use.
  */
-$fresh = static function () use ($pdo, $base, &$dbs, &$cloneN): string {
-    $to = $base . '_c' . ++$cloneN;
-    $dbs[] = $to;
-    $pdo->exec("DROP DATABASE IF EXISTS `$to`");
-    $pdo->exec("CREATE DATABASE `$to`");
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-    $tables = $pdo->query(
-        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$base' AND TABLE_TYPE = 'BASE TABLE'"
-    )->fetchAll(\PDO::FETCH_COLUMN);
-    foreach ($tables as $table) {
-        $pdo->exec("CREATE TABLE `$to`.`$table` LIKE `$base`.`$table`");
-        $pdo->exec("INSERT INTO `$to`.`$table` SELECT * FROM `$base`.`$table`");
+$fresh = static function () use ($pdo, $base, &$dbs, &$baseState): string {
+    $to = $base . '_c';
+    if (!in_array($to, $dbs, true)) {
+        $dbs[] = $to;
     }
-    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    namedSyncDatabase($pdo, $base, $to, $baseState);
     namedUseDatabase($pdo, $to);
     return $to;
 };
