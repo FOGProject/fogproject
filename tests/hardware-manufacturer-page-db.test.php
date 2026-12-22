@@ -7,6 +7,10 @@
  *  - the list rows carry the alias count, the rule count and the aliases as
  *    one string, and a search for an alias finds its manufacturer and still
  *    shows every alias of it;
+ *  - the Filter button (SearchBuilder) and the column boxes are applied in
+ *    SQL (#3324): a rule on Aliases matches any one alias, a negated one
+ *    means no alias matches, and a rule on a count or an unknown column is
+ *    dropped;
  *  - delete and delete selected refuse a manufacturer that a rule names with
  *    a 409 and the count, and a batch is all or nothing;
  *  - addalias adds to the manufacturer of the URL and refuses a name that a
@@ -142,24 +146,29 @@ $t->check(
 );
 
 // The list: the rows of the page's own getList sub, as DataTables asks.
-$list = static function ($text, $start = 0, $length = 25, $dir = 'asc', $col = 0) use ($call) {
+$list = static function ($text, $start = 0, $length = 25, $dir = 'asc', $col = 0, $builder = null, $boxes = []) use ($call) {
     // The page binds an object from the URL id, as the list page of a
     // browser has none. Any real id does: getList() never reads it.
-    list($status, $body) = $call(
-        'getList',
-        1,
-        [
-            'draw' => 3,
-            'start' => $start,
-            'length' => $length,
-            'search' => ['value' => $text],
-            'columns' => [
-                ['data' => 'mainlink'], ['data' => 'aliases'],
-                ['data' => 'aliascount'], ['data' => 'rulecount']
-            ],
-            'order' => [['column' => $col, 'dir' => $dir]]
-        ]
-    );
+    // $boxes holds the text of a column box by data name; $builder is a
+    // SearchBuilder payload (#3324).
+    $post = [
+        'draw' => 3,
+        'start' => $start,
+        'length' => $length,
+        'search' => ['value' => $text],
+        'columns' => array_map(static function ($n) use ($boxes) {
+            return [
+                'data' => $n,
+                'searchable' => 'true',
+                'search' => ['value' => $boxes[$n] ?? '']
+            ];
+        }, ['mainlink', 'aliases', 'aliascount', 'rulecount']),
+        'order' => [['column' => $col, 'dir' => $dir]]
+    ];
+    if (null !== $builder) {
+        $post['searchBuilder'] = $builder;
+    }
+    list($status, $body) = $call('getList', 1, $post);
 
     return 200 === $status ? $body : ['status' => $status, 'body' => $body];
 };
@@ -242,6 +251,35 @@ $t->check(
 );
 $found = $search('', 0, -1);
 $t->check('paging: length -1 lists every row', 3 === count($found['data']));
+
+// The Filter button (SearchBuilder) and the column boxes (#3324).
+$sbIds = static function (array $found) {
+    return [array_map('intval', array_column((array)($found['data'] ?? []), 'id')), (int)($found['recordsFiltered'] ?? -1)];
+};
+$rule = static function ($data, $condition, $value) {
+    return ['origData' => $data, 'condition' => $condition, 'value' => [$value], 'type' => 'string'];
+};
+$found = $search('');
+$t->check(
+    'filter types: name and aliases are strings, the counts are not offered, got ' . json_encode($found['_searchtypes'] ?? null),
+    ['mainlink' => 'string', 'aliases' => 'string'] === ($found['_searchtypes'] ?? null)
+);
+$found = $search('', 0, 25, 'asc', 0, ['logic' => 'AND', 'criteria' => [$rule('mainlink', 'starts', 'DELL')]]);
+$t->check('filter name starts DELL: DELL INC, filtered 1, got ' . json_encode($sbIds($found)), [[1], 1] === $sbIds($found));
+$found = $search('', 0, 25, 'asc', 0, ['logic' => 'AND', 'criteria' => [$rule('aliases', '=', 'hewlett packard')]]);
+$t->check('filter alias = hewlett packard: HP, got ' . json_encode($sbIds($found)), [[3], 1] === $sbIds($found));
+$found = $search('', 0, 25, 'asc', 0, ['logic' => 'AND', 'criteria' => [$rule('aliases', '!=', 'dell')]]);
+$t->check('filter alias != dell: the manufacturers with no alias dell, LENOVO and HP, got ' . json_encode($sbIds($found)), [[3, 2], 2] === $sbIds($found));
+$found = $search('', 0, 25, 'asc', 0, ['logic' => 'OR', 'criteria' => [$rule('mainlink', '=', 'LENOVO'), $rule('aliases', 'contains', 'computer')]]);
+$t->check('filter OR group: DELL INC and LENOVO, got ' . json_encode($sbIds($found)), [[1, 2], 2] === $sbIds($found));
+$found = $search('h', 0, 25, 'asc', 0, ['logic' => 'AND', 'criteria' => [$rule('aliases', 'contains', 'packard')]]);
+$t->check('filter AND the search: HP, got ' . json_encode($sbIds($found)), [[3], 1] === $sbIds($found));
+foreach (['rulecount', 'hwfID', 'name` OR 1=1 OR `x'] as $bad) {
+    $found = $search('', 0, 25, 'asc', 0, ['logic' => 'AND', 'criteria' => [$rule($bad, '=', '0')]]);
+    $t->check('filter on unknown column ' . json_encode($bad) . ' is ignored: all 3, got ' . json_encode($sbIds($found)), [[1, 3, 2], 3] === $sbIds($found));
+}
+$found = $search('', 0, 25, 'asc', 0, null, ['aliases' => 'hewlett']);
+$t->check('column box aliases hewlett: HP, got ' . json_encode($sbIds($found)), [[3], 1] === $sbIds($found));
 
 // Delete: a manufacturer that a rule names is a 409 with the count.
 list($status, $body) = $call('delete', 2, ['confirmdel' => 1]);
