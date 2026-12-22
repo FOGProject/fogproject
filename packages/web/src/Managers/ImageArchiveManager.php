@@ -233,7 +233,7 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Read deployment sources from the authoritative database or its node view.
+     * Read the Preparing deployment sources from the database or its node view.
      * A database error propagates so a caller cannot sweep an empty keep list.
      *
      * @param int[] $nodeIDs The serving nodes.
@@ -248,7 +248,11 @@ class ImageArchiveManager extends FOGManagerController
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
-            . ' WHERE a.`iaNodeID` IN (' . $marks . ') ORDER BY s.`idsID`'
+            . ' WHERE a.`iaNodeID` IN (' . $marks . ')'
+            // Only Preparing rows: the worker acts on nothing else, and a
+            // terminal row stays in the table, so an unfiltered read grows
+            // with every deployment and runs on every look.
+            . " AND s.`idsState` = 'preparing' ORDER BY s.`idsID`"
         );
         $query->execute($nodeIDs);
         $sources = [];

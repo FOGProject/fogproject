@@ -203,6 +203,10 @@ if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
     $t->check('terminal task reconciliation releases the hold and is idempotent',
         1 === $sources->reconcileDeploymentOwners() && !$sources->deploymentSourceOpen(105)
         && 0 === $sources->reconcileDeploymentOwners());
+    // The worker reads this on every look: terminal rows stay in the table,
+    // so the read returns Preparing rows only and stays bounded.
+    $t->check('the worker source read leaves out ready, failed, canceled and done rows',
+        [] === $sources->deploymentSources([1, 2]));
     $t->check('a late signed success cannot reopen a reconciled source', false === ownOne('A', $outcome)['ok']);
     $pdo->exec('DELETE FROM `tasks` WHERE `taskID` = 105');
 
