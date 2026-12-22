@@ -17,6 +17,7 @@
 namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
+use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareManufacturerAlias;
@@ -107,6 +108,8 @@ class HardwareManufacturerManagement extends FOGPage
      * It is a sub of this page and not a column of Route::_gridColumns(), so
      * the REST list of the class stays as it is. A search for a name or an
      * alias finds its manufacturer, and the row shows every alias of it.
+     * The column boxes and the Filter button (SearchBuilder) are SQL too,
+     * through FOGManagerController::filter() (#3324).
      *
      * @return void
      */
@@ -137,14 +140,78 @@ class HardwareManufacturerManagement extends FOGPage
             && 'desc' === strtolower((string)$order[0]['dir'])
             ? 'DESC'
             : 'ASC';
-        $where = '';
-        $params = [];
+        // The grid columns the column boxes and the Filter button
+        // (SearchBuilder) may name (#3324). Aliases is a relationship: a
+        // rule matches a manufacturer by any one of its aliases, and a
+        // negated rule means no alias matches. The two counts are computed
+        // per row, so they are not offered and a rule on them is dropped.
+        $gridColumns = [
+            ['dt' => 'mainlink', 'db' => 'hwfName'],
+            [
+                'dt' => 'aliases',
+                'sqlfilter' => [
+                    'table' => 'hardwareManufacturerAliases',
+                    'column' => 'hwaAlias',
+                    'match' => 'EXISTS (SELECT 1 FROM '
+                        . '`hardwareManufacturerAliases` WHERE '
+                        . '`hwaManufacturerID` = `hwfID` AND (%s))'
+                ]
+            ]
+        ];
+        $bindings = [];
+        $parts = [];
         if ('' !== $search) {
+            // A LIKE wildcard in the search is plain text.
             $like = '%' . addcslashes($search, '\\%_') . '%';
-            $where = ' WHERE (`hwfName` LIKE ? OR EXISTS (SELECT 1 FROM '
+            $parts[] = '(`hwfName` LIKE '
+                . FOGManagerController::bind(
+                    $bindings,
+                    $like,
+                    \PDO::PARAM_STR
+                )
+                . ' OR EXISTS (SELECT 1 FROM '
                 . '`hardwareManufacturerAliases` WHERE `hwaManufacturerID` '
-                . '= `hwfID` AND `hwaAlias` LIKE ?))';
-            $params = [$like, $like];
+                . '= `hwfID` AND `hwaAlias` LIKE '
+                . FOGManagerController::bind(
+                    $bindings,
+                    $like,
+                    \PDO::PARAM_STR
+                )
+                . '))';
+        }
+        // The column boxes and SearchBuilder, through the shared filter.
+        // The global search is left out of the request, because it is
+        // built above with its wildcards escaped. A column the request
+        // sends without its search keys is read as not searched.
+        $request = ['columns' => []];
+        foreach (is_array($columns) ? $columns : [] as $column) {
+            $column = is_array($column) ? $column : [];
+            $box = is_array($column['search'] ?? null)
+                ? $column['search']
+                : [];
+            $request['columns'][] = [
+                'data' => (string)($column['data'] ?? ''),
+                'searchable' => (string)($column['searchable'] ?? 'false'),
+                'search' => ['value' => (string)($box['value'] ?? '')]
+            ];
+        }
+        $builder = self::requestParam('searchBuilder', []);
+        if (is_array($builder)) {
+            $request['searchBuilder'] = $builder;
+        }
+        $shared = FOGManagerController::filter(
+            $request,
+            $gridColumns,
+            $bindings,
+            'hardwareManufacturers'
+        );
+        if ('' !== $shared) {
+            $parts[] = '(' . preg_replace('/^WHERE /', '', $shared) . ')';
+        }
+        $where = $parts ? ' WHERE ' . implode(' AND ', $parts) : '';
+        $params = [];
+        foreach ($bindings as $binding) {
+            $params[$binding['key']] = $binding['val'];
         }
         $total = (int)(HardwareCatalogJson::rows(
             'SELECT COUNT(*) AS `n` FROM `hardwareManufacturers`'
@@ -193,7 +260,13 @@ class HardwareManufacturerManagement extends FOGPage
                     'draw' => $draw,
                     'recordsTotal' => $total,
                     'recordsFiltered' => $filtered,
-                    'data' => $data
+                    'data' => $data,
+                    // The column types for the Filter button and the column
+                    // boxes, as complex() sends them (#3324).
+                    '_searchtypes' => FOGManagerController::searchTypes(
+                        'hardwareManufacturers',
+                        $gridColumns
+                    )
                 ],
                 JSON_INVALID_UTF8_SUBSTITUTE
             )
