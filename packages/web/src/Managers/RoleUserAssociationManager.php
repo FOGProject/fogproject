@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 
 /**
@@ -32,4 +33,23 @@ class RoleUserAssociationManager extends FOGManagerController
      * @var string
      */
     public $tablename = 'roleUserAssoc';
+    /**
+     * Stores links in bulk, with the check RoleUserAssociation::save() makes.
+     *
+     * @param array  $fields the fields to insert into
+     * @param array  $values the values to insert
+     * @param string $table  optional table override
+     *
+     * @throws \Exception code 403 when the caller may not assign a role
+     *
+     * @return array
+     */
+    public function insertBatch($fields, $values, $table = null)
+    {
+        $col = array_search('roleID', (array)$fields, true);
+        Authorization::assertCanAssignRoles(
+            false === $col ? [] : array_column((array)$values, $col)
+        );
+        return parent::insertBatch($fields, $values, $table);
+    }
 }

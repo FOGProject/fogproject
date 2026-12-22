@@ -1018,6 +1018,12 @@ class Authorization extends FOGBase
      */
     private static $_permCache = [];
     /**
+     * True while a directory sign-in stores roles; see asSignIn().
+     *
+     * @var bool
+     */
+    private static $_signIn = false;
+    /**
      * Per-node [table, idColumn] cache for the plugin object-scope check.
      * node => [table, idCol], or node => null when the node has no model.
      *
@@ -3270,7 +3276,7 @@ class Authorization extends FOGBase
      * so single objects and lists cannot disagree about who is scoped.
      *
      * A plugin's own boundary is composed in afterward, by INTERSECTION:
-     * either side may narrow, neither may widen. See _pluginScopeIDs().
+     * either side may narrow, neither may widen. See _pluginBoundaryIDs().
      *
      * @param string   $node   the node being listed
      * @param int|null $userID acting user (defaults to current user)
@@ -3293,8 +3299,54 @@ class Authorization extends FOGBase
         );
         return self::_composeScopeIDs(
             $coreIDs,
-            self::_pluginScopeIDs($node, $userID)
+            self::_pluginBoundaryIDs($node, $userID)
         );
+    }
+    /**
+     * A plugin's boundary as ids, whichever of the two events it answers.
+     *
+     * The twin of the fallback in scopedObjectWhere(). The plugin guide
+     * prefers API_SCOPE_WHERE and calls the id list optional, so a caller
+     * that needs ids has to ask for the fragment too. Without it, a plugin
+     * that answers only the fragment did not bound these callers: an edit of
+     * a group's hosts removed the hosts its user could not see.
+     *
+     * The fragment wins, as for a list. A query that cannot run answers no
+     * ids and not null: a boundary that cannot be read must not read as no
+     * boundary.
+     *
+     * @param string   $node   the node being listed
+     * @param int|null $userID the acting user (defaults to current)
+     *
+     * @return array|null ids to narrow to, or null for no boundary
+     */
+    private static function _pluginBoundaryIDs($node, $userID = null)
+    {
+        $vars = self::_scopeClassVars($node);
+        $where = null === $vars
+            ? null
+            : self::_pluginScopeWhere($node, sprintf('`%s`.`%s`', $vars[0], $vars[1]), $userID);
+        if (null === $where) {
+            return self::_pluginScopeIDs($node, $userID);
+        }
+        try {
+            $res = self::$DB->query(
+                sprintf(
+                    'SELECT `%1$s`.`%2$s` AS `oid` FROM `%1$s` WHERE (%3$s)',
+                    $vars[0],
+                    $vars[1],
+                    $where
+                )
+            );
+            if (false !== $res->error) {
+                return [];
+            }
+            $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Exception $e) {
+            return [];
+        }
+
+        return array_map('intval', array_column(is_array($rows) ? $rows : [], 'oid'));
     }
     /**
      * The same boundary as scopedObjectIDs(), as a SQL WHERE fragment.
@@ -5042,16 +5094,21 @@ class Authorization extends FOGBase
      * the same table without passing through it.
      *
      * Two rules: the name has to be one the registry actually knows, and
-     * handing out the global wildcard requires already holding it. The
-     * second is what stops a role.create holder writing itself an
-     * administrator role.
+     * the caller has to hold it. The second is what stops a role.edit
+     * holder adding 'user.*', or '*', to a role they already hold. A
+     * permission the role covers already is not a new grant: unticking one
+     * action of 'host.*' stores the other actions as rows of their own.
+     *
+     * With no signed-in user there is nobody to compare with. The name is
+     * still checked, and '*' is still refused.
      *
      * @param string $permName the permission string being granted
+     * @param array  $have     the permissions the role holds already
      *
      * @throws Exception when the grant is invalid or an escalation
      * @return void
      */
-    public static function assertCanGrant($permName)
+    public static function assertCanGrant($permName, array $have = [])
     {
         $permName = trim((string)$permName);
         if ('' === $permName) {
@@ -5108,6 +5165,184 @@ class Authorization extends FOGBase
                 )
             );
         }
+        if (self::mayGrant($permName, $have)) {
+            return;
+        }
+        self::_auditRefusal(
+            'guard.grant',
+            'the caller does not hold: ' . $permName,
+            'rolepermission'
+        );
+        self::_throwForbidden(
+            sprintf(
+                _('You cannot grant a permission you do not hold: %s'),
+                $permName
+            ),
+            $permName
+        );
+    }
+    /**
+     * Is this permission the caller's to give, or the role's already?
+     *
+     * @param string $perm the permission string
+     * @param array  $have the permissions the role holds already
+     *
+     * @return bool true when there is no signed-in user to compare with
+     */
+    public static function mayGrant($perm, array $have = [])
+    {
+        return !self::_hasActor()
+            || self::_holds($have, $perm)
+            || self::_holds(self::getPermissions(), $perm);
+    }
+    /**
+     * Is there a signed-in user whose own permissions limit a grant?
+     *
+     * @return bool
+     */
+    private static function _hasActor()
+    {
+        return self::$FOGUser && self::$FOGUser->isValid();
+    }
+    /**
+     * covers(), and a bare node name ('host') is held by 'host.*'. A grant
+     * of a bare name is accepted by assertCanGrant() and gives no action.
+     *
+     * @param array  $held the permission strings held
+     * @param string $perm the permission asked about
+     *
+     * @return bool
+     */
+    private static function _holds(array $held, $perm)
+    {
+        return self::covers($held, $perm)
+            || (null === self::splitPermission($perm)
+            && '*' !== $perm
+            && self::covers($held, $perm . '.*'));
+    }
+    /**
+     * Runs work that a sign-in does, not the signed-in user.
+     *
+     * A sign-in through a directory (LDAP, OIDC) stores the roles that the
+     * directory grants. Another account can still hold the browser session at
+     * that moment, and its permissions say nothing about that grant. The role
+     * assignment check is off for the call only.
+     *
+     * @param callable $work the work to run
+     *
+     * @return mixed what the work returns
+     */
+    public static function asSignIn(callable $work)
+    {
+        $before = self::$_signIn;
+        self::$_signIn = true;
+        try {
+            return $work();
+        } finally {
+            self::$_signIn = $before;
+        }
+    }
+    /**
+     * Refuses to assign a role that grants more than the caller holds.
+     *
+     * assertCanGrant() guards the permissions of a role. Without this check,
+     * a caller who can only edit users or user groups gave themselves the
+     * administrator role. The caller's own list is the one the request runs
+     * with, so an API token cannot assign more than its scopes.
+     *
+     * With no signed-in user (the installer, a daemon) there is nobody to
+     * compare with, and the check does not apply. asSignIn() turns it off.
+     *
+     * @param array $roleIDs the roles that a user is about to gain
+     *
+     * @throws \Exception code 403 when a role grants more than the caller
+     *                    holds, 500 when the grants cannot be read
+     * @return void
+     */
+    public static function assertCanAssignRoles(array $roleIDs)
+    {
+        $roleIDs = array_values(array_unique(self::positiveIntIds($roleIDs)));
+        if (!count($roleIDs)
+            || self::$_signIn
+            || !self::_hasActor()
+        ) {
+            return;
+        }
+        $held = self::getPermissions();
+        if (in_array('*', $held, true)) {
+            return;
+        }
+        // Read directly, not through Route::getIds(): that read can be
+        // narrowed by a scope, and a hidden row would pass the check.
+        $grants = self::_grantRows(
+            'SELECT `rpRoleID` AS `id`, `rpName` AS `value` FROM `rolePermissions` WHERE `rpRoleID` IN (%s)',
+            $roleIDs
+        );
+        foreach ($grants as $grant) {
+            $perm = trim((string)$grant['value']);
+            // A reserved name grants nothing (ownerPermissions()).
+            if ('' === $perm
+                || self::_isReservedName($perm)
+                || self::_holds($held, $perm)
+            ) {
+                continue;
+            }
+            self::_auditRefusal(
+                'guard.assign',
+                'the role grants a permission the caller does not hold: ' . $perm,
+                'role',
+                [(int)$grant['id']]
+            );
+            self::_throwForbidden(
+                _('You cannot assign a role that grants a permission you do not hold.'),
+                $perm
+            );
+        }
+    }
+    /**
+     * The same check for user groups: a new member gains the group's roles.
+     *
+     * @param array $groupIDs the user groups that a user is about to join
+     *
+     * @throws \Exception code 403 when a role of a group grants more than the
+     *                    caller holds
+     * @return void
+     */
+    public static function assertCanJoinUserGroups(array $groupIDs)
+    {
+        $groupIDs = array_values(array_unique(self::positiveIntIds($groupIDs)));
+        if (!count($groupIDs)) {
+            return;
+        }
+        $rows = self::_grantRows(
+            'SELECT `rugGroupID` AS `id`, `rugRoleID` AS `value` FROM `roleUserGroupAssoc` WHERE `rugGroupID` IN (%s)',
+            $groupIDs
+        );
+        self::assertCanAssignRoles(array_column($rows, 'value'));
+    }
+    /**
+     * Rows for the assignment check. A read that fails throws, because an
+     * empty answer would let the assignment through.
+     *
+     * @param string $sql the statement, with %s where the id list goes
+     * @param array  $ids positive integers
+     *
+     * @throws \Exception when the read fails
+     * @return array rows of id and value
+     */
+    private static function _grantRows($sql, array $ids)
+    {
+        $res = self::$DB->query(sprintf($sql, implode(',', array_map('intval', $ids))));
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : null;
+        if (!is_array($rows)) {
+            throw new \Exception(
+                _('The permissions of the role could not be read.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return $rows;
     }
     /**
      * Reset the per-request caches (used after role/permission writes so

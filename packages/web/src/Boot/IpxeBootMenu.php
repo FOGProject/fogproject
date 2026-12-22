@@ -3209,8 +3209,8 @@ class IpxeBootMenu extends BootMenuBase
             );
             // Only the images the account may deploy, by the same rule
             // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
-            // image the deploy then refuses.
+            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
+            // refuses.
             if (null !== $userID) {
                 $Images = array_values(
                     array_filter(

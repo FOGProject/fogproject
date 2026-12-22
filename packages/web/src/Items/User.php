@@ -518,14 +518,20 @@ class User extends FOGController
         // authsource stamp, so it can never be used to bypass the password
         // of a local account.
         $authenticated = false;
-        self::$HookManager->processEvent(
-            'USER_LOGGING_IN',
-            [
-                'username' => $username,
-                'password' => $password,
-                'user' => &$tmpUser,
-                'authenticated' => &$authenticated
-            ]
+        // asSignIn(): a directory plugin stores the roles the directory
+        // grants here. An account still signed in does not judge them.
+        Authorization::asSignIn(
+            static function () use ($username, $password, &$tmpUser, &$authenticated) {
+                self::$HookManager->processEvent(
+                    'USER_LOGGING_IN',
+                    [
+                        'username' => $username,
+                        'password' => $password,
+                        'user' => &$tmpUser,
+                        'authenticated' => &$authenticated
+                    ]
+                );
+            }
         );
         $typeIsValid = true;
         $ident = (int)$tmpUser->get('id');
@@ -1368,6 +1374,11 @@ class User extends FOGController
         $this->_assertAuthSourceKeepsBreakGlass();
         $this->_assertApiOnlyKeepsInteractiveLogin();
         $this->_assertDisableAllowed();
+        // Before the row is written, so a refusal leaves no half-made user.
+        Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
+        Authorization::assertCanJoinUserGroups(
+            $this->assocAdded('UserGroupMember', 'usergroup', true)
+        );
         // Captured before the save, because that is what stamps the id on.
         $isNew = (int)$this->get('id') < 1;
         // Propagate a failed write rather than reporting success; the

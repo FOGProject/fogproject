@@ -455,7 +455,9 @@ $perms = static function ($list) {
 $roles = 'role.view,role.edit,user.view';
 $refused('role.edit adds no user', $call('PATCH', '/roles/2', ['userIds' => [3], 'description' => 'half'], $perms($roles)), 403, 'auth.forbidden');
 $t->check('and writes nothing', [] === $members($ofRole) && 'half' !== $one('SELECT `rDesc` FROM `roles` WHERE `rID` = 2'));
-$r = $call('PATCH', '/roles/2', ['userIds' => [3, 4, 3]], $perms($roles . ',role.create'));
+$refused('nor a role that grants more than the caller holds', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
+$ofRoleHeld = ',' . $one("SELECT GROUP_CONCAT(`rpName`) FROM `rolePermissions` WHERE `rpRoleID` = 2");
+$r = $call('PATCH', '/roles/2', ['userIds' => [3, 4, 3]], $perms($roles . ',role.create' . $ofRoleHeld));
 $t->check('role.create adds: ' . $r['body'], 200 === $r['status'] && [3, 4] === $r['json']['userIds'] && [3, 4] === $members($ofRole));
 $refused('role.create removes no user', $call('PATCH', '/roles/2', ['userIds' => [3]], $perms($roles . ',role.create')), 403, 'auth.forbidden');
 $t->check('and keeps both', [3, 4] === $members($ofRole));

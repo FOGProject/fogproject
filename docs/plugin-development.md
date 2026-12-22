@@ -926,6 +926,21 @@ will be refused. Let the exception reach the user with your own context added;
 do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
 
+Core refuses to assign a role that grants more than the signed-in user holds
+(`Authorization::assertCanAssignRoles()`, 403). A sign-in does not act for the
+account that still holds the browser session, so the check is off inside the
+`USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
+your plugin stores directory grants anywhere else, wrap that write in
+`Authorization::asSignIn()`. Never wrap a write that a person asked for.
+
+A row that maps a directory group to a role is an assignment too. Declare a
+public `assertAssignable()` on its model that calls the same check, and call it
+from `save()`: the bulk edit asks it before its transaction. Make the check in
+the manager's `insertBatch()` too, because an association tab writes there. Name
+a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
+FOG Settings and in the REST API. Your own page must check before it calls
+`setSetting()`, which does not ask.
+
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
 has to downgrade them next time. That needs an answer to "which of this user's
@@ -1045,6 +1060,10 @@ public function scopeWhere($arguments)
 `API_SCOPE_IDS` reads every object the user may see into PHP on every request,
 and is only consulted when nothing answered the fragment event. Register both
 if you like — the fragment wins and the id list is not even asked for.
+
+Some core callers need ids and not SQL, for example the group edit that keeps
+the members its user cannot see. Core runs your fragment for them, so
+`API_SCOPE_WHERE` alone is enough.
 
 **Mind the tri-states. They are not the same tri-state.**
 
