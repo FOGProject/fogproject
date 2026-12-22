@@ -14,7 +14,6 @@
 namespace FOG\Router;
 
 use FOG\Base\FOGBase;
-use FOG\Items\Schema;
 
 /**
  * The metric list and the text that GET /api/v1/system/metrics sends.
@@ -132,61 +131,83 @@ final class Metrics extends FOGBase
         ]
     ];
     /**
-     * Counts every family.
+     * How long a result is kept, in seconds.
      *
-     * A family that fails is left out, and its fog_scrape_family_success is
-     * 0: a 0 that means "could not count" would be a false value (ADR D9).
+     * @var int
+     */
+    const KEEP = 5;
+    /**
+     * How long a scrape waits for another one that is counting, in seconds.
+     *
+     * @var int
+     */
+    const WAIT = 2;
+    /**
+     * The deadline of a scrape, in seconds.
+     *
+     * @var int
+     */
+    const SCRAPE_SECONDS = 8;
+    /**
+     * The samples of every family, counted now or up to KEEP seconds ago.
+     *
+     * The samples are kept and not the text, so one result serves both
+     * formats. The caller has checked the token before.
      *
      * @return array Family name => list of [labels, value].
      */
     public static function collect()
     {
+        return MetricsCache::remember('scrape', self::KEEP, self::WAIT, static function () {
+            return self::count(self::SCRAPE_SECONDS);
+        });
+    }
+    /**
+     * Counts every family.
+     *
+     * A family that fails, or that would start after the deadline, is left
+     * out and its fog_scrape_family_success is 0: a 0 that means "could not
+     * count" would be a false value (ADR D9).
+     *
+     * @param float $seconds The deadline, from now.
+     *
+     * @return array Family name => list of [labels, value].
+     */
+    public static function count($seconds)
+    {
+        $end = hrtime(true) / 1e9 + $seconds;
         $samples = [];
+        $failed = [];
+        $families = MetricsCounts::families();
+        try {
+            MetricsCounts::limited(static function () use ($families, $end, &$samples, &$failed) {
+                foreach ($families as $family => $count) {
+                    if (hrtime(true) / 1e9 >= $end) {
+                        break;
+                    }
+                    try {
+                        $samples[$family] = $count();
+                    } catch (\Throwable $e) {
+                        $failed[$family] = $e;
+                    }
+                }
+            });
+        } catch (\Throwable $e) {
+            // The time limit could not be set, so nothing was counted, or it
+            // could not be put back.
+            $failed['time limit'] = $e;
+        }
+        foreach ($failed as $what => $e) {
+            Problem::logInternal($e, 'metrics ' . $what);
+        }
+        $samples['fog_http_metrics_available'] = [[[], 0]];
+        $families['fog_http_metrics_available'] = true;
         $success = [];
-        $families = [
-            'fog_build_info' => static function () {
-                return self::_buildInfo();
-            },
-            'fog_http_metrics_available' => static function () {
-                return [[[], 0]];
-            }
-        ];
-        foreach ($families as $family => $count) {
-            try {
-                $samples[$family] = $count();
-                $success[] = [['family' => $family], 1];
-            } catch (\Throwable $e) {
-                Problem::logInternal($e, 'metrics ' . $family);
-                $success[] = [['family' => $family], 0];
-            }
+        foreach (array_keys($families) as $family) {
+            $success[] = [['family' => $family], isset($samples[$family]) ? 1 : 0];
         }
         $samples['fog_scrape_family_success'] = $success;
         return $samples;
-    }
-    /**
-     * The one sample of fog_build_info.
-     *
-     * @throws \RuntimeException When the named schema steps cannot be read.
-     *
-     * @return array
-     */
-    private static function _buildInfo()
-    {
-        $steps = Schema::namedApplied();
-        if (null !== $steps['error']) {
-            throw new \RuntimeException($steps['error']);
-        }
-        return [
-            [
-                [
-                    'version' => FOG_VERSION,
-                    'schema' => FOG_SCHEMA,
-                    'schema_steps' => count($steps['ids']),
-                    'php_version' => PHP_VERSION
-                ],
-                1
-            ]
-        ];
     }
     /**
      * Does the Accept header ask for OpenMetrics?

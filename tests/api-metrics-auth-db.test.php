@@ -160,7 +160,15 @@ foreach (['0.0.4' => [$text, false], 'OpenMetrics' => [$open, true]] as $format 
     }
     $t->check(
         "$format: fog_scrape_family_success is 1 for each family sent",
-        ['fog_build_info' => 1.0, 'fog_http_metrics_available' => 1.0] === $success
+        array_fill_keys(
+            [
+                'fog_build_info', 'fog_tasks_active', 'fog_multicast_sessions_active', 'fog_storage_nodes',
+                'fog_storage_group_free_bytes', 'fog_agents_checked_in', 'fog_webhook_deliveries',
+                'fog_webhook_endpoints_paused', 'fog_api_rate_limited_requests', 'fog_api_failed_sign_ins',
+                'fog_http_metrics_available'
+            ],
+            1.0
+        ) === $success
     );
     foreach ($canary + ['the token' => 'fog_m_right'] as $what => $value) {
         $t->check("$format: the $what is not in the text", false === stripos($r['raw'], $value));

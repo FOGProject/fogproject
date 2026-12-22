@@ -655,7 +655,7 @@ return [
             ],
         ],
         'hostAgents' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostAgents` ( `haID` int(11) NOT NULL AUTO_INCREMENT, `haHostID` int(11) NOT NULL, `haOS` varchar(20) NOT NULL DEFAULT \'\', `haFingerprint` varchar(64) NOT NULL DEFAULT \'\', `haNotAfter` datetime DEFAULT NULL, `haVersion` varchar(50) NOT NULL DEFAULT \'\', `haUpdateState` varchar(16) NOT NULL DEFAULT \'\', `haCheckin` datetime DEFAULT NULL, PRIMARY KEY (`haID`), UNIQUE KEY `haHostOS` (`haHostID`,`haOS`), UNIQUE KEY `haFingerprint` (`haFingerprint`), KEY `idx_haCheckin` (`haCheckin`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'haID' => 'int(11) NOT NULL',
                 'haHostID' => 'int(11) NOT NULL',
