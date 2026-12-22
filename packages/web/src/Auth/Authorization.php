@@ -16,6 +16,7 @@ namespace FOG\Auth;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Items\APIToken;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
@@ -4600,7 +4601,7 @@ class Authorization extends FOGBase
                     'Another change to administrator access is in progress, '
                     . 'so this change is refused. Try again.'
                 ),
-                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE
+                HTTPResponseCodes::HTTP_CONFLICT
             );
         }
         self::$_adminLockDepth = 1;
@@ -4619,14 +4620,22 @@ class Authorization extends FOGBase
         if (self::$_adminLockDepth > 0) {
             return;
         }
-        try {
-            $statement = self::$DB->link()->prepare(
-                'SELECT RELEASE_LOCK(' . self::ADMIN_GUARD_LOCK . ')'
-            );
-            $statement->execute();
-            $statement->closeCursor();
-        } catch (\Throwable $e) {
-            Problem::logInternal($e, 'admin guard unlock');
+        $release = function () {
+            try {
+                $statement = self::$DB->link()->prepare(
+                    'SELECT RELEASE_LOCK(' . self::ADMIN_GUARD_LOCK . ')'
+                );
+                $statement->execute();
+                $statement->closeCursor();
+            } catch (\Throwable $e) {
+                Problem::logInternal($e, 'admin guard unlock');
+            }
+        };
+        // Inside an outer transaction (a join PUT saves every row in one),
+        // the DELETE is not committed yet. Hold the lock until it is, or a
+        // second request reads the old rows and passes the guard too.
+        if (!PDODB::afterTransaction($release)) {
+            $release();
         }
     }
     /**
@@ -4937,19 +4946,22 @@ class Authorization extends FOGBase
         foreach (array_values($values) as $i => $value) {
             $params[':v' . $i] = (int)$value;
         }
-        $rows = self::$DB
-            ->query(
-                sprintf(
-                    '%s WHERE `%s` IN (%s)',
-                    $select,
-                    $column,
-                    implode(',', array_keys($params))
-                ),
-                [],
-                $params
-            )
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query(
+            sprintf(
+                '%s WHERE `%s` IN (%s)',
+                $select,
+                $column,
+                implode(',', array_keys($params))
+            ),
+            [],
+            $params
+        );
+        // A refused statement sets ->error, and fetch_all on it can still
+        // hand back an empty array: check the query, not only the rows.
+        if ($db->error) {
+            self::refuseGuardUnreadable($table);
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (!is_array($rows)) {
             self::refuseGuardUnreadable($table);
         }

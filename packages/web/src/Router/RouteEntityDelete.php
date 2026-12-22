@@ -1029,10 +1029,13 @@ final class RouteEntityDelete extends FOGBase
             $operator,
             'id'
         );
-        $rows = self::$DB
-            ->query($selection['sql'], [], $selection['params'])
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $db = self::$DB->query($selection['sql'], [], $selection['params']);
+        // A refused statement sets ->error, and fetch_all on it can still
+        // hand back an empty array: check the query, not only the rows.
+        if ($db->error) {
+            Authorization::refuseGuardUnreadable($table);
+        }
+        $rows = $db->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (!is_array($rows)) {
             Authorization::refuseGuardUnreadable($table);
         }

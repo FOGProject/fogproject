@@ -404,4 +404,32 @@ $t->check(
     $code >= 400 && 2 === $count('SELECT COUNT(*) FROM `roleUserAssoc`')
 );
 
+// --- the lock outlives an outer transaction's COMMIT ------------------------
+// A join PUT saves every row in one transaction, and a save's assocSetter()
+// deletes through deletemass() inside it. Released at the end of
+// deletemass(), the lock let a second request read the uncommitted rows'
+// old state and pass the guard too. $pdo is a second connection, so
+// IS_USED_LOCK() there shows whether this request still holds the lock.
+$lockHeld = static function () use ($pdo) {
+    return null !== $pdo->query(
+        "SELECT IS_USED_LOCK(CONCAT('fog_admin_guard_', MD5(DATABASE())))"
+    )->fetchColumn();
+};
+$reset(false);
+$heldInside = null;
+$realDb->transaction(static function () use ($lockHeld, &$heldInside) {
+    Route::asValue(static function () {
+        Route::deletemass('roleuserassociation', ['id' => [2]]);
+    });
+    $heldInside = $lockHeld();
+});
+$t->check(
+    'outer transaction: the lock is still held after deletemass() returns',
+    true === $heldInside
+);
+$t->check(
+    'outer transaction: the COMMIT releases the lock, and the row is gone',
+    !$lockHeld() && 1 === $count('SELECT COUNT(*) FROM `roleUserAssoc`')
+);
+
 $t->finish();
