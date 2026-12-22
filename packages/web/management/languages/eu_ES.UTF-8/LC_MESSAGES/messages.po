@@ -12830,6 +12830,9 @@ msgstr ""
 msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
 msgstr ""
 
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
 msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
 msgstr ""
 
@@ -18489,7 +18492,7 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "Es gibt keine Snapins auf diesem Server."
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. An edit checks the stored pathtype too. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too."
 msgstr ""
 
 msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."

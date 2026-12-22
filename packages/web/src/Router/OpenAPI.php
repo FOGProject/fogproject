@@ -5321,8 +5321,10 @@ class OpenAPI extends FOGBase
         }
         if ('filedeletequeue' === $class) {
             return ' ' . _('The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. '
-                . 'An edit checks the stored pathtype too. '
-                . 'Otherwise the answer is 403 and nothing is written.');
+                . 'A path that is not exactly the path of an image or the file of a snapin needs full access. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
+                . 'An edit checks the stored path and pathtype too.');
         }
         if (!in_array(
             $class,
