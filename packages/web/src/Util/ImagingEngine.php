@@ -14,6 +14,7 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\TaskType;
 use FOG\Net\ContentToken;
 use FOG\Net\UploadToken;
 
@@ -85,9 +86,10 @@ final class ImagingEngine
     /**
      * The common admission decision for imaging paths.
      *
-     * Task creation and the boot menu pass no runner, so they keep the FOS
-     * rule, which refuses every WIM task. Only the machine endpoints the
-     * WinPE script calls pass the runner its request declared.
+     * The FOS paths pass no runner, so they keep the FOS rule, which
+     * refuses every WIM task: a FOS never runs one. The machine endpoints
+     * the WinPE script calls pass the runner its request declared. Task
+     * creation asks taskRefusal() instead.
      *
      * @param mixed  $image     The effective image
      * @param bool   $multicast Whether this is a multicast path
@@ -120,9 +122,99 @@ final class ImagingEngine
         if ($multicast) {
             return _('WIM images do not support multicast.');
         }
+        // A WIM task boots WinPE (#3029 U5). A FOS that asks for one, such
+        // as an older FOS or a USB boot, is refused.
         return self::RUNNER_WINPE === $runner
             ? ''
-            : _('WIM imaging through WinPE is not available yet.');
+            : _('This task is a WIM image; it boots WinPE, not FOS.');
+    }
+
+    /**
+     * Why a task for this image cannot be created, '' when it can.
+     *
+     * A Partclone image keeps the FOS rule of refusal(). A WIM image runs in
+     * the FOG WinPE script, which finds its task by the MAC of a registered
+     * host, as FOS does (#3029 U5). So a WIM task is created only when the
+     * boot menu can boot it: a unicast deploy or capture of a registered
+     * host, with no target-disk menu and no firmware-first step. The boot
+     * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
+     * stored by any path is refused at boot with the same text.
+     * The first failing test, in that order, is the answer.
+     *
+     * @param mixed $image          The effective image
+     * @param int   $typeID         The task type id
+     * @param bool  $multicast      Whether the task is multicast
+     * @param bool  $registeredHost A registered, approved host, not a
+     *                              hostless or boot PIN task
+     * @param int   $diskSelect     The target-disk menu mode, 0 for none
+     * @param bool  $firmwareFirst  Whether the deploy updates firmware first
+     *
+     * @return string An empty string when the task can be created
+     */
+    public static function taskRefusal(
+        $image,
+        int $typeID,
+        bool $multicast,
+        bool $registeredHost,
+        int $diskSelect = 0,
+        bool $firmwareFirst = false
+    ): string {
+        if (!is_object($image) || self::WIM !== $image->get('engine')) {
+            return self::refusal($image, $multicast);
+        }
+        if ($multicast) {
+            return _('WIM images do not support multicast.');
+        }
+        if (!in_array(
+            $typeID,
+            [TaskType::DEPLOY, TaskType::DEPLOY_NO_SNAPINS, TaskType::CAPTURE],
+            true
+        )) {
+            return _('WIM images support only deploy and capture tasks.');
+        }
+        if (!$registeredHost) {
+            return _('A WIM task needs a registered host.');
+        }
+        if ($diskSelect > 0) {
+            return _('WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.');
+        }
+        if ($firmwareFirst) {
+            return _('WIM tasks do not support firmware-first deploys.');
+        }
+        return '';
+    }
+
+    /**
+     * Refuse to create a task that taskRefusal() refuses.
+     *
+     * @param mixed $image          The effective image
+     * @param int   $typeID         The task type id
+     * @param bool  $multicast      Whether the task is multicast
+     * @param bool  $registeredHost A registered, approved host
+     * @param int   $diskSelect     The target-disk menu mode, 0 for none
+     * @param bool  $firmwareFirst  Whether the deploy updates firmware first
+     *
+     * @return void
+     */
+    public static function assertTaskAllowed(
+        $image,
+        int $typeID,
+        bool $multicast,
+        bool $registeredHost,
+        int $diskSelect = 0,
+        bool $firmwareFirst = false
+    ): void {
+        $reason = self::taskRefusal(
+            $image,
+            $typeID,
+            $multicast,
+            $registeredHost,
+            $diskSelect,
+            $firmwareFirst
+        );
+        if ('' !== $reason) {
+            throw new \InvalidArgumentException($reason, 400);
+        }
     }
 
     /**
