@@ -8797,6 +8797,26 @@ renderStoragePoolSend() {
     fi
 }
 
+# FOS checks the same marker after mounting a read-only pool root or a
+# writable dev export. Create missing markers as the storage account, just
+# as for the legacy share. Only the UUID-validated automatic plan calls this.
+_prepareStoragePoolMountChecks() {
+    local plan="$1" id path
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
+for dir do
+    marker="$dir/.mntcheck"
+    [ ! -L "$marker" ] || exit 1
+    [ -f "$marker" ] && continue
+    [ ! -e "$marker" ] || exit 1
+    (umask 022; set -C; : > "$marker") || exit 1
+done
+EOF
+    done <<< "$plan"
+}
+
 # Refresh only installer-owned additional-pool fragments. A failed parse or
 # service reload restores the previous fragments before reapplying them.
 configureStoragePools() {
@@ -8832,7 +8852,8 @@ configureStoragePools() {
     done
     if [[ $rc -eq 0 ]]; then
         renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
-            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" &&
+            _prepareStoragePoolMountChecks "$plan" >> "$error_log" 2>&1 || rc=1
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do

@@ -208,6 +208,10 @@ $served = ContentEndpoint::handle(
     $v['fogcontenttoken'],
     ['op' => 'manifest', 'imageid' => '3'],
     [
+        'readPool' => function (int $imageID, int $nodeID) use ($t): string {
+            $t->check('the handler resolves the token image on the issuing node', 3 === $imageID && 7 === $nodeID);
+            return '/images';
+        },
         'rows' => function ($sql, $b) use ($v, $manifestRows) {
             if (false !== strpos($sql, 'FROM `tasks`')) {
                 return hash('sha256', $v['fogcontenttoken']) === $b[':hash']
