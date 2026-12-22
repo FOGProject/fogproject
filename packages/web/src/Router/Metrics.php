@@ -139,11 +139,15 @@ final class Metrics extends FOGBase
     /**
      * How long a scrape waits for another one that is counting, in seconds.
      *
+     * One second more than MetricsCounts::NODE_SECONDS: a scrape whose nodes
+     * all hang is done by then, so the one that waits uses its result.
+     *
      * @var int
      */
-    const WAIT = 2;
+    const WAIT = 4;
     /**
-     * The deadline of a scrape, in seconds.
+     * The deadline of a scrape, in seconds. It holds the wait, the queries
+     * and the nodes.
      *
      * @var int
      */
@@ -163,8 +167,9 @@ final class Metrics extends FOGBase
      */
     public static function collect()
     {
-        $samples = MetricsCache::remember('scrape', self::KEEP, self::WAIT, static function () {
-            return self::count(self::SCRAPE_SECONDS);
+        $end = hrtime(true) / 1e9 + self::SCRAPE_SECONDS;
+        $samples = MetricsCache::remember('scrape', self::KEEP, self::WAIT, static function () use ($end) {
+            return self::count($end - hrtime(true) / 1e9);
         });
         $success = ['fog_http_metrics_available' => 1];
         $counted = HttpMetrics::available();
@@ -188,9 +193,9 @@ final class Metrics extends FOGBase
     /**
      * Counts every family, except those of the requests.
      *
-     * A family that fails, or that would start after the deadline, is left
-     * out and its fog_scrape_family_success is 0: a 0 that means "could not
-     * count" would be a false value (ADR D9).
+     * A family that fails, or that has too little time left, is left out and
+     * its fog_scrape_family_success is 0: a 0 that means "could not count"
+     * would be a false value (ADR D9).
      *
      * @param float $seconds The deadline, from now.
      *
@@ -201,13 +206,15 @@ final class Metrics extends FOGBase
         $end = hrtime(true) / 1e9 + $seconds;
         $samples = [];
         $failed = [];
-        $families = MetricsCounts::families();
+        $families = MetricsCounts::families($end);
         try {
-            MetricsCounts::limited(static function () use ($families, $end, &$samples, &$failed) {
+            MetricsCounts::limited(static function (callable $limit) use ($families, $end, &$samples, &$failed) {
                 foreach ($families as $family => $count) {
-                    if (hrtime(true) / 1e9 >= $end) {
+                    $left = $end - hrtime(true) / 1e9;
+                    if ($left < MetricsCounts::MIN_SECONDS) {
                         break;
                     }
+                    $limit($left);
                     try {
                         $samples[$family] = $count();
                     } catch (\Throwable $e) {
@@ -224,7 +231,8 @@ final class Metrics extends FOGBase
             Problem::logInternal($e, 'metrics ' . $what);
         }
         $success = [];
-        foreach (array_keys($families) as $family) {
+        // In the order of the text, not in the order they were counted.
+        foreach (array_keys(array_intersect_key(self::FAMILIES, $families)) as $family) {
             $success[] = [['family' => $family], isset($samples[$family]) ? 1 : 0];
         }
         $samples['fog_scrape_family_success'] = $success;

@@ -47,6 +47,19 @@ final class MetricsCounts extends FOGBase
      */
     const NODE_SECONDS = 3;
     /**
+     * With less time left than this, no family starts. In seconds.
+     *
+     * @var float
+     */
+    const MIN_SECONDS = 0.25;
+    /**
+     * With less time left than this, the nodes are not asked. In seconds. A
+     * node that is only slow would look down, and that is kept.
+     *
+     * @var int
+     */
+    const MIN_NODE_SECONDS = 1;
+    /**
      * How long the answers of the nodes are kept, in seconds.
      *
      * @var int
@@ -120,17 +133,22 @@ final class MetricsCounts extends FOGBase
      * The families that are counted: name => a callable that returns a list
      * of [labels, value].
      *
+     * The nodes are last: they are the slow part, and a slow name lookup must
+     * not take the time of the other families.
+     *
+     * @param float $end The deadline, on the clock of hrtime(), in seconds.
+     *
      * @return array
      */
-    public static function families()
+    public static function families($end)
     {
         // One request answers two families, so it is asked once. A failure
         // is kept as well: the second family must not ask again.
         $nodes = null;
-        $node = static function ($family) use (&$nodes) {
+        $node = static function ($family) use (&$nodes, $end) {
             if (null === $nodes) {
                 try {
-                    $nodes = self::_nodes();
+                    $nodes = self::_nodes($end);
                 } catch (\Throwable $e) {
                     $nodes = $e;
                 }
@@ -152,12 +170,6 @@ final class MetricsCounts extends FOGBase
             'fog_multicast_sessions_active' => static function () {
                 return self::_multicast();
             },
-            'fog_storage_nodes' => static function () use ($node) {
-                return $node('states');
-            },
-            'fog_storage_group_free_bytes' => static function () use ($node) {
-                return $node('free');
-            },
             'fog_agents_checked_in' => static function () {
                 return self::_agents();
             },
@@ -168,23 +180,32 @@ final class MetricsCounts extends FOGBase
                 return self::_paused();
             },
             'fog_api_rate_limited_requests' => static function () {
-                return [[[], RateLimit::countOverLimit(time())]];
+                return [[[], RateLimit::overLimitTotal(time())]];
             },
             'fog_api_failed_sign_ins' => static function () {
-                return [[[], RateLimit::countFailedSignIns(time())]];
+                return [[[], RateLimit::failedSignInTotal(time())]];
+            },
+            'fog_storage_nodes' => static function () use ($node) {
+                return $node('states');
+            },
+            'fog_storage_group_free_bytes' => static function () use ($node) {
+                return $node('free');
             }
         ];
     }
     /**
-     * Runs $work with a time limit on each query, then puts the old one back.
+     * Runs $work, which limits the time of its queries, then puts the old
+     * limit back.
      *
      * MariaDB has max_statement_time, in seconds. MySQL has
      * max_execution_time, in milliseconds.
      *
-     * @param callable $work What to run.
+     * @param callable $work What to run. It gets a callable that takes the
+     *                       seconds left. A query after that call has them as
+     *                       its limit, and never more than QUERY_SECONDS.
      *
      * @throws \Throwable What $work throws, or a \PDOException when the limit
-     *                    cannot be set. Nothing ran in that case.
+     *                    cannot be read or set.
      *
      * @return mixed What $work returns.
      */
@@ -192,13 +213,21 @@ final class MetricsCounts extends FOGBase
     {
         $pdo = self::$DB->link();
         $server = (string)$pdo->getAttribute(\PDO::ATTR_SERVER_VERSION);
-        list($name, $limit) = false !== stripos($server, 'mariadb')
-            ? ['max_statement_time', self::QUERY_SECONDS]
-            : ['max_execution_time', self::QUERY_SECONDS * 1000];
+        list($name, $unit) = false !== stripos($server, 'mariadb')
+            ? ['max_statement_time', 1]
+            : ['max_execution_time', 1000];
         $old = self::_rows('SELECT @@SESSION.`' . $name . '` AS `old`')[0]['old'];
-        $pdo->exec('SET SESSION `' . $name . '` = ' . $limit);
+        $now = null;
+        $limit = static function ($left) use ($pdo, $name, $unit, &$now) {
+            // Never 0, which is no limit. Whole milliseconds.
+            $limit = max(1, (int)(min(self::QUERY_SECONDS, $left) * 1000)) * $unit / 1000;
+            if ($limit !== $now) {
+                $pdo->exec('SET SESSION `' . $name . '` = ' . json_encode($limit));
+                $now = $limit;
+            }
+        };
         try {
-            return $work();
+            return $work($limit);
         } finally {
             $pdo->exec('SET SESSION `' . $name . '` = ' . (float)$old);
         }
@@ -369,21 +398,31 @@ final class MetricsCounts extends FOGBase
      * Kept for longer than the rest, so most scrapes ask no node. The kept
      * value holds counts and group IDs, and no address.
      *
+     * @param float $end The deadline, on the clock of hrtime(), in seconds.
+     *
+     * @throws \RuntimeException When another scrape is asking the nodes.
+     *
      * @return array ['states' => samples, 'free' => samples]
      */
-    private static function _nodes()
+    private static function _nodes($end)
     {
-        // No wait: the scrape that runs this has the lock of the whole count.
-        return MetricsCache::remember('nodes', self::NODE_KEEP, 0, static function () {
-            return self::_askNodes();
-        });
+        // Two scrapes can count at once: the second one gives up its wait
+        // while a node hangs. It has waited longer than the nodes take, so it
+        // waits no more here, and it does not ask them a second time.
+        return MetricsCache::remember('nodes', self::NODE_KEEP, 0, static function () use ($end) {
+            return self::_askNodes($end);
+        }, true);
     }
     /**
      * Asks every enabled node.
      *
+     * @param float $end The deadline, on the clock of hrtime(), in seconds.
+     *
+     * @throws \RuntimeException When there is too little time left to ask.
+     *
      * @return array ['states' => samples, 'free' => samples]
      */
-    private static function _askNodes()
+    private static function _askNodes($end)
     {
         $rows = self::_rows(
             'SELECT `ngmID`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmSshPort`, '
@@ -410,7 +449,11 @@ final class MetricsCounts extends FOGBase
         $ask = self::$ask ?? static function (array $nodes, $seconds) {
             return NodeProbe::ask($nodes, $seconds);
         };
-        $answers = count($nodes) > 0 ? $ask($nodes, self::NODE_SECONDS) : [];
+        $left = $end - hrtime(true) / 1e9;
+        if (count($nodes) > 0 && $left < self::MIN_NODE_SECONDS) {
+            throw new \RuntimeException('too little time left to ask the nodes');
+        }
+        $answers = count($nodes) > 0 ? $ask($nodes, min(self::NODE_SECONDS, $left)) : [];
         $free = [];
         foreach ($groups as $id => $group) {
             $answer = $answers[$id] ?? ['up' => false, 'free' => null];

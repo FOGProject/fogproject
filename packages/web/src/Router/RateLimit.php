@@ -207,7 +207,7 @@ class RateLimit extends FOGBase
      *
      * @return int 0 when the limits are off.
      */
-    public static function countOverLimit($now)
+    public static function overLimitTotal($now)
     {
         $settings = self::_settings();
         $limits = array_filter(
@@ -244,7 +244,7 @@ class RateLimit extends FOGBase
      *
      * @return int 0 when the limit is off.
      */
-    public static function countFailedSignIns($now)
+    public static function failedSignInTotal($now)
     {
         $settings = self::_settings();
         if (null === $settings || $settings['failLimit'] < 1) {

@@ -27,6 +27,11 @@ use FOG\Base\FOGBase;
  * address that a URL would read as something else is not asked. The answer
  * holds node IDs only. No name and no address leaves this class.
  *
+ * Before PHP 8.3, curl cannot leave a name lookup that is still running: to end
+ * the request waits for the resolver. So nothing ends before the deadline, and
+ * the answers are fixed by then: a slow name cannot make another node look
+ * down. But ask() can then return late, by the time that the resolver takes.
+ *
  * @category NodeProbe
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
@@ -36,7 +41,7 @@ use FOG\Base\FOGBase;
 final class NodeProbe extends FOGBase
 {
     /**
-     * The part of the deadline that HTTP may use. The rest is for SSH.
+     * The part of the deadline after which SSH is tried as well.
      *
      * @var float
      */
@@ -48,12 +53,13 @@ final class NodeProbe extends FOGBase
      */
     const MAX_BYTES = 16384;
     /**
-     * More curl options. Only a test sets it, to map a node's port to a
-     * local one (CURLOPT_CONNECT_TO).
+     * Options for a test: CURLOPT_CONNECT_TO maps the port of a node to a
+     * local one, and CURLOPT_QUICK_EXIT 0 acts as an old PHP. No other option
+     * is read, so none can turn on a redirect or a proxy.
      *
      * @var array
      */
-    public static $extra = [];
+    private static $_testOptions = [];
     /**
      * Asks every node.
      *
@@ -66,66 +72,80 @@ final class NodeProbe extends FOGBase
      */
     public static function ask(array $nodes, $seconds)
     {
-        $answers = [];
-        $open = [];
+        $start = hrtime(true) / 1e9;
+        $sshAfter = $start + $seconds * self::HTTP_SHARE;
+        $deadline = $start + $seconds;
+        $answers = array_fill_keys(array_keys($nodes), ['up' => false, 'free' => null]);
         $bodies = [];
-        $deadline = hrtime(true) / 1e9 + (float)$seconds;
+        // [curl, node ID, is it SSH, is it done]. None is removed before the
+        // answers are fixed, because a removal can wait for the resolver.
+        $requests = [];
+        // Node ID => the node, while SSH is not tried.
+        $noSsh = [];
         $multi = curl_multi_init();
         foreach ($nodes as $id => $node) {
-            $answers[$id] = ['up' => false, 'free' => null];
-            $url = self::_url($node);
-            if ('' === $url) {
+            // A signature reads the key of the node, which is one query.
+            if (!self::_isHost($node['address']) || hrtime(true) / 1e9 >= $deadline) {
                 continue;
             }
-            $curl = $node['external']
-                ? self::_ssh($node, $seconds)
-                : self::_http($url, $seconds * self::HTTP_SHARE, $bodies, $id);
-            curl_multi_add_handle($multi, $curl);
-            $open[] = ['curl' => $curl, 'id' => $id, 'ssh' => (bool)$node['external']];
+            $noSsh[$id] = $node;
+            if (!$node['external']) {
+                $curl = self::_http($node, $bodies, $id);
+                curl_multi_add_handle($multi, $curl);
+                $requests[] = [$curl, $id, false, false];
+            }
         }
-        while (count($open) > 0) {
+        do {
+            // SSH: at once for an external node, else when HTTP failed or
+            // had its share of the time. HTTP goes on beside it.
+            foreach ($noSsh as $id => $node) {
+                if ($node['external'] || hrtime(true) / 1e9 >= $sshAfter) {
+                    unset($noSsh[$id]);
+                    $curl = self::_ssh($node);
+                    curl_multi_add_handle($multi, $curl);
+                    $requests[] = [$curl, $id, true, false];
+                }
+            }
             curl_multi_exec($multi, $running);
             while ($done = curl_multi_info_read($multi)) {
-                foreach ($open as $key => $request) {
-                    if ($request['curl'] !== $done['handle']) {
+                foreach ($requests as $key => list($curl, $id, $isSsh)) {
+                    if ($curl !== $done['handle']) {
                         continue;
                     }
-                    unset($open[$key]);
-                    $id = $request['id'];
-                    $status = (int)curl_getinfo($done['handle'], CURLINFO_RESPONSE_CODE);
-                    curl_multi_remove_handle($multi, $done['handle']);
-                    if ($request['ssh']) {
-                        $answers[$id]['up'] = CURLE_OK === $done['result'];
-                        break;
-                    }
-                    if ($status > 0) {
+                    $requests[$key][3] = true;
+                    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+                    if ($isSsh) {
+                        $answers[$id]['up'] = $answers[$id]['up'] || CURLE_OK === $done['result'];
+                    } elseif ($status > 0) {
                         $answers[$id]['up'] = true;
+                        unset($noSsh[$id]);
                         if (200 === $status && CURLE_OK === $done['result']) {
-                            $answers[$id]['free'] = self::freeBytes((string)($bodies[$id] ?? ''));
+                            $answers[$id]['free'] = self::freeBytes((string)$bodies[$id]);
                         }
-                        break;
-                    }
-                    // No HTTP answer: a node with only SSH is up too.
-                    $left = $deadline - hrtime(true) / 1e9;
-                    if ($left > 0) {
-                        $curl = self::_ssh($nodes[$id], $left);
-                        curl_multi_add_handle($multi, $curl);
-                        $open[] = ['curl' => $curl, 'id' => $id, 'ssh' => true];
+                    } elseif (isset($noSsh[$id])) {
+                        // A node with only SSH is up too.
+                        $noSsh[$id]['external'] = true;
                     }
                     break;
                 }
             }
             $left = $deadline - hrtime(true) / 1e9;
-            if ($left <= 0) {
-                break;
-            }
-            if (count($open) > 0 && -1 === curl_multi_select($multi, min(0.1, $left))) {
+            $open = count(array_filter($requests, static function ($request) {
+                return !$request[3];
+            })) + count($noSsh);
+            if ($open > 0 && $left > 0 && -1 === curl_multi_select($multi, min(0.05, $left))) {
                 usleep(1000);
             }
+        } while ($open > 0 && $left > 0);
+        foreach ($requests as list($curl, $id, $isSsh, $isDone)) {
+            // A status that came is an HTTP answer, even with half a body.
+            if (!$isDone && !$isSsh && curl_getinfo($curl, CURLINFO_RESPONSE_CODE) > 0) {
+                $answers[$id]['up'] = true;
+            }
         }
-        // What is still open at the deadline did not answer.
-        foreach ($open as $request) {
-            curl_multi_remove_handle($multi, $request['curl']);
+        // The answers are fixed. From here on it may take longer.
+        foreach ($requests as list($curl)) {
+            curl_multi_remove_handle($multi, $curl);
         }
         curl_multi_close($multi);
 
@@ -151,78 +171,67 @@ final class NodeProbe extends FOGBase
         return is_int($free) && $free >= 0 ? $free : null;
     }
     /**
-     * The free space URL of a node.
+     * Is the address an IP address or a name, and nothing more?
      *
-     * The same path that the dashboard asks. '' when the address is not a
-     * plain host: 'a@b' or 'a/b' would send the signature to another host.
+     * 'a@b', 'a/b' or 'a:80' in a URL would send the signature to another
+     * host or port. A name may have an underscore: the resolver takes it.
      *
-     * @param array $node The node.
+     * @param string $address The address of a node.
      *
-     * @return string
+     * @return bool
      */
-    private static function _url(array $node)
+    private static function _isHost($address)
     {
-        $host = self::urlHost($node['address']);
-        $url = sprintf(
-            '%s://%s/fog/status/freespace.php?path=%s',
-            self::$httpproto,
-            $host,
-            // Encoded: a '+' in base64 reads as a space in a query.
-            rawurlencode(base64_encode((string)$node['path']))
-        );
-        $parts = parse_url($url);
-        if ('' === $host
-            || false === filter_var($url, FILTER_VALIDATE_URL)
-            || !is_array($parts)
-            || $host !== ($parts['host'] ?? '')
-            || isset($parts['port'])
-            || isset($parts['user'])
-        ) {
-            return '';
-        }
+        $plain = preg_replace('/^\[(.*)\]$/D', '$1', $address);
 
-        return $url;
+        return false !== filter_var($plain, FILTER_VALIDATE_IP)
+            || 1 === preg_match('/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/D', $address);
     }
     /**
      * The options both requests share.
      *
-     * @param float $seconds The time limit.
+     * There is no time limit here: before PHP 8.3 a request that curl ends for
+     * its time waits for the resolver. ask() keeps the deadline.
      *
      * @return array
      */
-    private static function _common($seconds)
+    private static function _common()
     {
-        $limit = max(1, (int)round($seconds * 1000));
+        // PHP 8.3: do not wait for a slow name lookup when the handle closes.
+        $quick = defined('CURLOPT_QUICK_EXIT') ? [constant('CURLOPT_QUICK_EXIT') => 1] : [];
 
-        return self::$extra + [
+        return [
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             // '' turns off a proxy from the environment as well.
             CURLOPT_PROXY => '',
-            CURLOPT_NOSIGNAL => true,
-            CURLOPT_CONNECTTIMEOUT_MS => $limit,
-            CURLOPT_TIMEOUT_MS => $limit
-        ]
-        // PHP 8.3: do not wait for a slow name lookup when the handle closes.
-        + (defined('CURLOPT_QUICK_EXIT') ? [constant('CURLOPT_QUICK_EXIT') => 1] : []);
+            CURLOPT_NOSIGNAL => true
+        ] + array_intersect_key(self::$_testOptions, [CURLOPT_CONNECT_TO => true] + $quick) + $quick;
     }
     /**
-     * A signed request for the free space of a node.
+     * A signed request for the free space of a node, at the path that the
+     * dashboard asks.
      *
-     * @param string     $url     The URL.
-     * @param float      $seconds The time limit.
-     * @param array      $bodies  Node ID => the body, filled as it arrives.
-     * @param int|string $id      The node ID.
+     * @param array      $node   The node.
+     * @param array      $bodies Node ID => the body, filled as it arrives.
+     * @param int|string $id     The node ID.
      *
      * @return resource A curl handle, which is an object from PHP 8.0 on.
      */
-    private static function _http($url, $seconds, array &$bodies, $id)
+    private static function _http(array $node, array &$bodies, $id)
     {
         $bodies[$id] = '';
+        $url = sprintf(
+            '%s://%s/fog/status/freespace.php?path=%s',
+            self::$httpproto,
+            self::urlHost($node['address']),
+            // Encoded: a '+' in base64 reads as a space in a query.
+            rawurlencode(base64_encode((string)$node['path']))
+        );
         $curl = curl_init($url);
         curl_setopt_array(
             $curl,
-            self::_common($seconds) + FOGURLRequests::NODE_TLS_OPTIONS + [
+            self::_common() + FOGURLRequests::NODE_TLS_OPTIONS + [
                 CURLOPT_HTTPHEADER => self::nodeSignatureHeaders($url, 'GET'),
                 CURLOPT_WRITEFUNCTION => static function ($curl, $data) use (&$bodies, $id) {
                     // A short count ends the transfer.
@@ -241,17 +250,16 @@ final class NodeProbe extends FOGBase
     /**
      * A connection to the SSH port of a node. It sends nothing.
      *
-     * @param array $node    The node.
-     * @param float $seconds The time limit.
+     * @param array $node The node.
      *
      * @return resource A curl handle, which is an object from PHP 8.0 on.
      */
-    private static function _ssh(array $node, $seconds)
+    private static function _ssh(array $node)
     {
         $curl = curl_init(
             sprintf('http://%s:%d/', self::urlHost($node['address']), (int)$node['sshPort'])
         );
-        curl_setopt_array($curl, self::_common($seconds) + [CURLOPT_CONNECT_ONLY => true]);
+        curl_setopt_array($curl, self::_common() + [CURLOPT_CONNECT_ONLY => true]);
 
         return $curl;
     }

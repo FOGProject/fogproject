@@ -13,7 +13,10 @@
  * - the number of queries of a cold and of a kept scrape, which it prints;
  * - the time limit of a query, which is put back after;
  * - a family that fails or starts too late, which is left out;
- * - the cache: its times, its file, and a planted link.
+ * - the cache: its times, its file, and a planted link;
+ * - two scrapes at once, and the deadline that holds the wait as well.
+ *
+ * FOG_TEST_SERIAL: it asserts the wall-clock time of a scrape.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
@@ -82,7 +85,8 @@ $pdo = wsafePdo($db);
 putenv('FOG_DIRECTORY_TEST_DB=' . $db);
 $app = directoryTestPdo();
 $app->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
-$app->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+// As in production: a query that leaves a row unread breaks the next one.
+$app->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
 $app->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [MetricsStatement::class]);
 directoryTestBindPdodb($app);
 
@@ -245,7 +249,13 @@ FogTestHarness::setStatic('FOGBase', 'TimeZone', 'Pacific/Kiritimati');
 metricsAgents($pdo, 'Pacific/Kiritimati');
 $pdo->query('ANALYZE TABLE `tasks`, `multicastSessions`, `hostAgents`, `webhookDeliveries`, `apiRateLimits`')->fetchAll();
 $questions = static function () use ($app) {
-    return (int)$app->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_ASSOC)['Value'];
+    return (int)$app->query("SHOW SESSION STATUS LIKE 'Questions'")->fetchAll(\PDO::FETCH_ASSOC)[0]['Value'];
+};
+/** Makes a kept result as old as $seconds. */
+$age = static function ($path, $seconds) {
+    $data = json_decode((string)file_get_contents($path), true);
+    $data['at'] = microtime(true) - $seconds;
+    file_put_contents($path, json_encode($data));
 };
 // The names of the hooks are registered on their first use on a server, and the
 // storage zone is read once per request. Neither is a cost of the metrics.
@@ -332,6 +342,8 @@ $t->check(
         'tasks', 'webhookDeliveries', 'webhookEndpoints'
     ] === $tables
 );
+// The checks above can take longer than the 5 seconds.
+$age(MetricsCache::file('scrape'), 0);
 $before = $questions();
 $again = Metrics::collect();
 $kept = $questions() - $before - 1;
@@ -339,6 +351,7 @@ echo "queries per scrape: $cold cold, $kept kept (nodes are asked with a stub: a
 $t->check('a kept scrape runs no query', 0 === $kept);
 $t->check('...and has the same samples', $samples === $again);
 $pdo->exec('UPDATE `webhookEndpoints` SET `wepPaused` = 0');
+$age(MetricsCache::file('scrape'), 0);
 $t->check('...even after a change', $again === Metrics::collect());
 
 // ---- the kept file.
@@ -347,12 +360,7 @@ $nodes = MetricsCache::file('nodes');
 $t->check('the files are of this user only', 0600 === (fileperms($file) & 0777) && 0600 === (fileperms($nodes) & 0777));
 $text = Metrics::render($samples) . file_get_contents($file) . file_get_contents($nodes);
 $t->check('no node name and no address is in the text or in a file', false === stripos($text, 'canary') && false === strpos($text, '192.0.2.77'));
-$age = static function ($path, $seconds) {
-    $data = json_decode((string)file_get_contents($path), true);
-    $data['at'] = microtime(true) - $seconds;
-    file_put_contents($path, json_encode($data));
-};
-$paused = static function (array $samples) {
+$paused =static function (array $samples) {
     return $samples['fog_webhook_endpoints_paused'][0][1];
 };
 $age($file, 5);
@@ -414,16 +422,74 @@ $t->check('a scrape that waits for another one uses its result', ['first'] === M
 }));
 stream_get_contents($pipes[1]);
 proc_close($first);
+// Another user has its own file, and a folder in the place of the file
+// refuses the write, as the file of another user in a sticky folder does.
+$t->check('the file name has the user', 1 === preg_match('/^metrics\.[0-9a-f]{32}\.' . posix_geteuid() . '\.scrape\.json$/D', basename($file)));
+$log = (string)tempnam(sys_get_temp_dir(), 'gauges');
+$oldLog = ini_set('error_log', $log);
+mkdir(MetricsCache::file('refused'));
+$got = MetricsCache::remember('refused', 5, 0, static function () {
+    return ['secret'];
+});
+ini_set('error_log', (string)$oldLog);
+$lines = array_values(array_filter(explode("\n", (string)file_get_contents($log))));
+unlink($log);
+$t->check('a write that fails: the scrape still answers', ['secret'] === $got);
+$t->check(
+    '...and one log line names the file and not the content: ' . implode(' / ', $lines),
+    1 === count($lines) && false !== strpos($lines[0], MetricsCache::file('refused')) && false === strpos($lines[0], 'secret')
+);
+$t->check('...and no temporary file stays', [] === glob(MetricsCache::file('refused') . '.*[0-9a-f]'));
+
+// ---- two scrapes and a node that hangs.
+$t->check(
+    'the nodes are counted last, and the success list keeps the order of the text',
+    ['fog_storage_nodes', 'fog_storage_group_free_bytes'] === array_slice(array_keys(MetricsCounts::families(0)), -2)
+    && array_keys(array_intersect_key(Metrics::FAMILIES, MetricsCounts::families(0)))
+    === array_column(array_column(Metrics::count(8)['fog_scrape_family_success'], 0), 'family')
+);
+// The first scrape takes as long as the nodes may.
+@unlink($file);
+$code = str_replace(['"busy"', 'usleep(300000); return ["first"];'], ['"scrape"', 'usleep(3300000); return ["first" => []];'], $code);
+$first = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes);
+while (false !== ($line = fgets($pipes[1])) && "counting\n" !== $line);
+$t->check('a scrape waits for one whose nodes take their full 3 seconds', isset(Metrics::collect()['first']));
+stream_get_contents($pipes[1]);
+proc_close($first);
+// The first one still asks the nodes when the wait of the second is over.
+@unlink($file);
+@unlink($nodes);
+$holder = fopen($nodes . '.lock', 'cb');
+flock($holder, LOCK_EX);
+$before = count($asked);
+$got = Metrics::count(8);
+$failed = array_keys(metricsFlat($got['fog_scrape_family_success']), 0, true);
+fclose($holder);
+$t->check(
+    'while another scrape asks the nodes, they are not asked again, and only their families fail (' . implode(', ', $failed) . ')',
+    $before === count($asked) && ['fog_storage_group_free_bytes', 'fog_storage_nodes'] === $failed
+);
 
 // ---- the limits of a scrape.
 $maria = false !== stripos((string)$app->getAttribute(\PDO::ATTR_SERVER_VERSION), 'mariadb');
 $variable = $maria ? 'max_statement_time' : 'max_execution_time';
 $limit = static function () use ($app, $variable) {
-    return (float)$app->query("SELECT @@SESSION.`$variable`")->fetchColumn();
+    return (float)$app->query("SELECT @@SESSION.`$variable`")->fetchAll(\PDO::FETCH_COLUMN)[0];
 };
 $app->exec("SET SESSION `$variable` = 7");
-$inside = MetricsCounts::limited($limit);
-$t->check("a query has 2 seconds ($variable was $inside)", ($maria ? 2.0 : 2000.0) === $inside);
+$inside = MetricsCounts::limited(static function (callable $set) use ($limit) {
+    $seen = [];
+    foreach ([8, 0.5, 0] as $left) {
+        $set($left);
+        $seen[] = $limit();
+    }
+
+    return $seen;
+});
+$t->check(
+    "a query has 2 seconds, or the time left, and never no limit ($variable was " . implode(', ', $inside) . ')',
+    ($maria ? [2.0, 0.5, 0.001] : [2000.0, 500.0, 1.0]) === $inside
+);
 $t->check('the old limit is put back', 7.0 === $limit());
 try {
     MetricsCounts::limited(static function () {
@@ -432,10 +498,40 @@ try {
 } catch (\LogicException $e) {
     $t->check('...after an error as well', 7.0 === $limit());
 }
-$late = Metrics::count(0);
+@unlink($nodes);
+$before = count($asked);
+$got = Metrics::count(2);
+$t->check(
+    'the nodes get the time left (got ' . json_encode(end($asked)[1]) . ')',
+    $before + 1 === count($asked) && end($asked)[1] <= 2 && end($asked)[1] > 1
+);
+@unlink($nodes);
+$got = Metrics::count(0.9);
+$failed = array_keys(metricsFlat($got['fog_scrape_family_success']), 0, true);
+$t->check(
+    'with less than a second left the nodes are not asked, and only their families fail (' . implode(', ', $failed) . ')',
+    $before + 1 === count($asked) && ['fog_storage_group_free_bytes', 'fog_storage_nodes'] === $failed
+);
+// The worst case: the wait for another scrape, then every query hangs.
+@unlink($file);
+$holder = fopen($file . '.lock', 'cb');
+flock($holder, LOCK_EX);
+$pdo->exec(
+    'LOCK TABLES `tasks` WRITE, `multicastSessions` WRITE, `hostAgents` WRITE, `webhookDeliveries` WRITE, '
+    . '`webhookEndpoints` WRITE, `apiRateLimits` WRITE, `nfsGroupMembers` WRITE'
+);
+$start = hrtime(true);
+$got = Metrics::collect();
+$took = (hrtime(true) - $start) / 1e9;
+$pdo->exec('UNLOCK TABLES');
+fclose($holder);
+$t->check(sprintf('the wait and the queries share the 8 seconds (took %.1f s)', $took), $took > 4 && $took < 10);
+$t->check('...and what was counted is sent', isset($got['fog_build_info']) && !isset($got['fog_tasks_active']));
+@unlink($file);
+$late = Metrics::count(0.2);
 $success = metricsFlat($late['fog_scrape_family_success']);
 $t->check(
-    'after the deadline no family starts: each is left out, and its success is 0',
+    'after the deadline, or just before it, no family starts: each is left out, and its success is 0',
     ['fog_scrape_family_success'] === array_keys($late) && 0 === array_sum($success) && 10 === count($success)
 );
 // One broken family at a time: the others stay.
@@ -472,10 +568,10 @@ $set = static function (array $settings) use ($pdo) {
     FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 };
 $set(['FOG_API_RATE_LIMIT_PER_MINUTE' => '0']);
-$t->check('no principal limit: only the anonymous one counts', 7 === RateLimit::countOverLimit($now));
+$t->check('no principal limit: only the anonymous one counts', 7 === RateLimit::overLimitTotal($now));
 $set(['FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => '0', 'FOG_API_AUTH_FAIL_LIMIT' => '0']);
-$t->check('no limit: 0', 0 === RateLimit::countOverLimit($now) && 0 === RateLimit::countFailedSignIns($now));
+$t->check('no limit: 0', 0 === RateLimit::overLimitTotal($now) && 0 === RateLimit::failedSignInTotal($now));
 $set(['FOG_API_RATE_LIMIT_PER_MINUTE' => '1200', 'FOG_API_AUTH_FAIL_LIMIT' => '20', 'FOG_API_RATE_LIMIT_ENABLED' => '0']);
-$t->check('the limiter off: 0', 0 === RateLimit::countOverLimit($now) && 0 === RateLimit::countFailedSignIns($now));
+$t->check('the limiter off: 0', 0 === RateLimit::overLimitTotal($now) && 0 === RateLimit::failedSignInTotal($now));
 
 $t->finish();

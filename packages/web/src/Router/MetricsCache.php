@@ -21,7 +21,7 @@ use FOG\Util\OwnedFile;
  * ADR 0067 D9. Two scrapers must not double the load, so the first one counts
  * and the others read its result. FOG_CACHE_DIR is world-writable: a file
  * there is trusted only when this process's user owns it and it is not a
- * link. Every failure here ends in a count, never in an error.
+ * link. Every failure of a file here ends in a count, never in an error.
  *
  * @category Metrics
  * @package  FOGProject
@@ -39,25 +39,36 @@ final class MetricsCache
      * @param float    $wait  How many seconds to wait for another process
      *                        that is counting the same value.
      * @param callable $count Counts the value. It returns an array.
+     * @param bool     $once  True to throw when the other process is still
+     *                        counting after the wait. False to count as well.
+     *
+     * @throws \RuntimeException When $once is true and another one counts.
      *
      * @return array
      */
-    public static function remember($name, $keep, $wait, callable $count)
+    public static function remember($name, $keep, $wait, callable $count, $once = false)
     {
         $file = self::file($name);
         $kept = self::_read($file, $keep);
         if (null !== $kept) {
             return $kept;
         }
-        $lock = self::_lock($file . '.lock', $wait);
+        $lock = self::_openLock($file . '.lock');
         try {
+            $held = null !== $lock && !self::_take($lock, $wait);
             // The process that held the lock has written its result.
             $kept = self::_read($file, $keep);
             if (null !== $kept) {
                 return $kept;
             }
+            if ($held && $once) {
+                throw new \RuntimeException('another scrape is counting ' . $name);
+            }
             $value = $count();
-            self::_write($file, $value);
+            $json = json_encode(['at' => microtime(true), 'value' => $value]);
+            if (false === $json || !OwnedFile::write($file, $json)) {
+                error_log('FOG metrics: cannot write ' . $file . '. Every scrape counts again.');
+            }
 
             return $value;
         } finally {
@@ -67,7 +78,11 @@ final class MetricsCache
         }
     }
     /**
-     * The file of a value. Each web root and each database has its own.
+     * The file of a value.
+     *
+     * Each web root and each database has its own. Each user too: the folder
+     * is sticky, so a PHP that now runs as another user cannot replace the
+     * file of the old one.
      *
      * @param string $name The name of the value.
      *
@@ -77,6 +92,7 @@ final class MetricsCache
     {
         return FOG_CACHE_DIR . DIRECTORY_SEPARATOR . 'metrics.'
             . md5(BASEPATH . '|' . (defined('DATABASE_NAME') ? DATABASE_NAME : ''))
+            . '.' . (function_exists('posix_geteuid') ? posix_geteuid() : 'none')
             . '.' . $name . '.json';
     }
     /**
@@ -89,11 +105,6 @@ final class MetricsCache
      */
     private static function _read($file, $keep)
     {
-        clearstatcache(true, $file);
-        // is_file() first: to open a planted FIFO waits for a writer.
-        if (!is_file($file)) {
-            return null;
-        }
         $data = json_decode((string)OwnedFile::read($file), true);
         if (!is_array($data) || !is_array($data['value'] ?? null)) {
             return null;
@@ -104,46 +115,37 @@ final class MetricsCache
         return $age >= 0 && $age < $keep ? $data['value'] : null;
     }
     /**
-     * Writes a value under a temporary name, then renames it.
+     * Takes a lock, or gives up after $wait seconds.
      *
-     * The rename replaces a link and does not follow it.
+     * @param resource $lock The open lock file.
+     * @param float    $wait The longest wait.
      *
-     * @param string $file  The file.
-     * @param array  $value The value.
-     *
-     * @return void
+     * @return bool False when another process still holds it.
      */
-    private static function _write($file, array $value)
+    private static function _take($lock, $wait)
     {
-        $json = json_encode(['at' => microtime(true), 'value' => $value]);
-        if (false === $json) {
-            return;
+        $end = hrtime(true) / 1e9 + $wait;
+        while (!flock($lock, LOCK_EX | LOCK_NB)) {
+            if (hrtime(true) / 1e9 >= $end) {
+                return false;
+            }
+            usleep(25000);
         }
-        $temporary = $file . '.' . bin2hex(random_bytes(8));
-        // 'x' makes a new file or fails. It never opens one that exists.
-        $handle = @fopen($temporary, 'xb');
-        if (false === $handle) {
-            return;
-        }
-        $written = @chmod($temporary, 0600) && strlen($json) === @fwrite($handle, $json);
-        fclose($handle);
-        if (!$written || !@rename($temporary, $file)) {
-            @unlink($temporary);
-        }
+
+        return true;
     }
     /**
-     * Takes the lock of a value, or gives up after $wait seconds.
+     * Opens a lock file, and makes it when it is missing.
      *
      * @param string $path The lock file.
-     * @param float  $wait The longest wait.
      *
-     * @return resource|null The open lock, or null. The caller counts in
-     *                       both cases.
+     * @return resource|null Null when it is not a file of this user, or
+     *                       cannot be made. The caller counts without it.
      */
-    private static function _lock($path, $wait)
+    private static function _openLock($path)
     {
-        $handle = self::_openLock($path);
-        if (null === $handle) {
+        clearstatcache(true, $path);
+        if (!is_link($path) && !file_exists($path)) {
             // Made under a random name, then linked: link() fails on a name
             // that exists. fopen('x') does not: PHP follows a planted link
             // whose target is missing, and makes the target.
@@ -154,33 +156,8 @@ final class MetricsCache
             @chmod($temporary, 0600);
             @link($temporary, $path);
             @unlink($temporary);
-            $handle = self::_openLock($path);
+            clearstatcache(true, $path);
         }
-        if (null === $handle) {
-            return null;
-        }
-        $end = hrtime(true) / 1e9 + $wait;
-        while (!flock($handle, LOCK_EX | LOCK_NB)) {
-            if (hrtime(true) / 1e9 >= $end) {
-                fclose($handle);
-
-                return null;
-            }
-            usleep(25000);
-        }
-
-        return $handle;
-    }
-    /**
-     * Opens a lock file that exists, when it is a file of this user.
-     *
-     * @param string $path The lock file.
-     *
-     * @return resource|null
-     */
-    private static function _openLock($path)
-    {
-        clearstatcache(true, $path);
         if (is_link($path) || !is_file($path) || !function_exists('posix_geteuid')) {
             return null;
         }

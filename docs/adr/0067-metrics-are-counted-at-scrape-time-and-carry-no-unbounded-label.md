@@ -153,6 +153,8 @@ deadline for the whole set.
 - Free space counts only from a 200 with no `error` and a whole number of 0 or
   more. An error answer carries `free: 0`, which is not a full disk.
 - No redirect is followed, and the answer has a size limit.
+- Before PHP 8.3 a name lookup that hangs can still delay the answer of the
+  scrape, but it does not change what the scrape says about another node.
 
 The answers are kept for 60 seconds, so most scrapes ask no node. A group's free
 space is the least free space of its nodes that reported, because an image must
@@ -160,10 +162,18 @@ fit on every node of the group. A group with no report has no sample.
 
 **D9. A scrape is bounded.** Each query has a time limit in the server
 (`max_statement_time` on MariaDB, `max_execution_time` on MySQL), and the
-session value is put back after. The whole scrape has a deadline. A family that
-fails, or that starts after the deadline, is left out, and
+session value is put back after. The whole scrape has one deadline of 8 seconds,
+which holds the wait for another scrape, the queries and the nodes. A query gets
+2 seconds or the time left, and the nodes get 3 seconds or the time left. A
+family with less than 0.25 seconds left does not start, and the nodes are not
+asked with less than 1 second left. The nodes are last, so they cannot take the
+time of another family. A family that fails or does not start is left out, and
 `fog_scrape_family_success` is 0 for it. A missing sample is honest, and a 0
 that means "could not count" is not.
+
+Two scrapes never ask the nodes at the same time. The second one waits 4
+seconds, which is longer than the nodes may take. If the first one still asks
+them after that, the second one leaves the node families out.
 
 The result is cached for 5 seconds. The token is checked before the cache is
 read. The cache folder is world-writable, so a cache file is written with a
