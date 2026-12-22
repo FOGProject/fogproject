@@ -32,6 +32,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Db\SchemaReconciler;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
@@ -14201,7 +14202,51 @@ class Route extends FOGBase
         }
     }
     /**
+     * The fields of a class that are NOT NULL references (#3392).
+     *
+     * A create that leaves one out writes a 0 that no parent row has, and the
+     * foreign key answers 500. So a create requires it. Not in
+     * $databaseFieldsRequired: save() and the pages read that list too. A
+     * field the server writes is left out, because a client cannot send it.
+     * Core tables only: the manifest has no plugin table.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string[] The field names.
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        $table = (string)($classVars['databaseTable'] ?? '');
+        $manifest = SchemaReconciler::manifest();
+        $columns = (array)($manifest['tables'][$table]['columns'] ?? []);
+        $references = [];
+        foreach (SchemaReconciler::constraints() as $key) {
+            if (!empty($key['enabled']) && $key['child'] === $table) {
+                $references[$key['column']] = true;
+            }
+        }
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname)
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($references[$column])
+                && !in_array($field, $server, true)
+                && isset($columns[$column])
+                && !V1Shape::nullable($columns[$column])
+            ) {
+                $fields[] = $field;
+            }
+        }
+        return $fields;
+    }
+    /**
      * Refuses a create that leaves a required column null.
+     *
+     * Required is $databaseFieldsRequired and createReferenceFields().
      *
      * create() calls it at two points. When _applyCreateFields() refused a
      * field, it runs straight after the field loop, before the checks on the
@@ -14220,17 +14265,22 @@ class Route extends FOGBase
      * among them is not also called missing.
      *
      * @param object $class     The populated object, not yet saved.
+     * @param string $classname The lowercased class name.
      * @param array  $classVars The class's reflected variables.
      * @param array  $problems  Refused fields, field => errors[] entry.
      *
      * @return void
      */
-    private static function _assertCreateRequired($class, $classVars, array $problems = [])
+    private static function _assertCreateRequired($class, $classname, $classVars, array $problems = [])
     {
         // Every problem in one answer, so a client fixes the payload once
         // (#3294). One missing field answers exactly as it always did.
         $errors = $problems;
-        foreach ($classVars['databaseFieldsRequired'] as $required) {
+        $needed = array_merge(
+            (array)$classVars['databaseFieldsRequired'],
+            self::createReferenceFields($classname, $classVars)
+        );
+        foreach ($needed as $required) {
             $key = (string)$class->key($required);
             if (isset($errors[$key])) {
                 continue;
@@ -14374,7 +14424,7 @@ class Route extends FOGBase
             // missing or invalid field beside it (#3294). The checks below
             // would judge an object that lacks the refused value.
             if ([] !== $problems) {
-                self::_assertCreateRequired($class, $classVars, $problems);
+                self::_assertCreateRequired($class, $classname, $classVars, $problems);
             }
             self::_assertTaskTypeOf($class, $classname);
             self::_assertCaptureAllowed($class, $classname, []);
@@ -14385,7 +14435,7 @@ class Route extends FOGBase
             self::_assertBundleItemGrantInScope($class, $classname);
             self::_assertGroupBundleGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
-            self::_assertCreateRequired($class, $classVars);
+            self::_assertCreateRequired($class, $classname, $classVars);
             if ('filedeletequeue' === $classname) {
                 $class->assertObjectDeletable();
             }

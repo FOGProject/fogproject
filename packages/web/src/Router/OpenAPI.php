@@ -2538,6 +2538,22 @@ class OpenAPI extends FOGBase
         }
         $properties += $shape['fields'];
         $properties += self::_listOnlyColumns($fields);
+        // #3392: a create also requires each NOT NULL reference. v1 lists
+        // it. The unversioned document is frozen and takes no new `required`
+        // entry, so the field says it there.
+        $references = Route::createReferenceFields($class, $vars);
+        if (self::$_v1) {
+            $required = array_values(
+                array_unique(array_merge($required, $references))
+            );
+        } else {
+            foreach (array_diff($references, $required) as $property) {
+                $properties[$property]['description'] = trim(
+                    ($properties[$property]['description'] ?? '')
+                    . ' ' . _('A create must send this field.')
+                );
+            }
+        }
         // additionalProperties is stated rather than left to the default.
         //
         // The default is already true -- an object schema that says nothing
