@@ -61,6 +61,7 @@ function v2fSeed(\PDO $pdo)
             'hostSpooler' => "`hspSubsystem` = 'cups'",
             'hostUserSession' => "`husEndReason` = 'logout'",
             'agentWake' => "`awStatus` = 'sent'",
+            'snapins' => "`sOS` = 'linux'",
             'snapinTasks' => "`stStatus` = 'success'",
             'software' => "`swDetectType` = ''",
             'softwareStatus' => "`sstStatus` = 'installed'",
