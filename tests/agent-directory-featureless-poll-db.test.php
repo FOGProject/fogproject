@@ -19,6 +19,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 $directoryDbName = 'agent-directory-featureless-poll-db';
 require __DIR__ . '/lib/directory-db.php';
+require_once __DIR__ . '/lib/route-source.php';
 $pdo = $GLOBALS['pdo']; // left by directory-db.php
 directoryTestBindPdodb($pdo);
 $t = new FogChecks();
@@ -56,7 +57,7 @@ $t->check(
     'directory_target_feature_required/409' === $error
 );
 
-$source = file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$source = fogRouteSource();
 // The branch is the identity feature AND the directory seat (design 0019).
 $gate = strpos($source, 'if (\\FOG\\Agent\\MachineIdentity::requested($body)');
 $t->check(

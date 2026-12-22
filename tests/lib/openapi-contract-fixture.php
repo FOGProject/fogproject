@@ -356,7 +356,7 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     foreach (
         [
             'FOG_API_ENABLED' => '1',
-            'FOG_API_TOKEN' => 'servertoken',
+            'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'servertoken'),
             'FOG_WEB_ROOT' => '/fog/',
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
             'FOG_API_RATE_LIMIT_PER_MINUTE' => '1200',
@@ -385,8 +385,8 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
     $users = $pdo->prepare(
         'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (?, ?, ?, 1, ?)'
     );
-    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'usertoken']);
-    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'usertoken2']);
+    $users->execute([1, 'snapshot', cfxCanary('users.uPass.1'), 'sha256:' . hash('sha256', 'usertoken')]);
+    $users->execute([2, 'second', cfxCanary('users.uPass.2'), 'sha256:' . hash('sha256', 'usertoken2')]);
     $ids['users'] = [1, 2];
     // User 1 (the walk's principal) is an administrator by a role that holds
     // `*`. Without one, no account counts as an administrator, and every
@@ -416,6 +416,11 @@ function cfxOverrides($table)
         return '192.0.2.' . (10 + $k);
     };
     $map = [
+        'images' => [
+            'imageEngine' => static function ($k) {
+                return 'partclone';
+            },
+        ],
         'hosts' => [
             'hostName' => static function ($k) {
                 return 'cfhost' . $k;
@@ -804,7 +809,10 @@ const CFX_SECRET_UNSEEDED_COUNT = 15;
 /** Secret-looking columns that cannot hold a canary (type, foreign key). May only shrink. */
 // 6 since contentTransfers is seeded (ADR 0055): its ctTokenHash now carries
 // a canary, and ctAPITokenID is a foreign key, an id and not a secret.
-const CFX_SECRET_CANNOT_COUNT = 6;
+// 7 with remoteServers.rsPeerApprovalTokenID (#3089): the id of the API token
+// a paired server's peer approvals use, an int and not a secret, as
+// ctAPITokenID is.
+const CFX_SECRET_CANNOT_COUNT = 7;
 
 /**
  * Every manifest column whose name matches CFX_SECRET_NAME_PATTERN, sorted

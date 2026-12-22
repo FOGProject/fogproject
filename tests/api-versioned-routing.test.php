@@ -10,7 +10,7 @@
  * WHAT IS PINNED:
  *
  *  - SECURITY: /fog/api/v1/system/export needs auth, as /fog/system/export
- *    does. /fog/api/v1/system/openapi does not, as the unversioned one does.
+ *    does. Both contracts and the v1 display document also require auth.
  *  - SECURITY: /fog/api/v1/agent/v1/poll and .../enroll answer 404
  *    route.not_found. They never reach the agent certificate gate (the
  *    gate's 401 has a `reason`), with the API switch on or off.
@@ -64,15 +64,28 @@ $t->check('v1 system/status needs no auth (200)', 200 === $status['status']);
 // The OpenAPI document needs a login under either spelling: it names the
 // server's installed plugins, its build and its address. A signed-in
 // caller reads it.
-foreach (['/fog/system/openapi', '/fog/swagger.json', '/fog/api/v1/system/openapi', '/fog/api/v1/swagger.json'] as $path) {
+foreach ([
+    '/fog/system/openapi' => ['3.0.3', '/fog', false],
+    '/fog/swagger.json' => ['3.0.3', '/fog', false],
+    '/fog/api/v1/system/openapi' => ['3.1.0', '/fog/api/v1', true],
+    '/fog/api/v1/swagger.json' => ['3.1.0', '/fog/api/v1', true],
+    '/fog/api/v1/system/openapi/ui' => ['3.0.3', '/fog/api/v1', false],
+] as $path => [$format, $base, $webhooks]) {
     $anon = $run('GET', $path);
     $t->check("$path without a login is 401", 401 === $anon['status']);
     $t->check("$path without a login carries no document", false === strpos($anon['body'], '"openapi"'));
     $authed = $run('GET', $path, '', true);
     $t->check("$path with tokens is 200", 200 === $authed['status']);
     $doc = json_decode($authed['body'], true);
-    $t->check("$path with tokens is the OpenAPI document", is_array($doc) && isset($doc['openapi']));
+    $t->check("$path serves OpenAPI $format", $format === ($doc['openapi'] ?? null));
+    $servers = $doc['servers'] ?? [];
+    // The CGI test SAPI does not populate filter_input(INPUT_SERVER).
+    $t->check("$path points Try it out at the correct base", 1 === count($servers)
+        && $base === substr((string)($servers[0]['url'] ?? ''), -strlen($base)));
+    $t->check("$path has the expected webhook definitions", $webhooks === isset($doc['webhooks']));
 }
+$displayUnversioned = $run('GET', '/fog/system/openapi/ui', '', true);
+$t->check('the display route is exclusive to v1', 404 === $displayUnversioned['status']);
 
 // The agent channel does not nest.
 $agent = $run('GET', '/fog/api/v1/agent/v1/poll');

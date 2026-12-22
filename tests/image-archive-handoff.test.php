@@ -38,6 +38,9 @@
  *     the folder, so the previous copy is deleted, ONE PARTIAL says the node
  *     has not claimed its archive folder yet, and no pending folder or row is
  *     made.
+ * 10. Setting 2, and the settings snapshot cannot be read: the archive is
+ *     kept with no snapshot, no Audit outcome is recorded, and one log line
+ *     names the image, the generation and the error.
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -72,6 +75,17 @@ eval(
     . '}'
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { }'
+    . '}'
+    . 'class ImageArchiveManager {'
+    . '  public static $captured = [];'
+    . '  public static $throwSettings = false;'
+    . '  public function capturedSettings(int $imageID, int $generation): ?string {'
+    . '    if (self::$throwSettings) { throw new \\RuntimeException("settings read failed"); }'
+    . '    return 7 === $imageID && 2 === $generation ? "{\"format\":4}" : null;'
+    . '  }'
+    . '  public function recordCaptureSettings($image): void {'
+    . '    self::$captured[] = [$image->get("generation"), $image->get("format")];'
+    . '  }'
     . '}'
     // The newest-copy flag turns landed after the move (#2961); its SQL runs
     // in tests/image-source-db.test.php.
@@ -148,7 +162,8 @@ eval(
     . '  public function disconnect() { }'
     . '}'
     . 'class Q {'
-    . '  public static $settings = [];'
+    . '  public static $settings = []; public static $faults = [];'
+    . '  public static function logFault($message) { self::$faults[] = $message; }'
     . '  public static $FOGSSH; public static $Host;'
     . '  public $Task; public $Image; public $StorageNode;'
     . '  public static function getSetting($k) { return self::$settings[$k] ?? ""; }'
@@ -252,6 +267,36 @@ $backup = '/images/img7.movetmp';
 $pending = '/images/.chunks/fog-test-uuid/pending/img7.gen2';
 $t = new FogChecks();
 
+\FOGTest\ImageArchiveManager::$captured = [];
+$t->check('capture with archival succeeds', '' === runArchive(2));
+$t->check(
+    'the archive takes the previous settings and capture records the new generation',
+    '{"format":4}' === (\FOGTest\ImageArchive::$rows[0]['captureSettings'] ?? null)
+    && [[3, 0]] === \FOGTest\ImageArchiveManager::$captured
+);
+// A failed settings read keeps the archive. The row has no snapshot,
+// which is a legacy archive, and the previous copy is not deleted.
+\FOGTest\ImageArchiveManager::$throwSettings = true;
+\FOGTest\Q::$faults = [];
+$t->check(
+    'a failed settings read still archives the previous copy, with no snapshot',
+    '' === runArchive(2)
+        && isset(\FOGTest\Ssh::$paths[$pending])
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+        && !isset(\FOGTest\ImageArchive::$rows[0]['captureSettings'])
+        && [] === \FOGTest\Audit::$outcomes
+);
+// ... and the failure is logged once, with the image, the generation and
+// the error, but is not an Audit outcome.
+$t->check(
+    'a failed settings read writes one log line naming the image, the generation and the error',
+    1 === count(\FOGTest\Q::$faults)
+        && false !== strpos(\FOGTest\Q::$faults[0], 'image 7 generation 2')
+        && false !== strpos(\FOGTest\Q::$faults[0], 'settings read failed')
+        && false !== strpos(\FOGTest\Q::$faults[0], 'without a settings snapshot')
+);
+\FOGTest\ImageArchiveManager::$throwSettings = false;
+
 // 1. Setting absent, and 0: today's behavior.
 foreach ([null, 0] as $setting) {
     $label = null === $setting ? 'absent' : (string)$setting;
@@ -293,6 +338,7 @@ $t->check(
             'state' => 'pending',
             'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen2',
             'created' => '2030-01-01 10:00:00',
+            'captureSettings' => '{"format":4}',
         ] === \FOGTest\ImageArchive::$rows[0]
 );
 

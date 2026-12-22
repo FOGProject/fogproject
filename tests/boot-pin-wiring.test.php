@@ -34,6 +34,7 @@ use FOG\Auth\Authorization;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('boot-pin-wiring');
 FogTestHarness::fakeDb();
@@ -46,7 +47,9 @@ $src = function ($rel) use ($web) {
 $schema = $src('commons/schema.php');
 $menuSrc = $src('src/Boot/IpxeBootMenu.php');
 $pinSrc = $src('src/Items/BootPin.php');
-$routeSrc = $src('src/Router/Route.php');
+$routeSrc = fogRouteSource();
+// The handlers, which send the status. The services return the data.
+$handlerSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
 // The Boot PINs page moved to its own node; the PIN settings stayed with the
@@ -131,14 +134,14 @@ $t->check(
 $t->check(
     'the request route answers 201',
     1 === preg_match(
-        '/self::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'multicastSessionPin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'multicastSessionPin')
     )
-    && false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'multicastSessionPin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope',
-    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "requireApiObjectScope('multicastsession'")
+    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "assertApiObjectScope('multicastsession'")
 );
 
 // ---------------------------------------------------------------------------
@@ -389,14 +392,15 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the column and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_multicastPane'), "Authorization::can('task.task')")
+    'the Request PIN button and the modal are both gated on task.task',
+    false !== strpos(methodBody($taskSrc, '_paneButtons'), "Authorization::can('task.task')")
     && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
 );
 $t->check(
-    'the JS adds the column only when the modal is on the page',
+    'the JS has no Request PIN column: the button below the rows opens the modal for the one selected session',
     false !== strpos($taskJs, "var pinModal = \$('#boot-pin-modal');")
-    && false !== strpos($taskJs, 'if (pinModal.length) {')
+    && false === strpos($taskJs, 'if (pinModal.length) {')
+    && false !== strpos($taskJs, "\$('#multicast').on('click', '.request-pin'")
 );
 $t->check(
     'the JS clears the PIN when the modal closes',
@@ -423,8 +427,8 @@ $pinJs = $src('management/js/fog/bootpins/fog.bootpins.list.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
-    'the Boot PINs grid has its seven text columns',
-    7 === substr_count($cols, '$.escapedColumn(')
+    'the Boot PINs grid has its eight text columns',
+    8 === substr_count($cols, '$.escapedColumn(')
 );
 // The Mode column (#2639): Unattended or Interactive for an image PIN,
 // blank for a session PIN, between State and the Reveal PIN column, so the
@@ -450,13 +454,14 @@ $t->check(
         '\'unattended\' => (int)($row[\'bpUnattended\'] ?? 0) > 0'
     )
 );
-// The eighth is the Reveal PIN column, a button. It is the one column with
-// its own renderer, and that renderer escapes what it prints.
+// The eighth is the PIN column: plain text saying whether the PIN can be
+// revealed. Reveal PIN is a button below the rows, so no column renders markup.
 $t->check(
-    'and the only other column is the Reveal PIN one, which escapes its text',
-    1 === preg_match_all('/\{\s*data\s*:/', $cols)
-    && 1 === preg_match("/\{\s*data:\s*'reveal'/", $cols)
-    && 2 === substr_count($cols, '$.escapeHtml(')
+    'and no column builds markup: the PIN column is escaped text, Reveal PIN is a button below the rows',
+    0 === preg_match_all('/\{\s*data\s*:/', $cols)
+    && false !== strpos($cols, "\$.escapedColumn('reveal')")
+    && false === strpos($pinJs, 'bootpin-reveal')
+    && false !== strpos($pinJs, "\$('#bootpinReveal')")
 );
 // The second column holds a session or an image, so its header names neither.
 $t->check(
@@ -481,11 +486,11 @@ $t->check(
 // handlers (restore and delete permanently, #2445) on IpxeManagement, the two
 // API token handlers, and the webhook delete handler.
 $t->check(
-    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all six handlers',
+    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all seven handlers',
     1 === substr_count($src('src/Base/FOGPage.php'), "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
     && 0 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
     && 0 === substr_count($confSrc, 'self::postedRemItems()')
-    && 6 === substr_count($pinPage, 'self::postedRemItems()')
+    && 7 === substr_count($pinPage, 'self::postedRemItems()')
         + substr_count($src('src/Pages/IpxeManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/ApiTokenManagement.php'), 'self::postedRemItems()')
         + substr_count($src('src/Pages/WebhookManagement.php'), 'self::postedRemItems()')
@@ -589,14 +594,14 @@ $t->check(
 $t->check(
     'the image request route answers 201 through printer(), as the session route does',
     1 === preg_match(
-        '/self::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'imagePin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'imagePin')
     )
-    && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'imagePin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope, then asks BootPin::issueForImage()',
-    false !== strpos(methodBody($routeSrc, 'imagePin'), "requireApiObjectScope('image'")
+    false !== strpos(methodBody($routeSrc, 'imagePin'), "assertApiObjectScope('image'")
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'BootPin::issueForImage(')
 );
 $t->check(
@@ -708,8 +713,18 @@ $t->check(
 );
 $t->check(
     'every refusal goes through _pinRefused() in the image scope',
-    3 === substr_count($imgBoot, '_pinRefused(')
-    && 3 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+    4 === substr_count($imgBoot, '_pinRefused(')
+    && 4 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+// #3158 U5a: a PIN acts with its requester's authority, so a disabled
+// requester's PIN stops, in both scopes.
+$t->check(
+    'a disabled requester is refused, in the image scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $imgBoot)
+);
+$t->check(
+    'and in the session scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $boot)
 );
 $t->check(
     'the host must be in the requester\'s site scope, before the confirm (#2641)',
@@ -844,7 +859,9 @@ foreach (glob($web . '/src/{*,*/*}.php', GLOB_BRACE) as $file) {
                 $seen = true;
             }
         }
-        $packageArgCounts[basename($file)][] = $seen ? $args + 1 : 0;
+        // ADR 0066: a Route<Concern> class counts as the router.
+        $key = preg_match('#/src/Router/Route\w+\.php$#', $file) ? 'Route.php' : basename($file);
+        $packageArgCounts[$key][] = $seen ? $args + 1 : 0;
     }
 }
 $wide = [];
@@ -1042,7 +1059,7 @@ $t->check(
     false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), 'self::_pinMinutes()')
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'self::_pinMinutes()')
     && false !== strpos(methodBody($routeSrc, '_pinMinutes'), 'self::_pinBody($malformed)')
-    && false !== strpos(methodBody($routeSrc, '_pinBody'), 'self::_rawRequestBody()')
+    && 1 === preg_match('/(?:self|Route\w*)::_rawRequestBody\(\)/', methodBody($routeSrc, '_pinBody'))
     && false !== strpos(methodBody($routeSrc, '_requestBody'), 'self::_rawRequestBody()')
     && false !== strpos(methodBody($routeSrc, '_rawRequestBody'), "'php://input'")
     && false === strpos(methodBody($routeSrc, '_requestBody'), 'php://input')
@@ -1083,7 +1100,7 @@ class PinFakeInput
     }
 }
 /**
- * Runs Route::_pinMinutes() against a request body.
+ * Runs RouteImages::_pinMinutes() against a request body.
  *
  * @param string $body the raw body
  *
@@ -1094,7 +1111,7 @@ $pinMinutesFor = function ($body) {
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', 'PinFakeInput');
     try {
-        $m = new \ReflectionMethod('FOG\Router\Route', '_pinMinutes');
+        $m = new \ReflectionMethod('FOG\Router\RouteImages', '_pinMinutes');
         $m->setAccessible(true);
         return $m->invoke(null);
     } finally {
@@ -1130,10 +1147,10 @@ $t->check('malformed JSON is refused, not the default', $refused($pinMinutesFor(
 $t->check('text that is not JSON is refused', $refused($pinMinutesFor('minutes=5')));
 
 // POST /image/{id}/pin takes an optional JSON boolean `unattended` (#2639).
-// Route::_pinUnattended() is run against each body: true, false, absent,
+// RouteImages::_pinUnattended() is run against each body: true, false, absent,
 // and the values that must answer 400 rather than issue a PIN.
 /**
- * Runs Route::_pinUnattended() against a request body.
+ * Runs RouteImages::_pinUnattended() against a request body.
  *
  * @param string $body the raw body
  *
@@ -1144,7 +1161,7 @@ $pinUnattendedFor = function ($body) {
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', 'PinFakeInput');
     try {
-        $m = new \ReflectionMethod('FOG\Router\Route', '_pinUnattended');
+        $m = new \ReflectionMethod('FOG\Router\RouteImages', '_pinUnattended');
         $m->setAccessible(true);
         return $m->invoke(null);
     } catch (\Exception $e) {
@@ -1562,12 +1579,13 @@ $t->check(
     'the Boot PINs page text names an image as well as a multicast session',
     false !== strpos(methodBody($pinPage, 'index'), 'Every PIN requested for a multicast session or an image.')
 );
-// Deleting an image revokes its PINs, in the image case of the shared cascade.
+// Deleting an image revokes its PINs, in the image case of the pre-delete
+// effects (#3158), which run before the cascade map removes the rows.
 $t->check(
-    'the image delete cascade revokes the image PINs before the rows go',
+    'the image delete revokes the image PINs before the rows go',
     1 === preg_match(
-        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
-        methodBody($routeSrc, '_removeItemsFor')
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);/s",
+        methodBody($routeSrc, '_preDeleteEffectsFor')
     )
 );
 

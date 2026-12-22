@@ -599,17 +599,18 @@ $body = implode('', array_slice(
 $t->check('menuLimits() has no LIMIT, which would cut a limited entry loose', false === strpos($body, 'LIMIT'));
 
 // ---- H: the Networks column of the menu grid -----------------------------------
-$route = new \ReflectionClass('FOG\Router\Route');
+$route = new \ReflectionClass('FOG\Router\RouteRead');
+$scope = new \FOG\Router\ReadScope();
 $prime = $route->getMethod('_primeMenuNetworks');
 $prime->setAccessible(true);
 $cell = $route->getMethod('_menuNetworks');
 $cell->setAccessible(true);
-$prime->invoke(null, [10, 12, 0, 'x']);
-$t->check('the grid column names every network of a limited entry, in one query', ['Net <1>', 'Net <2>'] === $cell->invoke(null, ['pxeID' => 12]));
-$t->check('the grid column is empty for an entry shown on every network', [] === $cell->invoke(null, ['pxeID' => 10]));
-$t->check('the grid column is empty for a row with no id', [] === $cell->invoke(null, []));
+$prime->invoke(null, $scope, [10, 12, 0, 'x']);
+$t->check('the grid column names every network of a limited entry, in one query', ['Net <1>', 'Net <2>'] === $cell->invoke(null, $scope, ['pxeID' => 12]));
+$t->check('the grid column is empty for an entry shown on every network', [] === $cell->invoke(null, $scope, ['pxeID' => 10]));
+$t->check('the grid column is empty for a row with no id', [] === $cell->invoke(null, $scope, []));
 $before = count($db->log);
-$prime->invoke(null, [11, 12, 21]);
+$prime->invoke(null, $scope, [11, 12, 21]);
 $t->check('priming a page runs ONE statement', 1 === count($db->log) - $before);
 
 $t->finish();
