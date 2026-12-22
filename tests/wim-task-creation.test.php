@@ -168,6 +168,12 @@ $fixture = [
         'imageEnabled' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1, 'imageOSID' => 9,
         'imageFormat' => 0, 'imageEngine' => 'wim', 'imageProtect' => 0,
         'imageTypeName' => 'Single Disk', 'imageTypeValue' => 1,
+        'imagePartitionTypeName' => 'Everything', 'imagePartitionTypeValue' => 1]),
+        // A Partclone image: the controls, which the WIM rule must not touch.
+        wimRow('Image', ['imageID' => 6, 'imageName' => 'pc', 'imagePath' => 'pc',
+        'imageEnabled' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1, 'imageOSID' => 9,
+        'imageFormat' => 0, 'imageEngine' => 'partclone', 'imageProtect' => 0,
+        'imageTypeName' => 'Single Disk', 'imageTypeValue' => 1,
         'imagePartitionTypeName' => 'Everything', 'imagePartitionTypeValue' => 1])],
     'imageGroupAssoc' => [['igaID' => 1, 'igaImageID' => 7, 'igaStorageGroupID' => 3,
         'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null]],
@@ -344,14 +350,17 @@ foreach ($taskCases as [$label, $fields, $expect]) {
 
 // An edit of a stored WIM task (PUT /task/{id}) cannot add what creation
 // refuses: the stored row is task 9, with nothing pending.
+// The same edits of a Partclone task still save.
 foreach ([
-    ['diskselect', 1, $disk],
-    ['firmwareFirst', 1, $fw],
-    ['tokenHash', str_repeat('b', 64), $host],
-] as [$field, $value, $expect]) {
-    [$error, $wrote] = wimAttempt(function () use ($field, $value) {
+    ['diskselect', 1, 7, $disk],
+    ['firmwareFirst', 1, 7, $fw],
+    ['tokenHash', str_repeat('b', 64), 7, $host],
+    ['diskselect', 1, 6, ''],
+    ['firmwareFirst', 1, 6, ''],
+] as [$field, $value, $imageID, $expect]) {
+    [$error, $wrote] = wimAttempt(function () use ($field, $value, $imageID) {
         $Task = (new Task())->set('id', 9)->set('typeID', 1)->set('hostID', 1)
-            ->set('imageID', 7)->set('stateID', 1);
+            ->set('imageID', $imageID)->set('stateID', 1);
         $dirty = new \ReflectionProperty($Task, 'dirty');
         if (PHP_VERSION_ID < 80100) {
             $dirty->setAccessible(true);
@@ -359,7 +368,10 @@ foreach ([
         $dirty->setValue($Task, []);
         $Task->set($field, $value)->save();
     });
-    $t->check("task: an edit that sets $field is refused by name (got '$error')", $expect === $error && [] === $wrote);
+    $t->check(
+        "task: an edit of image $imageID that sets $field " . ('' === $expect ? 'saves' : 'is refused by name') . " (got '$error')",
+        $expect === $error && ('' === $expect || [] === $wrote)
+    );
 }
 
 // 4. ScheduledTask::save(): the scheduler.
@@ -416,5 +428,10 @@ FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
     \FOG\Items\BootPin::issueForImage(7, 1, 60);
 });
 $t->check("boot PIN for a WIM image is refused by name (got '$error' " . json_encode($wrote) . ')', $host === $error && !in_array('bootPins', $wrote, true));
+// Control: a PIN for a Partclone image is still stored.
+[$error, $wrote] = wimAttempt(function () {
+    \FOG\Items\BootPin::issueForImage(6, 1, 60);
+});
+$t->check("boot PIN for a Partclone image is stored (got '$error' " . json_encode($wrote) . ')', '' === $error && in_array('bootPins', $wrote, true));
 
 $t->finish();
