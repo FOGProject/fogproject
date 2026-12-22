@@ -31,8 +31,10 @@ use FOG\Router\RouteRead;
  * plugin is installed, and leaves it when the plugin is removed.
  *
  * Every registered type is on (#3158, unit 6 removed the activation gate
- * of Phase 3). A plugin cannot list its classes in CHILD, so its link and
- * credential classes are derived instead (_pluginChild()).
+ * of Phase 3). A plugin cannot list its classes in CHILD, so link and
+ * credential classes are also derived (_derivedChild()). The rule covers a
+ * core class too: a core class that a hook routes, and that CHILD misses,
+ * must not become a type with no gate in front of it.
  *
  * @category RecyclePolicy
  * @package  FOGProject
@@ -138,7 +140,8 @@ class RecyclePolicy extends FOGBase
     const CHILD = [
         'agentwake', 'bundleassociation', 'bundleitem',
         'groupassociation', 'groupbundleassociation',
-        'groupsoftwareassociation', 'hardwaremanufactureralias',
+        'groupmoduleassociation', 'groupprinterassociation',
+        'groupsnapinassociation', 'groupsoftwareassociation', 'hardwaremanufactureralias',
         'hardwaremodelbundleassociation', 'hardwaremodelrule',
         'hostautologout', 'hostdirectory', 'hostfactstate', 'hostnetwork',
         'hostprinter', 'hostsoftware', 'hostspooler', 'hostusersession',
@@ -322,7 +325,7 @@ class RecyclePolicy extends FOGBase
             $entry = self::_classEntry($class);
             if (null === $entry
                 || !in_array('delete', (array)($nodes[$entry['node']] ?? []), true)
-                || ('' !== $entry['plugin'] && self::_pluginChild($entry['table']))
+                || self::_derivedChild($entry['table'])
             ) {
                 continue;
             }
@@ -347,9 +350,9 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * Whether a plugin table holds rows that are not objects of their own
-     * (#3158, unit 6). Core lists its classes in CHILD; a plugin cannot, so
-     * its table is judged by what the declarations say about it:
+     * Whether a table holds rows that are not objects of their own (#3158,
+     * unit 6). Core lists its classes in CHILD; a plugin cannot, so a table
+     * is also judged by what the declarations say about it:
      *
      *  - the child of two or more enabled junction keys: a link between
      *    objects, such as ldapGroupRoleAssoc. It is kept in its parent's
@@ -363,11 +366,11 @@ class RecyclePolicy extends FOGBase
      * oidcUserGrant) have one junction key too, but they have no delete
      * node, so they never reach the registry.
      *
-     * @param string $table the table of a plugin class
+     * @param string $table the table of a class
      *
      * @return bool
      */
-    private static function _pluginChild($table)
+    private static function _derivedChild($table)
     {
         if (in_array($table, self::CREDENTIAL_TABLES, true)) {
             return true;
