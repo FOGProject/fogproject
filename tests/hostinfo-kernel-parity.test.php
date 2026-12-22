@@ -351,27 +351,10 @@ $t->check(
     [] === array_intersect($ownKeys, $taskKeys)
 );
 
-$metadataStart = strpos($source, '    if (null !== $archive) {');
-$metadataEnd = false === $metadataStart ? false : strpos($source, '    // A listener on the hook', $metadataStart);
-$t->check('the archived metadata block follows the host-info hook',
-    false !== $metadataStart && false !== $metadataEnd
-    && $metadataStart > strpos($source, "'HOST_INFO_EXPOSE'"));
-if (false !== $metadataStart && false !== $metadataEnd) {
-    $block = substr($source, $metadataStart, $metadataEnd - $metadataStart);
-    $renderMetadata = static function (?array $archive) use ($block): array {
-        $osid = 3;
-        $repFields = ['imagepath' => 'current-folder', 'imageosid' => $osid];
-        eval($block);
-        return $repFields;
-    };
-    $t->check('Current keeps the ordinary script metadata',
-        ['imagepath' => 'current-folder', 'imageosid' => 3] === $renderMetadata(null));
-    $t->check('archive scripts see the pinned folder and historical OS',
-        ['imagepath' => 'archive-folder', 'imageosid' => 7]
-        === $renderMetadata(['path' => 'archive-folder', 'settings' => ['osID' => 7]]));
-    $t->check('a null historical OS uses the native default for scripts as for FOS',
-        ['imagepath' => 'archive-folder', 'imageosid' => 0]
-        === $renderMetadata(['path' => 'archive-folder', 'settings' => ['osID' => null]]));
-}
+$hook = strpos($source, "'HOST_INFO_EXPOSE'");
+$metadata = strpos($source, 'ArchiveUnicast::scriptMetadata($archive, (int)$osid)');
+$t->check('archive-only script metadata follows the host-info hook',
+    false !== $hook && false !== $metadata && $metadata > $hook
+    && 1 === preg_match('/if \(null !== \$archive\) \{[^}]+ArchiveUnicast::scriptMetadata/s', $source));
 
 $t->finish();

@@ -445,9 +445,7 @@ try {
     );
     if (null !== $archive) {
         // Post-download scripts read these fields alongside the FOS variables.
-        $repFields['imagepath'] = $archive['path'];
-        $repFields['imageosid'] = array_key_exists('osID', $archive['settings'])
-            ? (int)$archive['settings']['osID'] : $osid;
+        $repFields = array_replace($repFields, ArchiveUnicast::scriptMetadata($archive, (int)$osid));
     }
     // A listener on the hook must not send a task variable that the kernel
     // line leaves out: FOS lets a reply value override the kernel line.
