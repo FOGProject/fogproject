@@ -2434,6 +2434,10 @@ msgstr ""
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "Sem conexão com o banco de dados"
+
 msgid "Always `no-store`."
 msgstr ""
 
@@ -17516,6 +17520,9 @@ msgstr "sistema de Produto"
 #, fuzzy
 msgid "System version"
 msgstr "Versão do sistema"
+
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
 
 msgid "TCP/IP Port Printer"
 msgstr "Impressora TCP / IP"

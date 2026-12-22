@@ -15137,6 +15137,7 @@ class Route extends FOGBase
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
+            self::assertNoneProtected($classname, $whereItems);
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -18422,6 +18423,34 @@ class Route extends FOGBase
             ),
             HTTPResponseCodes::HTTP_CONFLICT
         );
+    }
+    /**
+     * Refuses the delete when an item is protected (an image or a snapin).
+     *
+     * FOGPage::deletemulti() and delete() call it. Not deletemass(), which a
+     * cascade, a rollback and a service with no user reach.
+     *
+     * @param string $class      the class of the items
+     * @param array  $whereItems the filter that the delete itself uses
+     *
+     * @throws \Exception code 409 when one is protected, or cannot be read
+     *
+     * @return void
+     */
+    public static function assertNoneProtected($class, $whereItems)
+    {
+        $classVars = self::_classVars($class);
+        if (!isset($classVars['databaseFields']['protected'])) {
+            return;
+        }
+        $protected = self::getIds($class, $whereItems, 'protected');
+        // getIds() answers [] for a failed read, so ask the database too.
+        if (self::$DB->error || count(array_filter((array)$protected)) > 0) {
+            throw new \Exception(
+                _('Unable to remove protected items'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
     }
     /**
      * Delete items in mass.

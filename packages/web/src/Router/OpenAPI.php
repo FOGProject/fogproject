@@ -3532,6 +3532,8 @@ class OpenAPI extends FOGBase
                         . 'database refused the delete. The message names '
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
+                    . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
+                        . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );

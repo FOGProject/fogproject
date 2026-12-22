@@ -2304,6 +2304,10 @@ msgstr "Également accessible via /list et /all. Filtrer avec ?filter= ou le seg
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
+
 msgid "Always `no-store`."
 msgstr ""
 
@@ -16182,6 +16186,9 @@ msgstr "Produit du système"
 #, fuzzy
 msgid "System version"
 msgstr "Version système"
+
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
 
 msgid "TCP/IP Port Printer"
 msgstr "Imprimante sur port TCP/IP"
