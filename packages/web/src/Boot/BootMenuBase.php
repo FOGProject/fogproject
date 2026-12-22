@@ -342,7 +342,7 @@ abstract class BootMenuBase extends FOGBase
                         return;
                     }
                     try {
-                        ArchiveUnicast::forTask($Task, $StorageNode);
+                        ArchiveUnicast::forTask($Task, $StorageNode, true);
                     } catch (ArchivePreparing $error) {
                         $this->_printArchivePreparing($error->getMessage());
                         return;
@@ -538,7 +538,7 @@ abstract class BootMenuBase extends FOGBase
                 // here: TaskQueue::checkIn writes the one line of a deploy.
                 if ($archived) {
                     try {
-                        ArchiveUnicast::forTask($Task, $StorageNode);
+                        ArchiveUnicast::forTask($Task, $StorageNode, true);
                     } catch (DeployRefused $error) {
                         $this->_printDeployRefused($error->getMessage());
                         return;
@@ -984,7 +984,7 @@ abstract class BootMenuBase extends FOGBase
         string $runner = ImagingEngine::RUNNER_FOS
     ) {
         $imagingTasks = $TaskType->isImagingTask();
-        $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode) : null;
+        $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
         $archiveArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);

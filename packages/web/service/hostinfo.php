@@ -167,7 +167,7 @@ try {
          */
         $RecordedNode = $Task->getStorageNode();
         if ($archived) {
-            $archive = ArchiveUnicast::forTask($Task, $RecordedNode);
+            $archive = ArchiveUnicast::forTask($Task, $RecordedNode, true);
             $StorageNode = $RecordedNode;
         } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode

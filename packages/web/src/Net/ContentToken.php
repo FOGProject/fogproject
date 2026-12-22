@@ -213,7 +213,7 @@ class ContentToken extends FOGBase
                 return null;
             }
             try {
-                $archive = ArchiveUnicast::forTask($Task, $StorageNode);
+                $archive = ArchiveUnicast::forTask($Task, $StorageNode, true);
             } catch (DeployRefused $error) {
                 return null;
             }

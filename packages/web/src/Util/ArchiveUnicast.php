@@ -47,11 +47,6 @@ final class ArchiveUnicast extends FOGBase
             ) {
                 throw new DeployRefused(_('Archived deployment source is unavailable'));
             }
-            // A pinned node an admin later set to no client slots does not
-            // serve the task (#3332).
-            if ((int)$node->get('maxClients') < 1) {
-                throw new DeployRefused(_('Archived deployment source has no client slots'));
-            }
             $root = StoragePaths::resolve($image, $node)['path'];
             $archives = new ImageArchiveManager();
             $source = $archives->readyDeployment('task', $taskID, $nodeID, $root, $imageID);
@@ -80,14 +75,20 @@ final class ArchiveUnicast extends FOGBase
      *
      * @param object $task The authorized task.
      * @param StorageNode|null $node The node selected at the handoff.
+     * @param bool $admitting True when a new client is admitted. A pinned node an
+     *                        admin set to no client slots then refuses it, but a
+     *                        transfer already running keeps going (#3332).
      */
-    public static function forTask($task, ?StorageNode $node): array
+    public static function forTask($task, ?StorageNode $node, bool $admitting = false): array
     {
         $nodeID = (int)$task->get('storagenodeID');
         if (null === $node || $nodeID !== (int)$node->get('id')) {
             throw new DeployRefused(_('Archived deployment source is unavailable on this node'));
         }
         self::assertTaskType((int)$task->get('typeID'));
+        if ($admitting && (int)$node->get('maxClients') < 1) {
+            throw new DeployRefused(_('Archived deployment source has no client slots'));
+        }
         return self::ready((int)$task->get('id'), (int)$task->get('imageID'), $nodeID, (int)$task->get('archiveGeneration'));
     }
 

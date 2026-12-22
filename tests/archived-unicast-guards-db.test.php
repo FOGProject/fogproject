@@ -166,6 +166,18 @@ $r = $ask(['op' => 'file', 'path' => 'outside-link/escape.img']);
 $checks->check('content: a symlink from the deploy tree out of the store is refused with the same answer',
     503 === $r['status'] && [] === $lines);
 
+// An admin drains the pinned node while a deploy runs. The slot check admits a
+// new client only, so the running task keeps its manifest and files (#3332).
+$db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 0 WHERE ngmID = 1");
+$r = $ask(['op' => 'manifest']);
+$checks->check('content: a running task still gets the manifest after the pinned node is set to maxClients 0',
+    200 === $r['status']);
+$r = $ask(['op' => 'file', 'path' => 'a.img']);
+$checks->check('content: a running task still gets a file after the pinned node is set to maxClients 0',
+    200 === $r['status']
+    && in_array('X-Accel-Redirect: /fog-internal-images/.chunks/fog-archived-guards/deploy/21/a.img', $lines, true));
+$db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
+
 // ContentToken::forTask: the offer.
 $model = new class (['id' => 20, 'storagenodeID' => 1, 'imageID' => 10, 'typeID' => 1,
     'archiveGeneration' => 0, 'readTokenHash' => '']) {
