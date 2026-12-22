@@ -285,6 +285,65 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a new name for a setting.
+     *
+     * FOG finds a setting by its name, so the name is its identity and not a
+     * label. The stored name is accepted, so a GET then PUT still works.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertSettingName($class, $classname, $vars)
+    {
+        if ('setting' !== $classname
+            || !isset($vars->name)
+            || self::_requestName($vars->name) === trim((string)$class->get('name'))
+        ) {
+            return;
+        }
+        $message = _('The name of a setting cannot be changed');
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('name', 'validation.invalid', $message)
+        );
+    }
+    /**
+     * Refuses a value for the key of the entity tags.
+     *
+     * The server makes that key (ETag::key()). On an edit and on a create, so
+     * a deleted key cannot come back with a chosen value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param mixed  $name      The name of the setting.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertTagKeyUnset($classname, $name, $vars)
+    {
+        // The column compares without case.
+        if ('setting' !== $classname
+            || !isset($vars->value)
+            || !is_scalar($name)
+            || 0 !== strcasecmp(trim((string)$name), ETag::KEY_SETTING)
+        ) {
+            return;
+        }
+        $message = sprintf(
+            _('%s is maintained by the server and cannot be set'),
+            ETag::KEY_SETTING
+        );
+        throw RouteProblem::message(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('value', 'validation.invalid', $message)
+        );
+    }
+    /**
      * The scoped node a body field names, or null when it names none.
      *
      * @param string      $classname The lowercased class name.
@@ -520,6 +579,8 @@ final class RouteEntityWrite extends FOGBase
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
+        self::_assertSettingName($class, $classname, $vars);
+        self::_assertTagKeyUnset($classname, $class->get('name'), $vars);
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
@@ -1870,7 +1931,7 @@ final class RouteEntityWrite extends FOGBase
     /**
      * The hosts the jobs or tasks of a hop class name (#2708).
      *
-     * The edit and delete rules share this. The read loads each owner row by
+     * The create, edit and delete rules share this. The read loads each owner row by
      * its own id, with no site-scope fragment: a scoped read would drop
      * another site's job or task, and then nothing would refuse.
      *
@@ -1887,6 +1948,81 @@ final class RouteEntityWrite extends FOGBase
             $hosts[] = (int)RouteRead::_newEntity($owner, $id)->get('hostID');
         }
         return self::_positiveIds($hosts);
+    }
+    /**
+     * Refuses a job or task a body names when its host is outside the
+     * caller's scope (#2708).
+     *
+     * For a hop class, on a create and on an edit that changes the field. An
+     * id that names no host is refused the same way, so the answer does not
+     * say whether the job or task exists. A caller with no bound passes.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param mixed  $id        the job or task id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when the host
+     *                    is out of scope
+     *
+     * @return void
+     */
+    private static function _assertHopInScope($classname, $id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        $hosts = self::_hopHostIDs($classname, [$id]);
+        self::_assertReferencesInScope(
+            'host',
+            count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST]
+        );
+    }
+    /**
+     * Refuses a multicast session a body names, unless every host in it is in
+     * the caller's scope.
+     *
+     * For the SESSION_FIELDS, on a create and on an edit that changes the
+     * field. A session with no task host is refused too, as its own edit and
+     * delete are. 0 names no session: it takes a task out of one. A caller
+     * with no bound passes.
+     *
+     * @param mixed $id the session id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when a host is
+     *                    out of scope
+     *
+     * @return void
+     */
+    public static function _assertSessionInScope($id)
+    {
+        // Empty means "no session", as for any other reference.
+        if ('' === $id || null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        if ((int)$id > 0) {
+            self::_assertReferencesInScope('host', RouteTasking::_sessionHostIDs((int)$id));
+        }
+    }
+    /**
+     * Refuses a value that is not a whole number. A check casts to int and
+     * the column can round, so "5.9" would be judged as one id and stored as
+     * another.
+     *
+     * @param mixed $id the id the body names
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertWholeId($id)
+    {
+        if (!RouteJoining::_isWholeId($id)) {
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
     }
     /**
      * Refuses a change to a row whose stored host is outside the caller's
@@ -1943,12 +2079,22 @@ final class RouteEntityWrite extends FOGBase
             // group is left out here, so a rename still passes.
             $hosts = RouteTasking::_rowHosts($classname, $classVars, $class, false);
             // The one a changed hop field would move the row to counts too.
+            $changes = static function ($field) use ($class, $vars) {
+                return null !== $field
+                    && isset($vars->$field)
+                    && !(is_scalar($vars->$field)
+                    && (string)$vars->$field === (string)$class->get($field));
+            };
             $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop && isset($vars->$hop)) {
-                $hosts = array_merge(
-                    $hosts,
-                    self::_hopHostIDs($classname, [$vars->$hop])
-                );
+            if ($changes($hop)) {
+                self::_assertHopInScope($classname, $vars->$hop);
+            }
+            // Another task in the same session joins it too.
+            $session = Route::SESSION_FIELDS[$classname] ?? null;
+            if ($changes($session)) {
+                self::_assertSessionInScope($vars->$session);
+            } elseif (null !== $session && $changes($hop)) {
+                self::_assertSessionInScope($class->get($session));
             }
             self::_assertReferencesInScope('host', $hosts);
             return;
@@ -2237,6 +2383,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseRoleAssociations($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
@@ -2270,6 +2417,12 @@ final class RouteEntityWrite extends FOGBase
             $node = self::_referenceNode($classname, $key, $vars);
             if (null !== $node) {
                 self::_assertReferencesInScope($node, [$val]);
+            }
+            if ($key === (Route::HOST_HOP_FIELDS[$classname][0] ?? null)) {
+                self::_assertHopInScope($classname, $val);
+            }
+            if ($key === (Route::SESSION_FIELDS[$classname] ?? null)) {
+                self::_assertSessionInScope($val);
             }
             $class->set($key, $val);
             unset($key);

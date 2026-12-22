@@ -303,13 +303,22 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit and delete rules
-     * read the host through it, as they read a stored hostID. Each value is
+     * association names a task (tasks.taskHostID). The create, edit and delete
+     * rules read the host through it, as they read a stored hostID. Each value is
      * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
         'snapintask' => ['jobID', 'SnapinJob'],
         'multicastsessionassociation' => ['taskID', 'Task'],
+    ];
+    /**
+     * The fields that put a task in a multicast session: class => field. A
+     * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
+     * write of one follows the site rule of the session.
+     */
+    const SESSION_FIELDS = [
+        'multicastsessionassociation' => 'msID',
+        'task' => 'multicastSessionID',
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a

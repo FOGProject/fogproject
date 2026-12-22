@@ -471,7 +471,7 @@ final class V2OpenAPI extends FOGBase
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: the name of the session to join.',
+            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
