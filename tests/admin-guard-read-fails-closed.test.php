@@ -7,6 +7,7 @@
  *    delete through Route::getIds(). Route::ids() turns a rejected query into
  *    an empty list, and the guard read that as "these rows grant nothing".
  *    It then answered "an administrator remains", and the delete went on.
+ *    Route::deletemass()'s own id read had the same fault.
  *  - The guard and the DELETE it judges ran with no lock, so two deletes
  *    could each pass. The race itself is driven against a real database in
  *    admin-guard-lock-db.test.php. Here: FOGController::destroy() takes and
@@ -41,27 +42,38 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-// The guard's own reads of roleUserAssoc carry a WHERE and project one or
-// three columns. adminExistsGiven()'s wholesale read has no WHERE. $fail
-// names the projection whose read fails: '' fails none. deletemass()'s own
-// id read projects exactly `ruaID`: $idRead 'fail' fails it, 'empty'
-// answers it with no row, '' answers it as usual.
-$fail = '';
-$idRead = '';
-$admins = [1, 2];
-$db->responder = function ($sql, $params) use (&$fail, &$idRead, &$admins, $db) {
+/*
+ * The fixture's knobs, on one object so each case changes them in place.
+ * The guard's own reads of roleUserAssoc carry a WHERE and project one or
+ * three columns. adminExistsGiven()'s wholesale read has no WHERE.
+ *  - fail: the projection whose guard read fails; '' fails none.
+ *  - idRead: deletemass()'s own id read projects exactly `ruaID`. 'fail'
+ *    fails it, 'empty' answers it with no row, '' answers it as usual.
+ *  - admins: the users that hold role 1.
+ */
+class AdminGuardReadFixture
+{
+    /** @var string */
+    public $fail = '';
+    /** @var string */
+    public $idRead = '';
+    /** @var int[] */
+    public $admins = [1, 2];
+}
+$fx = new AdminGuardReadFixture();
+$db->responder = function ($sql, $params) use ($fx, $db) {
     $flat = preg_replace('/\s+/', ' ', trim($sql));
     $db->error = false;
     if (false !== strpos($flat, 'FROM `roleUserAssoc` WHERE')) {
         $projection = (string)substr($flat, 0, (int)strpos($flat, ' FROM'));
-        if ('SELECT `ruaID`' === $projection && 'fail' === $idRead) {
+        if ('SELECT `ruaID`' === $projection && 'fail' === $fx->idRead) {
             $db->error = 'Table roleUserAssoc is not readable';
             return false;
         }
-        if ('SELECT `ruaID`' === $projection && 'empty' === $idRead) {
+        if ('SELECT `ruaID`' === $projection && 'empty' === $fx->idRead) {
             return [];
         }
-        if ('' !== $fail && false !== strpos($projection, $fail)) {
+        if ('' !== $fx->fail && false !== strpos($projection, $fx->fail)) {
             $db->error = 'Table roleUserAssoc is not readable';
             return false;
         }
@@ -78,7 +90,7 @@ $db->responder = function ($sql, $params) use (&$fail, &$idRead, &$admins, $db) 
             function ($u) {
                 return ['ruaRoleID' => 1, 'ruaUserID' => $u];
             },
-            $admins
+            $fx->admins
         );
     }
     if (false !== strpos($flat, 'FROM `userGroupMembers`')
@@ -105,20 +117,33 @@ $guard = static function () {
     return '';
 };
 
+/**
+ * How many DELETE statements the fake logged from offset $from on.
+ */
+$deletesSince = static function ($from) use ($db) {
+    return count(
+        array_filter(
+            array_slice($db->log, $from),
+            function ($sql) {
+                return 1 === preg_match('/^\s*DELETE\b/i', $sql);
+            }
+        )
+    );
+};
+
 // Healthy: two administrators, deleting one membership row is allowed.
-$fail = '';
 $got = $guard();
 $t->check("healthy read: deleting one of two administrators' rows is allowed, got '$got'", '' === $got);
 
 // The fixture can refuse: with one administrator left, the same delete goes.
-$admins = [1];
+$fx->admins = [1];
 $got = $guard();
 $t->check("healthy read: deleting the last administrator's row is refused, got '$got'", '' !== $got);
-$admins = [1, 2];
+$fx->admins = [1, 2];
 
 // The owner read fails. Before the fix: no owners, so nothing changed, so
 // "an administrator remains".
-$fail = 'SELECT `ruaUserID`';
+$fx->fail = 'SELECT `ruaUserID`';
 $got = $guard();
 $t->check("the owner read fails: the delete is refused, got '$got'", '' !== $got);
 $t->check(
@@ -128,16 +153,16 @@ $t->check(
 
 // The read of the owners' rows fails. Before the fix this read was a
 // getIds() of `ruaID`; with the fix it reads the three columns together.
-$fail = 'SELECT `ruaID`';
+$fx->fail = 'SELECT `ruaID`';
 $got = $guard();
 $t->check("the read of the owner's rows fails: the delete is refused, got '$got'", '' !== $got);
-$fail = '';
+$fx->fail = '';
 
 // deletemass()'s own id read, before the guard. Before the fix a failed read
 // gave the guard no ids, the guard returned at once, and the DELETE ran on
 // the request's filter. Answers [refusal text or '', DELETE statements].
-$mass = static function () use ($db) {
-    $db->log = [];
+$mass = static function () use ($db, $deletesSince) {
+    $from = count($db->log);
     $got = '';
     try {
         \FOG\Router\Route::asValue(
@@ -148,17 +173,9 @@ $mass = static function () use ($db) {
     } catch (\Throwable $e) {
         $got = $e->getMessage();
     }
-    $deletes = count(
-        array_filter(
-            $db->log,
-            function ($sql) {
-                return 1 === preg_match('/^\s*DELETE\b/i', $sql);
-            }
-        )
-    );
-    return [$got, $deletes];
+    return [$got, $deletesSince($from)];
 };
-$idRead = 'fail';
+$fx->idRead = 'fail';
 list($got, $deletes) = $mass();
 $t->check(
     "deletemass(): a failed id read refuses with the guard's message, got '$got'",
@@ -166,10 +183,10 @@ $t->check(
 );
 $t->check("deletemass(): a failed id read issues no DELETE, got $deletes", 0 === $deletes);
 // A read that matches no row is not an error: the delete runs as before.
-$idRead = 'empty';
+$fx->idRead = 'empty';
 list($got, $deletes) = $mass();
 $t->check("deletemass(): an id read with no row is not refused, got '$got'", '' === $got);
-$idRead = '';
+$fx->idRead = '';
 list($got, $deletes) = $mass();
 $t->check(
     "deletemass(): a healthy id read deletes one of two administrators' rows, got '$got', $deletes DELETE",
@@ -179,31 +196,31 @@ $t->check(
 // FOGController::destroy() takes the guard lock and frees it, for a class the
 // guard judges. RoleUserAssociation has no destroy() of its own. Row 1 is one
 // of two administrators' rows, so the guard allows it to go.
-$lockLog = static function () use ($db) {
+$lockLog = static function ($from) use ($db) {
     $out = [];
-    foreach ($db->pdo->log as $sql) {
+    foreach (array_slice($db->pdo->log, $from) as $sql) {
         if (preg_match('/^\s*SELECT\s+(GET_LOCK|RELEASE_LOCK)\(/i', $sql, $m)) {
             $out[] = strtoupper($m[1]);
         }
     }
     return $out;
 };
-$db->pdo->log = [];
+$from = count($db->pdo->log);
 $row = (new RoleUserAssociation())->set('id', 1)->set('name', 'a');
 $result = $row->destroy();
 $t->check('destroy() of one of two administrators\' rows succeeds', false !== $result);
 $t->check(
-    'destroy() takes the guard lock, then frees it, got ' . implode(',', $lockLog()),
-    ['GET_LOCK', 'RELEASE_LOCK'] === $lockLog()
+    'destroy() takes the guard lock, then frees it, got ' . implode(',', $lockLog($from)),
+    ['GET_LOCK', 'RELEASE_LOCK'] === $lockLog($from)
 );
 
 // A class the guard does not judge takes no lock.
-$db->pdo->log = [];
+$from = count($db->pdo->log);
 $os = (new \FOG\Items\OS())->set('id', 3)->set('name', 'other');
 $os->destroy();
 $t->check(
-    'OS::destroy() takes no guard lock, got ' . implode(',', $lockLog()),
-    [] === $lockLog()
+    'OS::destroy() takes no guard lock, got ' . implode(',', $lockLog($from)),
+    [] === $lockLog($from)
 );
 
 // The lock not obtained: destroy() refuses and issues no DELETE.
@@ -217,20 +234,14 @@ $busyPdo = new class extends FogFakePdo {
     }
 };
 $db->pdo = $busyPdo;
-$db->log = [];
+$from = count($db->log);
 $row = (new RoleUserAssociation())->set('id', 1)->set('name', 'a');
 $result = $row->destroy();
-$deletes = array_filter(
-    $db->log,
-    function ($sql) {
-        return 1 === preg_match('/^\s*DELETE\b/i', $sql);
-    }
-);
 $t->check('the guard lock not obtained: destroy() answers false', false === $result);
-$t->check('the guard lock not obtained: destroy() issues no DELETE', 0 === count($deletes));
+$t->check('the guard lock not obtained: destroy() issues no DELETE', 0 === $deletesSince($from));
 $t->check(
-    'the guard lock not obtained: no RELEASE_LOCK for a lock never held, got ' . implode(',', $lockLog()),
-    ['GET_LOCK'] === $lockLog()
+    'the guard lock not obtained: no RELEASE_LOCK for a lock never held, got ' . implode(',', $lockLog(0)),
+    ['GET_LOCK'] === $lockLog(0)
 );
 
 $t->finish();
