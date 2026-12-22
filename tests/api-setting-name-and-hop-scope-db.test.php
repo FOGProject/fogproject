@@ -77,10 +77,11 @@ $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1'), (912, '00:11:22:33:44:02', '1')");
 $pdo->exec(
     'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msClients`, `msInterface`, `msState`, `msNFSGroupID`) '
-    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960)"
+    . "VALUES (920, 'theirs', 51000, 950, 2, 'lo', 1, 960), (921, 'ours', 51002, 950, 2, 'lo', 1, 960),"
+    . " (922, 'mixed', 51004, 950, 2, 'lo', 1, 960), (923, 'empty', 51006, 950, 2, 'lo', 1, 960)"
 );
 $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
-    . "(9030, 'e', 902, 8, 1, 920), (9031, 'f', 901, 8, 1, 921)");
+    . "(9030, 'e', 902, 8, 1, 920), (9031, 'f', 901, 8, 1, 921), (9032, 'g', 901, 8, 1, 922), (9033, 'h', 902, 8, 1, 922)");
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
 $pdo->exec(
     "INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES "
@@ -196,6 +197,17 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $prefix => $invalid) {
         $t->check("$prefix a join of '{$case[0]}': " . json_encode($got), [$case[2], $case[3]] === $got);
     }
     $pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+
+    // A PIN: 922 holds a task of each host, 923 none.
+    $pin = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',task.task'];
+    foreach ([[920, $pin, 404], [922, $pin, 404], [921, $pin, 201], [923, $pin, 201], [922, [], 201]] as $case) {
+        $pdo->exec('DELETE FROM `bootPins`');
+        $r = $call('POST', "/multicastsession/{$case[0]}/pin", [], $case[1]);
+        $t->check(
+            "$prefix a PIN of session {$case[0]}: " . $r['status'],
+            $case[2] === $r['status'] && (201 === $case[2] ? 1 : 0) === (int)$one('SELECT COUNT(*) FROM `bootPins`')
+        );
+    }
 
     foreach ($hops as $class => $spec) {
         list($field, $rest, $table, $column, $idColumn) = $spec;
