@@ -703,6 +703,7 @@ webhookendpoint.deadCount deadCount
 webhookendpoint.prevSecretExpires prevSecretExpires
 webhookendpoint.createdTime createdTime
 webhookendpoint.createdBy createdBy
+webhookendpoint.apiVersion apiVersion
 webhookdelivery.id id
 webhookdelivery.eventID eventId
 webhookdelivery.endpointID endpointId

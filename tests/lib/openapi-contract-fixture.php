@@ -571,6 +571,11 @@ function cfxOverrides($table)
                 return '{}';
             },
         ],
+        'webhookEndpoints' => [
+            'wepApiVersion' => static function ($k) {
+                return 0 === $k % 2 ? 'v1' : 'v2';
+            },
+        ],
         'webhookDeliveries' => [
             'wdlState' => static function ($k) {
                 return 'pending';

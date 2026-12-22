@@ -2269,7 +2269,7 @@ return [
             ],
         ],
         'webhookEndpoints' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEndpoints` ( `wepID` int(11) NOT NULL AUTO_INCREMENT, `wepOwnerID` int(11) NOT NULL, `wepName` varchar(255) NOT NULL DEFAULT \'\', `wepURL` varchar(2048) NOT NULL, `wepEvents` text NOT NULL, `wepEnabled` tinyint(1) NOT NULL DEFAULT 1, `wepPaused` tinyint(1) NOT NULL DEFAULT 0, `wepDeadCount` int(11) NOT NULL DEFAULT 0, `wepSecretHash` char(64) NOT NULL DEFAULT \'\', `wepSecretEnc` text NOT NULL, `wepPrevSecretEnc` text DEFAULT NULL, `wepPrevSecretExpires` datetime DEFAULT NULL, `wepCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `wepCreatedBy` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`wepID`), KEY `wepOwnerID` (`wepOwnerID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `webhookEndpoints` ( `wepID` int(11) NOT NULL AUTO_INCREMENT, `wepOwnerID` int(11) NOT NULL, `wepName` varchar(255) NOT NULL DEFAULT \'\', `wepURL` varchar(2048) NOT NULL, `wepEvents` text NOT NULL, `wepEnabled` tinyint(1) NOT NULL DEFAULT 1, `wepPaused` tinyint(1) NOT NULL DEFAULT 0, `wepDeadCount` int(11) NOT NULL DEFAULT 0, `wepSecretHash` char(64) NOT NULL DEFAULT \'\', `wepSecretEnc` text NOT NULL, `wepPrevSecretEnc` text DEFAULT NULL, `wepPrevSecretExpires` datetime DEFAULT NULL, `wepCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `wepCreatedBy` varchar(255) NOT NULL DEFAULT \'\', `wepApiVersion` varchar(8) NOT NULL DEFAULT \'v1\', PRIMARY KEY (`wepID`), KEY `wepOwnerID` (`wepOwnerID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'wepID' => 'int(11) NOT NULL',
                 'wepOwnerID' => 'int(11) NOT NULL',
@@ -2285,6 +2285,7 @@ return [
                 'wepPrevSecretExpires' => 'datetime DEFAULT NULL',
                 'wepCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'wepCreatedBy' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'wepApiVersion' => 'varchar(8) NOT NULL DEFAULT \'v1\'',
             ],
         ],
         'webhookEvents' => [

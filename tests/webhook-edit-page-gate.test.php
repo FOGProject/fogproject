@@ -41,6 +41,7 @@ const WEP_NONE = 51;
 const WEP_VIEW = 52;
 const WEP_EDIT = 53;
 const WEP_DELETE = 54;
+const WEP_CREATE = 55;
 
 /**
  * Child: one case, `<sub>:<user>:<method>`.
@@ -68,6 +69,7 @@ function wepChild($case)
         WEP_VIEW => ['webhook.view'],
         WEP_EDIT => ['webhook.view', 'webhook.edit'],
         WEP_DELETE => ['webhook.view', 'webhook.delete'],
+        WEP_CREATE => ['webhook.view', 'webhook.create'],
     ]);
     $x = (array)json_decode((string)($_GET['x'] ?? '[]'), true);
     $owner = empty($x['stranger']) ? (int)$userID : 99;
@@ -92,6 +94,7 @@ function wepChild($case)
                 'wepPrevSecretExpires' => '',
                 'wepCreatedTime' => '2026-01-01 00:00:00',
                 'wepCreatedBy' => 'probe',
+                'wepApiVersion' => 'v1',
             ];
         }
         return null;
@@ -133,7 +136,7 @@ if (isset($_GET['case'])) {
  * @param string $sub    the sub
  * @param int    $user   the user id
  * @param string $method GET or POST
- * @param array  $x      case data: stranger
+ * @param array  $x      case data: stranger, form (more POST text)
  *
  * @return array code, body, writes
  */
@@ -141,7 +144,7 @@ function wepRun($sub, $user, $method = 'POST', array $x = [])
 {
     $case = "$sub:$user:$method";
     $get = 'GET' === $method;
-    $raw = $get ? '' : '_csrf=wep-token&webhookid=7';
+    $raw = $get ? '' : '_csrf=wep-token&webhookid=7' . (string)($x['form'] ?? '');
     $env = [
         'REDIRECT_STATUS' => '200',
         'SCRIPT_FILENAME' => __FILE__,
@@ -273,6 +276,28 @@ $t->check(
     false !== strpos($body, 'id="webhook-edit-resume-row"')
     && false === strpos($body, 'row mb-3 d-none" id="webhook-edit-resume-row"')
 );
+// The data format (ADR 0051), on both forms.
+$options = '<option value="v1" selected>API v1</option><option value="v2">API v2 (preview)</option></select>';
+$t->check(
+    'edit: the form has the data format, and the fill data its value',
+    false !== strpos($body, 'id="webhook-edit-api-version"') && false !== strpos($body, $options)
+    && false !== strpos($body, '&quot;apiVersion&quot;:&quot;v1&quot;')
+);
+$list = (string)(wepRun('index', WEP_CREATE, 'GET')['body'] ?? '');
+$t->check(
+    'create: the form has the data format, with v1 selected (' . substr($list, 0, 200) . ')',
+    false !== strpos($list, 'id="webhook-create-api-version"') && false !== strpos($list, $options)
+);
+$r = wepRun('webhookedit', WEP_EDIT, 'POST', ['form' => '&apiVersion=v2']);
+$t->check(
+    'edit: a POST of v2 writes the column and no other (' . json_encode($r) . ')',
+    200 === ($r['code'] ?? 0) && 1 === count((array)$r['writes'])
+    && false !== strpos($r['writes'][0], '`wepApiVersion`') && false === strpos($r['writes'][0], '`wepURL`')
+);
+$r = wepRun('webhookedit', WEP_EDIT, 'POST', ['form' => '&apiVersion=v3']);
+$t->check('edit: a POST of v3 is refused and writes nothing (' . json_encode($r) . ')', 400 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null));
+$r = wepRun('webhookedit', WEP_VIEW, 'POST', ['form' => '&apiVersion=v2']);
+$t->check('view alone: a POST of v2 is 403 and writes nothing', 403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null));
 $r = wepRun('edit', WEP_EDIT, 'GET', ['stranger' => true]);
 $t->check(
     'edit: another owner\'s endpoint is 404 and not drawn (' . json_encode($r) . ')',

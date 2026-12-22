@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\WebhookProblem;
+use FOG\Items\WebhookEndpoint;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Webhook\Endpoints;
 
@@ -57,6 +58,18 @@ class WebhookManagement extends FOGPage
     {
         $this->name = ('' !== trim((string)$name)) ? $name : _('Webhooks');
         parent::__construct($this->name);
+    }
+    /**
+     * The label of each data format: WebhookEndpoint::API_VERSIONS.
+     *
+     * @return array
+     */
+    private static function _dataFormats()
+    {
+        return [
+            'v1' => _('API v1'),
+            'v2' => _('API v2 (preview)')
+        ];
     }
     /**
      * The form fields shared by the create modal and the General tab of the
@@ -151,6 +164,25 @@ class WebhookManagement extends FOGPage
         $body .= '<small class="form-text text-muted">'
             . _('If none is ticked, every event is sent.')
             . '</small></div></div>';
+        // The version of the body FOG sends (ADR 0051). The first is the
+        // default.
+        $body .= '<div class="row mb-3">'
+            . self::makeLabel(
+                'col-sm-3 col-form-label',
+                $prefix . '-api-version',
+                _('Data format')
+            )
+            . '<div class="col-sm-9">'
+            . '<select class="form-select" name="apiVersion" id="'
+            . $prefix . '-api-version">';
+        foreach (self::_dataFormats() as $version => $label) {
+            $body .= '<option value="' . $version . '"'
+                . (WebhookEndpoint::API_VERSIONS[0] === $version ? ' selected' : '')
+                . '>' . \Initiator::e($label) . '</option>';
+        }
+        $body .= '</select><small class="form-text text-muted">'
+            . _('The field names in the data FOG sends. API v2 is a preview and can change.')
+            . '</small></div></div>';
         $body .= '<div class="row mb-3"><div class="col-sm-9 offset-sm-3">'
             . '<div class="form-check">'
             . '<input class="form-check-input" type="checkbox" id="'
@@ -203,7 +235,8 @@ class WebhookManagement extends FOGPage
             _('Events'),
             _('Enabled'),
             _('Paused'),
-            _('Consecutive Dead')
+            _('Consecutive Dead'),
+            _('Data format')
         ];
         $this->attributes = [
             [],
@@ -211,7 +244,8 @@ class WebhookManagement extends FOGPage
             [],
             ['width' => 22],
             ['width' => 22],
-            ['width' => 22]
+            ['width' => 22],
+            []
         ];
 
         // Destructive left, commit right, the primary is the rightmost.
@@ -460,7 +494,7 @@ class WebhookManagement extends FOGPage
             self::objectNotFound($this->node, $id);
             return;
         }
-        $row = Endpoints::present($endpoint);
+        $row = Endpoints::present($endpoint, true);
         $this->title = sprintf(
             '%s: %s %s: %d',
             _('Edit'),
@@ -537,7 +571,8 @@ class WebhookManagement extends FOGPage
                 'url' => $row['url'],
                 'name' => $row['name'],
                 'enabled' => $row['enabled'],
-                'eventList' => $all ? [] : $row['events']
+                'eventList' => $all ? [] : $row['events'],
+                'apiVersion' => $row['apiVersion']
             ]
         );
         echo '<div class="card" id="webhook-general-card" data-fill="'
@@ -689,7 +724,7 @@ class WebhookManagement extends FOGPage
     private static function _webhookBody()
     {
         $body = [];
-        foreach (['url', 'name'] as $field) {
+        foreach (['url', 'name', 'apiVersion'] as $field) {
             $value = filter_input(INPUT_POST, $field);
             if (null !== $value && false !== $value) {
                 $body[$field] = $value;
@@ -809,7 +844,8 @@ class WebhookManagement extends FOGPage
     {
         $this->_webhookRequire('webhook.view');
         $mayEdit = Authorization::can('webhook.edit');
-        list($found) = Endpoints::rows(0, Endpoints::MAX_PAGE);
+        list($found) = Endpoints::rows(0, Endpoints::MAX_PAGE, true);
+        $formats = self::_dataFormats();
         $rows = [];
         foreach ($found as $endpoint) {
             $all = [] === $endpoint['events']
@@ -825,6 +861,7 @@ class WebhookManagement extends FOGPage
                 'enabled' => $endpoint['enabled'],
                 'paused' => $endpoint['paused'],
                 'deadCount' => $endpoint['deadCount'],
+                'apiVersion' => $formats[$endpoint['apiVersion']] ?? $endpoint['apiVersion'],
                 'canEdit' => $mayEdit
             ];
         }
@@ -882,7 +919,7 @@ class WebhookManagement extends FOGPage
     {
         $this->_webhookRequire('webhook.create');
         try {
-            list($endpoint, $secret) = Endpoints::create(self::_webhookBody());
+            list($endpoint, $secret) = Endpoints::create(self::_webhookBody(), true);
         } catch (\Exception $e) {
             $this->_webhookFail($e);
         }
@@ -909,7 +946,7 @@ class WebhookManagement extends FOGPage
             $body['paused'] = 0;
         }
         try {
-            Endpoints::update(self::_webhookID(), $body);
+            Endpoints::update(self::_webhookID(), $body, true);
         } catch (\Exception $e) {
             $this->_webhookFail($e);
         }

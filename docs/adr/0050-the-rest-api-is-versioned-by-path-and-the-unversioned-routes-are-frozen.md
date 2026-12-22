@@ -110,6 +110,8 @@ They do not go through the generic edit.
 - **Who sees a webhook** is the owner rule of `FOG\Webhook\Endpoints`: a holder
   of `*` sees all, another caller sees their own. `V2Scope` applies it to the
   endpoints, the deliveries, the attempts and the events.
+- **A webhook with `apiVersion: v2` gets event bodies with the v2 names**
+  (ADR 0051). The `webhooks` section of the v2 document describes only those.
 - **An image generation, restore or verification** is as visible as its image.
 - **Each service class lists the fields v2 shows.** A column that is not in
   that list is not in the document, so a new or internal column stays inside:
