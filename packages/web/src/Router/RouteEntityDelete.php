@@ -1062,8 +1062,13 @@ final class RouteEntityDelete extends FOGBase
      */
     private static function _assertDeleteGuards($classname, array $ids, $filtered)
     {
-        // One list: a class is guarded when it has an entry here. The lockout
-        // guard below covers user, role and usergroup, so theirs is null.
+        // Lockout guard. Before the list below, because it also judges a role
+        // membership, a group membership and a permission row, and those have
+        // no entry there: a delete that matches none of them is not an error
+        // (#3346). It ignores every class it has no rule for.
+        Authorization::assertAdminRemainsAfterDelete($classname, $ids);
+        // One list: a class whose delete is refused when it matches nothing,
+        // and the guard of its own, if it has one.
         $guards = [
             'user' => null,
             'role' => null,
@@ -1111,8 +1116,6 @@ final class RouteEntityDelete extends FOGBase
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        // Lockout guard: Authorization::ADMIN_GUARD_CLASSES.
-        Authorization::assertAdminRemainsAfterDelete($classname, $ids);
         if ($listed && null !== $guards[$classname]) {
             call_user_func($guards[$classname], $ids);
         }
