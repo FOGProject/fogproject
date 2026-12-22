@@ -875,21 +875,25 @@ $probe = new class extends \FOG\Net\FOGURLRequests {
         return [false];
     }
 };
+// A call, so that phpstan does not take the last assigned value as the answer.
+$probes = static function () use ($probe): int {
+    return $probe->probes;
+};
 $real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
-$t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probe->probes} probes]", 403 === $status && 0 === $probe->probes);
+$t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probes()} probes]", 403 === $status && 0 === $probes());
 // A posted baseline that matches the posted address makes save() skip it. The
 // address is still not contacted. The stored one is.
 $base = efdBaseline(EfnPage::class, 'storagenode');
 foreach (['ip' => '192.0.2.9', 'pass' => 'typed'] as $key => $value) {
-    $base['fields'][$key] = \FOG\Items\StorageNode::editHash($value);
+    $base['fields'][$key] = \FOG\Base\FOGController::editHash($value);
 }
 $probe->probes = 0;
 list($status) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
-$t->check("limited user: an address the save skips is not contacted [$status, {$probe->probes} probes]", 202 === $status && 0 === $probe->probes);
+$t->check("limited user: an address the save skips is not contacted [$status, {$probes()} probes]", 202 === $status && 0 === $probes());
 efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($form));
-$t->check("limited user: the stored node is contacted [{$probe->probes} probes]", $probe->probes > 0);
+$t->check("limited user: the stored node is contacted [{$probes()} probes]", $probes() > 0);
 $probe->probes = 0;
 $new = ['storagenode' => 'made', 'ip' => '192.0.2.10', 'user' => 'u', 'pass' => 'typed'] + $form;
 $add = static function () use ($new) {
@@ -902,10 +906,10 @@ $add = static function () use ($new) {
     return 0;
 };
 $status = $add();
-$t->check("limited user: a new node is a 403 and is not contacted [$status, {$probe->probes} probes]", 403 === $status && 0 === $probe->probes);
+$t->check("limited user: a new node is a 403 and is not contacted [$status, {$probes()} probes]", 403 === $status && 0 === $probes());
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $status = $add();
-$t->check("full access: the same new node is contacted [$status, {$probe->probes} probes]", 403 !== $status && $probe->probes > 0);
+$t->check("full access: the same new node is contacted [$status, {$probes()} probes]", 403 !== $status && $probes() > 0);
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $real);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
