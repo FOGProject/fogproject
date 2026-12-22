@@ -1288,6 +1288,16 @@ final class RouteEntityDelete extends FOGBase
             // The archive is for top-level object deletions. A dependent
             // cleanup joins its caller's work and does not create its own entry.
             $archive = $archiveTopLevel && self::$_deleteDepth === 0 && isset(RecycleBin::types()[$classname]);
+            if ('site' === $classname && !$archive && !self::$DB->hasActiveTransaction()) {
+                // #3377: the catch-all check and the DELETE see the same
+                // locked rows. The archive arm has its own transaction; this
+                // is a cascade of a class that is not archived.
+                return self::$DB->transaction(
+                    static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
+                        return self::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
+                    }
+                );
+            }
             $archivePrinters = $archive && 'printer' === $classname;
             // Only the top-level delete of a type that holds files queues
             // them; the cascade below never does.
@@ -1367,14 +1377,10 @@ final class RouteEntityDelete extends FOGBase
                 $siteWhere = count($whereItems ?: []) < 1
                     ? RouteListing::getsearchbody($classname)
                     : $whereItems;
+                // A transaction is open here, so this read locks the rows, and
+                // a read that fails refuses (#3377).
                 $catchAllDeleted = Site::assertCatchAllDeletable(
-                    (array)Route::getIds(
-                        $classname,
-                        $siteWhere,
-                        'id',
-                        $operator,
-                        $orderby
-                    )
+                    self::_adminRowIds($classVars, $siteWhere, $operator)
                 );
             }
             self::$_deleteDepth++;
