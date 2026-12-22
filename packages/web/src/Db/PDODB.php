@@ -704,7 +704,9 @@ class PDODB extends DatabaseManager
      * A guard inside a transaction writes its DENIED audit row and throws.
      * The throw rolls the transaction back, and the row with it, so the
      * refusal would leave no record. transaction() runs $work after its
-     * ROLLBACK, outside any transaction. A COMMIT drops it: the row stayed.
+     * ROLLBACK, outside any transaction, and so does rollBackOpen() for a
+     * refusal that ended the request with exit. A COMMIT drops it: the row
+     * stayed.
      *
      * @param callable $work writes the row again
      *
@@ -767,18 +769,9 @@ class PDODB extends DatabaseManager
                     // The server rolls back an uncommitted transaction when
                     // the connection closes, and $e is the error worth keeping.
                 }
-                $replay = self::$_afterRollback;
-                self::$_afterRollback = [];
                 self::$_txDepth--;
                 self::$throwOnQueryError = $throwing;
-                foreach ($replay as $again) {
-                    try {
-                        $again();
-                    } catch (\Throwable $ignored) {
-                        // A refusal row that cannot be written again must
-                        // not replace the refusal itself.
-                    }
-                }
+                self::_runAfterRollback();
                 self::$_txDepth++;
                 throw $e;
             } finally {
@@ -793,9 +786,14 @@ class PDODB extends DatabaseManager
      * Rolls back a transaction() that a request ended with exit.
      *
      * A refusal that calls setErrorMessage() ends the request inside the
-     * closure, so transaction()'s catch and finally never run. The caller
-     * that is about to write an audit row calls this first, so the row
-     * is written outside the open transaction and is not rolled back with it.
+     * closure, so transaction()'s catch and finally never run. The router
+     * calls this before it answers, so its own writes (the outcome of the
+     * gate row, the idempotency record) are outside the open transaction
+     * and are not rolled back with it.
+     *
+     * The held work runs here, as in transaction()'s catch. The router
+     * writes no row of its own for a 401 or a 403, so a refusal row the
+     * guard wrote inside the transaction is the only record of it.
      *
      * @return bool whether a transaction was open and is now rolled back
      */
@@ -812,9 +810,29 @@ class PDODB extends DatabaseManager
         }
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
-        // The caller writes its own refusal row next.
-        self::$_afterRollback = [];
+        self::_runAfterRollback();
         return true;
+    }
+
+    /**
+     * Runs, once, the work afterRollback() held for the transaction that
+     * just rolled back. The caller has already closed the transaction, so
+     * the work writes outside it and is not held again.
+     *
+     * @return void
+     */
+    private static function _runAfterRollback()
+    {
+        $replay = self::$_afterRollback;
+        self::$_afterRollback = [];
+        foreach ($replay as $again) {
+            try {
+                $again();
+            } catch (\Throwable $ignored) {
+                // A refusal row that cannot be written again must not
+                // replace the refusal itself, nor stop the rows after it.
+            }
+        }
     }
 
     /**
