@@ -20,8 +20,9 @@
  *    task's;
  *  - two at once: two failing preconditions give the first in that order;
  *    the guard is stateless, so a second call reads the node again;
- *  - fails open: a node field read that throws, a verified-copy read that
- *    throws, and a pin read that answers '' each refuse;
+ *  - fails open (the input class): a node field read that throws, a
+ *    verified-copy read that throws, and a pin read that answers '' each
+ *    refuse, so the guard fails closed;
  *  - edge input: an upper-case scheme, an FTP path with a trailing slash, an
  *    empty pin, a malformed pin, node id 0, a disabled node, no node.
  *
@@ -213,7 +214,9 @@ $t->check('capture: FTP path that is not the root path refuses', $ftp === $guard
 $t->check('deploy: FTP path that differs does not matter', '' === $guard($deploy, ['ftppath' => '/images/dev']));
 $t->check('deploy: node with no pin refuses', $nodePin === $guard($deploy, ['tlsPin' => '']));
 $t->check('capture: node with no pin refuses', $nodePin === $guard($capture, ['tlsPin' => '']));
-$t->check('deploy: node with no address refuses', $nodePin === $guard($deploy, ['ip' => '']));
+$noIp = 'WIM imaging needs an IP address for the storage node site-a.';
+$t->check('deploy: node with no address refuses and names the address', $noIp === $guard($deploy, ['ip' => '']));
+$t->check('capture: node with no address refuses and names the address', $noIp === $guard($capture, ['ip' => '']));
 $t->check('deploy: no verified copy refuses', $verified === $guard($deploy, [], ['rows' => function () {
     return [];
 }]));

@@ -193,4 +193,13 @@ $t->check(
     ] === $lines
 );
 
+// ----- the folder never lists its files
+
+$index = (string)@file_get_contents(dirname(__DIR__) . '/packages/web/service/winpe/index.php');
+$t->check(
+    'service/winpe/index.php redirects, so the folder is never listed',
+    false !== strpos($index, "header('Location: ../../management/index.php', true, 308);")
+    && false !== strpos($index, 'exit;')
+);
+
 $t->finish();

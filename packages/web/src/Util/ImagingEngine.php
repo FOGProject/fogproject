@@ -251,6 +251,14 @@ final class ImagingEngine
             _('WIM imaging needs a TLS pin for the storage node %s.'),
             $name
         );
+        // Both offers need the node's address; name that cause, not the pin.
+        $ip = trim((string)$StorageNode->get('ip'));
+        if ('' === $ip) {
+            return sprintf(
+                _('WIM imaging needs an IP address for the storage node %s.'),
+                $name
+            );
+        }
         if ($TaskType->isCapture()) {
             if (1 !== (int)$StorageNode->get('acceptUpload')) {
                 return sprintf(
@@ -271,10 +279,7 @@ final class ImagingEngine
                 ? $noPin
                 : '';
         }
-        $ip = trim((string)$StorageNode->get('ip'));
-        if ('' === $ip
-            || null === ContentToken::nodeConnection($StorageNode, $ip, $io)
-        ) {
+        if (null === ContentToken::nodeConnection($StorageNode, $ip, $io)) {
             return $noPin;
         }
         if (null === ContentToken::nodeOffer($Image, $StorageNode, $io)) {

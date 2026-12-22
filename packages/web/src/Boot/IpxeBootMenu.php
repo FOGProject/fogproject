@@ -915,10 +915,10 @@ class IpxeBootMenu extends BootMenuBase
          */
         $webroot = $bootroot;
         // An IPv6 literal is bracketed where it is the host part of a URL.
-        $this->_web = sprintf(
-            '%s://%s%s',
-            self::$httpproto,
-            self::urlHost($webserver),
+        // service/winpe/config.php builds the same address (#3029).
+        $this->_web = WinpeConfig::webUrl(
+            (string)self::$httpproto,
+            $webserver,
             $curroot
         );
         /**
@@ -4585,7 +4585,8 @@ class IpxeBootMenu extends BootMenuBase
      *
      * wimboot runs on x86_64 BIOS and 64-bit UEFI only, the same test that
      * hides a WinPE menu entry. The boot origin must be https with a pin,
-     * because the injected files carry the pin and the script (T2).
+     * because the injected files carry the pin and the script that wipes
+     * the disk.
      *
      * @return string
      */

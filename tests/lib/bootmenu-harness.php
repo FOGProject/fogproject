@@ -2476,6 +2476,15 @@ class PXEMenuOptions extends StubModel
  */
 class WinpeMedia extends StubModel
 {
+    /**
+     * The media a WIM task boots: the lowest id that is complete and
+     * flagged "Use for WIM imaging", none for ARM or 32-bit UEFI.
+     *
+     * @param bool $isArm whether the client is ARM
+     * @param bool $efi32 whether the client is 32-bit UEFI
+     *
+     * @return WinpeMedia|null
+     */
     public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
     {
         if ($isArm || $efi32) {

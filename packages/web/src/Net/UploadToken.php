@@ -292,6 +292,7 @@ class UploadToken extends FOGBase
     ): ?array {
         return self::_offer($Task, $TaskType, $StorageNode, $io + self::defaultIo());
     }
+
     /**
      * The checks forTask() makes before the staging step, or null.
      *
