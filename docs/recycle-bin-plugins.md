@@ -54,11 +54,15 @@ Unit 5b turns on users, user groups, roles, sites and storage nodes.
 - Restoring a user, role, user group, site or storage node needs `*` (`RecyclePolicy::restoreNeedsAll()`).
 - A restored user is turned off, with no password and no API token (`RecyclePolicy::RESTORE_AS`). An administrator sets a new password and turns the account on.
 - A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, open requests to link an identity, and webhook endpoints. The restore notes count them.
-- A copy of a user keeps its identity links (`RecyclePolicy::IDENTITY_LINKS`: `oidcIdentity` and `ldapIdentity`), and a restore writes them back. The restore leaves a link out, and the notes say so, when:
+- A copy of a user, and of an OIDC provider or an LDAP server, keeps the identity links (`RecyclePolicy::IDENTITY_LINKS`: `oidcIdentity` and `ldapIdentity`), and a restore writes them back. The restore leaves a link out, and the notes say so, when:
   - the provider or its table is gone;
   - the provider with that id has another issuer or client ID now, or the LDAP server has another address;
+  - the account is gone, or the account with that ID has another name or sign-in source now;
+  - the account has a link to that provider or server now;
   - the identity is linked to another account now.
-- A copy of a sign-in provider does not keep the links of its accounts. The notes count them. A copy of a user from before this rule holds no link either.
+- When the user and the provider are both deleted, a link waits in the entry that is still there. It comes back with the second restore, in either order.
+- A copy that holds identity links needs full access to restore.
+- A copy keeps no links, and the notes count them, when the provider has more than `RecyclePolicy::MAX_KEPT_LINKS` accounts, or when the copy would be larger than an entry or the server's `max_allowed_packet`. A link with bytes that are not UTF-8 text is not kept either. The delete works. A copy from before this rule holds no link.
 - A storage node comes back as it was: its sealed password and key are the same ciphertext, and its approved node key comes back. A node whose storage group has another master now comes back as a normal node (`RecyclePolicy::YIELDS`). A site whose catch-all flag another site holds now comes back without it.
 
 Unit 6 turns on the plugin root types. A plugin's sealed secrets restore as they were (D4). The snapshot strips only the core columns in `RecyclePolicy::CREDENTIAL_COLUMNS`. So a sealed column of a plugin table comes back as the same ciphertext. The core manifest holds no keys of a plugin table. So a live row can hold the same plugin unique key. Then the server refuses the restore with a duplicate key error. The message does not name the live row.

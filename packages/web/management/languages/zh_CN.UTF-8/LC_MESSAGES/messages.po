@@ -389,6 +389,24 @@ msgstr[0] "1小时"
 msgstr[1] "1小时"
 
 #, php-format
+msgid "%d identity link is not back yet: its account or its sign-in provider is still in Recently Deleted. The link comes back when that is restored."
+msgid_plural "%d identity links are not back yet: their accounts or their sign-in provider are still in Recently Deleted. The links come back when those are restored."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d identity link was left out: its account has a link to that sign-in provider now."
+msgid_plural "%d identity links were left out: their accounts have a link to that sign-in provider now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d identity link was left out: its account is gone, or is not the same one now."
+msgid_plural "%d identity links were left out: their accounts are gone, or are not the same ones now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d identity link was left out: its sign-in provider is gone, or is not the same one now."
 msgid_plural "%d identity links were left out: their sign-in provider is gone, or is not the same one now."
 msgstr[0] ""

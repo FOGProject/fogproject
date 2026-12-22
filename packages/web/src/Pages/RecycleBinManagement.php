@@ -386,9 +386,10 @@ class RecycleBinManagement extends FOGPage
                 $hooks
             );
         }
-        // The links of a provider's accounts, or of a user whose copy is from
-        // before FOG kept them.
-        $unkept = array_sum(array_intersect_key($omittedRows, RecyclePolicy::IDENTITY_LINKS));
+        // The links in a copy from before FOG kept them, or of a provider
+        // with more accounts than an entry can hold.
+        $unkept = array_sum(array_intersect_key($omittedRows, RecyclePolicy::IDENTITY_LINKS))
+            + (int)($report['links']['unkept'] ?? 0);
         if ($unkept) {
             $skipped[] = sprintf(
                 ngettext(
@@ -408,6 +409,39 @@ class RecycleBinManagement extends FOGPage
                     $noProvider
                 ),
                 $noProvider
+            );
+        }
+        $noAccount = (int)($report['links']['account'] ?? 0);
+        if ($noAccount) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link was left out: its account is gone, or is not the same one now.',
+                    '%d identity links were left out: their accounts are gone, or are not the same ones now.',
+                    $noAccount
+                ),
+                $noAccount
+            );
+        }
+        $linked = (int)($report['links']['linked'] ?? 0);
+        if ($linked) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link was left out: its account has a link to that sign-in provider now.',
+                    '%d identity links were left out: their accounts have a link to that sign-in provider now.',
+                    $linked
+                ),
+                $linked
+            );
+        }
+        $moved = (int)($report['links']['moved'] ?? 0);
+        if ($moved) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d identity link is not back yet: its account or its sign-in provider is still in Recently Deleted. The link comes back when that is restored.',
+                    '%d identity links are not back yet: their accounts or their sign-in provider are still in Recently Deleted. The links come back when those are restored.',
+                    $moved
+                ),
+                $moved
             );
         }
         $taken = (int)($report['links']['taken'] ?? 0);

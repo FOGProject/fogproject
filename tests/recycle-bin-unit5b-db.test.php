@@ -469,7 +469,7 @@ $pdo->exec('CREATE TABLE oidcIdentity (oiID INT NOT NULL AUTO_INCREMENT PRIMARY 
     . ' oiProviderID INT NOT NULL, oiSubject VARCHAR(255) NOT NULL, oiUserID INT NOT NULL,'
     . ' oiCreatedTime TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8');
 $pdo->exec('CREATE TABLE ldapIdentity (liID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, liName VARCHAR(255) NOT NULL,'
-    . ' liServerID INT NOT NULL, liExternalID VARCHAR(255) NOT NULL, liUserID INT NOT NULL,'
+    . ' liServerID INT NOT NULL, liExternalID VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL, liUserID INT NOT NULL,'
     . ' liCreatedTime TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY liIdentity (liServerID, liExternalID),'
     . ' UNIQUE KEY liUser (liServerID, liUserID)) ENGINE=InnoDB DEFAULT CHARSET=utf8');
 foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
@@ -537,7 +537,9 @@ foreach (
             "INSERT INTO OIDCProviders VALUES (61,'u5b-idp','https://idp.example.test/','fog')"],
         ['the OIDC identity is taken', ["INSERT INTO oidcIdentity VALUES (7103,'x',61,'Subject-A',704,NOW())"], $ldap, $taken, ''],
         ['the LDAP identity is taken', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'GUID-A',704,NOW())"], $oidc, $taken, ''],
-        ['a unique key refuses the LDAP link', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'guid-a',704,NOW())"], $oidc, $taken, ''],
+        // The column is compared by bytes, but a space at the end does not count.
+        ['a unique key refuses the LDAP link', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'GUID-A ',704,NOW())"], $oidc, $taken, ''],
+        ['another LDAP ID in another case', ["INSERT INTO ldapIdentity VALUES (7104,'x',62,'guid-a',704,NOW())"], "$oidc, $ldap", '', ''],
         ['another subject in another case', ["INSERT INTO oidcIdentity VALUES (7103,'x',61,'subject-a',704,NOW())"], "$oidc, $ldap", '', ''],
         ['another link has the old id', ["INSERT INTO oidcIdentity VALUES (7101,'x',61,'Subject-B',704,NOW())"], "$oidc, $ldap", '', '']
     ] as list($label, $between, $want, $note, $undo)
@@ -590,6 +592,37 @@ $pdo->exec("UPDATE deletedObjects SET doSnapshot=REPLACE(REPLACE(doSnapshot, '\"
 $status('links, a copy with a link of another user is refused', 409, $page('restore', 'remitems[]=' . $entry('user', 799)));
 $t->check('links: and nothing is written', 0 === $count('SELECT COUNT(*) FROM oidcIdentity')
     && 0 === $count('SELECT COUNT(*) FROM users WHERE uId=799'));
+// Only a user or a provider has links. A link in the copy of anything else is
+// left out, also when an account has the same number.
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES (797,'u5b-same-number','','')");
+$pdo->exec("INSERT IGNORE INTO snapins (sID,sName) VALUES (797,'u5b-same-number')");
+$pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (797,'u5b-same-number')");
+foreach (['snapin', 'usergroup'] as $type) {
+    $status("links in the copy of a $type: REST DELETE", 200, $api($type, 797));
+    $q = $pdo->prepare('SELECT doSnapshot FROM deletedObjects WHERE doID=?');
+    $q->execute([$entry($type, 797)]);
+    $copy = json_decode($q->fetchColumn(), true);
+    $copy['tables']['oidcIdentity'] = [['oiID' => 7107, 'oiName' => 'x', 'oiProviderID' => 61,
+        'oiSubject' => 'Subject-D', 'oiUserID' => 797, 'oiCreatedTime' => '2026-01-02 03:04:05']];
+    $copy['providers']['OIDCProviders'][61] = '{"opClientID":"fog","opIssuer":"https://idp.example.test/"}';
+    $copy['accounts'][797] = '{"uAuthSource":"","uName":"u5b-same-number"}';
+    $pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($copy), $entry($type, 797)]);
+    $r = $page('restore', 'remitems[]=' . $entry($type, 797));
+    $status("links in the copy of a $type: the restore works", 200, $r);
+    $t->check("links in the copy of a $type: the link is left out, and the note says so",
+        0 === $count('SELECT COUNT(*) FROM oidcIdentity') && false !== strpos((string)$r['body'], '1 identity link was not kept'));
+}
+// Bytes that are not text must not block the delete.
+foreach (['oidcIdentity' => ['oiSubject', 'VARCHAR(255)', $ldap], 'ldapIdentity' => ['liExternalID', 'VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_bin', $oidc]] as $table => list($column, $type, $want)) {
+    $pdo->exec("ALTER TABLE $table MODIFY $column VARBINARY(64) NOT NULL");
+    $pdo->exec("CREATE TRIGGER notText BEFORE INSERT ON $table FOR EACH ROW SET NEW.$column = 0xFF");
+    list($has, $body) = $linked("links, $table is not text", static function () use ($pdo) {
+        $pdo->exec('DROP TRIGGER notText');
+    });
+    $pdo->exec("ALTER TABLE $table MODIFY $column $type NOT NULL");
+    $t->check("links, $table is not text: only that link is left out: $has",
+        $want === $has && false !== strpos($body, '1 identity link was not kept, so its account'));
+}
 // The plugin, or its table, is gone.
 foreach (['oidcIdentity' => $ldap, 'ldapIdentity' => $oidc] as $table => $want) {
     list($has, $body) = $linked("links, no $table table", static function () use ($pdo, $table) {

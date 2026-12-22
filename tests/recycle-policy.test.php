@@ -183,7 +183,9 @@ $t->check(
 $t->check(
     'A: only the copy of a user keeps identity links, and every link table and provider is declared',
     !RecyclePolicy::leftOut('oidcIdentity', 'users') && !RecyclePolicy::leftOut('ldapIdentity', 'users')
-    && RecyclePolicy::leftOut('oidcIdentity', 'OIDCProviders') && RecyclePolicy::leftOut('apiTokens', 'users')
+    && !RecyclePolicy::leftOut('oidcIdentity', 'OIDCProviders') && !RecyclePolicy::leftOut('ldapIdentity', 'LDAPServers')
+    && RecyclePolicy::leftOut('oidcIdentity', 'LDAPServers') && RecyclePolicy::leftOut('oidcIdentity', 'snapins')
+    && RecyclePolicy::leftOut('apiTokens', 'users')
     && RecyclePolicy::leftOut('oidcLinkRequest', 'users') && !RecyclePolicy::leftOut('userPrefs', 'users')
     && [] === array_diff(array_keys(RecyclePolicy::IDENTITY_LINKS), $declaredChildren)
 );

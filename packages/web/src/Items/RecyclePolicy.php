@@ -186,11 +186,15 @@ class RecyclePolicy extends FOGBase
      * provider. The copy of a user keeps them, and a restore writes them
      * back: a directory plugin never links an identity to an account that
      * exists, so without its link the user could not use the account again.
-     * The copy of another object, such as the provider, only counts them.
+     * The copy of a provider keeps the links of all its accounts, for the
+     * same reason. The copy of any other object only counts them.
      *
      * A link comes back only when its provider is provably the same one (the
-     * `same` columns, kept in the copy) and the identity is not linked to
-     * another account now. If not, the restore leaves it out and says so.
+     * `same` columns, kept in the copy), its account is too (ACCOUNT_PROOF),
+     * and the identity is not linked to another account now. If not, the
+     * restore leaves it out and says so. For an LDAP server the address is
+     * the whole proof: an external ID is unique by itself, and a base or a
+     * port changes for good reasons.
      *
      * @var array table => [key, user, owner (the provider id), external (the
      *            identity), provider (its table), pkey, same (columns)]
@@ -208,6 +212,23 @@ class RecyclePolicy extends FOGBase
             'same' => ['lsAddress']
         ]
     ];
+
+    /**
+     * The most identity links the copy of one provider keeps. More would
+     * use too much of the memory limit of a request, 128 MB by default. The
+     * delete then works, and the copy only counts them.
+     *
+     * @var int
+     */
+    const MAX_KEPT_LINKS = 25000;
+
+    /**
+     * The columns that prove an account is the one a saved identity link
+     * names. A user ID alone does not: a new account can have it by now.
+     *
+     * @var string[]
+     */
+    const ACCOUNT_PROOF = ['uName', 'uAuthSource'];
 
     /**
      * Credential columns, stripped from any row a snapshot keeps. Restore
@@ -506,7 +527,9 @@ class RecyclePolicy extends FOGBase
      * userGroups, such as an LDAP group's role mapping. Such a row gives a
      * role or a user group to the people the plugin signs in. So the
      * restore needs '*', as D3's types do. The declarations name the
-     * junction tables, so core names no plugin.
+     * junction tables, so core names no plugin. A copy with identity links
+     * says who may sign in to which account, so it needs '*' too, also when
+     * the plugin's model does not ask for it.
      *
      * @param string $type     the type
      * @param array  $snapshot the decoded copy
@@ -519,6 +542,9 @@ class RecyclePolicy extends FOGBase
             return false;
         }
         $tables = (array)($snapshot['tables'] ?? []);
+        if (array_filter(array_intersect_key($tables, self::IDENTITY_LINKS))) {
+            return true;
+        }
         foreach (SchemaReconciler::constraints() as $relation) {
             if (!empty($relation['enabled']) && 'junction' === ($relation['class'] ?? null)
                 && in_array($relation['parent'] ?? null, ['roles', 'userGroups'], true)
@@ -547,7 +573,8 @@ class RecyclePolicy extends FOGBase
 
     /**
      * Whether a copy counts the rows of this table and does not keep them:
-     * credentials, and identity links in the copy of anything but a user.
+     * credentials, and identity links in the copy of anything but a user or
+     * the provider of the links.
      *
      * @param string $table the table
      * @param string $root  the table of the object
@@ -557,7 +584,8 @@ class RecyclePolicy extends FOGBase
     public static function leftOut($table, $root)
     {
         return in_array($table, self::CREDENTIAL_TABLES, true)
-            || (isset(self::IDENTITY_LINKS[$table]) && 'users' !== $root);
+            || (isset(self::IDENTITY_LINKS[$table])
+                && !in_array($root, ['users', self::IDENTITY_LINKS[$table]['provider']], true));
     }
 
     /**
