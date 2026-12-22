@@ -1282,6 +1282,8 @@ function Get-FogTaskInfo {
 function Invoke-FogCheckIn {
     param([string]$Type)
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    # The task this script has the tokens for. The server refuses another one.
+    if ('local' -ceq $script:FogBoot) { $f['taskid'] = [string]$script:FogInfo['fogtaskid'] }
     $last = ''
     while ($true) {
         # It waits through a transport failure, as the checkout does.
@@ -1296,7 +1298,7 @@ function Invoke-FogCheckIn {
                 Write-FogLog "Check-in: $body"
                 $last = $body
             }
-            # A locally staged WinPE whose task was canceled restarts to
+            # A locally staged WinPE whose task is gone restarts to
             # Windows. A PXE boot keeps waiting.
             if ('local' -ceq $script:FogBoot -and 'none' -ceq $a.Task) {
                 Stop-FogTask 'The server has no task for this machine any more; nothing was written to a disk.'

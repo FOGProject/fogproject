@@ -19348,6 +19348,9 @@ msgstr ""
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr ""
 
+msgid "The task this machine started is no longer active."
+msgstr ""
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

@@ -434,17 +434,17 @@ foreach ($type in 'down', 'up') {
         'report error; cmd.exe' @('-Type', $type, '-NoContent')
 }
 CheckRun 'local boot, task canceled before the check-in: the loop ends, warning, restart' `
-    'post service/Pre_Stage1.php; report warning; wpeutil reboot' @('-Boot', 'local', '-CheckIn', 'none')
+    'post service/Pre_Stage1.php taskid=9; report warning; wpeutil reboot' @('-Boot', 'local', '-CheckIn', 'none')
 CheckRun 'local boot, a refusal with no header: keeps waiting' `
-    'post service/Pre_Stage1.php; post service/Pre_Stage1.php; deploy checkedin=True; report error; cmd.exe' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
     @('-Boot', 'local', '-CheckIn', 'wait,go')
 CheckRun 'PXE boot, no active task: keeps waiting' `
     'post service/Pre_Stage1.php; post service/Pre_Stage1.php; deploy checkedin=True; report error; cmd.exe' `
     @('-CheckIn', 'none,go')
 CheckRun 'local boot, failure after the check-in: error, prompt' `
-    'post service/Pre_Stage1.php; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
+    'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
 CheckRun 'local boot, capture failure after the check-in: error, prompt' `
-    'post service/Pre_Stage1.php; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
+    'post service/Pre_Stage1.php taskid=9; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
 
 # The header, read by the real Get-FogAnswer from a real response.
 foreach ($value in 'none', '') {

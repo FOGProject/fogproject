@@ -67,9 +67,12 @@ abstract class TaskingElement extends FOGBase
      */
     protected $imagingTask;
     /**
-     * Whether a host with no active task also answers X-FOG-Task: none
+     * Whether a caller whose task is gone also gets X-FOG-Task: none
      * (#3388). service/Pre_Stage1.php sets it: the body is translated, and
      * the FOG WinPE script must tell a canceled task from a reason to wait.
+     * Gone means that the host is unknown or has no active task, or that its
+     * task is not the taskid the caller posts. Only a locally staged WinPE
+     * posts one, and it must not check in a task it has no tokens for.
      *
      * @var bool
      */
@@ -89,20 +92,28 @@ abstract class TaskingElement extends FOGBase
             // nothing, the host flow runs exactly as it always has.
             $this->Task = BootToken::resolve();
             if (null === $this->Task) {
+                // Taken back below, once the task is known to wait.
+                if (self::$signalNoTask) {
+                    header('X-FOG-Task: none');
+                }
                 self::getHostItem(false);
                 $this->Task = self::$Host
                     ->get('task');
                 // Only the host flow can come back without a task. A task
                 // the token found is valid, and the empty Host it leaves has
                 // no name or MAC to read.
-                if (self::$signalNoTask && !$this->Task->isValid()) {
-                    header('X-FOG-Task: none');
-                }
                 self::checkTasking(
                     $this->Task,
                     self::$Host->get('name'),
                     self::$Host->get('mac')
                 );
+                if (self::$signalNoTask) {
+                    $asked = (string)self::requestParam('taskid', '');
+                    if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                        throw new \Exception(_('The task this machine started is no longer active.'));
+                    }
+                    header_remove('X-FOG-Task');
+                }
             }
             $this->imagingTask = $this
                 ->Task

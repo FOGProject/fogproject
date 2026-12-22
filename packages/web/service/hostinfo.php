@@ -149,6 +149,7 @@ try {
             }
         }
         $StorageGroup = $StorageNode = null;
+        $localWinpe = false;
         /*
          * FOS sends taskinfo=1 only when its kernel line came from the boot
          * menu's getTasking(). That boot already chose the node (plugin hook,
@@ -208,6 +209,7 @@ try {
             if ('' !== $reason) {
                 throw new \Exception($reason);
             }
+            $localWinpe = true;
         } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
             && $RecordedNode->isValid()
@@ -575,6 +577,11 @@ try {
             false,
             (string)FOGCore::$Host->get('name')
         );
+    }
+    // The task a locally staged WinPE got this reply for. It posts the id at
+    // the check-in, so it never checks in a task that replaced this one.
+    if (!empty($localWinpe)) {
+        $repFields['fogtaskid'] = $Task->get('id');
     }
     // The firmware approval mode and the decision list (#2457, phase 3).
     // Last, as debugsshkeys is, and always sent, empty unless the task is a

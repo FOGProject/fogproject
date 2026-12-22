@@ -20903,6 +20903,10 @@ msgstr "La tâche se termine sur le client sans que personne ne soit au clavier.
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "L'image n'est pas activée."
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session."
+
 msgid "The task type ids that need an init image."
 msgstr "Les identifiants de type de tâche qui nécessitent une image d'initialisation."
 

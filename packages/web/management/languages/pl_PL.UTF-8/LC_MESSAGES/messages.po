@@ -20830,6 +20830,10 @@ msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "Obraz nie jest włączony."
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Nie można już dołączyć do tej sesji multicast."
+
 msgid "The task type ids that need an init image."
 msgstr "Identyfikatory typów zadań wymagających obrazu init."
 

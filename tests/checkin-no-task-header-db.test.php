@@ -115,7 +115,7 @@ foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS'] as $key) {
         $db[$key] = getenv($key);
     }
 }
-$send = static function (string $mac) use ($name, $db): array {
+$send = static function (string $mac, array $more = []) use ($name, $db): array {
     return problemCgi(
         __FILE__,
         $name,
@@ -123,7 +123,7 @@ $send = static function (string $mac) use ($name, $db): array {
             'REQUEST_METHOD' => 'POST',
             'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         ],
-        http_build_query(['mac' => $mac, 'type' => 'down'])
+        http_build_query(['mac' => $mac, 'type' => 'down'] + $more)
     );
 };
 $task = static function (int $state) use ($pdo): void {
@@ -163,8 +163,26 @@ $t->check(
 
 $reply = $send('02:46:00:00:00:01');
 $t->check(
-    'an unknown MAC: no header: ' . $reply['body'],
-    !isset($reply['headers']['x-fog-task']) && '' !== $reply['body']
+    'an unknown MAC: the header: ' . $reply['body'],
+    'none' === ($reply['headers']['x-fog-task'] ?? null) && '' !== $reply['body']
+);
+
+// The queued task is 9. A locally staged WinPE posts the task it started with.
+// This database has no storage node, so a task that gets past the test stops
+// at the node lookup: the texts tell the two apart.
+$task((int)TaskState::getQueuedState());
+foreach (['another task took its place' => '8', 'a value that is not an id' => '9x'] as $label => $id) {
+    $reply = $send(MAC, ['taskid' => $id]);
+    $t->check(
+        "$label: the header, and the waiting task is refused: " . $reply['body'],
+        'none' === ($reply['headers']['x-fog-task'] ?? null)
+        && 'The task this machine started is no longer active.' === $reply['body']
+    );
+}
+$reply = $send(MAC, ['taskid' => '9']);
+$t->check(
+    'its own task: no header, and it goes on to the node: ' . $reply['body'],
+    !isset($reply['headers']['x-fog-task']) && 'No nodes available' === $reply['body']
 );
 
 $t->finish();

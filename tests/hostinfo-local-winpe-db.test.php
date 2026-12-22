@@ -420,8 +420,9 @@ foreach ([
         unset($before[$key], $after[$key]);
     }
     $t->check(
-        "$label: the recorded node, and the same task row: " . $reply['text'],
+        "$label: the recorded node, the same task row, and no fogtaskid: " . $reply['text'],
         '192.0.2.10:/images/' === ($reply['fields']['storage'] ?? '') && $before === $after
+        && !isset($reply['fields']['fogtaskid'])
     );
 }
 
@@ -437,8 +438,9 @@ foreach ([
     $reset($type);
     $reply = $hostinfo($winpe, $hook);
     $t->check(
-        "parity, $label: getTasking() records node $byMenu, hostinfo.php node " . $node(),
+        "parity, $label: getTasking() records node $byMenu, hostinfo.php node " . $node() . ', and names the task',
         false !== strpos($menu['body'], 'ipxe/wimboot') && $byMenu === $node() && [] !== $reply['fields']
+        && '9' === ($reply['fields']['fogtaskid'] ?? '')
     );
 }
 

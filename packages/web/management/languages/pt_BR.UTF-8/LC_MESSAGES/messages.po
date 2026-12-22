@@ -22278,6 +22278,10 @@ msgstr ""
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "A imagem não está habilitado"
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr " não existe mais"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

@@ -52,7 +52,7 @@ function Start-Sleep { param($Seconds) }
 function Start-Process { Note 'cmd.exe' }
 function wpeutil.exe { Note "wpeutil $args" }
 function Get-FogTaskInfo {
-    $info = @{ type = $Type; imagename = 'i'; hostname = 'h'; imgid = '1' }
+    $info = @{ type = $Type; imagename = 'i'; hostname = 'h'; imgid = '1'; fogtaskid = '9' }
     if (-not $NoContent) {
         foreach ($k in 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest',
             'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken') {
@@ -67,7 +67,9 @@ function Invoke-FogForm {
         Note "report $($Fields['type'])"
         return @{ Status = 200; Body = '##'; Task = '' }
     }
-    Note "post $Path"
+    $id = ''
+    if ($Fields.Contains('taskid')) { $id = " taskid=$($Fields['taskid'])" }
+    Note "post $Path$id"
     if ('service/Pre_Stage1.php' -ne $Path) {
         throw "the run posted $Path"
     }
