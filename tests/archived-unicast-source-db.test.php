@@ -5,8 +5,17 @@
 
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Net\ContentEndpoint;
+use FOG\Net\ContentSender;
+use FOG\Net\ContentToken;
+use FOG\Pages\HostManagement;
+use FOG\TaskHandling\TaskQueue;
 use FOG\Util\ArchiveUnicast;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -54,6 +63,19 @@ $checkRefusal = static function (string $label, callable $lookup, string $expect
     }
 };
 $checks->check('generation zero selects the archive branch', ArchiveUnicast::selected($selected));
+$checks->check('the Web form accepts Current, generation zero and the largest stored generation',
+    null === HostManagement::archiveGenerationFor('current', false)
+    && 0 === HostManagement::archiveGenerationFor('archive:0', true)
+    && 2147483647 === HostManagement::archiveGenerationFor('archive:2147483647', true));
+foreach ([['archive:0', false], ['archive:-1', true], ['archive:2147483648', true],
+    ['archive:+1', true], ['archive: 1', true], ['0', true], [['archive:0'], true]] as $invalid) {
+    try {
+        HostManagement::archiveGenerationFor($invalid[0], $invalid[1]);
+        $checks->check('the Web form refuses an invalid selection or task type', false);
+    } catch (\Exception $error) {
+        $checks->check('the Web form refuses an invalid selection or task type', true);
+    }
+}
 $archives = new ImageArchiveManager();
 $checks->check('only a storage node with the requested generation can prepare it',
     [1] === $archives->deploymentNodeIDs(10, 0) && [] === $archives->deploymentNodeIDs(10, 4));
@@ -115,6 +137,96 @@ $last = static function (string $key) use ($line): ?string {
 $checks->check('the kernel line sends the snapshot format, compression and OS by the native rule',
     '0' === $last('imgFormat') && '-6' === $last('PIGZ_COMP') && '0' === $last('osid')
     && '.chunks/fog-archived-unicast-test/deploy/21' === $last('img'));
+
+// Use the real token offer, task lookup and sender on a disposable root.
+$root = dirname(FOG_CACHE_DIR) . '/unicast-send';
+$folder = $root . '/' . $source['path'];
+mkdir($folder, 0700, true);
+mkdir($root . '/path10', 0700);
+file_put_contents($folder . '/archive.img', 'archived fixture');
+file_put_contents($root . '/path10/current.img', 'current fixture');
+$_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
+$_SERVER['FOG_SEND_ROOT'] = $root;
+$db->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ? WHERE ngmID = 1')->execute([$root]);
+$db->prepare('UPDATE imageDeploySources SET idsRoot = ? WHERE idsID = 21')->execute([$root]);
+$db->exec('INSERT INTO tasks (taskID, taskHostID, taskImageID, taskTypeID, taskStateID, taskNFSMemberID, taskArchiveGeneration)'
+    . ' VALUES (20, 1, 10, 1, 1, 1, 0), (22, 2, 10, 1, 1, 1, NULL)');
+$writeManifest = $db->prepare('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)'
+    . ' VALUES (10, ?, ?, ?, ?, NOW())');
+foreach ([[0, 'archive.img', 'archived fixture'], [0, 'missing.img', 'missing fixture'], [4, 'current.img', 'current fixture']] as $file) {
+    $writeManifest->execute([$file[0], $file[1], strlen($file[2]), hash('sha256', $file[2])]);
+}
+$pin = base64_encode(hash('sha256', 'fixture public key', true));
+$io = [
+    'isLocal' => static function (): bool { return true; },
+    'livePin' => static function () use ($pin): string { return $pin; },
+];
+$offer = static function () use ($io): array {
+    return ContentToken::forTask(new Task(20), new TaskType(1), new Image(10), new StorageNode(1), true, $io);
+};
+$read = static function ($token, string $op, string $path = '', int $image = 10) use ($io): array {
+    return ContentEndpoint::handle($token, ['op' => $op, 'imageid' => (string)$image, 'path' => $path], $io);
+};
+$firstOffer = $offer();
+$secondOffer = $offer();
+$token = $secondOffer['fogcontenttoken'];
+$manifest = $read($token, 'manifest');
+$checks->check('a Ready archive offers its own manifest and the native HTTPS pin',
+    '' !== $token && $pin === $secondOffer['fogcontentpin'] && 200 === $manifest['status']
+    && $secondOffer['fogcontentmanifest'] === hash('sha256', $manifest['body'])
+    && false !== strpos($manifest['body'], 'archive.img') && false === strpos($manifest['body'], 'current.img'));
+$checks->check('the content offer refuses a different node',
+    '' === ContentToken::forTask(new Task(20), new TaskType(1), new Image(10), new StorageNode(2), true, $io)['fogcontenttoken']);
+$token = $offer()['fogcontenttoken'];
+$checks->check('a replaced read token is refused', 401 === $read($firstOffer['fogcontenttoken'], 'manifest')['status']);
+$currentToken = bin2hex(random_bytes(32));
+$db->prepare('UPDATE tasks SET taskReadTokenHash = ? WHERE taskID = 22')->execute([hash('sha256', $currentToken)]);
+$checks->check('task authorization separates archived and Current payloads',
+    404 === $read($currentToken, 'file', 'archive.img')['status']
+    && 404 === $read($token, 'file', 'current.img')['status']
+    && 403 === $read($token, 'manifest', '', 11)['status']);
+$headers = [];
+ContentSender::setHeaderSink(static function ($line) use (&$headers): void { $headers[] = $line; });
+$checks->check('the native sender serves the pinned archive path',
+    200 === $read($token, 'file', 'archive.img')['status']
+    && in_array('X-Accel-Redirect: /fog-internal-images/' . $source['path'] . '/archive.img', $headers, true));
+$headers = [];
+$checks->check('a missing manifest file returns 404 and path manipulation is refused',
+    404 === $read($token, 'file', 'missing.img')['status']
+    && 404 === $read($token, 'file', '../archive.img')['status'] && [] === $headers);
+unlink($folder . '/archive.img');
+$checks->check('a file redirected outside its archived directory is refused',
+    symlink($root . '/path10/current.img', $folder . '/archive.img')
+    && 503 === $read($token, 'file', 'archive.img')['status'] && [] === $headers);
+ContentSender::setHeaderSink(null);
+$db->exec("UPDATE imageDeploySources SET idsState = 'preparing' WHERE idsID = 21");
+$checks->check('an existing token cannot deliver Preparing and no new token is offered',
+    503 === $read($token, 'manifest')['status'] && '' === $offer()['fogcontenttoken']);
+$queue = new class(new Task(20)) extends TaskQueue {
+    public function __construct(Task $task)
+    {
+        $this->Task = $task;
+        $this->imagingTask = true;
+    }
+};
+ob_start();
+$queue->checkIn();
+$reply = (string)ob_get_clean();
+$checks->check('check-in reports Preparing before imaging and leaves the task queued',
+    false !== strpos($reply, 'Preparing archived generation') && false === strpos($reply, '##@GO')
+    && 1 === (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = 20')->fetchColumn());
+$db->exec("UPDATE imageDeploySources SET idsState = 'ready', idsRoot = '/images' WHERE idsID = 21");
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images' WHERE ngmID = 1");
+
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'unicast fixture')");
+$db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (10, 1)');
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 1");
+$db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 2');
+$checkRefusal('native storage selection refuses a group without an eligible node holding the archive', static function (): array {
+    $type = (object)['isCapture' => false];
+    return (new Host())->resolveStorageTarget(new Image(10), $type, false, 0);
+});
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 1");
 $checkRefusal('a different number cannot select this generation', static function (): array {
     return ArchiveUnicast::ready(20, 10, 1, 4);
 });

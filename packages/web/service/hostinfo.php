@@ -117,6 +117,7 @@ try {
     // FOS. A refusal comes before any token is minted.
     $runner = ImagingEngine::RUNNER_FOS;
     $archived = ArchiveUnicast::selected($Task);
+    $archive = null;
     if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
         $runner = ImagingEngine::runnerFromRequest();
         if ($archived) {
@@ -166,7 +167,7 @@ try {
          */
         $RecordedNode = $Task->getStorageNode();
         if ($archived) {
-            ArchiveUnicast::forTask($Task, $RecordedNode);
+            $archive = ArchiveUnicast::forTask($Task, $RecordedNode);
             $StorageNode = $RecordedNode;
         } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
@@ -245,8 +246,7 @@ try {
             }
         }
         $osid = $Image->get('osID');
-        $img = $Image
-            ->get('path');
+        $img = $Image->get('path');
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.
@@ -443,6 +443,12 @@ try {
             'Host'=>&FOGCore::$Host
         ]
     );
+    if (null !== $archive) {
+        // Post-download scripts read these fields alongside the FOS variables.
+        $repFields['imagepath'] = $archive['path'];
+        $repFields['imageosid'] = array_key_exists('osID', $archive['settings'])
+            ? (int)$archive['settings']['osID'] : $osid;
+    }
     // A listener on the hook must not send a task variable that the kernel
     // line leaves out: FOS lets a reply value override the kernel line.
     foreach (BootMenuBase::TASK_KEYS as $taskKey) {
