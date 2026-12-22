@@ -661,16 +661,16 @@ $t->check(
         === ['alOutcome' => 'partial', 'alText' => 'applied 1 of 2 settings from source one']
 );
 $auditCount = $count('auditChange');
-foreach ([[502, 0, 'unreachable'], [504, CURLE_OPERATION_TIMEDOUT, 'timeout'],
-    [502, \FOG\Service\RemotePull::CURLE_PIN, 'pin conflict'], [409, 0, 'older source'],
-    [502, 0, 'duplicate keys']] as [$expected, $errno, $scenario]) {
+foreach ([[502, 0, 0, 'unreachable'], [504, 0, CURLE_OPERATION_TIMEDOUT, 'timeout'],
+    [502, 0, \FOG\Service\RemotePull::CURLE_PIN, 'pin conflict'], [409, 404, 0, 'older source'],
+    [502, 200, 0, 'duplicate keys']] as [$expected, $remoteStatus, $errno, $scenario]) {
     $peerBody = $document($sourceSettings('Proposed value', 'Peer inventory'));
     $peerStatus = 200;
     $peerErrno = 0;
     list(, $preview) = $compare();
     $peerErrno = $errno;
-    $peerStatus = $scenario === 'older source' ? 404 : ($scenario === 'duplicate keys' ? 200 : 0);
-    if ($scenario === 'duplicate keys') {
+    $peerStatus = $remoteStatus;
+    if ($remoteStatus === 200) {
         $entries = $sourceSettings('Proposed value', 'Peer inventory');
         $entries[] = $entries[0];
         $peerBody = $document($entries);

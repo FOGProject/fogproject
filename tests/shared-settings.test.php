@@ -11,7 +11,7 @@ $keys = [
     'FOG_OTHER_TAG_1_LABEL', 'FOG_OTHER_TAG_2_LABEL', 'FOG_WEB_BRAND_TEXT', 'FOG_TIME_FORMAT',
     'FOG_TABLE_SCROLL_MODE', 'FOG_VIEW_DEFAULT_SCREEN', 'FOG_DATA_RETURNED', 'FOG_USE_ANIMATION_EFFECTS',
 ];
-$t->check('exactly the eight display settings are shareable', array_keys(SharedSettings::KEYS) === $keys);
+$t->check('exactly the eight display settings are shareable', array_keys(SharedSettings::compare([], [])) === $keys);
 $t->check('shareable keys do not include sealed settings', array_intersect($keys, StoredSecret::SETTINGS) === []);
 foreach ([
     ['FOG_OTHER_TAG_1_LABEL', '', true],
