@@ -40,6 +40,17 @@ final class V2Routes
      * tests/api-v2-routes.test.php fails.
      */
     const CLASSES = [
+        'tasks' => [
+            'task' => 'tasks',
+            'tasklog' => 'task-logs',
+            'taskstate' => 'task-states',
+            'tasktype' => 'task-types',
+            'scheduledtask' => 'scheduled-tasks',
+            'multicastsession' => 'multicast-sessions',
+            'multicastsessionassociation' => 'multicast-session-associations',
+            'filedeletequeue' => 'file-deletions',
+            'nodefailure' => 'node-failures',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
@@ -60,6 +71,18 @@ final class V2Routes
      * resource fits. Every other operation is a resource.
      */
     const ACTIONS = [
+        '/tasks/{id}/actions/cancel' => [
+            'class' => 'task', 'route' => 'cancel',
+            'why' => 'A cancel keeps the task and moves it to a final state. It also cancels the snapin job and frees the multicast session, so it is not a write of stateId.',
+        ],
+        '/multicast-sessions/{id}/actions/cancel' => [
+            'class' => 'multicastsession', 'route' => 'cancel',
+            'why' => 'It cancels the tasks of every host in the session.',
+        ],
+        '/file-deletions/{id}/actions/cancel' => [
+            'class' => 'filedeletequeue', 'route' => 'cancel',
+            'why' => 'The row stays, in the canceled state.',
+        ],
     ];
     /**
      * Every operation: a list of method, path, v1 route name, class,
