@@ -8709,8 +8709,8 @@ renderStoragePoolExports() {
                 if ($0 ~ /^[[:space:]]*"/) {
                     split($0, quoted, "\"")
                     path = quoted[2]
-                    gsub(/ /, "\\\\040", path)
                 }
+                gsub(/\\040/, " ", path)
                 sub(/\/+$/, "", path)
                 if (path != "") printf "%s\t\n", path
                 sub(/#.*/, "", $0)
@@ -8742,7 +8742,7 @@ renderStoragePoolExports() {
     while IFS=$'\t' read -r id path; do
         [[ -n $id ]] || continue
         escaped=${path// /\\040}
-        if [[ ${adminPaths[$escaped]+set} || ${adminPaths[$escaped/dev]+set} ]]; then
+        if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
             printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
             return 1
         fi

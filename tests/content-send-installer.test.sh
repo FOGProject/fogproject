@@ -270,6 +270,12 @@ if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" 
 else
     ok 'the existing admin export prevents duplicate provisioning'
 fi
+printf '%s\n' '/second\040pool/dev *(rw,fsid=12)' > "$WORK/escaped-admin.exports"
+if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/escaped-admin.exports" > "$WORK/conflict" 2>/dev/null; then
+    bad 'the installer accepted a duplicate escaped admin export'
+else
+    ok 'an escaped admin export prevents duplicate provisioning'
+fi
 renderStoragePoolSend "$plan" "$WORK/locations" "$WORK/params" "$WORK/apache"
 has "$(cat "$WORK/locations")" 'location ^~ /fog-internal-images-42/' 'nginx pool location'
 is "$(grep -cF 'alias "/second pool/";' "$WORK/locations")" 1 'nginx quoted pool root'
