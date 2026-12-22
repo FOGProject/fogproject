@@ -89,6 +89,10 @@ final class V2Routes
             'printer' => 'printers',
             'printerassociation' => 'printer-associations',
         ],
+        'modules' => [
+            'module' => 'modules',
+            'moduleassociation' => 'module-associations',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
