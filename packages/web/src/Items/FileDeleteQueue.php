@@ -13,7 +13,9 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * File Delete Queue.
@@ -57,6 +59,12 @@ class FileDeleteQueue extends FOGController
         'pathtype',
         'storagegroupID'
     ];
+    /**
+     * What a queued path can belong to, in lowercase.
+     *
+     * @var string[]
+     */
+    const PATH_TYPES = ['image', 'snapin'];
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));
@@ -69,10 +77,100 @@ class FileDeleteQueue extends FOGController
         return ltrim($path, '/');
     }
 
+    /**
+     * A queued row deletes the file, so writing one needs the delete
+     * permission of what the file belongs to. On an edit, that is also the
+     * permission of the stored row.
+     *
+     * Public, so the bulk edit can check every row before its transaction
+     * opens (Route::_joiningUpdate()). save() calls it too.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $types = [$this->get('pathtype')];
+        if ((int)$this->get('id') > 0) {
+            $types[] = (new self((int)$this->get('id')))->get('pathtype');
+        }
+        foreach ($types as $type) {
+            $type = strtolower(trim((string)$type));
+            Authorization::assertActorPermission(
+                in_array($type, self::PATH_TYPES, true) ? $type . '.delete' : '*',
+                _('You cannot queue a file delete for a type of object you cannot delete.')
+            );
+        }
+    }
+
+    /**
+     * Refuses a row from a REST client that the delete of the object itself
+     * would refuse.
+     *
+     * Route calls this on a create, an edit and a bulk edit. save() cannot
+     * make the check: core queues a file beside the delete of its object, so
+     * the object may be gone, and a second image may name the same path.
+     *
+     * An edit checks the stored path too. A path that no object names exactly
+     * (a folder inside an image, another letter case) needs full access.
+     *
+     * @throws \Exception code 403 without full access for a path of no
+     *                    object; code 409 when an object is protected, or a
+     *                    host outside the caller's sites uses the image
+     *
+     * @return void
+     */
+    public function assertObjectDeletable()
+    {
+        // First, so a caller with no delete permission learns nothing here.
+        $this->assertAssignable();
+        $rows = [$this];
+        if ((int)$this->get('id') > 0) {
+            $rows[] = new self((int)$this->get('id'));
+        }
+        foreach ($rows as $row) {
+            $image = 'image' === strtolower(trim((string)$row->get('pathtype')));
+            $path = $this->normalizeQueuePath($row->get('path'));
+            $query = self::$DB->link()->prepare(
+                $image
+                ? 'SELECT `imageID`, `imagePath`, `imageProtect` FROM `images` WHERE `imagePath` = ?'
+                : 'SELECT `sID`, `sFilePath`, `snapinProtect` FROM `snapins` WHERE `sFilePath` = ?'
+            );
+            $query->execute([$path]);
+            // The database compares without letter case; the disk does not.
+            $found = array_filter(
+                $query->fetchAll(\PDO::FETCH_NUM),
+                static function ($object) use ($path) {
+                    return $path === (string)$object[1];
+                }
+            );
+            if (count($found) < 1) {
+                Authorization::assertPermission(
+                    '*',
+                    _('Only a user with full access can queue the delete of a path that no image or snapin uses.')
+                );
+                continue;
+            }
+            if (array_filter(array_column($found, 2))) {
+                throw new \Exception(
+                    $image
+                    ? _('Image is protected and cannot be deleted')
+                    : _('Snapin is protected and cannot be deleted'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if ($image) {
+                Image::assertDeleteInScope(array_column($found, 0));
+            }
+        }
+    }
+
     public function save()
     {
+        $this->assertAssignable();
         $type = strtolower(trim((string)$this->get('pathtype')));
-        if (!in_array($type, ['image', 'snapin'], true)) {
+        if (!in_array($type, self::PATH_TYPES, true)) {
             throw new \Exception(_('Invalid pathtype'));
         }
         $this->set('pathtype', ucfirst($type));

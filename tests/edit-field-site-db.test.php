@@ -595,6 +595,8 @@ foreach (['ui-single' => [1], 'ui-mass' => [1, 2], 'rest' => [1]] as $path => $i
     ($cfg['seed'])($pdo, true);
     $pdo->exec('DELETE FROM `siteUserMembers`');
     $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+    // Another site remains: only full access may delete the last one.
+    $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`) VALUES (3, 'efremains', '')");
     \FOG\Auth\SiteScope::forgetCaches();
     eftClearAudit($pdo);
     eftAs(['site.delete']);
@@ -602,7 +604,7 @@ foreach (['ui-single' => [1], 'ui-mass' => [1, 2], 'rest' => [1]] as $path => $i
     $t->check("delete gate ($path): a restricted user deleting another site answers 200 [$status $text]", 200 === $status);
     $t->check(
         "delete gate ($path): only that site is gone and the catch-all stays [" . json_encode(eftSiteIDs($pdo)) . ' ' . json_encode(eftFlags($pdo)) . ']',
-        [1] === eftSiteIDs($pdo) && [1 => 1] === eftFlags($pdo)
+        [1, 3] === eftSiteIDs($pdo) && 1 === eftFlags($pdo)[1]
     );
     $t->check("delete gate ($path): that delete writes no site.catchall row", [] === eftHeaders($pdo));
 
@@ -828,8 +830,10 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $rseed(true);
     $rpdo->exec('DELETE FROM `siteUserMembers`');
     $rpdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+    // Another site remains: only full access may delete the last one.
+    $rpdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`) VALUES (3, 'efremains', '')");
     $r = wsafeRequest(__FILE__, $rdb, 'DELETE', $prefix . '/site/2', '', ['SNAP_PERMS' => 'site.delete']);
-    $t->check("router $label: a restricted DELETE of another site answers 200 [{$r['status']}]", 200 === $r['status'] && [1] === $rIDs());
+    $t->check("router $label: a restricted DELETE of another site answers 200 [{$r['status']}]", 200 === $r['status'] && [1, 3] === $rIDs());
 
     // Unrestricted: the catch-all is deleted, one ALLOWED row.
     $rseed(true);
@@ -868,8 +872,10 @@ foreach (['/fog' => 'unversioned', '/fog/api/v1' => 'v1'] as $prefix => $label) 
     $rseed(true);
     $rpdo->exec('DELETE FROM `siteUserMembers`');
     $rpdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
+    // Another site remains: only full access may delete the last one.
+    $rpdo->exec("INSERT INTO `sites` (`siteID`, `siteName`, `siteDesc`) VALUES (3, 'efremains', '')");
     $r = $bearer('fog_site_scoped_token', 'DELETE', $prefix . '/site/2');
-    $t->check("router $label: the scoped token deleting a site its owner belongs to answers 200 [{$r['status']}]", 200 === $r['status'] && [1] === $rIDs());
+    $t->check("router $label: the scoped token deleting a site its owner belongs to answers 200 [{$r['status']}]", 200 === $r['status'] && [1, 3] === $rIDs());
     // And the same '*' owner through the unscoped token may delete the catch-all.
     $rseed(true);
     $r = $bearer(WSAFE_BEARER, 'DELETE', $prefix . '/site/1');

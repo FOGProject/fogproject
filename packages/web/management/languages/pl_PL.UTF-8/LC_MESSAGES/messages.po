@@ -2309,6 +2309,10 @@ msgstr "Dostępne również jako /list i /all. Filtrowanie przez ?filter= lub r�
 msgid "Also reachable as /update and /edit. Send only the fields being changed. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
+#, fuzzy
+msgid "Also the answer when protected is set on the object. Nothing is deleted."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
+
 msgid "Always `no-store`."
 msgstr ""
 
@@ -2500,7 +2504,7 @@ msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 #, fuzzy
-msgid "Another change to administrator access is in progress, so this change is refused. Try again."
+msgid "Another change to administrator access or to the sites is in progress, so this change is refused. Try again."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 msgid "Another change to this WinPE media is in progress. Try again when it finishes."
@@ -6878,7 +6882,7 @@ msgstr "Pełna historia"
 msgid "Full access"
 msgstr "dostęp"
 
-msgid "Full access acts with all of the owner's permissions. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -11793,6 +11797,12 @@ msgstr ""
 msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgstr ""
+
+msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
+msgstr ""
+
 msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
@@ -11811,10 +11821,36 @@ msgstr ""
 msgid "Only a user with full access can add an OpenID Connect provider or change more than its name and description."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can add, change or remove a storage node address."
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
+#, fuzzy
+msgid "Only a user with full access can change these addresses."
+msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
+
+msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
+msgstr ""
+
+msgid "Only a user with full access can delete the last site, because site limits then stop for every user."
+msgstr ""
+
 msgid "Only a user with full access can import a database."
+msgstr ""
+
+msgid "Only a user with full access can queue the delete of a path that no image or snapin uses."
+msgstr ""
+
+msgid "Only a user with full access can set the User API Token of another user. Issue a fog_ token instead."
+msgstr ""
+
+msgid "Only a user with full access can set the token of another user"
+msgstr ""
+
+msgid "Only a user with full access can upload a plugin."
 msgstr ""
 
 msgid "Only administrators may use it until the plugin declares a permission for the route."
@@ -12540,7 +12576,7 @@ msgstr "Przesyłanie wtyczek jest wyłączone. Włącz FOG_PLUGIN_UI_INSTALL_ENA
 msgid "Plugins"
 msgstr "Wtyczki"
 
-msgid "Plugins (install uploads executable code to the server)"
+msgid "Plugins (uploading a plugin needs full access)"
 msgstr ""
 
 msgid "Plugins Forgotten"
@@ -13229,6 +13265,10 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 #, fuzzy
 msgid "Refused: tried to delete the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
+
+#, fuzzy
+msgid "Refused: tried to delete the last site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 #, fuzzy
@@ -16078,6 +16118,9 @@ msgstr "Produkt systemu"
 msgid "System version"
 msgstr "Wersja systemu"
 
+msgid "System: Export downloads the whole database, with password hashes and tokens. Give it only to people you trust with full access."
+msgstr ""
+
 msgid "TCP/IP Port Printer"
 msgstr "Drukarka na porcie TCP/IP"
 
@@ -16988,7 +17031,10 @@ msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to p
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
-msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check."
+msgstr ""
+
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. The caller must also be in every site that the role or the user group grants. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
 msgid "The caller must hold the permission. Otherwise the answer is 403 and nothing is written. Only an administrator can grant `*`: for another caller the answer is 406, or 422 on `/api/v1`."
@@ -18153,10 +18199,6 @@ msgid "The payload bytes."
 msgstr "Bajty danych."
 
 #, fuzzy
-msgid "The permissions of the role could not be read."
-msgstr "Nie udało się skontaktować z dostawcą tożsamości"
-
-#, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
@@ -18650,6 +18692,9 @@ msgstr "Plik lub ścieżka są niedostępne"
 
 #, php-format
 msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one."
 msgstr ""
 
 msgid "The snapin path is /, so no snapin is synced there."
@@ -21041,6 +21086,10 @@ msgstr "Wynik działania agenta dla jednej możliwości i rewizji, zapisany na k
 msgid "What the browser is shown. Replaced by an ACME renewal where one is configured."
 msgstr "Certyfikat wyświetlany w przeglądarce. Zastępowany podczas odnawiania ACME, jeśli skonfigurowano."
 
+#, fuzzy
+msgid "What the role or the user group grants could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
 msgid "What this server itself trusts: FOG's root, plus any root imported below."
 msgstr "Zaufane urzędy tego serwera: główny CA FOG i inne certyfikaty główne zaimportowane poniżej."
 
@@ -21327,8 +21376,15 @@ msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 msgid "You can only set a token for a user whose permissions and sites are within your own."
 msgstr ""
 
+msgid "You cannot add a user to a user group that grants a site you do not belong to."
+msgstr ""
+
 msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
+
+#, fuzzy
+msgid "You cannot assign a role that grants a site you do not belong to."
+msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You cannot change how an account signs in when it has access that you do not have."
 msgstr ""
@@ -21336,6 +21392,9 @@ msgstr ""
 #, fuzzy, php-format
 msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Nie masz uprawnienia dostępu do tego elementu."
+
+msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
@@ -23271,6 +23330,10 @@ msgstr[2] "Problem"
 
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
+
+#, fuzzy
+#~ msgid "The permissions of the role could not be read."
+#~ msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Treść żądania nie jest obiektem JSON albo pole name jest puste."
