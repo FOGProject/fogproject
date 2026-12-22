@@ -19,6 +19,7 @@ use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\APIToken;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
@@ -194,7 +195,8 @@ class ContentEndpoint extends FOGBase
             null,
             sprintf('task %d', (int)$task['taskID']),
             $query,
-            $io
+            $io,
+            true
         );
     }
     /**
@@ -359,6 +361,7 @@ class ContentEndpoint extends FOGBase
      * @param string   $who            the caller, for the send log
      * @param array    $query          the query string values: op, imageid, path
      * @param array    $io             the seams
+     * @param bool     $taskPlacement  use the task image's node-local placement
      *
      * @return array
      */
@@ -369,7 +372,8 @@ class ContentEndpoint extends FOGBase
         ?int $generation,
         string $who,
         array $query,
-        array $io
+        array $io,
+        bool $taskPlacement = false
     ): array {
         $node = $io['rows'](
             'SELECT `ngmHostname`, `ngmRootPath` FROM `nfsGroupMembers` '
@@ -401,6 +405,18 @@ class ContentEndpoint extends FOGBase
         if (null === $image) {
             return self::_text(404, 'not found');
         }
+        $poolRoot = null;
+        if ($taskPlacement) {
+            try {
+                $poolRoot = $io['readPool']((int)$imageID, $nodeID);
+            } catch (\RuntimeException $e) {
+                self::logFault(sprintf('FOG content: %s: %s', $who, $e->getMessage()));
+                return self::_text(503, 'unavailable');
+            }
+            if (!ContentSender::availableForRoot($poolRoot)) {
+                return self::_text(503, 'unavailable');
+            }
+        }
         if (null === $generation) {
             $generation = (int)$image['imageGeneration'];
         }
@@ -424,7 +440,8 @@ class ContentEndpoint extends FOGBase
             $path,
             (string)$image['imagePath'],
             $who,
-            $io
+            $io,
+            $poolRoot
         );
     }
     /**
@@ -741,6 +758,9 @@ class ContentEndpoint extends FOGBase
     public static function defaultIo(): array
     {
         return [
+            'readPool' => static function (int $imageID, int $nodeID): string {
+                return StoragePaths::resolve(new Image($imageID), new StorageNode($nodeID), true)['path'];
+            },
             'rows' => [ContentToken::class, 'rows'],
             'poolWrite' => [StoragePaths::class, 'assertPoolWrite'],
             'isLocal' => function (string $host): bool {
@@ -1114,7 +1134,8 @@ class ContentEndpoint extends FOGBase
         string $path,
         string $imagePath,
         string $who,
-        array $io
+        array $io,
+        ?string $poolRoot = null
     ): array {
         $refused = sprintf('FOG content: could not send a file of %s', $who);
         $target = self::_target($imageID, $generation, $path, $imagePath, $refused, $io);
@@ -1122,7 +1143,7 @@ class ContentEndpoint extends FOGBase
             return $target['response'];
         }
         $folder = $target['folder'];
-        $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        $abs = rtrim($poolRoot ?? ContentSender::root(), '/') . '/' . $folder . '/' . $path;
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
         if (!file_exists($abs)) {
@@ -1137,7 +1158,7 @@ class ContentEndpoint extends FOGBase
         }
         // The file is there, so a refusal is the web server's (a directory,
         // an unreadable file, a symlink that leaves the store).
-        if (!ContentSender::send($abs)) {
+        if (!ContentSender::send($abs, $poolRoot)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }

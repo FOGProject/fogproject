@@ -85,6 +85,14 @@ class ContentSender
     {
         return self::_serverVar('FOG_SEND_ROOT');
     }
+
+    /** Whether the vhost can serve this selected image root. */
+    public static function availableForRoot(string $root): bool
+    {
+        $root = rtrim($root, '/');
+        return '' !== $root && self::available()
+            && ($root === rtrim(self::root(), '/') || '' !== self::_poolLocation($root));
+    }
     /**
      * Replace header() for a test. Null restores header().
      *

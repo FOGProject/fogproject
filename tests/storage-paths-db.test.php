@@ -155,6 +155,15 @@ try {
 }
 $t->check('the image still resolves to its assigned pool and alias',
     ['path' => '/separate-pool', 'ftppath' => '/separate-ftp'] === StoragePaths::resolve($explicit, $node));
+try {
+    StoragePaths::resolve($explicit, $node, true);
+    $t->check('a local read refuses a pool without its recorded filesystem', false);
+} catch (\RuntimeException $e) {
+    $t->check('a local read refuses a pool without its recorded filesystem',
+        strpos($e->getMessage(), '/separate-pool') !== false);
+}
+$t->check('local reads keep the legacy root behavior',
+    '/edited/images' === StoragePaths::resolve($image, $node, true)['path']);
 
 $pdo->exec("CREATE TRIGGER refuse_default_switch BEFORE UPDATE ON storageNodePaths "
     . "FOR EACH ROW BEGIN IF NEW.snpID = $new AND NEW.snpDefault = 1 THEN SIGNAL SQLSTATE '45000' "

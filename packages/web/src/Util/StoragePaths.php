@@ -34,10 +34,11 @@ class StoragePaths extends FOGBase
     /**
      * Resolve storage for an image and a node the caller already selected.
      *
+     * @param bool $checkLocalMount Verify the additional pool UUID on its owning node.
      * @return array{path: string, ftppath: string} Image root and FTP/SFTP alias.
      * @throws \RuntimeException If the assigned path cannot be used.
      */
-    public static function resolve(Image $image, StorageNode $node): array
+    public static function resolve(Image $image, StorageNode $node, bool $checkLocalMount = false): array
     {
         $row = self::selection((int)$image->get('id'), (int)$node->get('id'));
         if (!$row) {
@@ -53,16 +54,30 @@ class StoragePaths extends FOGBase
                     (string)($row['poolPath'] ?? $row['poolID'])
                 ));
             }
-            return ['path' => (string)$row['poolPath'], 'ftppath' => (string)$row['poolFtpPath']];
+            $path = (string)$row['poolPath'];
+            $ftpPath = (string)$row['poolFtpPath'];
+            $uuid = $row['poolUuid'];
+        } else {
+            // External storage and nodes created before their installer registers
+            // a pool keep the configured default path.
+            $legacy = (int)$row['isExternal'] || null === $row['defaultPath'];
+            $path = (string)($legacy ? $row['legacyPath'] : $row['defaultPath']);
+            if ('' === $path || (!$legacy && !(int)$row['defaultEnabled'])) {
+                throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), $path));
+            }
+            $ftpPath = (string)($legacy ? $row['legacyFtpPath'] : $row['defaultFtpPath']);
+            $uuid = $legacy ? null : $row['defaultUuid'];
         }
-        // External storage and nodes created before their installer registers
-        // a pool keep the configured default path.
-        $legacy = (int)$row['isExternal'] || null === $row['defaultPath'];
-        $path = (string)($legacy ? $row['legacyPath'] : $row['defaultPath']);
-        if ('' === $path || (!$legacy && !(int)$row['defaultEnabled'])) {
-            throw new \RuntimeException(sprintf(_('Default storage path %s is unavailable'), $path));
+
+        // Callers on the owning node can verify an additional pool before
+        // reading from it. The original root keeps its legacy read behavior.
+        if ($checkLocalMount && rtrim($path, '/') !== rtrim((string)$row['legacyPath'], '/')) {
+            if (null === $uuid) {
+                throw new \RuntimeException(sprintf(_('No filesystem UUID recorded for storage path %s'), $path));
+            }
+            self::assertFilesystem($path, $uuid);
         }
-        return ['path' => $path, 'ftppath' => (string)($legacy ? $row['legacyFtpPath'] : $row['defaultFtpPath'])];
+        return ['path' => $path, 'ftppath' => $ftpPath];
     }
 
     /**
@@ -76,8 +91,9 @@ class StoragePaths extends FOGBase
         return self::statement(
             'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacyFtpPath, n.ngmIsExternal AS isExternal, '
             . 'i.ionImageID AS imageID, i.ionMoving AS moving, i.ionPathID AS poolID, '
-            . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, '
-            . 'd.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled '
+            . 'p.snpPath AS poolPath, p.snpFtpPath AS poolFtpPath, p.snpEnabled AS poolEnabled, p.snpFilesystemUUID AS poolUuid, '
+            . 'd.snpPath AS defaultPath, d.snpFtpPath AS defaultFtpPath, d.snpEnabled AS defaultEnabled, '
+            . 'd.snpFilesystemUUID AS defaultUuid '
             . 'FROM nfsGroupMembers n '
             . 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ? '
             . 'LEFT JOIN storageNodePaths p ON p.snpID = i.ionPathID AND p.snpNodeID = n.ngmID '

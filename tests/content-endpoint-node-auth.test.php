@@ -108,6 +108,9 @@ $tasks = [
 ];
 
 $io = [
+    'readPool' => static function () use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$nodes, &$images, $manifest, $tasks): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {
