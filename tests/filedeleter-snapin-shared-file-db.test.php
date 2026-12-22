@@ -13,8 +13,8 @@
  *    call, and the log says why;
  *  - the other node of the same queue row still gets the delete;
  *  - the queue row is completed either way;
- *  - a failed check (the association table is gone) refuses the delete and
- *    logs it;
+ *  - a failed check (the association table is gone) refuses the delete,
+ *    logs it, and keeps the row queued;
  *  - an image item asks about images, never about snapins;
  *  - an image item has the same rule: (f) to (h).
  *
@@ -162,6 +162,8 @@ fdSeed($pdo, 'Snapin', true);
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');
 list($deleted, $text) = fdRun($ssh, $log);
 $t->check('(c) a failed check deletes nothing', [] === $deleted);
+$states = $pdo->query('SELECT `fdqState` FROM `fileDeleteQueue`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('(c) both queue rows are tried again', ['1', '1'] === array_map('strval', $states));
 $t->check(
     '(c) the log says the check failed',
     false !== strpos($text, 'Not deleting snapin file f.exe on n1: could not check whether another snapin names it:')
@@ -192,6 +194,8 @@ $pdo->exec(
     . " `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`) VALUES ('f.exe', 2, NOW(), 'tester', 1, 'Snapin', NULL)"
 );
 (new \FOG\Items\Snapin(7))->destroy();
+// The purge. While the entry is there, it needs the file.
+$pdo->exec('DELETE FROM `deletedObjects`');
 // The deleter waits FILEDELETEQUEUESLEEPTIME (6 hours) on a new row: age it.
 $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqCreateDate` = '2000-01-01 00:00:00'");
 $t->check(

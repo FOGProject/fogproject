@@ -326,6 +326,71 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * Finds an entry that needs a folder or a file at a node's location: a
+     * restore of it would come back without its files. For an image also a
+     * folder in it. FOGFileDeleter asks this before it deletes, as it asks
+     * Image::folderUsedAt() and Snapin::fileNamedByOtherAt() for the live
+     * ones, with the same rule for the place. It reads the saved copies: an
+     * entry deleted without its files has no row in the delete queue.
+     *
+     * @param string $type     image or snapin
+     * @param string $path     the path the delete would remove
+     * @param int    $groupId  the node's group
+     * @param string $ip       the node's address
+     * @param string $nodePath the node's path for the type
+     *
+     * @throws \Exception when an entry cannot be read, so the caller keeps
+     *                    the files
+     *
+     * @return array|null ['id' => int, 'name' => string] of the first entry,
+     *                    or null
+     */
+    public static function itemNeedingAt(string $type, string $path, int $groupId, string $ip, string $nodePath): ?array
+    {
+        $spec = RecyclePolicy::HELD_FILES[$type];
+        list($table, , $group) = $spec['groups'];
+        $path = StorageNode::plainPath($path);
+        $here = $known = null;
+        $st = self::$DB->link()->prepare(
+            'SELECT `doType`, `doObjectID`, `doName`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = ? ORDER BY `doID`'
+        );
+        $st->execute([$type]);
+        while ($entry = $st->fetch(\PDO::FETCH_ASSOC)) {
+            // Exact: the column collation matches 'IMAGE' to 'image'.
+            if ($type !== $entry['doType']) {
+                continue;
+            }
+            $snapshot = json_decode((string)$entry['doSnapshot'], true);
+            if (!is_array($snapshot['root']['row'] ?? null)) {
+                throw new \RuntimeException(
+                    sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                );
+            }
+            $used = StorageNode::plainPath((string)($snapshot['root']['row'][$spec['path']] ?? ''));
+            if ($used !== $path && ('image' !== $type || 0 !== strpos($used, $path . '/'))) {
+                continue;
+            }
+            if (null === $here) {
+                $here = StorageNode::groupsAt($type, $groupId, $ip, $nodePath);
+                $known = array_map(
+                    'intval',
+                    self::$DB->link()->query('SELECT `ngID` FROM `nfsGroups` ORDER BY `ngID`')->fetchAll(\PDO::FETCH_COLUMN)
+                );
+            }
+            // A restore leaves out a group that is gone. With none left, the
+            // object uses the lowest group.
+            $groups = array_intersect(
+                $known,
+                array_map('intval', array_column((array)($snapshot['tables'][$table] ?? []), $group))
+            ) ?: array_slice($known, 0, 1);
+            if (array_intersect($groups, $here)) {
+                return ['id' => (int)$entry['doObjectID'], 'name' => (string)$entry['doName']];
+            }
+        }
+        return null;
+    }
+
+    /**
      * Ends the hold of an entry on its file deletes (#3158). A restore
      * cancels the queued rows, so the files stay. A purge releases them, so
      * FOGFileDeleter deletes the files. The foreign key releases them too
