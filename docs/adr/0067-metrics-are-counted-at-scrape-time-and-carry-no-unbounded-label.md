@@ -169,7 +169,9 @@ The result is cached for 5 seconds. The token is checked before the cache is
 read. The cache folder is world-writable, so a cache file is written with a
 temporary name and renamed, has mode 0600, and is ignored when it is a link or
 has another owner. A scraper that finds another one counting waits for it for a
-short time, then counts for itself. It never waits without a limit.
+short time, then counts for itself. It never waits without a limit. The request
+metrics are not in the cached result. A slow scrape could write an older count
+over a newer one, and a counter that goes back looks like a restart.
 
 **D10. Request metrics need APCu.** A PHP request shares no memory with the
 next one. When APCu is on, one shutdown function counts each API request. When

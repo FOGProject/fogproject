@@ -151,8 +151,10 @@ foreach (['0.0.4' => [$text, false], 'OpenMetrics' => [$open, true]] as $format 
         && 1 === preg_match('/^\d+\.\d+/', $info['labels']['php_version'] ?? '')
     );
     $t->check(
-        "$format: fog_http_metrics_available is 0",
-        0.0 === ($parsed['fog_http_metrics_available']['samples'][0]['value'] ?? null)
+        // 1 when the php-cgi of this machine has APCu.
+        "$format: fog_http_metrics_available is 1 with the request metrics and 0 without",
+        (isset($parsed['fog_http_requests_total']) || isset($parsed['fog_http_requests']) ? 1.0 : 0.0)
+        === ($parsed['fog_http_metrics_available']['samples'][0]['value'] ?? null)
     );
     $success = [];
     foreach ($parsed['fog_scrape_family_success']['samples'] ?? [] as $s) {
@@ -168,7 +170,7 @@ foreach (['0.0.4' => [$text, false], 'OpenMetrics' => [$open, true]] as $format 
                 'fog_http_metrics_available'
             ],
             1.0
-        ) === $success
+        ) === array_diff_key($success, ['fog_http_requests_total' => 1, 'fog_http_request_duration_seconds' => 1])
     );
     foreach ($canary + ['the token' => 'fog_m_right'] as $what => $value) {
         $t->check("$format: the $what is not in the text", false === stripos($r['raw'], $value));

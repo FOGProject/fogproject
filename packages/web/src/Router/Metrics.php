@@ -154,16 +154,39 @@ final class Metrics extends FOGBase
      * The samples are kept and not the text, so one result serves both
      * formats. The caller has checked the token before.
      *
+     * The request metrics are not kept: they need no query, and a kept
+     * counter can go back. A slow scrape that read it early can write its
+     * result after a fast one that read it late, and a counter that goes back
+     * looks like a restart to Prometheus.
+     *
      * @return array Family name => list of [labels, value].
      */
     public static function collect()
     {
-        return MetricsCache::remember('scrape', self::KEEP, self::WAIT, static function () {
+        $samples = MetricsCache::remember('scrape', self::KEEP, self::WAIT, static function () {
             return self::count(self::SCRAPE_SECONDS);
         });
+        $success = ['fog_http_metrics_available' => 1];
+        $counted = HttpMetrics::available();
+        $samples['fog_http_metrics_available'] = [[[], $counted ? 1 : 0]];
+        if ($counted) {
+            $success += ['fog_http_requests_total' => 0, 'fog_http_request_duration_seconds' => 0];
+            try {
+                foreach (HttpMetrics::samples() as $family => $list) {
+                    $samples[$family] = $list;
+                    $success[$family] = 1;
+                }
+            } catch (\Throwable $e) {
+                Problem::logInternal($e, 'metrics of requests');
+            }
+        }
+        foreach ($success as $family => $value) {
+            $samples['fog_scrape_family_success'][] = [['family' => $family], $value];
+        }
+        return $samples;
     }
     /**
-     * Counts every family.
+     * Counts every family, except those of the requests.
      *
      * A family that fails, or that would start after the deadline, is left
      * out and its fog_scrape_family_success is 0: a 0 that means "could not
@@ -200,8 +223,6 @@ final class Metrics extends FOGBase
         foreach ($failed as $what => $e) {
             Problem::logInternal($e, 'metrics ' . $what);
         }
-        $samples['fog_http_metrics_available'] = [[[], 0]];
-        $families['fog_http_metrics_available'] = true;
         $success = [];
         foreach (array_keys($families) as $family) {
             $success[] = [['family' => $family], isset($samples[$family]) ? 1 : 0];

@@ -1383,6 +1383,8 @@ class Route extends FOGBase
      */
     public function __construct()
     {
+        // First, so a request that a gate refuses is counted too.
+        HttpMetrics::start();
         parent::__construct();
         RouteAuth::_openRequest();
         /**

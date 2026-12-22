@@ -436,8 +436,7 @@ $late = Metrics::count(0);
 $success = metricsFlat($late['fog_scrape_family_success']);
 $t->check(
     'after the deadline no family starts: each is left out, and its success is 0',
-    ['fog_http_metrics_available', 'fog_scrape_family_success'] === array_keys($late)
-    && 1 === array_sum($success) && 1 === $success['fog_http_metrics_available'] && 11 === count($success)
+    ['fog_scrape_family_success'] === array_keys($late) && 0 === array_sum($success) && 10 === count($success)
 );
 // One broken family at a time: the others stay.
 foreach (
