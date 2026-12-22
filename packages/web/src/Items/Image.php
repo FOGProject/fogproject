@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
@@ -559,14 +560,14 @@ class Image extends FOGController
      * so every way to start a capture has the check. Route calls it when an
      * edit turns a task into one.
      *
-     * @throws \Exception code 400
+     * @throws ImageProtected code 400
      *
      * @return void
      */
     public function assertCapturable()
     {
         if ($this->get('protected')) {
-            throw new \Exception(
+            throw new ImageProtected(
                 _('Image is protected'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
@@ -576,17 +577,16 @@ class Image extends FOGController
      * Finds an image that uses a folder at a node's location, or a folder
      * in it.
      *
-     * FOGFileDeleter asks this before it deletes an image folder on a node,
-     * with the location rule of Snapin::fileNamedByOtherAt(): the image
-     * counts when it is on the node's group, or on a group with a node at
-     * the same address and image path. An image with no group row is on the
-     * lowest group id. Every image row counts: disabled, any site. A failed
-     * read throws, so the caller refuses (fails closed).
+     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * StorageNode::itemsAt() says which images count: disabled ones and those
+     * of any site do. Letter case matters, as on the disk.
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's image path (ftppath)
+     *
+     * @throws \Exception when the read fails, so the caller refuses
      *
      * @return array|null ['id' => int, 'name' => string] of the lowest match,
      *                    or null
@@ -597,39 +597,13 @@ class Image extends FOGController
         string $ip,
         string $path
     ): ?array {
-        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
-        $used = "TRIM(BOTH '/' FROM `i`.`imagePath`)";
-        $folder = trim($folder, '/');
-        $statement = self::$DB->link()->prepare(
-            'SELECT `i`.`imageID`, `i`.`imageName` FROM `images` `i` '
-            . 'LEFT JOIN `imageGroupAssoc` `iga` '
-            . 'ON `iga`.`igaImageID` = `i`.`imageID` '
-            . 'WHERE (' . $used . ' = :folder '
-            . 'OR LEFT(' . $used . ', CHAR_LENGTH(:inside1)) = :inside2) '
-            . 'AND (COALESCE(`iga`.`igaStorageGroupID`, ' . $lowest . ') = :group '
-            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
-            . 'WHERE `n`.`ngmGroupID` = COALESCE(`iga`.`igaStorageGroupID`, '
-            . $lowest . ') '
-            . 'AND `n`.`ngmHostname` = :ip '
-            . "AND TRIM(BOTH '/' FROM `n`.`ngmFTPPath`) = :path)) "
-            . 'ORDER BY `i`.`imageID` LIMIT 1'
-        );
-        $statement->execute(
-            [
-                ':folder' => $folder,
-                ':inside1' => $folder . '/',
-                ':inside2' => $folder . '/',
-                ':group' => $groupId,
-                ':ip' => $ip,
-                ':path' => trim($path, '/')
-            ]
-        );
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
-        $statement->closeCursor();
-        if (!$row) {
-            return null;
+        $folder = StorageNode::plainPath($folder) . '/';
+        foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            if (0 === strpos($row['path'] . '/', $folder)) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
         }
-        return ['id' => (int)$row['imageID'], 'name' => (string)$row['imageName']];
+        return null;
     }
     /**
      * Loads hosts

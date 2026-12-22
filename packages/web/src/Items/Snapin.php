@@ -855,7 +855,7 @@ class Snapin extends FOGController
      * snapin with no group row is on the lowest group id. Every snapin row
      * counts: disabled, hidden, any site. The same hash is no exemption: the
      * delete removes the shared bytes. A failed read throws, so the caller
-     * refuses (fails closed).
+     * refuses (fails closed). Letter case matters, as on the disk.
      *
      * @param string $file     the file the delete would remove
      * @param int    $exceptId a snapin id that does not count (the deleted
@@ -874,35 +874,13 @@ class Snapin extends FOGController
         string $ip,
         string $path
     ): ?array {
-        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
-        $statement = self::$DB->link()->prepare(
-            'SELECT `s`.`sID`, `s`.`sName` FROM `snapins` `s` '
-            . 'LEFT JOIN `snapinGroupAssoc` `sga` '
-            . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
-            . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self '
-            . 'AND (COALESCE(`sga`.`sgaStorageGroupID`, ' . $lowest . ') = :group '
-            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
-            . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
-            . $lowest . ') '
-            . 'AND `n`.`ngmHostname` = :ip '
-            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path)) "
-            . 'ORDER BY `s`.`sID` LIMIT 1'
-        );
-        $statement->execute(
-            [
-                ':file' => $file,
-                ':self' => $exceptId,
-                ':group' => $groupId,
-                ':ip' => $ip,
-                ':path' => trim($path, '/')
-            ]
-        );
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
-        $statement->closeCursor();
-        if (!$row) {
-            return null;
+        $file = StorageNode::plainPath($file);
+        foreach (StorageNode::itemsAt('snapin', $groupId, $ip, $path) as $row) {
+            if ($file === $row['path'] && $exceptId !== $row['id']) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
         }
-        return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
+        return null;
     }
     /**
      * Removes the temporary file uploadAndCreate() put on a node, after its

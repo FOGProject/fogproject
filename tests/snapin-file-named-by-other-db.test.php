@@ -10,8 +10,9 @@
  *  - another snapin with no group row, lowest group the node's: it;
  *  - the same contents (hash) are no exemption: it;
  *  - a disabled snapin counts;
- *  - another file name, another group without an alias, and the excepted
- *    snapin itself: none;
+ *  - a path that differs only in slashes: it;
+ *  - another file name, another letter case, another group without an alias,
+ *    and the excepted snapin itself: none;
  *  - a failed read (the association table is gone) throws.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -142,6 +143,16 @@ fnSeed($pdo);
 fnSnapin($pdo, 2, 'f.exe', 'h', [2 => 1]);
 $t->check('(f) the excepted snapin itself: none', 0 === fnOwner(2, 2));
 $t->check('(f) no exception: it', 2 === fnOwner(2, 0));
+
+// (f) letter case makes another file; slashes do not.
+fnSeed($pdo);
+fnSnapin($pdo, 2, 'F.exe', 'h', [2 => 1]);
+$t->check('(f) another letter case: none', 0 === fnOwner());
+fnSnapin($pdo, 3, 'f.exe', 'h', [2 => 1]);
+$t->check('(f) the exact one behind it: it', 3 === fnOwner());
+fnSeed($pdo);
+fnSnapin($pdo, 2, '/sub//f.exe', 'h', [2 => 1]);
+$t->check('(f) only the slashes differ: it', 2 === fnOwner(2, 0, 'sub/f.exe') && 2 === fnOwner(2, 0, 'sub//f.exe/'));
 
 // (g) a failed read throws.
 $pdo->exec('DROP TABLE `snapinGroupAssoc`');

@@ -5,7 +5,8 @@
  * Host::createImagePackage() and Group::createImagePackage() refuse it, so
  * every way to start a capture has the check: REST (400), the host list
  * (through a Group) and a scheduled task. A REST edit cannot turn a task into
- * such a capture or make a finished one active again, and a REST create or edit cannot schedule one for a host. A scheduled capture whose image was
+ * such a capture or make a finished one active again, and a REST create or
+ * edit cannot schedule one for a host. A scheduled capture whose image was
  * protected later is skipped with a log line, and the tasks after it still
  * run. A deploy of a protected image is not affected, and a capture that is
  * already queued keeps its task.
@@ -191,6 +192,57 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
     $write('PUT', "/$id", ['name' => 'n'], [200], 'n:2:2', 'a capture from before the flag stays editable');
 }
+
+// --- no such host or image: the older checks answer, never a 500 ---------------
+foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
+    $seed(true);
+    $r = wsafeRequest(__FILE__, $db, 'POST', "$base/scheduledtask", json_encode($body + ['taskTypeID' => 2]));
+    $t->check(
+        "POST $base/scheduledtask: a capture with no hostID is $missing, got " . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $missing === $r['status'] && false !== strpos($r['body'], 'hostID') && '' === $schedules()
+    );
+    $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (3, 'h3', NULL)");
+    $pdo->exec("INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stTaskTypeID`, `stIsGroup`, `stGroupHostID`) VALUES (9, 's', 'C', 1, '0', 1)");
+    $seedTask = "REPLACE INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (1, 'd', 1, 1, 1, 1)";
+    $pdo->exec($seedTask);
+    foreach ([
+        ['POST', 'scheduledtask', $body + ['hostID' => 99999]],
+        ['POST', 'scheduledtask', $body + ['hostID' => 3]],
+        ['PUT', 'scheduledtask/9', ['hostID' => 99999]],
+        ['PUT', 'scheduledtask/join', ['ids' => [9], 'hostID' => 99999]],
+        ['PUT', 'scheduledtask/9', ['hostID' => 3]],
+        ['PUT', 'scheduledtask/join', ['ids' => [9], 'hostID' => 3]],
+        ['PUT', 'task/1', ['imageID' => 99999]],
+        ['PUT', 'task/join', ['ids' => [1], 'imageID' => 99999]],
+        ['PUT', 'task/1', ['hostID' => 99999, 'imageID' => 2]],
+        ['PUT', 'task/1', ['imageID' => 0]],
+    ] as $case) {
+        // The deploy (1) shows what the write answers without this check.
+        $status = [];
+        foreach ([1, 2] as $type) {
+            $pdo->exec("UPDATE `scheduledTasks` SET `stTaskTypeID` = 1, `stGroupHostID` = 1 WHERE `stID` = 9");
+            $pdo->exec($seedTask);
+            $field = 0 === strpos($case[1], 'task') ? 'typeID' : 'taskTypeID';
+            $r = wsafeRequest(__FILE__, $db, $case[0], "$base/$case[1]", json_encode($case[2] + [$field => $type]));
+            $status[] = $r['status'];
+        }
+        $t->check(
+            "$case[0] $base/$case[1] " . json_encode($case[2]) . ': a capture answers as a deploy does, got ' . implode(', ', $status) . ' ' . substr($r['body'], 0, 160),
+            $status[0] === $status[1] && $status[0] < 500
+        );
+    }
+}
+
+// --- the route: only the protected refusal of a group is a 400 ------------------
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$source = (string)substr($source, (int)strpos($source, 'public static function task('));
+$source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
+$generic = (int)strpos($source, '} catch (\Exception $e) {');
+$source = (string)substr($source, $generic, (int)strpos($source, 'The ids of the tasks a task create made') - $generic);
+$t->check(
+    'any other exception of a group task stays a 500, also one with code 400',
+    false !== strpos($source, 'HTTP_INTERNAL_SERVER_ERROR') && false === strpos($source, 'HTTP_BAD_REQUEST')
+);
 
 // --- the model, and the scheduler --------------------------------------------
 FogTestHarness::boot('protected-image-capture-db');

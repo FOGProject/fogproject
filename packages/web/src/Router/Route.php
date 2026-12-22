@@ -33,6 +33,7 @@ use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
@@ -12422,21 +12423,24 @@ class Route extends FOGBase
      * either, or make a finished one active again. An edit that leaves the
      * type and the image alone and does not do that passes: a capture that
      * was queued before the image was protected goes on, and any task can be
-     * finished or canceled. A scheduled task has the check the host page has when it schedules one;
-     * a group schedule is refused when it runs.
+     * finished or canceled. A scheduled task has the check the host page has
+     * when it schedules one; a group schedule is refused when it runs. With
+     * no such host or image there is nothing to check: the other checks of
+     * the write answer that.
      *
      * @param object $class     the entity, after the body is applied
      * @param string $classname the lowercased class name
      * @param array  $before    _captureKey() before that; [] on a create
      *
-     * @throws \Exception code 400
+     * @throws ImageProtected code 400
      *
      * @return void
      */
     private static function _assertCaptureAllowed($class, $classname, $before)
     {
         $after = self::_captureKey($class, $classname);
-        // The second one: the task only stopped being active.
+        // Free: nothing changed, or an active task was finished or canceled
+        // and nothing else changed ($before is $after, but active).
         if ($before == $after || $before == ['active' => true] + $after) {
             return;
         }
@@ -12445,10 +12449,11 @@ class Route extends FOGBase
         if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
             return;
         }
-        $Image = $scheduled
-            ? (new Host((int)$class->get('hostID')))->getImage()
-            : new Image((int)$class->get('imageID'));
-        $Image->assertCapturable();
+        // By id: getImage() of a host that does not exist is no object.
+        $imageID = $scheduled
+            ? (new Host((int)$class->get('hostID')))->get('imageID')
+            : $class->get('imageID');
+        (new Image((int)$imageID))->assertCapturable();
     }
     /**
      * The stored firmware policy of a hardware model, read before the body is
@@ -13626,6 +13631,13 @@ class Route extends FOGBase
                 ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
+        } catch (ImageProtected $e) {
+            // Nothing was created. Only a group gets here:
+            // Host::createImagePackage() sends its own 400.
+            self::setErrorMessage(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         } catch (\Exception $e) {
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way
@@ -13636,14 +13648,6 @@ class Route extends FOGBase
                     'server.busy',
                     $e->getMessage(),
                     ['Retry-After: 1']
-                );
-            }
-            // A capture of a protected image (Image::assertCapturable()).
-            // Nothing was created. A host answers it itself.
-            if (HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()) {
-                self::setErrorMessage(
-                    $e->getMessage(),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
