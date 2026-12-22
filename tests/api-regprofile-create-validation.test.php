@@ -14,7 +14,15 @@
  *  - a payload with a slug that breaks the slug rule and a mask with no *
  *    names both;
  *  - one missing field answers as it always did (one error, same text);
- *  - /fog/api/v1/ answers the same body with the same 400.
+ *  - a slug longer than its column, a mask with no * and no name is one
+ *    answer naming all three: the column-length problem no longer stops
+ *    the create before the others are found;
+ *  - another class does the same: a host with a too-long kernelArgs and no
+ *    name names both; a host with only the too-long field answers as
+ *    before;
+ *  - PUT /regprofile/1 with a bad slug or mask is 400, naming the field
+ *    with the create's text, not the 406 save() answered;
+ *  - /fog/api/v1/ answers the same body with 422.
  *
  * Usage: php tests/api-regprofile-create-validation.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -58,6 +66,29 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         }
         if (false !== strpos($sql, '`users`') && false !== strpos($sql, 'uAPIToken')) {
             return $userRow;
+        }
+        // The stored profile a PUT loads: valid slug and mask.
+        if (preg_match('/^\s*SELECT\b/i', (string)$sql)
+            && false !== strpos($sql, '`regProfiles`')
+            && false !== strpos($sql, '`rpID`')
+            && false === stripos($sql, 'COUNT(')
+        ) {
+            return [
+                'rpID' => 1,
+                'rpName' => 'p',
+                'rpSlug' => 'p',
+                'rpDesc' => '',
+                'rpMask' => 'pc-*',
+                'rpNextNumber' => 0,
+                'rpImageID' => null,
+                'rpProductKey' => 0,
+                'rpDeploy' => 0,
+                'rpEnabled' => 1,
+                'rpCreatedTime' => '2026-01-01 00:00:00',
+                'rpCreatedBy' => 'snapshot',
+                'rpManageMenu' => 0,
+                'rpMenuID' => null,
+            ];
         }
 
         return null;
@@ -107,9 +138,9 @@ if ('' === problemCgiBinary()) {
     $t->skip("no php-cgi binary");
 }
 
-$run = function ($uri, array $body) {
+$run = function ($uri, array $body, $method = 'POST') {
     $log = tempnam(sys_get_temp_dir(), 'fog-write-log-');
-    $r = apiRouteRun(__FILE__, 'POST', $uri, json_encode($body), true, ['SNAP_WRITELOG' => $log]);
+    $r = apiRouteRun(__FILE__, $method, $uri, json_encode($body), true, ['SNAP_WRITELOG' => $log]);
     $r['writes'] = (string)file_get_contents($log);
     @unlink($log);
 
@@ -126,6 +157,11 @@ $fieldsOf = function ($r) {
 
     return $out;
 };
+
+// The texts RegProfile::slugMessage() and maskMessage() send.
+$slugText = 'The slug may hold lower case letters, digits and hyphens, must '
+    . 'start with a letter or a digit, and may be 64 characters at most.';
+$maskText = 'The hostname mask needs at least one * for the host number.';
 
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
     $uri = $prefix . 'regprofile';
@@ -173,6 +209,64 @@ foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
         "POST $uri with only the slug missing keeps its text (got {$r['body']})",
         $refused === $r['status']
             && 'Required database field is empty: slug' === ($j['error'] ?? '')
+    );
+
+    // A slug longer than its column, a bad mask and no name: all three,
+    // not only the column-length problem.
+    $r = $run($uri, ['name' => '', 'slug' => str_repeat('a', 65), 'mask' => 'pc']);
+    $j = json_decode($r['body'], true);
+    $t->check("POST $uri with a long slug, a bad mask and no name is $refused (got {$r['status']})", $refused === $r['status']);
+    $t->check(
+        "... and names name, slug and mask (got " . json_encode($fieldsOf($r)) . ')',
+        ['mask' => 'validation.invalid', 'name' => 'validation.required', 'slug' => 'validation.invalid']
+            === $fieldsOf($r)
+    );
+    $t->check(
+        "... and the mixed codes answer validation.invalid (got " . json_encode($j['code'] ?? null) . ')',
+        'validation.invalid' === ($j['code'] ?? null)
+    );
+    $t->check(
+        "... and the slug keeps the column-length text (got {$r['body']})",
+        false !== strpos((string)($j['error'] ?? ''), 'slug is longer than 64 characters')
+    );
+    $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+
+    // Another class: a host with a too-long kernelArgs and no name.
+    $r = $run($prefix . 'host', ['kernelArgs' => str_repeat('a', 251)]);
+    $t->check("POST {$prefix}host with a long kernelArgs and no name is $refused (got {$r['status']})", $refused === $r['status']);
+    $t->check(
+        "... and names kernelArgs and name (got " . json_encode($fieldsOf($r)) . ')',
+        ['kernelArgs' => 'validation.invalid', 'name' => 'validation.required'] === $fieldsOf($r)
+    );
+    $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+    // Only the too-long field: one error, the text it always had.
+    $r = $run($prefix . 'host', ['name' => 'h1', 'kernelArgs' => str_repeat('a', 251)]);
+    $j = json_decode($r['body'], true);
+    $t->check(
+        "POST {$prefix}host with only a long kernelArgs keeps its body (got {$r['status']} {$r['body']})",
+        $refused === $r['status']
+            && 'kernelArgs is longer than 250 characters' === ($j['error'] ?? '')
+            && 'validation.invalid' === ($j['code'] ?? '')
+            && ['kernelArgs' => 'validation.invalid'] === $fieldsOf($r)
+    );
+
+    // PUT: a bad slug or mask is a refused field value, not a 406.
+    $r = $run($uri . '/1', ['slug' => 'Bad Slug'], 'PUT');
+    $j = json_decode($r['body'], true);
+    $t->check("PUT $uri/1 with a bad slug is $refused (got {$r['status']} {$r['body']})", $refused === $r['status']);
+    $t->check(
+        "... and names slug with the create's text (got " . json_encode($fieldsOf($r)) . ')',
+        ['slug' => 'validation.invalid'] === $fieldsOf($r)
+            && $slugText === ($j['error'] ?? '')
+    );
+    $t->check("... and writes nothing (got '{$r['writes']}')", '' === $r['writes']);
+    $r = $run($uri . '/1', ['mask' => 'pc'], 'PUT');
+    $j = json_decode($r['body'], true);
+    $t->check(
+        "PUT $uri/1 with a bad mask is $refused naming mask (got {$r['status']} {$r['body']})",
+        $refused === $r['status']
+            && ['mask' => 'validation.invalid'] === $fieldsOf($r)
+            && $maskText === ($j['error'] ?? '')
     );
 }
 

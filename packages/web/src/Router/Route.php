@@ -11847,16 +11847,23 @@ class Route extends FOGBase
      * image pages); a one character column would store "9" or "x" without
      * error, so the length check alone does not cover it.
      *
-     * @param string $classname The lowercased class name.
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and the check goes on, so the create can name every problem in
+     * one answer (#3294). Without it the first problem is answered at once.
+     *
+     * @param string     $classname The lowercased class name.
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @throws \Exception 400 for a value that does not fit
      *
      * @return void
      */
-    private static function _assertFieldLengths($classname, $classVars, $vars)
+    private static function _assertFieldLengths($classname, $classVars, $vars, &$problems = null)
     {
+        $collect = is_array($problems);
         $fields = (array)($classVars['databaseFields'] ?? []);
         $table = (string)($classVars['databaseTable'] ?? '');
         foreach ($fields as $property => $column) {
@@ -11892,6 +11899,14 @@ class Route extends FOGBase
                                 && (int)$stored <= Image::FORMAT_MAX));
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
+                    if ($collect) {
+                        $problems[$property] = self::_fieldProblem(
+                            $property,
+                            'validation.invalid',
+                            $message
+                        )['errors'][0];
+                        continue;
+                    }
                     self::setErrorMessage(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -11915,6 +11930,14 @@ class Route extends FOGBase
                 $classVars
             );
             if ('' !== $problem) {
+                if ($collect) {
+                    $problems[$property] = self::_fieldProblem(
+                        $property,
+                        'validation.invalid',
+                        $problem
+                    )['errors'][0];
+                    continue;
+                }
                 self::setErrorMessage(
                     $problem,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -11937,6 +11960,14 @@ class Route extends FOGBase
                 $property,
                 $max
             );
+            if ($collect) {
+                $problems[$property] = self::_fieldProblem(
+                    $property,
+                    'validation.invalid',
+                    $message
+                )['errors'][0];
+                continue;
+            }
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -13224,6 +13255,19 @@ class Route extends FOGBase
                 $groupBundleBefore
             );
             self::_applyEditAssociations($class, $classname, $vars, $id);
+            // A bad slug or mask is a refused field value: 400 (v1: 422),
+            // as on create, not the 406 save() would answer (ADR 0049 §7).
+            if ($class instanceof RegProfile) {
+                $formatErrors = [];
+                foreach ($class->formatProblems() as $field => $message) {
+                    $formatErrors[] = self::_fieldProblem(
+                        $field,
+                        'validation.invalid',
+                        $message
+                    )['errors'][0];
+                }
+                self::_sendFieldProblems($formatErrors);
+            }
             // Store the data and recreate.
             // If failed present so.
             if ($class->save()) {
@@ -13728,7 +13772,9 @@ class Route extends FOGBase
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
-     * @return void
+     * @return array The fields refused for length or type, field => errors[]
+     *               entry. Not set on the object; create() answers them with
+     *               the required fields (#3294).
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
@@ -13741,7 +13787,9 @@ class Route extends FOGBase
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
-        self::_assertFieldLengths($classname, $classVars, $vars);
+        // Collected, so the create names every problem at once (#3294).
+        $problems = [];
+        self::_assertFieldLengths($classname, $classVars, $vars, $problems);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -13755,8 +13803,10 @@ class Route extends FOGBase
             } else {
                 $val = null;
             }
+            // A refused value is never set.
             if ('id' == $key
                 || null === $val
+                || isset($problems[$key])
             ) {
                 continue;
             }
@@ -13790,6 +13840,7 @@ class Route extends FOGBase
         if ('user' === $classname && !property_exists($vars, 'api')) {
             $class->set('api', 0);
         }
+        return $problems;
     }
     /**
      * Signals a body key that is spelled as a COLUMN of the class (ADR 0050
@@ -13995,18 +14046,26 @@ class Route extends FOGBase
      * a body that only names it there would otherwise be refused for a field
      * it did in fact supply.
      *
+     * $problems are the fields _applyCreateFields() refused for length or
+     * type. They lead errors[], and a field among them is not also called
+     * missing.
+     *
      * @param object $class     The populated object, not yet saved.
      * @param array  $classVars The class's reflected variables.
+     * @param array  $problems  Refused fields, field => errors[] entry.
      *
      * @return void
      */
-    private static function _assertCreateRequired($class, $classVars)
+    private static function _assertCreateRequired($class, $classVars, array $problems = [])
     {
         // Every problem in one answer, so a client fixes the payload once
         // (#3294). One missing field answers exactly as it always did.
-        $errors = [];
+        $errors = $problems;
         foreach ($classVars['databaseFieldsRequired'] as $required) {
             $key = (string)$class->key($required);
+            if (isset($errors[$key])) {
+                continue;
+            }
             $val = $class->get($key);
             // get() answers '' for a field nobody set, never null, so a
             // null-only test never fired and save() failed later as a 500.
@@ -14033,6 +14092,21 @@ class Route extends FOGBase
                 ];
             }
         }
+        self::_sendFieldProblems($errors);
+    }
+    /**
+     * Answers 400 (v1: 422) naming every refused field, or returns if none.
+     *
+     * One field answers the body _fieldProblem() builds. More fields answer
+     * one body: the shared code when every field has it, else
+     * validation.invalid, and the messages joined with "; " (ADR 0049).
+     *
+     * @param array $errors errors[] entries, keyed by field or not.
+     *
+     * @return void
+     */
+    private static function _sendFieldProblems(array $errors)
+    {
         if (0 === count($errors)) {
             return;
         }
@@ -14126,7 +14200,13 @@ class Route extends FOGBase
             self::_assertStorageNodeAddress($class, $classname, $vars);
             // Before any key compare (#2708).
             self::_assertGrantIdsWhole($classname, $vars);
-            self::_applyCreateFields($class, $classname, $classVars, $vars);
+            $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
+            // A value that cannot be stored is answered now, with every
+            // missing or invalid field beside it (#3294). The checks below
+            // would judge an object that lacks the refused value.
+            if ([] !== $problems) {
+                self::_assertCreateRequired($class, $classVars, $problems);
+            }
             self::_assertTaskTypeOf($class, $classname);
             self::_assertFirmwarePolicyOf($class, $classname, '');
             self::_assertScheduledMulticastOneGroup($class, $classname);
