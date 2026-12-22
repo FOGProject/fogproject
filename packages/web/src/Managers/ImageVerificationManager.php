@@ -333,7 +333,8 @@ class ImageVerificationManager extends FOGManagerController
      *
      * Capture checkout marks the copy due after saving the new generation.
      * markDue() retains the previous result, including its generation. In
-     * that case a request must date from the current capture. A terminal
+     * that case a request must date from the current capture: checkout
+     * writes the capture time to imageLastDeploy. A terminal
      * result for the current generation takes precedence over an open flag.
      *
      * @param int      $imageID    The image.
@@ -359,7 +360,7 @@ class ImageVerificationManager extends FOGManagerController
             . ' WHERE `ivImageID` = :image AND `ivNodeID` = :node AND `imageGeneration` = :gen'
             . ' AND ' . self::_openFlagSql($dueSeconds)
             . ' AND ((`ivGeneration` = `imageGeneration` AND `ivState` IN (:pending, :notVerified))'
-            . ' OR (`ivGeneration` < `imageGeneration` AND `ivRequestedAt` >= `imageDeployed`))',
+            . ' OR (`ivGeneration` < `imageGeneration` AND `ivRequestedAt` >= `imageLastDeploy`))',
             [
                 ':image' => $imageID,
                 ':node' => $nodeID,

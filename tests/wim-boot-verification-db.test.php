@@ -28,14 +28,18 @@ FogTestHarness::boot('wim-boot-verification-db');
 $pdo = namedDbOpen();
 $t = new FogChecks();
 
-$pdo->exec('CREATE TABLE `globalSettings` (`settingKey` varchar(64), `settingValue` varchar(64))');
-$pdo->exec("INSERT INTO `globalSettings` VALUES ('IMAGEVERIFYGLOBALENABLED', '1'), ('IMAGEVERIFYSLEEPTIME', '3600')");
-$pdo->exec('CREATE TABLE `images` (`imageID` int PRIMARY KEY, `imageGeneration` int, `imageDeployed` datetime)');
-$pdo->exec('CREATE TABLE `imageVerifications` ('
-    . '`ivID` int PRIMARY KEY AUTO_INCREMENT, `ivImageID` int, `ivNodeID` int,'
-    . ' `ivGeneration` int DEFAULT 0, `ivState` varchar(32) DEFAULT \'notverified\','
-    . ' `ivRequested` int DEFAULT 0, `ivRequestedAt` datetime NULL, UNIQUE (`ivImageID`, `ivNodeID`))');
-$pdo->exec('INSERT INTO `images` VALUES (5, 2, NOW() - INTERVAL 1 MINUTE)');
+// The real tables, from the schema manifest, so a column the query names
+// must exist on an install.
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+foreach (['globalSettings', 'images', 'imageVerifications'] as $table) {
+    $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
+}
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingValue`)"
+    . " VALUES ('IMAGEVERIFYGLOBALENABLED', '1'), ('IMAGEVERIFYSLEEPTIME', '3600')");
+// Capture checkout writes the capture time to imageLastDeploy.
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`,"
+    . " `imagePartitionTypeID`, `imageGeneration`, `imageLastDeploy`)"
+    . " VALUES (5, 'wim', 'wim', 1, 1, 2, NOW() - INTERVAL 1 MINUTE)");
 
 $manager = new ImageVerificationManager();
 $waiting = static function (int $node = 31, int $generation = 2): bool {
