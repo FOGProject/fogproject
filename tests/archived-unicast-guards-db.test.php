@@ -527,4 +527,72 @@ $checks->check('boot: a pinned source that is not Ready is refused, not swapped 
     . var_export($menu->refused, true) . ')',
     null !== $menu->refused && null === $menu->tasking);
 $ready('ready');
+$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
+$db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (101, 'bulk-archive-a', 10), (102, 'bulk-archive-b', 11)");
+$db->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (101, '00:00:5e:00:53:11', '1'), (102, '00:00:5e:00:53:12', '1')");
+$placements = new class {
+    /** @var array<int, int> */
+    private $nodes = [];
+
+    public function record(int $hostID, int $nodeID): void
+    {
+        $this->nodes[$hostID] = $nodeID;
+    }
+
+    /** @return array<int, int> */
+    public function get(): array
+    {
+        return $this->nodes;
+    }
+
+    public function clear(): void
+    {
+        $this->nodes = [];
+    }
+};
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'HOST_NEW_SETTINGS',
+    static function (array $args) use ($placements): void {
+        $id = (int)$args['Host']->get('id');
+        $node = 101 === $id ? 1 : 2;
+        $placements->record($id, $node);
+        $args['StorageNode'] = new StorageNode($node);
+    }
+);
+$bulkType = \FOG\Router\Route::getItem('tasktype', 1);
+$bulk = static function (int $generation) use ($bulkType): void {
+    Host::createArchivedBulkDeployments([101, 102], 10, $generation, $bulkType, [
+        'name' => 'Archive bulk fixture', 'username' => 'fixture', 'shutdown' => false,
+        'debug' => false, 'snapins' => false, 'snapinAbort' => false, 'wol' => false, 'firmwareFirst' => false,
+    ]);
+};
+$bulkTaskCount = static function () use ($db): int {
+    return (int)$db->query('SELECT COUNT(*) FROM tasks WHERE taskHostID IN (101, 102)')->fetchColumn();
+};
+$sourceCount = (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn();
+try {
+    $bulk(0);
+    $checks->check('a host with a different image aborts the selection', false);
+} catch (\Exception $error) {
+    $checks->check('a host with a different image aborts the selection after the first native placement',
+        false !== strpos($error->getMessage(), 'share the selected image') && isset($placements->get()[101])
+        && 0 === $bulkTaskCount() && $sourceCount === (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn());
+}
+$db->exec('UPDATE hosts SET hostImage = 10 WHERE hostID = 102');
+try {
+    $bulk(2);
+    $checks->check('an unavailable generation leaves neither tasks nor new holds', false);
+} catch (\Exception $error) {
+    $checks->check('an unavailable generation leaves neither tasks nor new holds',
+        0 === $bulkTaskCount() && $sourceCount === (int)$db->query('SELECT COUNT(*) FROM imageDeploySources')->fetchColumn());
+}
+$placements->clear();
+$bulk(0);
+$checks->check('bulk applies native placement separately and pins both tasks to the holder',
+    [101 => 1, 102 => 2] === $placements->get() && 2 === (int)$db->query(
+        'SELECT COUNT(*) FROM tasks WHERE taskHostID IN (101, 102) AND taskNFSMemberID = 1 AND taskArchiveGeneration = 0'
+    )->fetchColumn());
+$checks->check('each selected host gets a distinct Preparing source for the selected generation',
+    2 === (int)$db->query("SELECT COUNT(DISTINCT s.idsID) FROM imageDeploySources s JOIN tasks t ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID
+        WHERE t.taskHostID IN (101, 102) AND s.idsArchiveID = 12 AND s.idsState = 'preparing'")->fetchColumn());
 $checks->finish();

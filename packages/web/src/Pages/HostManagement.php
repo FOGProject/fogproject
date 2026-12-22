@@ -10490,9 +10490,10 @@ class HostManagement extends FOGPage
             // so the admin picks it, first in the form. The selection's
             // shared image is preselected; with none shared nothing is, and
             // the admin has to choose. The hosts keep their own assigned
-            // image either way. Deploy needs no choice: each host deploys
-            // its own image.
-            if ($TaskType->isMulticast()) {
+            // image either way. Unicast can offer an archived generation
+            // of the image the selected hosts share.
+            $defaultID = '';
+            if ($TaskType->isMulticast() || $TaskType->isDeploy()) {
                 $selected = filter_input(
                     INPUT_GET,
                     'hosts',
@@ -10506,9 +10507,13 @@ class HostManagement extends FOGPage
                         )
                     )
                 );
-                $defaultID = $selected
-                    ? (GroupManagement::sharedMemberImageID($selected) ?: '')
-                    : '';
+                if ($selected && ($TaskType->isMulticast() || !array_filter($selected, static function ($id): bool {
+                    return !Authorization::objectInScope('host', $id);
+                }))) {
+                    $defaultID = GroupManagement::sharedMemberImageID($selected) ?: '';
+                }
+            }
+            if ($TaskType->isMulticast()) {
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
                     'image'
@@ -10533,6 +10538,10 @@ class HostManagement extends FOGPage
                     ],
                     $fields
                 );
+            } elseif ($TaskType->isDeploy() && '' !== $defaultID && Authorization::objectInScope('image', $defaultID)) {
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true)
+                    . '<input type="hidden" name="archiveImageID" value="' . (int)$defaultID . '">';
             }
 
             $buttons = '';
@@ -10681,6 +10690,11 @@ class HostManagement extends FOGPage
             // tasktype.30 (#2457). Refused before any task is created.
             $firmwareFirst = $this->_assertFirmwareFirstAllowed('host');
             $this->assertSelectionTaskable($TaskType, count($hosts));
+            $generation = self::archiveGenerationFor(
+                self::requestParam('archiveGeneration', 'current'),
+                $TaskType->isDeploy() && !$TaskType->isMulticast()
+            );
+            $submittedCount = count($hosts);
 
             // Pending hosts cannot be tasked -- the same refusal the single
             // host path makes, applied to the selection.
@@ -10701,7 +10715,15 @@ class HostManagement extends FOGPage
             // picked one. Every other imaging task still drops the hosts
             // with no image.
             $imageID = 0;
-            if ($TaskType->isMulticast()) {
+            if (null !== $generation) {
+                $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
+                if ($imageID < 1 || count($hosts) !== $submittedCount
+                    || $imageID !== GroupManagement::sharedMemberImageID($hosts)
+                ) {
+                    throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
+                }
+                Authorization::requirePageObjectScope('image', $imageID);
+            } elseif ($TaskType->isMulticast()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
@@ -10792,38 +10814,51 @@ class HostManagement extends FOGPage
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
-            $Selection->createImagePackage(
-                $tasktype,
-                sprintf('%s Task', $TaskType->get('name')),
-                $enableShutdown,
-                $enableDebug,
-                $enableSnapins,
-                true,
-                self::$FOGUser->get('name'),
-                $passreset,
-                false,
-                $wol,
-                false,
-                $snapinAbortOnFailure,
-                0,
-                0,
-                isset($_POST['cancelSnapins']),
-                $family,
-                $imageID,
-                [],
-                $leftOutIDs,
-                // The admin's answer to the 409 below: one multicast
-                // session for each storage group (#2313).
-                '1' === (string)filter_input(
-                    INPUT_POST,
-                    'splitByStorageGroup'
-                ),
-                // Asks, then re-posted with the storage group confirmation
-                // above.
-                $speedSplit,
-                $slowHostIDs,
-                $firmwareFirst
-            );
+            if (null !== $generation) {
+                Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                    'name' => sprintf('%s Task', $TaskType->get('name')),
+                    'username' => self::$FOGUser->get('name'),
+                    'shutdown' => $enableShutdown,
+                    'debug' => $enableDebug,
+                    'snapins' => $enableSnapins,
+                    'snapinAbort' => $snapinAbortOnFailure,
+                    'wol' => $wol,
+                    'firmwareFirst' => $firmwareFirst,
+                ]);
+            } else {
+                $Selection->createImagePackage(
+                    $tasktype,
+                    sprintf('%s Task', $TaskType->get('name')),
+                    $enableShutdown,
+                    $enableDebug,
+                    $enableSnapins,
+                    true,
+                    self::$FOGUser->get('name'),
+                    $passreset,
+                    false,
+                    $wol,
+                    false,
+                    $snapinAbortOnFailure,
+                    0,
+                    0,
+                    isset($_POST['cancelSnapins']),
+                    $family,
+                    $imageID,
+                    [],
+                    $leftOutIDs,
+                    // The admin's answer to the 409 below: one multicast
+                    // session for each storage group (#2313).
+                    '1' === (string)filter_input(
+                        INPUT_POST,
+                        'splitByStorageGroup'
+                    ),
+                    // Asks, then re-posted with the storage group confirmation
+                    // above.
+                    $speedSplit,
+                    $slowHostIDs,
+                    $firmwareFirst
+                );
+            }
 
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'HOST_DEPLOY_SUCCESS';
@@ -10967,14 +11002,8 @@ class HostManagement extends FOGPage
             // client choose the target disk. Not wrapped in hideFromDebug: a
             // debug Deploy reads the disk through the same FOS path.
             if ($TaskType->isDeploy && !$TaskType->isMulticast) {
-                $choices = ['current' => _('Current')];
-                foreach ((new ImageArchiveManager())->deploymentChoices((int)$image->get('id')) as $generation => $recorded) {
-                    $choices['archive:' . $generation] = $recorded
-                        ? sprintf(_('Archived generation %d'), $generation)
-                        : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
-                }
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', $choices, 'current', true);
+                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true);
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11049,6 +11078,18 @@ class HostManagement extends FOGPage
         }
         $this->jsonSend($code, $msg);
     }
+    /** @return array<string, string> Available Web generation selections. */
+    private static function archiveChoices(int $imageID): array
+    {
+        $choices = ['current' => _('Current')];
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $choices['archive:' . $generation] = $recorded
+                ? sprintf(_('Archived generation %d'), $generation)
+                : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+        }
+        return $choices;
+    }
+
     /**
      * Read the Web form's explicit archived selection.
      *

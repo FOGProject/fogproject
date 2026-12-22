@@ -873,16 +873,17 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN and Quick Image on the boot menu (19 each, #2640), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
+    'wide task calls keep their native argument slots, including the archived host batch',
     count($packageArgCounts) >= 6
     && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])
+    && [21] === ($wide['Host.php'] ?? [])
     // The host task call in TaskScheduler stays at 17; only the $gbased
     // branch is wide (tests/multicast-auto-speed-split.test.php pins it).
     && [21] === ($wide['TaskScheduler.php'] ?? [])
-    && 5 === count($wide)
+    && 6 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',

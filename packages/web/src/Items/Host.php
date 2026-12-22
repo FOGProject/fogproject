@@ -1876,6 +1876,7 @@ class Host extends FOGController
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
+        $deferArchiveBoot = null !== $archiveGeneration && $isGroupTask;
         $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
         // The disk-select mode the task row stores (#2640): 0, 1 or 2. A
         // bool true is the web tick, mode 1. Mode 2 is never refused, so a
@@ -2426,7 +2427,9 @@ class Host extends FOGController
                 // itself -- UbootTftpSync::materialize() swallows its own
                 // errors, and Service/TaskScheduler.php's reconcile() picks
                 // up anything this misses.
-                UbootTftpSync::materialize($this);
+                if (!$deferArchiveBoot) {
+                    UbootTftpSync::materialize($this);
+                }
             }
             if ($TaskType->isSnapinTask) {
                 if ($deploySnapins === true) {
@@ -2542,6 +2545,56 @@ class Host extends FOGController
             exit;
         }
         return true;
+    }
+
+    /**
+     * Admit an archived selection for registered hosts sharing one image.
+     *
+     * The browser's shared image is a constraint on the batch. Each host
+     * still follows its own native node resolution and gets its own hold.
+     * One generation has one archive row, so subsequent hosts re-lock the
+     * same archive before writing tasks. Delay client notifications until
+     * the transaction commits the complete selection.
+     *
+     * @param array $hostIDs The already authorized host IDs.
+     * @param int $imageID The image selected in the form.
+     * @param int $generation The archived generation of that image.
+     * @param object $taskType The native task-type record.
+     * @param array $options The ordinary Web task options.
+     */
+    public static function createArchivedBulkDeployments(array $hostIDs, int $imageID, int $generation, $taskType, array $options): void
+    {
+        if (!$hostIDs || $imageID < 1) {
+            throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
+        }
+        sort($hostIDs, SORT_NUMERIC);
+        $queued = self::$DB->transaction(static function () use ($hostIDs, $imageID, $generation, $taskType, $options): array {
+            $queued = [];
+            foreach ($hostIDs as $hostID) {
+                $host = new self($hostID);
+                if (!$host->isValid() || $host->get('pending') || $imageID !== (int)$host->get('imageID')) {
+                    throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
+                }
+                $host->createImagePackage(
+                    $taskType, $options['name'], $options['shutdown'], $options['debug'],
+                    $options['snapins'], true, $options['username'], '', false, false, false,
+                    $options['snapinAbort'], 0, 0, false, NodeAddress::FAMILY_AUTO, 0, $imageID, false,
+                    $options['firmwareFirst'], $generation
+                );
+                $queued[] = $host;
+            }
+            return $queued;
+        });
+        foreach ($queued as $host) {
+            UbootTftpSync::materialize($host);
+            if ($options['wol']) {
+                try {
+                    $host->wakeOnLAN();
+                } catch (\Exception $error) {
+                    self::logFault($error->getMessage());
+                }
+            }
+        }
     }
     /**
      * Wakes this host up

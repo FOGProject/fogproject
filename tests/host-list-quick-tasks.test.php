@@ -467,8 +467,7 @@ $t->check(
     && 1 === substr_count($js, 'function loadQueueTask(')
 );
 // The form fetch is a GET, so ids in it hit Apache's 8190 byte request line
-// (414) at a few hundred hosts. They ride along only for Multi-Cast, and only
-// up to a named cap.
+// (414) at a few hundred hosts. The preview stays within a named cap.
 preg_match(
     '/function loadQueueTask\(.*?(?=\n    (?:function|var|\$) ?)/s',
     $js,
@@ -476,15 +475,19 @@ preg_match(
 );
 $loader = $loader[0] ?? '';
 $t->check(
-    'the form fetch sends ids only for Multi-Cast and only up to a named cap',
+    'the form fetch bounds the preview and leaves large multicast preselection unchanged',
     '' !== $loader
     && 1 === preg_match('/var PRESELECT_ID_CAP = \d+;/', $js)
     && 1 === preg_match(
-        '/sendIds = access === \'group\' && hosts\.length <= PRESELECT_ID_CAP;/',
+        '/previewIds = access === \'group\' && hosts\.length > PRESELECT_ID_CAP\s*\? \[\] : hosts\.slice\(0, PRESELECT_ID_CAP\);/',
         $loader
     )
-    && false !== strpos($loader, 'data: sendIds ? {hosts: hosts} : {},')
-    && 1 === substr_count($loader, 'hosts: hosts')
+    && false !== strpos($loader, 'data: previewIds.length ? {hosts: previewIds} : {},')
 );
+$t->check('the archived bulk option submits the preview image and validates the whole current selection',
+    false !== strpos($form, "name=\"archiveImageID\"")
+    && false !== strpos($create, '$imageID !== GroupManagement::sharedMemberImageID($hosts)')
+    && false !== strpos($create, 'count($hosts) !== $submittedCount')
+    && false !== strpos($create, 'Host::createArchivedBulkDeployments('));
 
 $t->finish();
