@@ -93,6 +93,12 @@ final class V2Routes
             'module' => 'modules',
             'moduleassociation' => 'module-associations',
         ],
+        'storage' => [
+            'storagegroup' => 'storage-groups',
+            'storagenode' => 'storage-nodes',
+            'syncpath' => 'sync-paths',
+            'syncpathassociation' => 'sync-path-associations',
+        ],
     ];
     /**
      * The group of a class a plugin adds.
