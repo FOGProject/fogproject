@@ -573,7 +573,7 @@ abstract class BootMenuBase extends FOGBase
                     ? $StorageGroup->getOptimalStorageNode($deployImageID)
                     : $StorageGroup->{$getter}();
             } catch (DeployRefused $e) {
-                $refusedNodeIDs = (array)$StorageGroup->deployNodeIDs();
+                $refusedNodeIDs = array_map('intval', (array)$StorageGroup->deployNodeIDs());
                 throw $e;
             }
         }
@@ -666,8 +666,8 @@ abstract class BootMenuBase extends FOGBase
      * @param object $StorageNode  the chosen node
      * @param string $web          the web address WinPE gets
      * @param string $pin          the bare TLS pin WinPE gets
-     * @param bool   $verificationPending set when the refusal is only an
-     *                             open verification request (#3323)
+     * @param bool|null $verificationPending pass false to learn whether the
+     *                             refusal is an open verification request (#3323)
      *
      * @return string '' when bound, else the refusal
      */
@@ -679,9 +679,8 @@ abstract class BootMenuBase extends FOGBase
         $StorageNode,
         string $web,
         string $pin,
-        bool &$verificationPending = false
+        ?bool &$verificationPending = null
     ): string {
-        $verificationPending = false;
         if (!$StorageGroup->isValid() || !$StorageNode->isValid()
             || '1' !== (string)$StorageNode->get('isEnabled')
             || (int)$StorageGroup->get('id') !== (int)$StorageNode->get('storagegroupID')
