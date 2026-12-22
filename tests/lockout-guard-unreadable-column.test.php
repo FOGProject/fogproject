@@ -100,6 +100,7 @@ class ColumnFakeDB
     public static $failCall = 0;
     public static $authSource = '';
     public static $apiOnly = '0';
+    public static $disabled = '0';
     private static $_reads = 0;
     private $_result = false;
 
@@ -112,6 +113,7 @@ class ColumnFakeDB
         self::$failCall = 0;
         self::$authSource = '';
         self::$apiOnly = '0';
+        self::$disabled = '0';
         self::$_reads = 0;
     }
 
@@ -134,6 +136,8 @@ class ColumnFakeDB
             ];
         } elseif (false !== strpos($sql, '`uAPIOnly`')) {
             $this->_result = [['uID' => '1', 'uAPIOnly' => self::$apiOnly]];
+        } elseif (false !== strpos($sql, '`uDisabled`')) {
+            $this->_result = [['uID' => '1', 'uDisabled' => self::$disabled]];
         } elseif (false !== strpos($sql, 'FROM `users`')) {
             $this->_result = [['uID' => '1']];
         } elseif (false !== strpos($sql, 'FROM `roleUserAssoc`')) {
@@ -150,6 +154,12 @@ class ColumnFakeDB
     public function insertId()
     {
         return 1;
+    }
+
+    /** No live link: DatabaseManager::tableColumns() then answers []. */
+    public function link()
+    {
+        return false;
     }
 
     /** A new row was written: save() reads this after an upsert (#2844). */
@@ -363,6 +373,110 @@ check(
     $checks
 );
 ColumnFakeDB::reset();
+
+// 10. users.uDisabled (#3158 U5a). A disabled administrator does not count,
+// and every guard reads the flag, so a failed read refuses every guard:
+// closed, not open. information_schema answers no rows here, so the guard
+// cannot tell the column is missing and must not assume it.
+ColumnFakeDB::$disabled = '1';
+check(
+    'disabled admin: adminExistsGiven() is false',
+    false === Authorization::adminExistsGiven([]),
+    $failures,
+    $checks
+);
+// The PRESERVES guards must not get wider: their "is there one now?" probe
+// still counts a disabled administrator, so a change that removes the sole
+// (disabled) local or interactive administrator is refused, as before U5a.
+check(
+    'disabled sole admin: handing it to a directory is still refused',
+    true === lockoutThrew(function () {
+        Authorization::assertLocalAdminRemains(['authSources' => [1 => 'ldap']]);
+    }),
+    $failures,
+    $checks
+);
+check(
+    'disabled sole admin: making it API-only is still refused',
+    true === lockoutThrew(function () {
+        Authorization::assertInteractiveAdminRemains(['apiOnly' => [1 => true]]);
+    }),
+    $failures,
+    $checks
+);
+ColumnFakeDB::reset();
+check(
+    'healthy: disabling the sole admin is refused',
+    true === lockoutThrew(function () {
+        Authorization::assertMayDisable(1);
+    }),
+    $failures,
+    $checks
+);
+check(
+    'healthy: disabling a non-admin is allowed',
+    false === lockoutThrew(function () {
+        Authorization::assertMayDisable(2);
+    }),
+    $failures,
+    $checks
+);
+ColumnFakeDB::$failColumn = '`uDisabled`';
+check(
+    'uDisabled read fails: adminExistsGiven() is false',
+    false === Authorization::adminExistsGiven([]),
+    $failures,
+    $checks
+);
+check(
+    'uDisabled read fails: disabling a non-admin is refused',
+    true === lockoutThrew(function () {
+        Authorization::assertMayDisable(2);
+    }),
+    $failures,
+    $checks
+);
+check(
+    'uDisabled read fails: deleting a role is refused',
+    true === lockoutThrew(function () {
+        Authorization::assertAdminRemainsAfterDelete('role', [2]);
+    }),
+    $failures,
+    $checks
+);
+check(
+    'uDisabled read fails: assertLocalAdminRemains throws',
+    true === lockoutThrew(function () {
+        Authorization::assertLocalAdminRemains([]);
+    }),
+    $failures,
+    $checks
+);
+check(
+    'uDisabled read fails: assertInteractiveAdminRemains throws',
+    true === lockoutThrew(function () {
+        Authorization::assertInteractiveAdminRemains([]);
+    }),
+    $failures,
+    $checks
+);
+ColumnFakeDB::reset();
+
+// The decision half, with no database: a proposed value replaces the stored
+// one, and only a non-zero number is disabled (NULL and '' read as enabled,
+// so a column added by an upgrade locks nobody out).
+check(
+    'disabledUsersGiven: stored non-zero is disabled, NULL/\'\'/0 are not',
+    [3] === Authorization::disabledUsersGiven([1 => null, 2 => '', 3 => '1', 4 => '0'], []),
+    $failures,
+    $checks
+);
+check(
+    'disabledUsersGiven: a proposal replaces the stored value both ways',
+    [1] === Authorization::disabledUsersGiven([1 => '0', 3 => '1'], [1 => true, 3 => false]),
+    $failures,
+    $checks
+);
 
 $dbProp->setValue(null, null);
 

@@ -925,4 +925,97 @@ $t->check(
     $before === $fs->tree && 0 === $fs->tries
 );
 
+// ----- a WIM capture checks out only for the WinPE runner (#3029 phase 2, U3)
+//
+// The FOG WinPE script uploads into dev-https/<mac> with the upload token, as
+// FOS does over HTTPS, and calls Post_Stage2.php with engine=wim. The move,
+// the empty-folder refusal and the new generation are the same code as for
+// FOS; only the admission reads the runner.
+
+$winpePost = ['mac' => 'aa:bb:cc:dd:ee:ff', 'engine' => 'wim', 'winpever' => '1'];
+$fosPost = ['mac' => 'aa:bb:cc:dd:ee:ff'];
+
+/**
+ * One capture checkout of a staged upload, with an engine and a POST body.
+ *
+ * @param string $engine the image engine
+ * @param array  $post   the POST body
+ * @param bool   $empty  whether the staging folder holds no committed file
+ *
+ * @return string the answer
+ */
+function newestWimCheckout($engine, array $post, $empty = false)
+{
+    global $tasks, $fs, $dest, $httpsDev;
+    newestWorld(TaskType::CAPTURE);
+    $tasks[7]['imageEngine'] = $engine;
+    $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    $fs->reset($empty ? [$dest, $httpsDev] : [$dest, $httpsDev, $httpsDev . '/image.wim']);
+    $fs->tree[$dest] = 'old image';
+    $fs->tree[$httpsDev] = 'new capture';
+    $fs->mountInfo = NewestFs::ROOT_MOUNT . NewestFs::STORAGE_MOUNT;
+    $_POST = $post;
+    $out = newestCheckout();
+    $_POST = ['mac' => 'aa:bb:cc:dd:ee:ff'];
+    return $out;
+}
+
+/**
+ * The generation the image row was saved with, or null for no image save.
+ *
+ * @return int|null
+ */
+function newestSavedGeneration()
+{
+    global $seen;
+    $generation = null;
+    foreach (newestWrites($seen, 'images') as $row) {
+        if (array_key_exists('imageGeneration', $row)) {
+            $generation = (int)$row['imageGeneration'];
+        }
+    }
+    return $generation;
+}
+
+$out = newestWimCheckout('wim', $winpePost);
+$t->check(
+    "WinPE: a WIM capture completes from dev-https, moves once and saves generation 1 (got: $out)",
+    '##' === $out && 1 === $fs->moves
+        && 'new capture' === ($fs->tree[$dest] ?? null) && !$fs->has($httpsDev)
+        && $complete === (int)$tasks[7]['taskStateID']
+        && 1 === newestSavedGeneration()
+);
+$out = newestWimCheckout('wim', $fosPost);
+$t->check(
+    "FOS: a WIM capture is refused; the upload, the image and the task stay (got: $out)",
+    false !== strpos($out, 'WIM imaging through WinPE is not available yet.')
+        && 0 === $fs->tries && $fs->has($httpsDev) && 'old image' === ($fs->tree[$dest] ?? null)
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+$out = newestWimCheckout('partclone', $winpePost);
+$t->check(
+    "WinPE: a Partclone capture is refused; nothing moves (got: $out)",
+    false !== strpos($out, 'Partclone') && 0 === $fs->tries
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+$out = newestWimCheckout('wim', ['engine' => 'wim', 'winpever' => '999'] + $fosPost);
+$t->check(
+    "WinPE with an unknown protocol: refused; nothing moves (got: $out)",
+    false !== strpos($out, 'protocol') && 0 === $fs->tries
+        && $progress === (int)$tasks[7]['taskStateID']
+);
+$out = newestWimCheckout('wim', $winpePost, true);
+$t->check(
+    "WinPE: an empty staging folder is refused; the old image stays (got: $out)",
+    false !== strpos($out, 'No file was uploaded over HTTPS; the previous image is kept')
+        && 0 === $fs->moves && 'old image' === ($fs->tree[$dest] ?? null)
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+// FOS is unchanged: a Partclone capture with no engine still lands.
+$out = newestWimCheckout('partclone', $fosPost);
+$t->check(
+    "FOS: a Partclone capture still completes from dev-https (got: $out)",
+    '##' === $out && 1 === $fs->moves && 1 === newestSavedGeneration()
+);
+
 $t->finish();

@@ -10,7 +10,7 @@
  *
  *   - the page path: the model's destroy();
  *   - the REST path: Route::delete(), which funnels to
- *     Route::deletemass() -> Route::_removeItemsFor().
+ *     Route::deletemass() -> RouteEntityDelete::_cascadeMapFor().
  *
  * The fake database holds the fixture tables and applies a DELETE to them, so
  * each case compares the rows that are LEFT, not the statements that ran.
@@ -66,7 +66,16 @@ function cascadeFixture()
         'bundles' => [['bID' => 4], ['bID' => 9]],
         'software' => [['swID' => 5], ['swID' => 6]],
         'snapins' => [['sID' => 5], ['sID' => 6]],
-        'printers' => [['pID' => 5], ['pID' => 6]],
+        // Every column a real SELECT * returns: the printer archive refuses
+        // a row that lacks one.
+        'printers' => [
+            ['pID' => 5, 'pPort' => '', 'pDefFile' => '', 'pModel' => '',
+                'pAlias' => 'printer5', 'pConfig' => '', 'pConfigFile' => '',
+                'pIP' => '', 'pDesc' => null, 'pURI' => ''],
+            ['pID' => 6, 'pPort' => '', 'pDefFile' => '', 'pModel' => '',
+                'pAlias' => 'printer6', 'pConfig' => '', 'pConfigFile' => '',
+                'pIP' => '', 'pDesc' => null, 'pURI' => '']
+        ],
         'hosts' => [['hostID' => 5], ['hostID' => 6]],
         'groups' => [['groupID' => 5], ['groupID' => 6]]
     ];
@@ -191,14 +200,14 @@ cascadeCase(
 // A host delete runs the whole host cascade, which reads through a real PDO
 // (DirectoryPlacementIntent) that the fake cannot stand in for. Host::destroy()
 // and DELETE /host/5 both run Route::deletemass('host'), whose map is
-// Route::_removeItemsFor('host'). So this case takes that map and runs the
+// RouteEntityDelete::_cascadeMapFor('host'). So this case takes that map and runs the
 // bundle entry the way deletemass() does.
 cascadeCase(
     'host: the cascade map takes the host grant, and only that host',
     function () {
         $map = FogTestHarness::callStatic(
-            'Route',
-            '_removeItemsFor',
+            'RouteEntityDelete',
+            '_cascadeMapFor',
             ['host', [5]]
         );
         if (!isset($map['bundleassociation'])) {

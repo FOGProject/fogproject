@@ -583,6 +583,21 @@ class Identity extends FOGBase
         if ($target->isValid() && $target->isAPIOnly()) {
             return 'target is an API-only account and cannot hold a session';
         }
+        /*
+         * A disabled account has no way in (#3158 U5a), and impersonation
+         * is one: becoming the account would act as it. A disabled
+         * administrator may not start or keep a span either. LoadGlobals
+         * already drops that session, so this is the engine's own answer,
+         * not the only one. bind() asks on every request, so a disable ends
+         * an open span on the next click, from either side.
+         */
+        if ($target->isValid() && $target->isDisabled()) {
+            return 'target account is disabled';
+        }
+        $real = new User($realID);
+        if ($real->isValid() && $real->isDisabled()) {
+            return 'impersonator account is disabled';
+        }
         $why = self::permissionRefusal($realID, $targetID);
         if ('' !== $why) {
             return $why;

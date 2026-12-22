@@ -38,6 +38,7 @@ use FOG\Net\Ping;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('ping-alive');
 
@@ -282,9 +283,7 @@ check(
     $checks
 );
 
-$route = file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-);
+$route = fogRouteSource();
 check(
     'the grid formatter decides through Ping::isAlive()',
     false !== strpos($route, 'Ping::isAlive($d)'),

@@ -57,7 +57,8 @@ class ImageArchive extends FOGController
         'state' => 'iaState',
         'pendingPath' => 'iaPendingPath',
         'bytes' => 'iaBytes',
-        'created' => 'iaCreated'
+        'created' => 'iaCreated',
+        'captureSettings' => 'iaCaptureSettings'
     ];
     /**
      * The required fields. iaCreated is a NOT NULL date, so it is required

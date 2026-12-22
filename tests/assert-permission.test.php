@@ -15,7 +15,7 @@
  *     caller's message, or the generic one when none is given;
  *   - the REAL callers, each driven with only the database faked:
  *     BootPin::issueForImage(), BootPin::issueForSession() and
- *     Route::_joiningCreate() on an existing group, and Route::task() on a
+ *     RouteJoining::_joiningCreate() on an existing group, and Route::task() on a
  *     group with conflicts=replace (in a php-cgi child, with the exact body
  *     checked). Each refuses exactly as before (403, same message) and now
  *     writes the row. The "and hosts"
@@ -300,7 +300,7 @@ foreach (['issueForImage', 'issueForSession'] as $method) {
     );
 }
 
-// ---- caller: Route::_joiningCreate() on an existing group -----------------
+// ---- caller: RouteJoining::_joiningCreate() on an existing group -----------------
 
 $existing = new class {
     public function exists($name)
@@ -312,9 +312,9 @@ $join = function () use ($existing) {
     Route::asValue(
         function () use ($existing) {
             FogTestHarness::callStatic(
-                'Route',
+                'RouteJoining',
                 '_joiningCreate',
-                ['group', $existing, (object)['names' => ['lab'], 'hosts' => []]]
+                [new \FOG\Router\ReadScope(), 'group', $existing, (object)['names' => ['lab'], 'hosts' => []]]
             );
         }
     );

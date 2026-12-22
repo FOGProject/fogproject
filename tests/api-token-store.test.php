@@ -53,6 +53,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('api-token-store');
 
@@ -60,7 +61,7 @@ $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
 $modelSrc = file_get_contents($web . '/src/Items/APIToken.php');
-$routeSrc = file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $schemaSrc = file_get_contents($web . '/commons/schema.php');
 $pageSrc = file_get_contents($web . '/src/Pages/UserManagement.php');
 
@@ -515,7 +516,7 @@ $t->check(
     // bulk actions post to their own subs. See
     // tests/apitoken-grid-and-scope.test.php for the full contract.
     'the central pane grid is wired in JS',
-    false !== strpos($paneJs, "$('#dataTable').registerTable(")
+    false !== strpos($paneJs, '$.registerListPage(')
     && false !== strpos($paneJs, 'sub=apitokenlist')
     && false !== strpos($paneJs, '#issuetoken')
 );

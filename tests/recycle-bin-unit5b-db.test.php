@@ -1,0 +1,455 @@
+<?php
+/**
+ * Recently Deleted for users, user groups, roles, sites and storage nodes
+ * (#3158, Phase 3 unit 5b), over the real router, the real page and a real
+ * scratch database.
+ *
+ * THE RISK.
+ *  - A user, a role, a user group, a site or a storage node is gone for
+ *    good when it is deleted, or comes back without its links.
+ *  - A restored user comes back able to sign in: turned on, with its
+ *    password, its API token, a remember-me login, a boot PIN, an OAuth
+ *    client or a webhook secret (D7, D8).
+ *  - A caller without '*' restores an account, a role, a user group or a
+ *    site, and with it who may sign in or what they may reach (D3).
+ *  - A restored storage node comes back with a changed password or key, or
+ *    without its approved node key; or as a second master of its group
+ *    (D6). A restored site takes the catch-all flag from the site that
+ *    holds it now, or is refused for it.
+ *  - A row whose target a restore cannot check is restored anyway (D9).
+ *  - The notes miscount: a credential counted twice, a row the copy
+ *    brought back reported as left behind.
+ *
+ * The guard inputs:
+ *  - who asks: '*' restores; a caller with <node>.create but not '*' is
+ *    refused for the four D3 types, and the list says so; a caller with
+ *    storagenode.create restores a node;
+ *  - edge input: a master node whose group has a master now, a catch-all
+ *    site whose flag another site holds now, and both with the flag free.
+ *
+ * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
+ * FOG_TEST_PASS are read too. Skips without it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/recycle-bin-unit5b-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Base\FOGCore;
+use FOG\Items\User;
+use FOG\Pages\RecycleBinManagement;
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+if ('1' === getenv('SNAP_CHILD')) {
+    $action = (string)getenv('BIN_ACTION');
+    if ('' === $action) {
+        apiRouteChild();
+        exit;
+    }
+    FogTestHarness::boot('recycle-bin-unit5b');
+    apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+    $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
+    $_SESSION['_csrf_token'] = 'test-token';
+    $page = (new \ReflectionClass(RecycleBinManagement::class))->newInstanceWithoutConstructor();
+    if ('restore' === $action) {
+        $page->recyclebinrestorePost();
+    } elseif ('purge' === $action) {
+        $page->recyclebinpurgePost();
+    } else {
+        $page->recyclebinlistPost();
+    }
+    exit;
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP recycle bin unit 5b: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+
+// The installed keys a server has, for the tables under test. Core
+// declarations only; a key the scratch schema cannot take is left out.
+$wanted = ['users', 'roles', 'userGroups', 'sites', 'nfsGroupMembers', 'nfsGroups'];
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
+    if (empty($rel['enabled']) || is_string($rel['group'] ?? null)
+        || (!in_array($rel['parent'], $wanted, true) && !in_array($rel['child'], $wanted, true))
+    ) {
+        continue;
+    }
+    try {
+        $pdo->exec(sprintf(
+            'ALTER TABLE `%s` ADD CONSTRAINT `fk_%s_%s` FOREIGN KEY (`%s`) REFERENCES `%s` (`%s`) ON DELETE %s',
+            $rel['child'],
+            $rel['child'],
+            $rel['column'],
+            $rel['column'],
+            $rel['parent'],
+            $rel['pcolumn'],
+            $rel['action']
+        ));
+    } catch (\PDOException $e) {
+        // Not every declared key fits the scratch schema.
+    }
+}
+$installedKeys = $pdo->query(
+    'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()'
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'setup: the keys the checks need are installed',
+    [] === array_diff([
+        'fk_roleUserAssoc_ruaUserID', 'fk_userGroupMembers_ugmUserID', 'fk_siteUserMembers_sumUserID',
+        'fk_apiTokens_atUserID', 'fk_userAuths_uaUserID', 'fk_bootPins_bpCreatedBy',
+        'fk_webhookEndpoints_wepOwnerID', 'fk_oauthClients_ocUserID', 'fk_savedFilters_sfUserID',
+        'fk_savedFilters_sfCreatorID', 'fk_rolePermissions_rpRoleID', 'fk_siteRoleGrants_srgRoleID',
+        'fk_siteHostMembers_shmSiteID', 'fk_nodeIdentities_niNodeID', 'fk_storageNodePaths_snpNodeID',
+        'fk_syncStates_ssNodeID', 'fk_nfsGroupMembers_ngmGroupID'
+    ], $installedKeys)
+);
+
+$api = static function ($class, $id, array $more = []) use ($db) {
+    return wsafeRequest(__FILE__, $db, 'DELETE', '/fog/' . $class . '/' . $id, '', $more);
+};
+$page = static function ($action, $body = '', array $more = []) use ($db) {
+    return wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', $body, [
+        'BIN_ACTION' => $action,
+        'HTTP_X_CSRF_TOKEN' => 'test-token',
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded'
+    ] + $more, false);
+};
+$rows = static function ($table, $where) use ($pdo) {
+    return $pdo->query('SELECT * FROM `' . $table . '` WHERE ' . $where . ' ORDER BY 1')
+        ->fetchAll(\PDO::FETCH_ASSOC);
+};
+$count = static function ($sql) use ($pdo) {
+    return (int)$pdo->query($sql)->fetchColumn();
+};
+$entry = static function ($type, $id) use ($pdo) {
+    $q = $pdo->prepare('SELECT doID FROM deletedObjects WHERE BINARY doType = ? AND doObjectID = ?');
+    $q->execute([$type, (int)$id]);
+    return (int)$q->fetchColumn();
+};
+$snapshot = static function ($type, $id) use ($pdo) {
+    $q = $pdo->prepare('SELECT doSnapshot FROM deletedObjects WHERE BINARY doType = ? AND doObjectID = ?');
+    $q->execute([$type, (int)$id]);
+    return (string)$q->fetchColumn();
+};
+$audits = static function ($type, $id) use ($pdo) {
+    $q = $pdo->prepare('SELECT COUNT(*) FROM auditLog WHERE alType = ? AND alSubjectID = ?');
+    $q->execute([$type, (int)$id]);
+    return (int)$q->fetchColumn();
+};
+$status = static function ($label, $code, array $response) use ($t) {
+    $t->check(
+        $label . ' (' . $response['status'] . ' ' . substr($response['body'], 0, 300) . ')',
+        $response['status'] === $code
+    );
+};
+
+// --- The fixtures -----------------------------------------------------------
+// Role 1 holds '*', and user 1 (the caller) holds role 1: the admin guards
+// pass. Everything below is the unit's own.
+$pdo->exec("INSERT INTO roles (rID,rName) VALUES (1,'Administrator'),(702,'u5b-role'),(703,'u5b-other-role')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*'),(702,'host.view'),(702,'host.list'),(703,'image.view')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaID,ruaRoleID,ruaUserID) VALUES (1,1,1)');
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uDisplay,uAPIToken,uDisabled)"
+    . " VALUES (701,'u5b-user','\$2y\$10\$u5bpasswordhashvalue','U5b User','sha256:u5b-api-token-value',0),"
+    . "(704,'u5b-member','x','','',0)");
+$pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (711,'u5b-group'),(712,'u5b-other-group')");
+$pdo->exec("INSERT INTO sites (siteID,siteName,siteCatchAll) VALUES (721,'u5b-site',NULL),(722,'u5b-catchall',1),"
+    . "(723,'u5b-later-catchall',NULL),(724,'u5b-d3-site',NULL)");
+$pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (731,'u5b-host')");
+// The user's links and its ways in.
+$pdo->exec('INSERT INTO roleUserAssoc (ruaID,ruaRoleID,ruaUserID) VALUES (7011,702,701),(7041,702,704)');
+$pdo->exec('INSERT INTO userGroupMembers (ugmID,ugmGroupID,ugmUserID) VALUES (7012,711,701),(7042,711,704)');
+$pdo->exec('INSERT INTO siteUserMembers (sumID,sumSiteID,sumUserID) VALUES (7013,721,701)');
+$pdo->exec("INSERT INTO userPrefs (upID,upUserID,upKey,upValue) VALUES (7014,701,'u5b.pref','on')");
+$pdo->exec("INSERT INTO apiTokens (atID,atUserID,atName,atHash,atEnabled) VALUES (7015,701,'u5b-token','"
+    . hash('sha256', 'u5b-bearer') . "',1)");
+$pdo->exec("INSERT INTO userAuths (uaID,uaUserID,uaSelectorHash,uaPasswordHash) VALUES (7016,701,'u5b-selector','u5b-remember-hash')");
+$pdo->exec("INSERT INTO bootPins (bpID,bpHash,bpScope,bpTargetID,bpCreatedBy,bpSecret) VALUES (7017,'"
+    . hash('sha256', 'u5b-pin') . "','image',1,701,'u5b-pin-secret')");
+$pdo->exec("INSERT INTO webhookEndpoints (wepID,wepOwnerID,wepName,wepURL,wepEvents,wepSecretEnc)"
+    . " VALUES (7018,701,'u5b-hook','https://192.0.2.50/hook','host.created','u5b-webhook-secret')");
+$pdo->exec("INSERT INTO oauthClients (ocID,ocClientID,ocSecretHash,ocUserID,ocName,ocScopes)"
+    . " VALUES (7019,'u5b-client','u5b-client-secret-hash',701,'u5b-client','read')");
+// A filter the user owns and created, and one it created for user 1.
+$pdo->exec("INSERT INTO savedFilters (sfID,sfUserID,sfCreatorID,sfTable,sfName,sfValue)"
+    . " VALUES (7020,701,701,'host','u5b-own','{}'),(7021,1,701,'host','u5b-made','{}')");
+// The role's and the group's links.
+$pdo->exec('INSERT INTO roleUserGroupAssoc (rugID,rugGroupID,rugRoleID) VALUES (7022,711,702)');
+$pdo->exec('INSERT INTO siteRoleGrants (srgID,srgSiteID,srgRoleID) VALUES (7023,721,702)');
+$pdo->exec('INSERT INTO siteUserGroupMembers (sugmID,sugmSiteID,sugmUserGroupID) VALUES (7024,721,711)');
+$pdo->exec('INSERT INTO siteUserGroupGrants (suggID,suggSiteID,suggGroupID) VALUES (7025,721,711)');
+$pdo->exec('INSERT INTO siteHostMembers (shmID,shmSiteID,shmHostID) VALUES (7026,721,731)');
+// Storage nodes. 741 is the master of group 751; 742 a normal node of it.
+// 743 is the master of group 752, whose other node takes over below.
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (1,'default'),(751,'u5b-sg'),(752,'u5b-sg-two')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmUser,"
+    . "ngmPass,ngmKey,ngmIsMasterNode,ngmIsEnabled) VALUES"
+    . " (741,'u5b-node',751,'/images','/images','192.0.2.41','fogproject','fogsealed:v1:u5b-sealed-pass',"
+    . "'fogsealed:v1:u5b-sealed-key','1','1'),"
+    . " (742,'u5b-node-b',751,'/images','/images','192.0.2.42','fogproject','','','0','1'),"
+    . " (743,'u5b-master-two',752,'/images','/images','192.0.2.43','fogproject','','','1','1'),"
+    . " (744,'u5b-heir',752,'/images','/images','192.0.2.44','fogproject','','','0','1')");
+$pdo->exec("INSERT INTO nodeIdentities (niID,niNodeID,niPublicKey,niFingerprint,niApprovedAt)"
+    . " VALUES (7031,741,'-----BEGIN PUBLIC KEY-----u5b','" . hash('sha256', 'u5b-node-key') . "','2026-12-21 10:00:00')");
+$pdo->exec("INSERT INTO storageNodePaths (snpID,snpNodeID,snpPath,snpFtpPath) VALUES (7032,741,'/images2','/images2')");
+$pdo->exec("INSERT INTO nodeAddresses (naID,naStorageNodeID,naAddress,naFamily) VALUES (7033,741,'192.0.2.141',4)");
+$pdo->exec("INSERT INTO syncStates (ssID,ssKind,ssItemID,ssNodeID,ssState) VALUES (7034,'image',1,741,'ok')");
+
+// --- A user: back turned off, with no way in (D7, D8) ----------------------
+$userBefore = $rows('users', 'uId=701')[0];
+$status('user 701: REST DELETE', 200, $api('user', 701));
+$saved = $snapshot('user', 701);
+$t->check(
+    'user 701: one entry; the user, its links and its ways in are gone',
+    $entry('user', 701) > 0 && 0 === $count('SELECT COUNT(*) FROM users WHERE uId=701')
+    && 0 === $count('SELECT COUNT(*) FROM roleUserAssoc WHERE ruaUserID=701')
+    && 0 === $count('SELECT COUNT(*) FROM apiTokens WHERE atUserID=701')
+    && 0 === $count('SELECT COUNT(*) FROM userAuths WHERE uaUserID=701')
+);
+$leaked = [];
+foreach (['u5bpasswordhashvalue', 'u5b-api-token-value', hash('sha256', 'u5b-bearer'), 'u5b-remember-hash',
+    'u5b-pin-secret', 'u5b-webhook-secret', 'u5b-client-secret-hash'] as $secret
+) {
+    if (false !== strpos($saved, $secret)) {
+        $leaked[] = $secret;
+    }
+}
+$t->check('user 701: the copy holds no password, token, remember-me, PIN, OAuth or webhook secret: '
+    . implode(', ', $leaked), '' !== $saved && [] === $leaked);
+$t->check(
+    'user 701: the filter it made for user 1 is cleared by the key',
+    1 === $count('SELECT COUNT(*) FROM savedFilters WHERE sfID=7021 AND sfCreatorID IS NULL')
+);
+
+// D3: <node>.create is not enough for a user.
+$userGrants = ['BIN_GRANTS' => 'user.view,user.create,user.delete,role.view,role.create,usergroup.view,'
+    . 'usergroup.create,site.view,site.create,storagenode.view,storagenode.create,storagenode.delete'];
+// The caller shares the user's site for these checks: the list hides a user
+// of a site the caller is not in.
+$pdo->exec('INSERT INTO siteUserMembers (sumID,sumSiteID,sumUserID) VALUES (7099,721,1)');
+$list = json_decode($page('list', 'type=user', $userGrants)['body'], true);
+$listed = array_values(array_filter((array)($list['data'] ?? []), static function ($row) {
+    return 'u5b-user' === ($row['name'] ?? '');
+}));
+$t->check(
+    'D3: the list shows the user to user.view, with Restore off for a caller without * '
+        . substr(json_encode($list), 0, 400),
+    1 === count($listed) && false === $listed[0]['restore'] && true === $listed[0]['purge']
+);
+$status('D3: user.create without * cannot restore a user', 403,
+    $page('restore', 'remitems[]=' . $entry('user', 701), $userGrants));
+$t->check('D3: the refused restore keeps the entry', $entry('user', 701) > 0
+    && 0 === $count('SELECT COUNT(*) FROM users WHERE uId=701'));
+$pdo->exec('DELETE FROM siteUserMembers WHERE sumID=7099');
+
+$r = $page('restore', 'remitems[]=' . $entry('user', 701));
+$status('user 701: * restores it', 200, $r);
+$after = $rows('users', 'uId=701')[0] ?? [];
+$t->check(
+    'user 701: back with its id and name, turned off, with no password and no API token',
+    isset($after['uId']) && 'u5b-user' === $after['uName'] && 'U5b User' === $after['uDisplay']
+    && '1' === (string)$after['uDisabled'] && '' === (string)$after['uPass'] && '' === (string)$after['uAPIToken']
+    && !$entry('user', 701)
+);
+$t->check(
+    'user 701: its role, group, site, preference and own filter are back',
+    1 === $count('SELECT COUNT(*) FROM roleUserAssoc WHERE ruaID=7011 AND ruaUserID=701')
+    && 1 === $count('SELECT COUNT(*) FROM userGroupMembers WHERE ugmID=7012')
+    && 1 === $count('SELECT COUNT(*) FROM siteUserMembers WHERE sumID=7013')
+    && 1 === $count('SELECT COUNT(*) FROM userPrefs WHERE upID=7014')
+    && 1 === $count('SELECT COUNT(*) FROM savedFilters WHERE sfID=7020 AND sfUserID=701 AND sfCreatorID=701')
+);
+$t->check(
+    'user 701: no API token, remember-me login, boot PIN, webhook endpoint or OAuth client is back',
+    0 === $count('SELECT COUNT(*) FROM apiTokens WHERE atUserID=701')
+    && 0 === $count('SELECT COUNT(*) FROM userAuths WHERE uaUserID=701')
+    && 0 === $count('SELECT COUNT(*) FROM bootPins WHERE bpCreatedBy=701')
+    && 0 === $count('SELECT COUNT(*) FROM webhookEndpoints WHERE wepOwnerID=701')
+    && 0 === $count('SELECT COUNT(*) FROM oauthClients WHERE ocUserID=701')
+);
+$t->check(
+    'user 701: the filter it made for user 1 names it again (D10)',
+    1 === $count('SELECT COUNT(*) FROM savedFilters WHERE sfID=7021 AND sfCreatorID=701')
+);
+$body = (string)$r['body'];
+$t->check(
+    'user 701: the notes say it is off, count 4 credentials and 1 webhook endpoint once each, '
+    . 'and report the filter pointed back: ' . substr($body, 0, 900),
+    false !== strpos($body, 'The user is restored and turned off')
+    && false !== strpos($body, '4 sign-in credentials were not kept')
+    && false !== strpos($body, '1 webhook endpoint of the user was not kept')
+    && false !== strpos($body, '1 row that named the item now names it again')
+    && false === strpos($body, 'left as it is') && false === strpos($body, 'left as they are')
+    && false === strpos($body, 'runtime row')
+);
+$t->check(
+    'user 701: the delete and the restore are audited once each, the restore under *',
+    1 === $audits('user.deleted', 701) && 1 === $audits('user.restored', 701)
+    && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='user.restored' AND alSubjectID=701 AND alPermission='*'")
+);
+$t->check(
+    'user 701: nothing else of the row changed',
+    array_diff_key($after, array_flip(['uPass', 'uAPIToken', 'uDisabled']))
+        === array_diff_key($userBefore, array_flip(['uPass', 'uAPIToken', 'uDisabled']))
+);
+
+// A user that a directory signs in: no local password to set.
+$pdo->exec("INSERT INTO users (uId,uName,uPass,uAuthSource) VALUES (705,'u5b-ldap','','ldap')");
+$status('user 705: REST DELETE', 200, $api('user', 705));
+$r = $page('restore', 'remitems[]=' . $entry('user', 705));
+$status('user 705: * restores it', 200, $r);
+$t->check(
+    'user 705: back turned off, and the note says the directory checks the password, not to set one',
+    1 === $count("SELECT COUNT(*) FROM users WHERE uId=705 AND uDisabled=1 AND uAuthSource='ldap'")
+    && false !== strpos($r['body'], 'Their directory still checks their password')
+    && false === strpos($r['body'], 'Set a new password')
+);
+
+/**
+ * Delete over REST, restore on the page as '*', and check that every row is
+ * back as it was.
+ */
+$roundTrip = static function ($class, $id, array $tables) use ($t, $api, $page, $rows, $entry, $audits, $status) {
+    $before = [];
+    foreach ($tables as $table => $where) {
+        $before[$table] = $rows($table, $where);
+    }
+    $status("$class $id: REST DELETE", 200, $api($class, $id));
+    $doID = $entry($class, $id);
+    $gone = true;
+    foreach ($tables as $table => $where) {
+        if ($rows($table, $where)) {
+            $gone = false;
+        }
+    }
+    $t->check("$class $id: one entry, and the object and its rows are gone", $doID > 0 && $gone);
+    $restored = $page('restore', 'remitems[]=' . $doID);
+    $status("$class $id: restore", 200, $restored);
+    $diff = [];
+    foreach ($tables as $table => $where) {
+        if ($rows($table, $where) !== $before[$table]) {
+            $diff[] = $table;
+        }
+    }
+    $t->check("$class $id: every row is back, identical: " . implode(', ', $diff), [] === $diff && !$entry($class, $id));
+    $t->check(
+        "$class $id: the delete and the restore are audited once each",
+        1 === $audits($class . '.deleted', $id) && 1 === $audits($class . '.restored', $id)
+    );
+    return $restored;
+};
+
+// --- A role, a user group and a site (D3) ----------------------------------
+$status('role 702: REST DELETE', 200, $api('role', 702));
+$status('D3: role.create without * cannot restore a role', 403,
+    $page('restore', 'remitems[]=' . $entry('role', 702), $userGrants));
+$status('role 702: * restores it', 200, $page('restore', 'remitems[]=' . $entry('role', 702)));
+$t->check(
+    'role 702: its permissions, its users, its user group and its site grant are back',
+    2 === $count('SELECT COUNT(*) FROM rolePermissions WHERE rpRoleID=702')
+    && 2 === $count('SELECT COUNT(*) FROM roleUserAssoc WHERE ruaRoleID=702')
+    && 1 === $count('SELECT COUNT(*) FROM roleUserGroupAssoc WHERE rugID=7022')
+    && 1 === $count('SELECT COUNT(*) FROM siteRoleGrants WHERE srgID=7023')
+);
+$roundTrip('role', 703, ['roles' => 'rID=703', 'rolePermissions' => 'rpRoleID=703']);
+
+$status('usergroup 712: REST DELETE', 200, $api('usergroup', 712));
+$status('D3: usergroup.create without * cannot restore a user group', 403,
+    $page('restore', 'remitems[]=' . $entry('usergroup', 712), $userGrants));
+$status('usergroup 712: * restores it', 200, $page('restore', 'remitems[]=' . $entry('usergroup', 712)));
+$roundTrip('usergroup', 711, [
+    'userGroups' => 'ugID=711',
+    'userGroupMembers' => 'ugmGroupID=711',
+    'roleUserGroupAssoc' => 'rugGroupID=711',
+    'siteUserGroupMembers' => 'sugmUserGroupID=711',
+    'siteUserGroupGrants' => 'suggGroupID=711'
+]);
+
+$status('site 724: REST DELETE', 200, $api('site', 724));
+$status('D3: site.create without * cannot restore a site', 403,
+    $page('restore', 'remitems[]=' . $entry('site', 724), $userGrants));
+$status('site 724: * restores it', 200, $page('restore', 'remitems[]=' . $entry('site', 724)));
+$roundTrip('site', 721, [
+    'sites' => 'siteID=721',
+    'siteUserMembers' => 'sumSiteID=721',
+    'siteHostMembers' => 'shmSiteID=721',
+    'siteRoleGrants' => 'srgSiteID=721',
+    'siteUserGroupMembers' => 'sugmSiteID=721',
+    'siteUserGroupGrants' => 'suggSiteID=721'
+]);
+
+// The catch-all: free, it comes back with the flag; held by another site
+// since, it comes back without it, and the other site keeps it.
+$roundTrip('site', 722, ['sites' => 'siteID=722']);
+$t->check('site 722: it is the catch-all again', 1 === $count('SELECT COUNT(*) FROM sites WHERE siteID=722 AND siteCatchAll=1'));
+$status('site 722: REST DELETE again', 200, $api('site', 722));
+$pdo->exec('UPDATE sites SET siteCatchAll=1 WHERE siteID=723');
+$r = $page('restore', 'remitems[]=' . $entry('site', 722));
+$status('site 722: restore while site 723 is the catch-all', 200, $r);
+$t->check(
+    'site 722: back without the flag; site 723 keeps it; the notes say so',
+    1 === $count('SELECT COUNT(*) FROM sites WHERE siteID=722 AND siteCatchAll IS NULL')
+    && 1 === $count('SELECT COUNT(*) FROM sites WHERE siteID=723 AND siteCatchAll=1')
+    && false !== strpos($r['body'], 'without the catch-all flag')
+);
+
+// --- A storage node: back as it was (D4 pattern, D6) ------------------------
+$nodeBefore = $rows('nfsGroupMembers', 'ngmID=741');
+$identityBefore = $rows('nodeIdentities', 'niNodeID=741');
+$status('storagenode 741: REST DELETE', 200, $api('storagenode', 741));
+$t->check(
+    'storagenode 741: one entry; the node, its key and its paths are gone',
+    $entry('storagenode', 741) > 0 && 0 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=741')
+    && 0 === $count('SELECT COUNT(*) FROM nodeIdentities WHERE niNodeID=741')
+);
+$nodeGrants = ['BIN_GRANTS' => 'storagenode.view,storagenode.create,storagenode.delete'];
+$r = $page('restore', 'remitems[]=' . $entry('storagenode', 741), $nodeGrants);
+$status('storagenode 741: storagenode.create restores it', 200, $r);
+$t->check(
+    'storagenode 741: the row is identical, the sealed password and key the same ciphertext, still the master',
+    $nodeBefore === $rows('nfsGroupMembers', 'ngmID=741')
+    && 'fogsealed:v1:u5b-sealed-pass' === (string)($nodeBefore[0]['ngmPass'] ?? '')
+    && '1' === (string)$nodeBefore[0]['ngmIsMasterNode']
+);
+$t->check(
+    'storagenode 741: its approved node key, its path and its address are back; its sync state is not',
+    $identityBefore === $rows('nodeIdentities', 'niNodeID=741') && [] !== $identityBefore
+    && 1 === $count('SELECT COUNT(*) FROM storageNodePaths WHERE snpID=7032')
+    && 1 === $count('SELECT COUNT(*) FROM nodeAddresses WHERE naID=7033')
+    && 0 === $count('SELECT COUNT(*) FROM syncStates WHERE ssID=7034')
+    && false !== strpos($r['body'], 'no declared key ties')
+);
+$t->check(
+    'storagenode 741: audited, and the restore under storagenode.create',
+    1 === $audits('storagenode.deleted', 741)
+    && 1 === $count("SELECT COUNT(*) FROM auditLog WHERE alType='storagenode.restored' AND alSubjectID=741"
+        . " AND alPermission='storagenode.create'")
+);
+// D6: the group gains a master while its old master is in the bin.
+$status('storagenode 743: REST DELETE', 200, $api('storagenode', 743));
+$pdo->exec("UPDATE nfsGroupMembers SET ngmIsMasterNode='1' WHERE ngmID=744");
+$r = $page('restore', 'remitems[]=' . $entry('storagenode', 743));
+$status('storagenode 743: restore while node 744 is the master', 200, $r);
+$t->check(
+    'D6: storagenode 743 is back as a normal node, node 744 stays the master, and the notes say so',
+    1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=743 AND ngmIsMasterNode='0'")
+    && 1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=744 AND ngmIsMasterNode='1'")
+    && false !== strpos($r['body'], 'restored as a normal node')
+);
+// The master of another group does not count.
+$status('storagenode 742: REST DELETE', 200, $api('storagenode', 742));
+$status('storagenode 742: restore', 200, $page('restore', 'remitems[]=' . $entry('storagenode', 742)));
+$t->check(
+    'storagenode 742: a normal node comes back normal, and node 741 is still the master of its group',
+    1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=742 AND ngmIsMasterNode='0'")
+    && 1 === $count("SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=741 AND ngmIsMasterNode='1'")
+);
+
+$t->finish();

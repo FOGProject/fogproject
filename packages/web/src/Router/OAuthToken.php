@@ -97,7 +97,7 @@ class OAuthToken extends FOGBase
      * Reads what the request presents as the client identity, without a
      * database lookup.
      *
-     * For Route::_presentedIdentities(), which computes the identities once
+     * For RouteAuth::_presentedIdentities(), which computes the identities once
      * per request. The Basic header wins when present; otherwise the body's
      * client_id. A request that presents no id has no identity, so nothing is
      * checked or counted for it.
@@ -121,7 +121,7 @@ class OAuthToken extends FOGBase
      *                         PHP_AUTH_USER), contentType, query (the raw
      *                         query string) and body (the raw body).
      * @param string $identity The identity the router computed for this
-     *                         request, from Route::_failIdentity('oauth').
+     *                         request, from RouteAuth::_failIdentity('oauth').
      *                         It is what the failed-credential limit reads
      *                         and counts, so one value serves both.
      *
@@ -199,6 +199,11 @@ class OAuthToken extends FOGBase
             self::_refuseClient($identity, $viaBasic, null);
         }
         $user = new User((int)$client->get('userID'));
+        // A disabled user's client is refused as a wrong secret is (#3158
+        // U5a). Only the audit row's text says why.
+        if ($user->isDisabled()) {
+            self::_refuseClient($identity, $viaBasic, $client, User::DISABLED_REASON);
+        }
         // D7: the role's allowed-networks check never runs on an
         // unauthenticated route, so it runs here for the bound user. A
         // refusal is the same invalid_client.
@@ -503,18 +508,22 @@ class OAuthToken extends FOGBase
      * @param bool             $viaBasic Whether an Authorization: Basic
      *                                   header was used.
      * @param OAuthClient|null $client   The client when the secret was right
-     *                                   but the network refused.
+     *                                   but the network refused, or its
+     *                                   user is disabled.
+     * @param string           $note     More audit text, '' for none. The
+     *                                   answer does not change.
      *
      * @return void
      */
-    private static function _refuseClient($identity, $viaBasic, $client)
+    private static function _refuseClient($identity, $viaBasic, $client, $note = '')
     {
         RateLimit::authFailed($identity);
         self::_fail(
             self::INVALID_CLIENT,
             _('Client authentication failed.'),
             $client,
-            $viaBasic
+            $viaBasic,
+            $note
         );
     }
 
@@ -530,16 +539,17 @@ class OAuthToken extends FOGBase
      * @param OAuthClient|null $client   The client, when the request got that far.
      * @param bool             $viaBasic Whether an Authorization: Basic
      *                                   header was used.
+     * @param string           $note     More audit text, '' for none.
      *
      * @return void
      */
-    private static function _fail($code, $text, $client, $viaBasic = false)
+    private static function _fail($code, $text, $client, $viaBasic = false, $note = '')
     {
         self::_audit(
             Audit::OAUTH_TOKEN_REFUSED,
             Audit::DENIED,
             $client,
-            'error=' . $code
+            'error=' . $code . ('' !== $note ? ' ' . $note : '')
         );
         $status = HTTPResponseCodes::HTTP_BAD_REQUEST;
         header('Cache-Control: no-store');
@@ -726,7 +736,7 @@ class OAuthToken extends FOGBase
      * recorded. The client id is a public value and is recorded only for a
      * client that exists: a presented id that matches no client is a
      * credential somebody typed, and is not written down (the rule
-     * Route::_testBearer() states for a bad token).
+     * RouteAuth::_testBearer() states for a bad token).
      *
      * @param string           $type    An Audit OAUTH_TOKEN_* constant.
      * @param string           $outcome An Audit outcome.

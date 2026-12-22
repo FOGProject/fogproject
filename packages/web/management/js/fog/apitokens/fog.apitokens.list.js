@@ -2,17 +2,15 @@
   // The estate-wide API token pane. Auto-loaded by the js/fog/<node>/
   // fog.<node>.<sub>.js convention, so nothing registers this file.
   //
-  // Driven by registerTable() -- the same initializer every list page uses
-  // -- rather than registerListPage(), which hardwires its ajax url to
-  // '?node=' + Common.node + '&sub=list'. This grid lives at node=apitokens
-  // and its rows come from sub=apitokenlist, so it wires the
-  // three buttons itself and reuses $.deleteSelected for the fourth.
+  // Driven by $.registerListPage() with its own row url: this grid lives at
+  // node=apitokens and its rows come from sub=apitokenlist, not sub=list.
+  // The page wires Revoke (the standard Delete selected); Enable and Disable
+  // follow the same selection and are wired here.
   //
-  // CLIENT-SIDE (no serverSide flag): the endpoint returns every visible
+  // CLIENT-SIDE (serverSide:false): the endpoint returns every visible
   // row once and DataTables does the search, sort and paging. See the
   // page class for why that is right here and wrong for the host list.
   var table,
-    deleteBtn = $('#deleteSelected'),
     enableBtn = $('#apitokenEnable'),
     disableBtn = $('#apitokenDisable'),
     issueBtn = $('#issuetoken'),
@@ -20,32 +18,48 @@
     freshModal = $('#freshTokenModal'),
     confirmIssue = $('#confirmIssueToken');
 
-  function disableButtons(disable) {
-    deleteBtn.prop('disabled', disable);
+  // The buttons that act on the selection besides Revoke.
+  function disableActions(disable) {
     enableBtn.prop('disabled', disable);
     disableBtn.prop('disabled', disable);
   }
-  disableButtons(true);
+  disableActions(true);
 
-  table = $('#dataTable').registerTable(function(selected) {
-    disableButtons(selected.count() === 0);
-  }, {
+  table = $.registerListPage({
     order: [[0, 'asc']],
     rowId: 'id',
+    url: '../management/index.php?node=' + Common.node + '&sub=apitokenlist',
+    serverSide: false,
+    createModal: false,
+    onSelect: function(selected) {
+      disableActions(selected.count() === 0);
+    },
+    // The grid is fed by ajax, so pull the rows again rather than redrawing
+    // a cache that still holds the revoked ones.
+    reloadAfterDelete: true,
+    deleteOpts: {
+      node: Common.node,
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=apitokendelete',
+      // Named modal and explicit noun rather than the page-wide #deleteModal
+      // and Common.node -- which here is 'apitokens', so the confirm button
+      // would read "Delete 1 apitokenss".
+      modal: '#apitokenDeleteModal',
+      confirmSel: '#confirmAPITokenDelete',
+      noun: 'API token'
+    },
     // A token an OAuth client's secret was exchanged for is read-only: marked
     // here as the user tab marks it, and the server refuses to enable it.
     // Appended to the already escaped name cell (column 1), so the column
     // keeps $.escapedColumn() and sorting sees the plain name.
-    createdRow: function(row, data) {
-      if (data.oauth) {
-        $('td', row).eq(1).append(
-          ' <span class="badge text-bg-info">OAuth</span>'
-        );
+    tableOpts: {
+      createdRow: function(row, data) {
+        if (data.oauth) {
+          $('td', row).eq(1).append(
+            ' <span class="badge text-bg-info">OAuth</span>'
+          );
+        }
       }
-    },
-    ajax: {
-      url: '../management/index.php?node=' + Common.node + '&sub=apitokenlist',
-      type: 'post'
     },
     // DataTables writes cell data as HTML, and apitokenlist sends these
     // values raw: a token name or a user name with markup in it would run
@@ -109,18 +123,19 @@
     if (ids.length < 1) {
       return;
     }
-    disableButtons(true);
+    disableActions(true);
+    $('#deleteSelected').prop('disabled', true);
     $.apiCall(
       'post',
       '../management/index.php?node=' + Common.node + '&sub=apitokenenable',
       {remitems: ids, enabled: enabled ? 1 : 0},
       function(err) {
         // Redrawn either way: on success the badges are stale, and on
-        // failure the selection is still live, so the buttons come back
-        // through the select handler rather than being force-enabled here.
+        // failure the selection is still live, so the buttons come back.
         table.ajax.reload(null, false);
         if (err) {
-          disableButtons(false);
+          disableActions(false);
+          $('#deleteSelected').prop('disabled', false);
         }
       }
     );
@@ -128,29 +143,6 @@
 
   enableBtn.on('click', function() { setEnabled(true); });
   disableBtn.on('click', function() { setEnabled(false); });
-
-  deleteBtn.on('click', function() {
-    disableButtons(true);
-    $.deleteSelected(table, function(err) {
-      // $.deleteSelected redraws from the DOM table; this grid is fed by
-      // ajax, so pull the rows again rather than redrawing a cache that
-      // still holds the revoked ones.
-      table.ajax.reload(null, false);
-      if (err) {
-        disableButtons(false);
-      }
-    }, {
-      node: Common.node,
-      url: '../management/index.php?node=' + Common.node
-        + '&sub=apitokendelete',
-      // Named modal and explicit noun rather than the page-wide #deleteModal
-      // and Common.node -- which here is 'apitokens', so the confirm button
-      // would read "Delete 1 apitokenss".
-      modal: '#apitokenDeleteModal',
-      confirmSel: '#confirmAPITokenDelete',
-      noun: 'API token'
-    });
-  });
 
   // The Custom permission list shows only for the Custom access mode.
   function syncScopeRow() {
