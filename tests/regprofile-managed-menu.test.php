@@ -135,6 +135,17 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         }
         return $rows;
     }
+    // A profile delete goes to Recently Deleted (#3158, unit 3), which locks
+    // the whole rows it copies: SELECT * ... FOR UPDATE, by the ids.
+    if (preg_match('/^\s*SELECT \* FROM `regProfiles`.*FOR UPDATE/s', $sql)) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = $p;
+            }
+        }
+        return $rows;
+    }
     if (false !== strpos($sql, 'SELECT `regProfiles`.* FROM')) {
         $p = $world->profiles[(int) $params[':id']] ?? null;
         // load() reads ONE row, not a list.

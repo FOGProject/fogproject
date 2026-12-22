@@ -85,8 +85,10 @@ if [ "$1" = '--one' ]; then
     # Output is captured rather than streamed so a passing test contributes one
     # line instead of its own chatter; a failing one gets its output replayed in
     # full at the end, which is when it is actually wanted.
+    began=$(date +%s)
     "$interp" "$t" >"$results/$name.out" 2>&1
     status=$?
+    echo "$(($(date +%s) - began)) $name" >"$results/$name.sec"
     echo "$status" >"$results/$name.rc"
 
     if [ "$status" -eq 0 ]; then
@@ -164,6 +166,11 @@ for t in $all; do
     printf '\nFAIL  %s (exit %s)\n' "$name" "${status:-none}"
     sed 's/^/      /' "$results/$name.out" 2>/dev/null
 done
+
+# Where the time went. A test that waits on its neighbors reads high here, so
+# compare runs with the same number of jobs.
+printf '\nslowest tests, in seconds (%s jobs):\n' "$jobs"
+find "$results" -name '*.sec' -exec cat {} + | sort -rn | awk 'NR <= 25 {print "  " $0}'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 

@@ -37,6 +37,7 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/firmware-task-fixture.php';
 
 const FCE_MAC = '52:54:00:24:57:01';
@@ -121,7 +122,7 @@ function fceRun($bin, array $case, array $query, array $post = [])
     }
     $pipes = [];
     $proc = proc_open(
-        [$bin],
+        array_merge([$bin], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,

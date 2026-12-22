@@ -1,0 +1,541 @@
+<?php
+/**
+ * Recently Deleted for images and snapins, with held file deletes (#3158,
+ * Phase 3 unit 4), over the real pages, the real router, the real
+ * FOGFileDeleter loop and a real scratch database. Only the SSH layer of
+ * the deleter is stubbed: it records each delete call.
+ *
+ * THE RISK.
+ *  - An image or a snapin deleted "with its files" loses the files at
+ *    once, so a restore brings back an object with no files.
+ *  - The deleter deletes a held file: a row it cannot judge, a row a
+ *    restore cancels at the same moment, a row of a delete that is still
+ *    committing.
+ *  - A purge or the retention sweep never releases the files, so the disk
+ *    space never comes back.
+ *  - A new image made with the same path while the old one sat in the bin
+ *    loses its files when the old one is purged.
+ *  - The archive sweep deletes the archived generations of a binned image.
+ *  - A restore brings back canceled work, or silently leaves it out.
+ *
+ * The guard inputs:
+ *  - who asks: a site-bounded caller restores an image whose hosts are in
+ *    two sites; a protected image or snapin is still refused (409);
+ *  - two at once: the deleter runs while a delete commits, and while a
+ *    restore runs;
+ *  - fails closed: the deleter cannot read the hold; the archive keep list
+ *    cannot read the bin;
+ *  - edge input: an image shared by hosts in another site, an image with
+ *    archived generations, a snapin with no file, a new image on the same
+ *    path.
+ *
+ * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
+ * FOG_TEST_PASS are read too. Skips without it.
+ *
+ * Usage: FOG_TEST_DSN=... php tests/recycle-bin-unit4-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Base\FOGCore;
+use FOG\Items\User;
+use FOG\Pages\RecycleBinManagement;
+
+require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+/**
+ * The deleter's SSH stub: every node connects and has the file, and each
+ * delete is recorded with the host it went to.
+ */
+class U4Ssh
+{
+    public $username = '';
+    public $password = '';
+    public $host = '';
+    public $deleted = [];
+    public function connect($a = '', $port = 22)
+    {
+        return true;
+    }
+    public function sftp_lstat($path)
+    {
+        return ['size' => 1];
+    }
+    public function delete($path)
+    {
+        $this->deleted[] = $this->host . ' ' . $path;
+        return true;
+    }
+    public function disconnect()
+    {
+        return true;
+    }
+}
+
+/**
+ * Boots FOG in a child on the scratch database, as user 1 with BIN_GRANTS.
+ *
+ * @return void
+ */
+function u4Boot()
+{
+    FogTestHarness::boot('recycle-bin-unit4');
+    if (!defined('FOG_VERSION')) {
+        define('FOG_VERSION', '1.6.0-snapshot');
+    }
+    if (!defined('FOG_CHANNEL')) {
+        define('FOG_CHANNEL', 'snapshot');
+    }
+    apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+    $grants = explode(',', (string)(getenv('BIN_GRANTS') ?: '*'));
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $grants]);
+    $_SESSION['_csrf_token'] = 'test-token';
+}
+
+if ('1' === getenv('SNAP_CHILD')) {
+    $action = (string)getenv('BIN_ACTION');
+    if ('' === $action) {
+        apiRouteChild();
+        exit;
+    }
+    $barrier = (string)getenv('SNAP_BARRIER');
+    if ('' !== $barrier) {
+        touch($barrier . '.ready.' . getmypid());
+        $until = microtime(true) + 20;
+        while (!is_file($barrier . '.go') && microtime(true) < $until) {
+            usleep(1000);
+        }
+    }
+    u4Boot();
+    if ('deleter' === $action) {
+        // One pass of the real FOGFileDeleter loop.
+        $ssh = new U4Ssh();
+        $log = tempnam(sys_get_temp_dir(), 'u4fd');
+        FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+        FogTestHarness::setStatic('FOGService', 'log', $log);
+        FogTestHarness::setStatic('FOGService', 'zzz', 0);
+        $svc = (new \ReflectionClass(\FOG\Service\FileDeleter::class))->newInstanceWithoutConstructor();
+        $m = new \ReflectionMethod($svc, '_commonOutput');
+        if (PHP_VERSION_ID < 80100) {
+            $m->setAccessible(true);
+        }
+        $m->invoke($svc);
+        echo json_encode(['deleted' => $ssh->deleted, 'log' => (string)file_get_contents($log)]);
+        @unlink($log);
+        exit;
+    }
+    if ('archivekeep' === $action) {
+        try {
+            echo json_encode((new \FOG\Managers\ImageArchiveManager())->binnedKeep([8201]));
+        } catch (\Throwable $e) {
+            echo json_encode(['error' => $e->getMessage()]);
+        }
+        exit;
+    }
+    if ('retention' === $action) {
+        \FOG\Audit\Retention::sweep();
+        echo 'swept';
+        exit;
+    }
+    if ('pagedelete' === $action) {
+        // The image or snapin page, as the browser posts its delete.
+        $node = (string)getenv('BIN_PAGE');
+        $GLOBALS['node'] = $node;
+        $GLOBALS['sub'] = 'single' === getenv('BIN_MODE') ? 'delete' : 'deletemulti';
+        $GLOBALS['id'] = 'single' === getenv('BIN_MODE') ? (int)getenv('BIN_ID') : null;
+        $page = 'image' === $node ? new \FOG\Pages\ImageManagement() : new \FOG\Pages\SnapinManagement();
+        if ('single' === getenv('BIN_MODE')) {
+            $page->delete();
+        } else {
+            $page->deletemulti();
+        }
+        exit;
+    }
+    $page = (new \ReflectionClass(RecycleBinManagement::class))->newInstanceWithoutConstructor();
+    if ('restore' === $action) {
+        $page->recyclebinrestorePost();
+    } elseif ('purge' === $action) {
+        $page->recyclebinpurgePost();
+    } else {
+        $page->recyclebinlistPost();
+    }
+    exit;
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP recycle bin unit 4: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+$t = new FogChecks();
+$db = wsafeSetup();
+$pdo = wsafePdo($db);
+
+// The installed keys that point at the tables under test, as a server has
+// them. Core declarations only; a key the scratch schema cannot take is left
+// out.
+$wanted = ['images', 'snapins', 'deletedObjects'];
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
+    if (empty($rel['enabled']) || is_string($rel['group'] ?? null) || !in_array($rel['parent'], $wanted, true)) {
+        continue;
+    }
+    try {
+        $pdo->exec(sprintf(
+            'ALTER TABLE `%s` ADD CONSTRAINT `fk_%s_%s` FOREIGN KEY (`%s`) REFERENCES `%s` (`%s`) ON DELETE %s',
+            $rel['child'],
+            $rel['child'],
+            $rel['column'],
+            $rel['column'],
+            $rel['parent'],
+            $rel['pcolumn'],
+            $rel['action']
+        ));
+    } catch (\PDOException $e) {
+        // Not every declared key fits the scratch schema.
+    }
+}
+$installedKeys = $pdo->query(
+    'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()'
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'setup: the keys the checks need are installed, the hold key among them',
+    [] === array_diff([
+        'fk_imageGroupAssoc_igaImageID', 'fk_snapinGroupAssoc_sgaSnapinID', 'fk_imageArchive_iaImageID',
+        'fk_hosts_hostImage', 'fk_fileDeleteQueue_fdqHoldDoID'
+    ], $installedKeys)
+);
+
+$api = static function ($class, $id, array $more = []) use ($db) {
+    return wsafeRequest(__FILE__, $db, 'DELETE', '/fog/' . $class . '/' . $id, '', $more);
+};
+$pageHeaders = static function ($action, array $more = []) {
+    return [
+        'BIN_ACTION' => $action,
+        'HTTP_X_CSRF_TOKEN' => 'test-token',
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded'
+    ] + $more;
+};
+$page = static function ($action, $body = '', array $more = []) use ($db, $pageHeaders) {
+    return wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', $body, $pageHeaders($action, $more), false);
+};
+// A delete from the image or snapin page with "remove files" ticked.
+$pageDelete = static function ($node, $id, $mode = 'mass', $andFile = 1, array $more = []) use ($page) {
+    $query = 'single' === $mode
+        ? "node=$node&sub=delete&id=$id"
+        : "node=$node&sub=deletemulti";
+    return $page(
+        'pagedelete',
+        ('single' === $mode ? '' : 'remitems[]=' . $id . '&') . 'andFile=' . $andFile,
+        ['BIN_PAGE' => $node, 'BIN_MODE' => $mode, 'BIN_ID' => (string)$id, 'QUERY_STRING' => $query] + $more
+    );
+};
+$deleter = static function () use ($page, $t) {
+    $r = $page('deleter');
+    $out = json_decode((string)$r['body'], true);
+    $t->check('deleter: the pass ran (' . substr((string)$r['body'], 0, 200) . ')', is_array($out));
+    return is_array($out) ? $out : ['deleted' => ['unreadable'], 'log' => ''];
+};
+$rows = static function ($table, $where) use ($pdo) {
+    return $pdo->query('SELECT * FROM `' . $table . '` WHERE ' . $where . ' ORDER BY 1')
+        ->fetchAll(\PDO::FETCH_ASSOC);
+};
+$count = static function ($sql) use ($pdo) {
+    return (int)$pdo->query($sql)->fetchColumn();
+};
+$entry = static function ($type, $id) use ($pdo) {
+    $q = $pdo->prepare('SELECT doID FROM deletedObjects WHERE BINARY doType = ? AND doObjectID = ?');
+    $q->execute([$type, (int)$id]);
+    return (int)$q->fetchColumn();
+};
+$queue = static function ($path) use ($pdo) {
+    $q = $pdo->prepare('SELECT fdqStorageGroupID, fdqState, fdqHoldDoID, fdqPathType FROM fileDeleteQueue'
+        . ' WHERE fdqPathName = ? ORDER BY fdqID');
+    $q->execute([$path]);
+    return $q->fetchAll(\PDO::FETCH_ASSOC);
+};
+$status = static function ($label, $code, array $response) use ($t) {
+    $t->check(
+        $label . ' (' . $response['status'] . ' ' . substr($response['body'], 0, 300) . ')',
+        $response['status'] === $code
+    );
+};
+$age = static function () use ($pdo) {
+    // The deleter waits on a new row; the pass runs with no wait, but age
+    // the rows anyway so the wait is never the reason a file stays.
+    $pdo->exec("UPDATE fileDeleteQueue SET fdqCreateDate = '2000-01-01 00:00:00'");
+};
+
+// The fixtures. One storage group with one enabled node.
+$pdo->exec("INSERT INTO globalSettings (settingKey,settingValue) VALUES ('FILEDELETEQUEUEGLOBALENABLED','1')");
+$pdo->exec("INSERT INTO taskStates (tsID,tsName) VALUES (1,'Queued'),(2,'Checked In'),(3,'In-Progress'),"
+    . "(4,'Complete'),(5,'Cancelled')");
+$pdo->exec("INSERT INTO imageTypes (imageTypeID,imageTypeName,imageTypeValue) VALUES (1,'Single Disk','n')");
+$pdo->exec("INSERT INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName,imagePartitionTypeValue)"
+    . " VALUES (1,'Everything','all')");
+$pdo->exec("INSERT INTO nfsGroups (ngID,ngName) VALUES (1,'default'),(801,'u4-sg')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmSnapinPath,"
+    . "ngmIsEnabled,ngmHostname,ngmUser,ngmPass) VALUES (8201,'u4-node',801,'/images','/images',"
+    . "'/opt/fog/snapins','1','192.0.2.20','fogproject','x')");
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageProtect) VALUES "
+    . "(901,'u4-image','u4img',1,1,0),(902,'u4-protected','u4prot',1,1,1),(903,'u4-shared','u4shared',1,1,0),"
+    . "(904,'u4-race','u4race',1,1,0),(905,'u4-old','u4same',1,1,0),(907,'u4-blind','u4blind',1,1,0)");
+// The page loads an image only when its required fields are set.
+$pdo->exec('UPDATE images SET imageOSID=1');
+$pdo->exec('INSERT INTO imageGroupAssoc (igaID,igaImageID,igaStorageGroupID,igaPrimary) VALUES '
+    . '(9011,901,801,1),(9021,902,801,1),(9031,903,801,1),(9041,904,801,1),(9051,905,801,1),(9071,907,801,1)');
+// Image 901 has three archived generations: kept, pending and deleting.
+$pdo->exec("INSERT INTO imageArchive (iaID,iaImageID,iaGeneration,iaNodeID,iaState,iaPendingPath) VALUES "
+    . "(1,901,1,8201,'archived',''),(2,901,2,8201,'pending','pending/u4img-2'),(3,901,3,8201,'deleting','')");
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostImage) VALUES (501,'u4-a',901),(502,'u4-b',901),"
+    . "(503,'u4-site10',903),(504,'u4-site20',903)");
+$pdo->exec("INSERT INTO tasks (taskID,taskName,taskHostID,taskImageID,taskStateID,taskTypeID) VALUES "
+    . "(7001,'u4-deploy',501,901,1,1)");
+$pdo->exec("INSERT INTO snapins (sID,sName,sFilePath,snapinProtect) VALUES (951,'u4-snapin','u4.exe',0),"
+    . "(952,'u4-nofile','',0),(953,'u4-protected-snapin','u4prot.exe',1)");
+$pdo->exec('INSERT INTO snapinGroupAssoc (sgaID,sgaSnapinID,sgaStorageGroupID,sgaPrimary) VALUES '
+    . '(9511,951,801,1),(9521,952,801,1),(9531,953,801,1)');
+$pdo->exec('INSERT INTO snapinAssoc (saID,saHostID,saSnapinID) VALUES (9512,501,951)');
+
+// --- An image with its files: delete, wait, restore ------------------------
+$saved = ['images' => 'imageID=901', 'imageGroupAssoc' => 'igaImageID=901', 'imageArchive' => 'iaImageID=901'];
+$before = [];
+foreach ($saved as $table => $where) {
+    $before[$table] = $rows($table, $where);
+}
+$status('image 901: deleted from the list page with its files', 200, $pageDelete('image', 901));
+$doID = $entry('image', 901);
+$held = $queue('u4img');
+$t->check(
+    'image 901: one entry; the file delete is queued and held by it (' . json_encode($held) . ')',
+    $doID > 0 && 1 === count($held) && 801 === (int)$held[0]['fdqStorageGroupID']
+    && 1 === (int)$held[0]['fdqState'] && $doID === (int)$held[0]['fdqHoldDoID'] && 'Image' === $held[0]['fdqPathType']
+);
+$t->check(
+    'image 901: the image, its group link and its archive rows are gone; its hosts are cleared and its task canceled',
+    0 === $count('SELECT COUNT(*) FROM images WHERE imageID=901')
+    && 0 === $count('SELECT COUNT(*) FROM imageGroupAssoc WHERE igaImageID=901')
+    && 0 === $count('SELECT COUNT(*) FROM imageArchive WHERE iaImageID=901')
+    && 0 === $count('SELECT COUNT(*) FROM hosts WHERE hostImage=901')
+    && 5 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001')
+);
+$age();
+$run = $deleter();
+$t->check(
+    'deleter: a held row deletes nothing, stays queued, and the log says it waits (' . json_encode($run) . ')',
+    [] === $run['deleted'] && 1 === $count("SELECT fdqState FROM fileDeleteQueue WHERE fdqPathName='u4img'")
+    && false !== strpos($run['log'], '1 item waits while its image or snapin is in Recently Deleted.')
+);
+$keep = json_decode((string)$page('archivekeep')['body'], true);
+$t->check(
+    'archive sweep: the archived and pending generations of the binned image are kept, the deleting one is not ('
+        . json_encode($keep) . ')',
+    ['901/1', '901/2'] === ($keep['keep'] ?? null) && ['pending/u4img-2'] === ($keep['pending'] ?? null)
+);
+$r = $page('restore', 'remitems[]=' . $doID);
+$status('image 901: restore', 200, $r);
+$diff = [];
+foreach ($saved as $table => $where) {
+    if ($rows($table, $where) !== $before[$table]) {
+        $diff[] = $table;
+    }
+}
+$t->check('image 901: the image, its group link and its archive rows are back, identical: ' . implode(', ', $diff), [] === $diff);
+$t->check(
+    'image 901: both hosts name it again; the task stays canceled; the file delete is canceled',
+    2 === $count('SELECT COUNT(*) FROM hosts WHERE hostImage=901 AND hostID IN (501,502)')
+    && 5 === $count('SELECT taskStateID FROM tasks WHERE taskID=7001')
+    && 5 === $count("SELECT fdqState FROM fileDeleteQueue WHERE fdqPathName='u4img'")
+);
+$t->check(
+    'image 901: the notes say the files were kept and the canceled work stays canceled',
+    false !== strpos($r['body'], 'FOG kept its files and canceled the file delete queued with it.')
+    && false !== strpos($r['body'], 'Tasks and boot PINs that the delete canceled stay canceled.')
+);
+$run = $deleter();
+$t->check('deleter: after the restore, nothing is deleted', [] === $run['deleted']);
+
+// --- Delete again (the single delete), purge, and the files go -------------
+$status('image 901: deleted again from its own page with its files', 200, $pageDelete('image', 901, 'single'));
+$doID = $entry('image', 901);
+$t->check(
+    'image 901: the single delete holds its file delete too',
+    $doID > 0 && 1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4img' AND fdqState=1"
+        . " AND fdqHoldDoID=$doID")
+);
+$status('image 901: purge', 200, $page('purge', 'remitems[]=' . $doID));
+$t->check(
+    'image 901: the purge releases the file delete',
+    1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4img' AND fdqState=1 AND fdqHoldDoID IS NULL")
+);
+$keep = json_decode((string)$page('archivekeep')['body'], true);
+$t->check('archive sweep: a purged image keeps nothing', [] === ($keep['keep'] ?? null));
+$age();
+$run = $deleter();
+$t->check(
+    'deleter: the released row deletes the folder and completes (' . json_encode($run['deleted']) . ')',
+    ['192.0.2.20 /images/u4img'] === $run['deleted']
+    && 1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4img' AND fdqState=4")
+);
+
+// --- A snapin: held, then released by the retention sweep ------------------
+$status('snapin 951: deleted from the list page with its file', 200, $pageDelete('snapin', 951));
+$doID = $entry('snapin', 951);
+$t->check(
+    'snapin 951: one entry, the file delete held by it',
+    $doID > 0 && 1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4.exe' AND fdqHoldDoID=$doID")
+);
+$age();
+$t->check('deleter: a held snapin file is not deleted', [] === $deleter()['deleted']);
+$pdo->exec("INSERT INTO globalSettings (settingKey,settingValue) VALUES ('FOG_RECYCLEBIN_RETENTION_DAYS','1')");
+$pdo->exec("UPDATE deletedObjects SET doDeletedAt = '2000-01-01 00:00:00' WHERE doID=$doID");
+$status('retention: the sweep runs', 200, $page('retention'));
+$t->check(
+    'snapin 951: the retention sweep removed the entry, and that released the file delete',
+    0 === $entry('snapin', 951)
+    && 1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4.exe' AND fdqHoldDoID IS NULL AND fdqState=1")
+);
+$t->check(
+    'deleter: the snapin file goes after retention',
+    ['192.0.2.20 /opt/fog/snapins/u4.exe'] === $deleter()['deleted']
+);
+$pdo->exec("DELETE FROM globalSettings WHERE settingKey='FOG_RECYCLEBIN_RETENTION_DAYS'");
+
+// --- Edge: a snapin with no file -------------------------------------------
+$status('snapin 952: a snapin with no file is deleted with "remove files"', 200, $pageDelete('snapin', 952));
+$t->check(
+    'snapin 952: it is in the bin, and nothing is queued for it',
+    $entry('snapin', 952) > 0 && 0 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName=''")
+    && 0 === $count('SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqHoldDoID=' . $entry('snapin', 952))
+);
+$r = $page('restore', 'remitems[]=' . $entry('snapin', 952));
+$status('snapin 952: restore', 200, $r);
+$t->check(
+    'snapin 952: no file note; the notes say its canceled work stays canceled',
+    false === strpos($r['body'], 'FOG kept its files')
+    && false !== strpos($r['body'], 'Snapin tasks and jobs that the delete canceled stay canceled.')
+);
+
+// --- Edge: a new image on the same path ------------------------------------
+$status('image 905: deleted with its files', 200, $pageDelete('image', 905));
+$pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (906,'u4-new','u4same',1,1)");
+$status('image 905: purge', 200, $page('purge', 'remitems[]=' . $entry('image', 905)));
+$age();
+$run = $deleter();
+$t->check(
+    'deleter: the folder a live image names is not deleted, and the log names that image (' . json_encode($run) . ')',
+    [] === $run['deleted']
+    && false !== strpos($run['log'], 'Not deleting image folder u4same on u4-node: image u4-new (id 906) still names it.')
+);
+
+// --- Edge: an old row with an empty path -----------------------------------
+// The list page used to queue a snapin with no file as an empty path. That
+// row must not stop the pass: the row after it is still deleted.
+$pdo->exec('DELETE FROM fileDeleteQueue WHERE fdqState IN (4,5)');
+$pdo->exec("INSERT INTO fileDeleteQueue (fdqID,fdqPathName,fdqStorageGroupID,fdqCreateDate,fdqState,fdqPathType)"
+    . " VALUES (99001,'',801,'2000-01-01 00:00:00',1,'Snapin'),(99002,'u4legacy',801,'2000-01-01 00:00:00',1,'Image')");
+$run = $deleter();
+$t->check(
+    'deleter: an empty path is skipped and completed, and the next row is still deleted (' . json_encode($run['deleted']) . ')',
+    in_array('192.0.2.20 /images/u4legacy', $run['deleted'], true)
+    && 2 === $count('SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqID IN (99001,99002) AND fdqState=4')
+);
+
+// --- Who asks -------------------------------------------------------------
+// Protected: still refused, before any write.
+$status('image 902: a protected image is refused over REST', 409, $api('image', 902));
+$r = $pageDelete('image', 902);
+$t->check(
+    'image 902: refused on the page too (' . $r['status'] . '); no entry and nothing queued',
+    200 !== $r['status'] && 0 === $entry('image', 902) && [] === $queue('u4prot')
+    && 1 === $count('SELECT COUNT(*) FROM images WHERE imageID=902')
+);
+$status('snapin 953: a protected snapin is refused over REST', 409, $api('snapin', 953));
+$r = $pageDelete('snapin', 953);
+$t->check(
+    'snapin 953: refused on the page too (' . $r['status'] . '); no entry and nothing queued',
+    200 !== $r['status'] && 0 === $entry('snapin', 953) && [] === $queue('u4prot.exe')
+);
+// An image shared by hosts in two sites. A caller bounded to site 10
+// restores it: their host names it again, the other site's host does not.
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Caller site'),(20,'Other site')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,503),(20,504)');
+$status('image 903: deleted with its files', 200, $pageDelete('image', 903));
+$bounded = ['BIN_GRANTS' => 'image.view,image.create,image.delete,host.view'];
+$r = $page('restore', 'remitems[]=' . $entry('image', 903), $bounded);
+$status('image 903: a bounded caller restores it', 200, $r);
+$t->check(
+    'image 903: the host of the caller\'s site names it again; the other site\'s host is left and reported',
+    1 === $count('SELECT COUNT(*) FROM hosts WHERE hostID=503 AND hostImage=903')
+    && 1 === $count('SELECT COUNT(*) FROM hosts WHERE hostID=504 AND hostImage IS NULL')
+    && false !== strpos($r['body'], 'left as it is')
+);
+$t->check(
+    'image 903: the bounded restore canceled the file delete',
+    1 === count($queue('u4shared')) && 5 === (int)$queue('u4shared')[0]['fdqState']
+);
+// The same bounded caller deletes it, with its files. Images carry no site,
+// so the delete is not bounded: it lands, as before #3158, and the file
+// delete is held like any other.
+$r = $pageDelete('image', 903, 'mass', 1, $bounded);
+$status('image 903: a bounded caller deletes it with its files', 200, $r);
+$held903 = array_values(array_filter($queue('u4shared'), static function ($q) {
+    return 1 === (int)$q['fdqState'];
+}));
+$t->check(
+    'image 903: the bounded delete is in the bin, and its file delete is held by the entry',
+    $entry('image', 903) > 0 && 1 === count($held903)
+    && $entry('image', 903) === (int)$held903[0]['fdqHoldDoID']
+);
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM siteHostMembers');
+$pdo->exec('DELETE FROM sites');
+
+// --- Fails closed ---------------------------------------------------------
+$status('image 907: deleted with its files', 200, $pageDelete('image', 907));
+$age();
+$pdo->exec('RENAME TABLE deletedObjects TO deletedObjectsHidden');
+$run = $deleter();
+$pdo->exec('RENAME TABLE deletedObjectsHidden TO deletedObjects');
+$t->check(
+    'deleter: when the hold cannot be read, nothing is deleted and the log says why (' . json_encode($run) . ')',
+    [] === $run['deleted'] && false !== strpos($run['log'], 'cannot read which items Recently Deleted holds')
+    && 1 === $count("SELECT fdqState FROM fileDeleteQueue WHERE fdqPathName='u4blind'")
+);
+$pdo->exec('RENAME TABLE deletedObjects TO deletedObjectsHidden');
+$keep = json_decode((string)$page('archivekeep')['body'], true);
+$pdo->exec('RENAME TABLE deletedObjectsHidden TO deletedObjects');
+$t->check('archive sweep: when the bin cannot be read, the keep list throws, so nothing is swept', isset($keep['error']));
+
+// --- Two at once ----------------------------------------------------------
+// The deleter runs while a delete commits: the row is held from the moment
+// it exists.
+$race = wsafeConcurrent(__FILE__, $db, [
+    ['POST', '/fog/management/index.php?node=image&sub=deletemulti', 'remitems[]=904&andFile=1',
+        $pageHeaders('pagedelete', ['BIN_PAGE' => 'image', 'BIN_MODE' => 'mass', 'BIN_ID' => '904'])],
+    ['POST', '/fog/management/index.php', '', $pageHeaders('deleter')]
+]);
+$run = json_decode((string)$race[1]['body'], true);
+$t->check(
+    'image 904 and the deleter at once: the delete lands, and no file goes (' . $race[0]['status'] . ' '
+        . json_encode($run['deleted'] ?? null) . ')',
+    200 === $race[0]['status'] && is_array($run) && [] === $run['deleted']
+    && $entry('image', 904) > 0
+    && 1 === $count("SELECT COUNT(*) FROM fileDeleteQueue WHERE fdqPathName='u4race' AND fdqHoldDoID IS NOT NULL")
+);
+// The deleter runs while the restore commits: the row is never deleted.
+$age();
+$race = wsafeConcurrent(__FILE__, $db, [
+    ['POST', '/fog/management/index.php', 'remitems[]=' . $entry('image', 904), $pageHeaders('restore')],
+    ['POST', '/fog/management/index.php', '', $pageHeaders('deleter')]
+]);
+$run = json_decode((string)$race[1]['body'], true);
+$t->check(
+    'image 904 restore and the deleter at once: the restore lands, no file goes, the row is canceled ('
+        . $race[0]['status'] . ' ' . json_encode($run['deleted'] ?? null) . ')',
+    200 === $race[0]['status'] && is_array($run) && [] === $run['deleted']
+    && 1 === $count('SELECT COUNT(*) FROM images WHERE imageID=904')
+    && 5 === $count("SELECT fdqState FROM fileDeleteQueue WHERE fdqPathName='u4race'")
+);
+
+$t->finish();

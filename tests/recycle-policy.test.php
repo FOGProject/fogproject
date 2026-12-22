@@ -36,8 +36,6 @@ $root = dirname(__DIR__);
 
 // The registered types that a later unit of Phase 3 turns on.
 $pending = [
-    'group' => 'unit 3', 'regprofile' => 'unit 3', 'storagegroup' => 'unit 3',
-    'image' => 'unit 4, with held file deletes', 'snapin' => 'unit 4, with held file deletes',
     'user' => 'unit 5b, after the disabled flag', 'usergroup' => 'unit 5b', 'role' => 'unit 5b',
     'site' => 'unit 5b', 'storagenode' => 'unit 5b'
 ];
@@ -81,13 +79,34 @@ $t->check('A: the five exclusions of decision D1 are deletable, and each has a r
 $active = array_keys(RecyclePolicy::activeTypes());
 sort($active);
 $unit2 = ['bundle', 'software', 'module', 'hardwaremodel', 'hardwaremanufacturer', 'syncpath',
-    'architecture', 'os', 'imagetype', 'imagepartitiontype', 'keysequence', 'host', 'printer', 'pxemenuoptions'];
+    'architecture', 'os', 'imagetype', 'imagepartitiontype', 'keysequence', 'host', 'printer', 'pxemenuoptions',
+    // Unit 3.
+    'group', 'regprofile', 'storagegroup',
+    // Unit 4.
+    'image', 'snapin'];
 sort($unit2);
+$manifest0 = require $root . '/packages/web/commons/schema-expected.php';
 $t->check(
-    'A: unit 2 activates bundle, software, module, the hardware catalog, sync paths and five lookups',
+    'A: units 2 to 4 activate bundle, software, module, the hardware catalog, sync paths, five lookups,'
+    . ' groups, registration profiles, storage groups, images and snapins',
     $unit2 === $active
 );
 $registry = RecyclePolicy::registry();
+// Each held type names columns that exist: its path column on its own
+// table, and the owner and group columns of its group table.
+$heldOk = true;
+foreach (RecyclePolicy::HELD_FILES as $heldType => $held) {
+    $own = $registry[$heldType]['table'] ?? '';
+    [$gTable, $gOwner, $gGroup] = $held['groups'];
+    $heldOk = $heldOk
+        && isset($manifest0['tables'][$own]['columns'][$held['path']])
+        && isset($manifest0['tables'][$gTable]['columns'][$gOwner])
+        && isset($manifest0['tables'][$gTable]['columns'][$gGroup]);
+}
+$t->check(
+    'A: unit 4: each type that holds its file deletes names a path and a group table that exist',
+    $heldOk
+);
 $expected = array_values(array_filter($deletable, static function ($class) {
     return !isset(RecyclePolicy::EXCLUDED[$class])
         && !in_array($class, RecyclePolicy::CHILD, true)

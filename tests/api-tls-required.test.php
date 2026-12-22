@@ -31,6 +31,7 @@
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 // A child is a php-cgi run with the case in the query string.
 $childCase = isset($_GET['case']) ? (string)$_GET['case'] : null;
@@ -154,7 +155,7 @@ function apiTlsChild(array $settings, array $server, $uri, $method = 'GET', $ses
     // php-cgi, not the CLI SAPI: the CLI records no headers, and the
     // Deprecation header is one of the things this test reads.
     $proc = proc_open(
-        [trim((string)shell_exec('command -v php-cgi 2>/dev/null')), '-q'],
+        array_merge([trim((string)shell_exec('command -v php-cgi 2>/dev/null')), '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

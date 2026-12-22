@@ -22,6 +22,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const DFP_TASK = 41;
 const DFP_APITOKEN = 42;
@@ -121,7 +122,7 @@ function dfpRun($node, $sub, $user, $method, $ajax)
     $pipes = [];
     $errFile = tempnam(sys_get_temp_dir(), 'dfp-err-');
     $proc = proc_open(
-        ['php-cgi', '-q', '-d', 'display_errors=0', '-d', 'log_errors=0'],
+        array_merge(['php-cgi', '-q', '-d', 'display_errors=0', '-d', 'log_errors=0'], problemCgiCacheOptions()),
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

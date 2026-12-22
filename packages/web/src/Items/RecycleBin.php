@@ -38,7 +38,8 @@ use FOG\Webhook\EntityEvents;
  * only whether a password and networks were set.
  *
  * Not captured: an entry that a registration profile owns (the profile
- * makes it again), the rollback of a failed clone, and a schema step.
+ * makes it again, also when the profile is restored), the rollback of a
+ * failed clone, and a schema step.
  *
  * @category RecycleBin
  * @package  FOGProject
@@ -82,6 +83,13 @@ class RecycleBin extends FOGBase
      * @var array
      */
     private static $_pending = [];
+    /**
+     * The entries captureDependents() stored, for holdFiles(): type =>
+     * root id => deletedObjects id.
+     *
+     * @var array
+     */
+    private static $_stored = [];
     /**
      * The MySQL error for a table that does not exist.
      *
@@ -248,13 +256,102 @@ class RecycleBin extends FOGBase
             array_flip(array_map('intval', $ids))
         );
         unset(self::$_pending[$type]);
+        self::$_stored[$type] = [];
         $entry = RecyclePolicy::registry()[$type];
         foreach (RowSnapshot::captureMap($entry, $pending, $ids, $map) as $id => $json) {
             $name = (string)($pending[$id]['row'][$entry['name']] ?? '');
             if (false !== self::_store($type, $id, $name, $json)->error) {
                 throw new \PDOException('Unable to store the Recently Deleted copy');
             }
+            // The entry that holds this object's file deletes (#3158).
+            self::$_stored[$type][(int)$id] = (int)self::$DB->insertId();
         }
+    }
+
+    /**
+     * Queues the file deletes of the image or snapin rows a delete removes,
+     * held by their Recently Deleted entries (#3158). The delete calls it in
+     * its transaction, after captureDependents() and before the storage
+     * group links go. A row with no path queues nothing: a snapin with no
+     * file. A write that fails refuses the whole delete.
+     *
+     * @param string $type the type
+     * @param array  $rows the locked root rows
+     *
+     * @throws \RuntimeException when a row has no entry: nothing is deleted
+     *
+     * @return void
+     */
+    public static function holdFiles($type, array $rows)
+    {
+        $spec = RecyclePolicy::HELD_FILES[$type] ?? null;
+        $stored = self::$_stored[$type] ?? [];
+        unset(self::$_stored[$type]);
+        if (null === $spec) {
+            return;
+        }
+        $key = RecyclePolicy::registry()[$type]['key'];
+        list($table, $owner, $group) = $spec['groups'];
+        foreach ($rows as $row) {
+            $id = (int)$row[$key];
+            $doID = (int)($stored[$id] ?? 0);
+            if ($doID < 1) {
+                throw new \RuntimeException(_('The files could not be kept in Recently Deleted, so nothing was deleted.'));
+            }
+            $path = trim((string)($row[$spec['path']] ?? ''));
+            if ('' === $path) {
+                continue;
+            }
+            $groups = RowSnapshot::rows(
+                'SELECT DISTINCT `' . $group . '` AS `g` FROM `' . $table . '` WHERE `' . $owner . '` = :id',
+                [':id' => $id]
+            );
+            foreach ($groups as $g) {
+                // false: the queue refuses the path, so the file is kept.
+                FileDeleteQueue::queueHeld($spec['pathtype'], $path, (int)$g['g'], $doID);
+            }
+        }
+    }
+
+    /**
+     * Ends the hold of an entry on its file deletes (#3158). A restore
+     * cancels the queued rows, so the files stay. A purge releases them, so
+     * FOGFileDeleter deletes the files. The foreign key releases them too
+     * when the entry goes; this also covers a server without it. Runs in the
+     * caller's transaction, before the entry is deleted.
+     *
+     * @param int  $doID    the deletedObjects id
+     * @param bool $restore whether the object is restored
+     *
+     * @return int the rows canceled or released
+     */
+    private static function _endHold($doID, $restore)
+    {
+        if ($restore) {
+            $states = array_values(array_map('intval', (array)self::getQueuedStates()));
+            $states[] = (int)self::getProgressState();
+            $bind = [':id' => (int)$doID, ':canceled' => (int)self::getCancelledState(), ':now' => self::storageNow()];
+            foreach ($states as $i => $state) {
+                $bind[':s' . $i] = $state;
+            }
+            self::$DB->query(
+                'UPDATE `fileDeleteQueue` SET `fdqState` = :canceled, `fdqCompletedDate` = :now'
+                . ' WHERE `fdqHoldDoID` = :id AND `fdqState` IN ('
+                . implode(',', array_map(static function ($i) {
+                    return ':s' . $i;
+                }, array_keys($states)))
+                . ')',
+                [],
+                $bind
+            );
+        } else {
+            self::$DB->query(
+                'UPDATE `fileDeleteQueue` SET `fdqHoldDoID` = NULL WHERE `fdqHoldDoID` = :id',
+                [],
+                [':id' => (int)$doID]
+            );
+        }
+        return self::$DB->affectedRows();
     }
 
     /** Records deletion only after the root and its dependencies are gone. */
@@ -357,8 +454,19 @@ class RecycleBin extends FOGBase
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
+                $report['remade'] = RecyclePolicy::remakeGenerated($type, $objectID);
                 RowSnapshot::restoreExtra($type, $objectID, $snapshot);
                 EntityEvents::restored($type, $objectID);
+            }
+            // The file deletes the entry holds (#3158): a restore cancels
+            // them, a purge releases them. Before the entry goes, since its
+            // foreign key releases them too.
+            if (isset(RecyclePolicy::HELD_FILES[$type])) {
+                $ended = self::_endHold((int)$id, $restore);
+                if ($restore) {
+                    $report['filesKept'] = $ended;
+                    $report['canceledWork'] = $type;
+                }
             }
             self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => (int)$id]);
             self::_auditGeneric($type, $restore ? 'restored' : 'purged', $objectID, (string)$row['doName']);

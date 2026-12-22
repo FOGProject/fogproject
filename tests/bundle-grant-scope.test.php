@@ -48,6 +48,7 @@ use FOG\Items\Software;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/fake-table-filter.php';
 
 const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
@@ -228,6 +229,9 @@ function installResponder($db, array &$world, array &$calls)
                 }
             }
             $ids = $ids ?: [9];
+            // A group delete goes to Recently Deleted (#3158, unit 3). Its
+            // locking read wants a list of rows, even for one id.
+            $locking = false !== strpos($sql, 'FOR UPDATE');
             $out = [];
             foreach ($ids as $id) {
                 $out[] = [
@@ -240,7 +244,7 @@ function installResponder($db, array &$world, array &$calls)
                     'groupPrimaryDisk' => ''
                 ];
             }
-            return count($out) > 1 ? $out : $out[0];
+            return count($out) > 1 || $locking ? $out : $out[0];
         }
         // A table of the fixture: the rows its own WHERE keeps.
         if (0 === strpos(ltrim($sql), 'SELECT')
@@ -354,7 +358,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // pipe-user-pages-soft pressure a new pipe holds only 4 KB.
     $errFile = tempnam(sys_get_temp_dir(), 'bgs-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -1845,7 +1849,7 @@ $t->check(
 );
 list($line, $writes) = restCall('delete', 'group', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant',
+    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'groupBundleAssoc')
     && 1 <= deletesFrom($writes, 'groups')
