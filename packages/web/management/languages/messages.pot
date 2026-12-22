@@ -16650,6 +16650,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr ""
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr ""
 
@@ -18829,9 +18832,6 @@ msgid "Unable to connect to ssh during move upload"
 msgstr ""
 
 msgid "Unable to create association"
-msgstr ""
-
-msgid "Unable to delete file data"
 msgstr ""
 
 msgid "Unable to determine the suspected true host"

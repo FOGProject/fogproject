@@ -19202,6 +19202,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "Impressora já existe"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
@@ -21602,10 +21605,6 @@ msgstr "Falhou ao conectar"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Falha ao criar sessão"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "Falha ao excluir arquivo"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25664,6 +25663,10 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Total Rows"
 #~ msgstr "total de linhas"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "Falha ao excluir arquivo"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

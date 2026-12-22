@@ -19214,6 +19214,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "Printer already exists"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "No Active Task found for Host"
@@ -21614,10 +21617,6 @@ msgstr "Failed to connect"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Failed to create Session"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "Failed to delete file"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25675,6 +25674,10 @@ msgstr[1] "Not a number"
 
 #~ msgid "Total Rows"
 #~ msgstr "Total Rows"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "Failed to delete file"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

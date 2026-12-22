@@ -166,6 +166,71 @@ class FileDeleteQueue extends FOGController
         }
     }
 
+    /**
+     * The rows that delete the files of these images or snapins: one for each
+     * path and storage group, not saved.
+     *
+     * Call it before the delete, which removes the group rows, and
+     * queueRows() after it. A path that cannot be queued refuses here, while
+     * the object is still there.
+     *
+     * @param array $objects the Image or Snapin objects
+     *
+     * @throws \Exception when a path would leave the storage folder
+     *
+     * @return FileDeleteQueue[]
+     */
+    public static function rowsFor(array $objects)
+    {
+        $rows = [];
+        foreach ($objects as $object) {
+            $image = $object instanceof Image;
+            // An object can be stored with a slash in front.
+            $path = (new self())->normalizeQueuePath(
+                ltrim(trim((string)$object->get($image ? 'path' : 'file')), '/')
+            );
+            foreach ($object->get('storagegroups') as $groupID) {
+                $rows[$groupID . '/' . $path] = (new self())
+                    ->set('path', $path)
+                    ->set('pathtype', $image ? 'Image' : 'Snapin')
+                    ->set('createdTime', self::storageNow())
+                    ->set('stateID', self::getQueuedState())
+                    ->set('createdBy', self::$FOGUser->get('name'))
+                    ->set('storagegroupID', $groupID);
+            }
+        }
+        return array_values($rows);
+    }
+
+    /**
+     * Saves the rows of rowsFor(), after the delete of their objects: the
+     * file deleter keeps a file that an object still names, and a failed
+     * delete must queue nothing.
+     *
+     * @param FileDeleteQueue[] $rows the rows
+     *
+     * @throws \Exception when a row is not saved
+     *
+     * @return void
+     */
+    public static function queueRows(array $rows)
+    {
+        $failed = 0;
+        foreach ($rows as $row) {
+            try {
+                $failed += $row->save() ? 0 : 1;
+            } catch (\Exception $e) {
+                error_log('FOG file delete queue: ' . $e->getMessage());
+                $failed++;
+            }
+        }
+        if ($failed) {
+            throw new \Exception(
+                _('The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node.')
+            );
+        }
+    }
+
     public function save()
     {
         $this->assertAssignable();

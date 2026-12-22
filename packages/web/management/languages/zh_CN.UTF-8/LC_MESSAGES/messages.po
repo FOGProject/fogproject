@@ -19202,6 +19202,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "打印机已经存在"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "发现主机没有活动任务"
@@ -21602,10 +21605,6 @@ msgstr "连接失败"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "无法创建会话"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "无法删除文件"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25664,6 +25663,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Total Rows"
 #~ msgstr "共行"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "无法删除文件"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

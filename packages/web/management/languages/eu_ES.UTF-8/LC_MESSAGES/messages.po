@@ -19223,6 +19223,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "Dieser Host ist bereits vorhanden."
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "Keinen aktiven Task gefunden für Host"
@@ -21624,10 +21627,6 @@ msgstr "Verbindung nicht möglich"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Fehler beim Erstellen der Sitzung"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "Löschen der Datei fehlgeschlagen"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25773,6 +25772,10 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "Total Rows"
 #~ msgstr "Zeilen gesamt"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "Löschen der Datei fehlgeschlagen"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

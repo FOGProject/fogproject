@@ -17726,6 +17726,9 @@ msgstr "Wystawca musi być pełnym adresem URL"
 msgid "The item already exists"
 msgstr "Rola o tej nazwie już istnieje!"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
@@ -20100,9 +20103,6 @@ msgstr "Nie można połączyć się przez SSH podczas przenoszenia przesłanego 
 
 msgid "Unable to create association"
 msgstr "Nie można utworzyć powiązania"
-
-msgid "Unable to delete file data"
-msgstr "Nie można usunąć danych pliku"
 
 msgid "Unable to determine the suspected true host"
 msgstr "Nie można jednoznacznie ustalić właściwego komputera"
@@ -23379,6 +23379,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "Nie można nawiązać połączenia z podanym IP, użytkownikiem i/lub hasłem!"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "Nie można usunąć danych pliku"
 
 #, fuzzy
 #~ msgid "Unable to load group members."

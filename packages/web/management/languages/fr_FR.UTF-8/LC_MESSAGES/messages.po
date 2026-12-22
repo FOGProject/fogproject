@@ -17808,6 +17808,9 @@ msgstr "L'émetteur doit être une URL complète"
 msgid "The item already exists"
 msgstr "Imprimante existe déjà"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
@@ -20183,9 +20186,6 @@ msgstr "Impossible de se connecter en SSH pendant le transfert."
 
 msgid "Unable to create association"
 msgstr "Impossible de créer une association"
-
-msgid "Unable to delete file data"
-msgstr "Impossible de supprimer les données du fichier"
 
 msgid "Unable to determine the suspected true host"
 msgstr "Impossible de déterminer le véritable hôte présumé"
@@ -24115,6 +24115,9 @@ msgstr[1] "Problème"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "Impossible de se connecter avec l'adresse IP, l'utilisateur et/ou le mot de passe fournis !"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "Impossible de supprimer les données du fichier"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

@@ -19299,6 +19299,9 @@ msgstr ""
 msgid "The item already exists"
 msgstr "Impresora ya existe"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "No se encontró Clase FOGPage para este nodo"
@@ -21695,10 +21698,6 @@ msgstr "No se ha podido destruir"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "No se pudo crear Sesión"
-
-#, fuzzy
-msgid "Unable to delete file data"
-msgstr "No se pudo crear el usuario"
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -25741,6 +25740,10 @@ msgstr[1] "No un número"
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"
+
+#, fuzzy
+#~ msgid "Unable to delete file data"
+#~ msgstr "No se pudo crear el usuario"
 
 #, fuzzy
 #~ msgid "Unable to find basic information!"

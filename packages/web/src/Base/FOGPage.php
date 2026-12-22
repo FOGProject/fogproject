@@ -21,6 +21,7 @@ use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -30,7 +31,6 @@ use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
@@ -3173,7 +3173,7 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
-            $insert_fields = $insert_values = [];
+            $files = [];
             // As delete() does, for the whole request.
             Route::assertNoneProtected($this->childClass, $where);
             if (in_array($this->childClass, ['Image', 'image'], true)) {
@@ -3182,49 +3182,14 @@ abstract class FOGPage extends FOGBase
                 Image::assertDeleteInScope((array)$remitems);
             }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
+                $objects = [];
+                foreach (array_unique(array_map('intval', (array)$remitems)) as $id) {
+                    $object = 'image' === strtolower($this->childClass) ? new Image($id) : new Snapin($id);
+                    if ($object->isValid()) {
+                        $objects[] = $object;
                     }
                 }
+                $files = FileDeleteQueue::rowsFor($objects);
             }
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
@@ -3242,15 +3207,7 @@ abstract class FOGPage extends FOGBase
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
-            // After the delete: the file deleter keeps a file that a row
-            // still names, and a failed delete must queue nothing.
-            if ($insert_values) {
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-            }
+            FileDeleteQueue::queueRows($files);
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4934,12 +4891,10 @@ abstract class FOGPage extends FOGBase
             // == 1, for the reason given on andHosts above. This one queues
             // the image or snapin file for deletion, so reading an explicit
             // 0 as yes destroys data the operator kept.
-            $andfile = ($this->obj instanceof Image || $this->obj instanceof Snapin)
-                && isset($_POST['andFile']) && $_POST['andFile'] == 1;
-            if ($andfile) {
-                // Read now: the delete removes these rows.
-                $this->obj->get('storagegroups');
-            }
+            $files = ($this->obj instanceof Image || $this->obj instanceof Snapin)
+                && isset($_POST['andFile']) && $_POST['andFile'] == 1
+                ? FileDeleteQueue::rowsFor([$this->obj])
+                : [];
             if (!$this->obj->destroy()) {
                 $serverFault = true;
                 throw new \Exception(
@@ -4948,11 +4903,7 @@ abstract class FOGPage extends FOGBase
                     . \Initiator::e($this->obj->get('name'))
                 );
             }
-            // After the delete: the file deleter keeps a file that a row
-            // still names, and a failed delete must queue nothing.
-            if ($andfile && !$this->obj->deleteFile()) {
-                throw new \Exception(_('Unable to delete file data'));
-            }
+            FileDeleteQueue::queueRows($files);
             $hook = "{$ucnode}_DELETE_SUCCESS";
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(

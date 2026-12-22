@@ -175,6 +175,50 @@ foreach ($left as $class => $sql) {
     }
 }
 
+// What "and file" queues: the path and the storage group of each file.
+$pdo->exec("INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1'), (2, 'g2')");
+$rows = "SELECT CONCAT(`fdqPathName`, '@', `fdqStorageGroupID`) FROM `fileDeleteQueue` ORDER BY 1";
+foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID'],
+    'Snapin' => ['snapins', 'sFilePath', 'sID', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID']
+] as $class => list($table, $path, $key, $assoc, $item, $group)) {
+    foreach (['ui-single' => [1], 'ui-mass' => [1, 3]] as $how => $ids) {
+        $rest = 'ui-mass' === $how ? 'p3@1' : '';
+        $gone = 'ui-mass' === $how ? '2' : '2,3';
+        foreach (
+            [
+                'a slash in front is dropped' => ["UPDATE `$table` SET `$path` = '/p1' WHERE `$key` = 1", $gone, "p1@1,$rest"],
+                'no path, no file' => ["UPDATE `$table` SET `$path` = '' WHERE `$key` = 3", $gone, 'p1@1'],
+                'no group row means the lowest group' => ["DELETE FROM `$assoc`", $gone, "p1@1,$rest"],
+                'a path outside the storage folder refuses first' => ["UPDATE `$table` SET `$path` = '../p1' WHERE `$key` = 1", '1,2,3', ''],
+            ] as $label => list($change, $left2, $want)
+        ) {
+            $seed();
+            $pdo->exec($change);
+            list($status, $text) = $delete($how, $class, $ids);
+            $t->check(
+                "$class, $how: $label, got $status $text, left {$list($left[$class])}, queue {$list($rows)}",
+                $left2 === $list($left[$class]) && trim($want, ',') === $list($rows)
+                && ('1,2,3' === $left2 ? 400 : 200) === $status
+            );
+        }
+        // A queue that cannot be written: the item is gone, and the answer says so.
+        $seed();
+        $pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');
+        list($status, $text) = $delete($how, $class, $ids);
+        $pdo->exec('RENAME TABLE `fdqAway` TO `fileDeleteQueue`');
+        $t->check(
+            "$class, $how: a queue that fails is reported, got $status $text",
+            200 !== $status && false !== strpos($text, 'The item is deleted, but FOG could not queue') && $gone === $list($left[$class])
+        );
+    }
+    // Two items with one path, on two groups: both copies go.
+    $seed();
+    $pdo->exec("UPDATE `$table` SET `$path` = 'p1' WHERE `$key` = 3");
+    $pdo->exec("UPDATE `$assoc` SET `$group` = 2 WHERE `$item` = 3");
+    $delete('ui-mass', $class, [1, 3]);
+    $t->check("$class: one path on two groups queues both, got {$list($rows)}", 'p1@1,p1@2' === $list($rows));
+}
+
 // Internal paths, with no user.
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
 foreach ($left as $class => $sql) {

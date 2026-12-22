@@ -17821,6 +17821,9 @@ msgstr "発行者は完全な URL で指定してください"
 msgid "The item already exists"
 msgstr "このプリンター名は既に存在します"
 
+msgid "The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node."
+msgstr ""
+
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
@@ -20196,9 +20199,6 @@ msgstr "アップロードしたファイルの移動中に SSH へ接続でき�
 
 msgid "Unable to create association"
 msgstr "関連付けを作成できません"
-
-msgid "Unable to delete file data"
-msgstr "ファイルデータを削除できません"
 
 msgid "Unable to determine the suspected true host"
 msgstr "実際のホストと推定される対象を特定できません"
@@ -25244,6 +25244,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Unable to connect using ip, user, and/or password provided!"
 #~ msgstr "指定された IP アドレス、ユーザー名、またはパスワードでは接続できません！"
+
+#~ msgid "Unable to delete file data"
+#~ msgstr "ファイルデータを削除できません"
 
 #~ msgid "Unable to find basic information!"
 #~ msgstr "基本情報が見つかりません！"
