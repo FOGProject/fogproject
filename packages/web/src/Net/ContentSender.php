@@ -66,15 +66,19 @@ class ContentSender
      * True when the web server gave PHP a send path: a known header name
      * and a store root.
      *
+     * @param string|null $poolRoot selected pool root, or null for the legacy root
      * @return bool
      */
-    public static function available(): bool
+    public static function available(?string $poolRoot = null): bool
     {
+        $root = self::root();
         return in_array(
             self::_serverVar('FOG_SEND_HEADER'),
             [self::NGINX_HEADER, self::APACHE_HEADER],
             true
-        ) && self::root() !== '';
+        ) && '' !== $root && (null === $poolRoot
+            || rtrim($poolRoot, '/') === rtrim($root, '/')
+            || '' !== self::_poolLocation(rtrim($poolRoot, '/')));
     }
     /**
      * The image store the web server may send from, or ''.
