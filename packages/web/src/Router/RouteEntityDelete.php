@@ -1148,7 +1148,7 @@ final class RouteEntityDelete extends FOGBase
         if ('hardwaremodel' === $classname) {
             HardwareModel::dropOrphanRules($ids);
         } elseif ('hardwaremanufacturer' === $classname) {
-            HardwareManufacturer::dropOrphanAliases();
+            HardwareManufacturer::dropOrphanAliases($ids);
         }
         if (null !== $catchAllDeleted) {
             Site::auditCatchAllDeleted($catchAllDeleted);
