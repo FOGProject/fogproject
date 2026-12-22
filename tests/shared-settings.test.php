@@ -84,15 +84,27 @@ $page = (new \ReflectionClass(\FOG\Pages\FOGConfigurationPage::class))->newInsta
 $metaMethod = new \ReflectionMethod($page, '_settingsMeta');
 $metaFile = file($metaMethod->getFileName());
 $metaSource = implode('', array_slice($metaFile, $metaMethod->getStartLine() - 1, $metaMethod->getEndLine() - $metaMethod->getStartLine() + 1));
-preg_match('/\$viewvals = \[([^\]]*)\];/', $metaSource, $viewMatch);
-$viewvals = array_map('trim', explode(',', $viewMatch[1] ?? ''));
-$meta = [
-    'checkbox' => ['FOG_USE_ANIMATION_EFFECTS' => 1 === preg_match("/'FOG_USE_ANIMATION_EFFECTS' => true,/", $metaSource)],
-    'numeric' => ['FOG_DATA_RETURNED' => 1 === preg_match("/'FOG_DATA_RETURNED' => true,/", $metaSource) ? true : null],
-];
+// A source pattern that does not match stops the test with its own message,
+// so a moved line is not reported as a value mismatch.
+$matchSource = static function (string $pattern, string $source, string $what): array {
+    if (1 !== preg_match($pattern, $source, $found)) {
+        throw new \RuntimeException('pattern not found: ' . $what);
+    }
+    return $found;
+};
+$viewvals = array_map('trim', explode(',', $matchSource('/\$viewvals = \[([^\]]*)\];/', $metaSource, 'the $viewvals list')[1]));
+// The binding is pinned too: the list must be the one the default screen saves with.
+$matchSource("/'FOG_VIEW_DEFAULT_SCREEN' => \['set' => \\\$viewvals\]/", $metaSource, 'the FOG_VIEW_DEFAULT_SCREEN binding to $viewvals');
+$matchSource("/'FOG_USE_ANIMATION_EFFECTS' => true,/", $metaSource, 'the FOG_USE_ANIMATION_EFFECTS checkbox marker');
+$matchSource("/'FOG_DATA_RETURNED' => true,/", $metaSource, 'the FOG_DATA_RETURNED numeric marker');
+$sorted = static function (array $values): array {
+    $values = array_map('strval', $values);
+    sort($values);
+    return $values;
+};
 $renderMethod = new \ReflectionMethod($page, '_renderSettingInput');
 $renderMethod->setAccessible(true);
-$rendered = static function (string $settingKey) use ($renderMethod): array {
+$rendered = static function (string $settingKey) use ($renderMethod, $sorted): array {
     $html = $renderMethod->invoke(
         null,
         ['settingID' => 1, 'settingKey' => $settingKey, 'settingValue' => '', 'settingDesc' => ''],
@@ -101,14 +113,7 @@ $rendered = static function (string $settingKey) use ($renderMethod): array {
         true
     );
     preg_match_all('/<option value="([^"]*)"/', (string)$html, $found);
-    $values = array_map('strval', $found[1]);
-    sort($values);
-    return $values;
-};
-$sorted = static function (array $values): array {
-    $values = array_map('strval', $values);
-    sort($values);
-    return $values;
+    return $sorted($found[1]);
 };
 $t->check(
     'scroll mode: the values the page offers are the values shared settings accepts',
@@ -127,24 +132,26 @@ $t->check(
 // and the accepted set is compared with the same constants.
 $pageSource = (string)file_get_contents($metaMethod->getFileName());
 $timeFormats = array_merge([\FOG\Base\FOGBase::TIME_FORMAT_AUTO], array_keys(\FOG\Base\FOGBase::TIME_FORMATS));
+$matchSource(
+    '/TIME_FORMAT_AUTO !== \(\$set \?\? \'\'\)\s*&& !isset\(self::TIME_FORMATS\[\$set \?\? \'\'\]\)/',
+    $pageSource,
+    'the time format save check'
+);
 $t->check(
     'time format: shared settings accepts auto and every preset the page saves, and nothing else',
-    1 === preg_match('/TIME_FORMAT_AUTO !== \(\$set \?\? \'\'\)\s*&& !isset\(self::TIME_FORMATS\[\$set \?\? \'\'\]\)/', $pageSource)
-    && array_filter($timeFormats, static function ($value) {
+    array_filter($timeFormats, static function ($value) {
         return !SharedSettings::valid('FOG_TIME_FORMAT', $value);
     }) === []
     && !SharedSettings::valid('FOG_TIME_FORMAT', 'not-a-format')
 );
 $t->check(
-    'bool: the page saves FOG_USE_ANIMATION_EFFECTS as a checkbox, and shared settings accepts only 0 and 1',
-    $meta['checkbox']['FOG_USE_ANIMATION_EFFECTS']
-    && SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '0') && SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '1')
+    'bool: shared settings accepts only 0 and 1 for FOG_USE_ANIMATION_EFFECTS, which the page saves as a checkbox',
+    SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '0') && SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '1')
     && !SharedSettings::valid('FOG_USE_ANIMATION_EFFECTS', '2')
 );
 $t->check(
-    'int: the page saves FOG_DATA_RETURNED as a number, and every value shared settings accepts is numeric',
-    ($meta['numeric']['FOG_DATA_RETURNED'] ?? null) === true
-    && array_filter(explode(',', '0,250'), static function (string $value) {
+    'int: the sample values 0 and 250 are accepted for FOG_DATA_RETURNED, which the page saves as a number, and are numeric',
+    array_filter(['0', '250'], static function (string $value) {
         return !SharedSettings::valid('FOG_DATA_RETURNED', $value) || !is_numeric($value);
     }) === []
 );

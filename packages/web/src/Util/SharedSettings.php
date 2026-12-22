@@ -187,6 +187,9 @@ class SharedSettings extends FOGBase
                 $conflict = true;
                 $results[$key] = _('Source value changed since comparison.');
             } elseif ($source['type'] !== self::KEYS[$key]['type'] || !self::valid($key, $source['value'])) {
+                // A type change makes a compared row unsupported: the source
+                // moved since the comparison, so refuse the whole apply.
+                $conflict = true;
                 $results[$key] = _('Skipped: source value is incompatible.');
             } else {
                 $changes[$key] = ['id' => $current['id'], 'value' => trim($source['value'])];

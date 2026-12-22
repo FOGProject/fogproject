@@ -641,6 +641,18 @@ $t->check(
     $status === 409 && ($conflict['results'][$firstLabel] ?? '') === 'Source value changed since comparison.'
     && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
 );
+$peerBody = $document($sourceSettings('Type probe', 'Peer inventory'));
+list(, $preview) = $compare();
+$typeChanged = $sourceSettings('Type probe', 'Peer inventory');
+$typeChanged[0]['type'] = 'enum';
+$peerBody = $document($typeChanged);
+list($status, $conflict) = $apply([$firstLabel, $secondLabel], $preview);
+$t->check(
+    'a source row that changed only its type refuses all selected writes',
+    $status === 409 && !empty($conflict['results'][$firstLabel])
+    && $settingValue($firstLabel) === 'Concurrent local edit' && $settingValue($secondLabel) === 'Local inventory'
+);
+$peerBody = $document($sourceSettings("invalid\ntext", 'Peer inventory'));
 list(, $preview) = $compare();
 $diff = array_column((array)($preview['rows'] ?? []), null, 'key');
 list($status, $partial) = $apply([$secondLabel], $preview);
