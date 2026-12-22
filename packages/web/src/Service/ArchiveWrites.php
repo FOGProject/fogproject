@@ -96,6 +96,17 @@ interface ArchiveWrites
     public function restoreMove($id, $from, $to, $message = '');
 
     /**
+     * Accept an allowed preparation result for a source on its serving node.
+     *
+     * @param int    $sourceID The deployment source.
+     * @param int    $nodeID   The serving node.
+     * @param string $state    Ready or failed.
+     *
+     * @return bool Whether the source changed.
+     */
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool;
+
+    /**
      * Fails an open restore.
      *
      * @param int    $id      The restore.

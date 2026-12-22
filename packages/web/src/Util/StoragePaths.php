@@ -17,6 +17,21 @@ use FOG\Items\StorageNode;
 class StoragePaths extends FOGBase
 {
     /**
+     * The configured pool aliases on the local nodes, including disabled pools.
+     *
+     * @param int[] $nodeIDs The local storage node IDs.
+     * @return string[] FTP paths that the archive worker can check for owned trees.
+     */
+    public static function ftpPathsForNodes(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $query = self::statement('SELECT snpFtpPath FROM storageNodePaths WHERE snpNodeID IN (' . $marks . ')', $nodeIDs);
+        return array_map('strval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+    /**
      * Resolve storage for an image and a node the caller already selected.
      *
      * @return array{path: string, ftppath: string} Image root and FTP/SFTP alias.

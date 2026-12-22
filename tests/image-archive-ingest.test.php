@@ -257,6 +257,7 @@ eval(
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
     // _verifyNode()'s chunk-index hook, as far as the sweep: with
     // IMAGECHUNKINDEX 1 every node has every index current, so each is due
     // a chunk-index sweep at the end of the pass.
