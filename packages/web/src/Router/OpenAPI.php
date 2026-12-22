@@ -3924,7 +3924,10 @@ class OpenAPI extends FOGBase
                     )
                     + self::_errorResponse(
                         '409',
-                        ltrim(self::_idempotencyInProgress())
+                        (in_array($class, ['host', 'group'], true)
+                            ? _('A capture of an image that is protected. Nothing was created.')
+                            : '')
+                        . self::_idempotencyInProgress()
                     )
                     + self::_errorResponse('422', self::_idempotencyKeyReused())
                     + self::_errorResponse(

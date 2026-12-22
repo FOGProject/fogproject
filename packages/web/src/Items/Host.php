@@ -2009,6 +2009,7 @@ class Host extends FOGController
                 // host's own capture task is not a conflict: re-tasking the
                 // same host stays "already a member of an active task".
                 if ($isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -2383,6 +2384,10 @@ class Host extends FOGController
             $title = _('Create Task Fail');
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            }
+            // A capture of a protected image (Image::assertCapturable()).
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                $errcode = HTTPResponseCodes::HTTP_CONFLICT;
             }
             // The multicast port lock stayed busy (#2892). The lock is taken
             // before any write above, so nothing was created or canceled, and

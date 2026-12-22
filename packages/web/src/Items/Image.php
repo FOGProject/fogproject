@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
@@ -550,6 +551,25 @@ class Image extends FOGController
                 ->save();
         }
         return true;
+    }
+    /**
+     * Refuses a capture of a protected image: it would replace the files.
+     *
+     * Host::createImagePackage() and Group::createImagePackage() call it,
+     * so every way to start a capture has the check.
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    public function assertCapturable()
+    {
+        if ($this->get('protected')) {
+            throw new \Exception(
+                _('Image is protected'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
     }
     /**
      * Loads hosts

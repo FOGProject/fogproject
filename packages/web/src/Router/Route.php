@@ -13569,6 +13569,14 @@ class Route extends FOGBase
                     ['Retry-After: 1']
                 );
             }
+            // A capture of a protected image (Image::assertCapturable()).
+            // Nothing was created. A host answers it itself.
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                self::setErrorMessage(
+                    $e->getMessage(),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
             // is logged here with the exception's class, file and trace.
             Problem::logInternal($e, 'task create');
