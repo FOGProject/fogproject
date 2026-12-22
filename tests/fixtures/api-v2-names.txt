@@ -38,6 +38,7 @@ task.firmwareFirst firmwareFirst
 task.bootIP bootIp
 task.bootTime bootTime
 task.secretsServed secretsServed
+task.archiveGeneration archiveGeneration
 tasklog.id id
 tasklog.taskID taskId
 tasklog.stateID stateId
