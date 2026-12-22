@@ -467,7 +467,7 @@ function cfwStart(array $req)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
-    $cmd = [problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'];
+    $cmd = array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions());
     if (getenv('CFW_TRACE')) {
         $cmd[] = '-d';
         $cmd[] = 'auto_prepend_file=' . __DIR__ . '/openapi-contract-trace.php';
