@@ -534,6 +534,7 @@ return array(
     'FOG\\Router\\RouteResponse' => $baseDir . '/src/Router/RouteResponse.php',
     'FOG\\Router\\RouteSystem' => $baseDir . '/src/Router/RouteSystem.php',
     'FOG\\Router\\RouteTasking' => $baseDir . '/src/Router/RouteTasking.php',
+    'FOG\\Router\\RouteWebhooks' => $baseDir . '/src/Router/RouteWebhooks.php',
     'FOG\\Router\\V1Shape' => $baseDir . '/src/Router/V1Shape.php',
     'FOG\\Service\\AgentReleaseSync' => $baseDir . '/src/Service/AgentReleaseSync.php',
     'FOG\\Service\\ApiArchiveWrites' => $baseDir . '/src/Service/ApiArchiveWrites.php',

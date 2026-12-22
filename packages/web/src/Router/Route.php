@@ -16,14 +16,12 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
-use FOG\Exception\WebhookProblem;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
-use FOG\Webhook\Endpoints;
 
 class Route extends FOGBase
 {
@@ -3066,304 +3064,119 @@ class Route extends FOGBase
         RouteImages::imageTransferGrant($id);
     }
     /**
-     * Answers a webhook refusal and ends the request.
-     *
-     * The caller cannot tell another owner's endpoint from a missing one: both
-     * are 404 with the body of a real miss. Every other refusal carries its
-     * stable problem code, and a field refusal also names the field.
-     *
-     * @param WebhookProblem $e The refusal.
+     * Forwards to RouteWebhooks::webhookList().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return void
-     */
-    private static function _sendWebhookProblem(WebhookProblem $e)
-    {
-        if (HTTPResponseCodes::HTTP_NOT_FOUND === $e->status) {
-            self::sendResponse(
-                HTTPResponseCodes::HTTP_NOT_FOUND,
-                Problem::notFound('webhook')
-            );
-            return;
-        }
-        $extra = '' !== $e->field
-            ? RouteEntityWrite::_fieldProblem($e->field, $e->problemCode, $e->getMessage())
-            : ['code' => $e->problemCode];
-        self::setErrorMessage($e->getMessage(), $e->status, $extra);
-    }
-    /**
-     * Prints one webhook endpoint, or a delivery, as a single object.
      *
-     * Through printer(), so the secret strip and the v1 shaping run. The
-     * endpoint class is stamped for the strip: the row is built without the
-     * stored secret fields, and the strip is the second guard. A `secret` key
-     * is the plaintext of create and rotate, and is not a stored field.
-     *
-     * @param array $row  The response object.
-     * @param int   $code The status.
-     *
-     * @return void
-     */
-    private static function _webhookPrintOne(array $row, $code)
-    {
-        RoutePrefixShim::_armV1(self::_scope(), 'single', 'webhookendpoint');
-        self::_scope()->emitAs('webhookendpoint');
-        self::printer($row, $code);
-    }
-    /**
-     * Prints one page of webhook rows in the list shape.
-     *
-     * @param array  $rows      The response rows.
-     * @param int    $total     The count over every page.
-     * @param int    $start     The first row of this page.
-     * @param int    $length    The page size.
-     * @param string $classname The class that shapes the rows' columns.
-     *
-     * @return void
-     */
-    private static function _webhookPrintList(array $rows, $total, $start, $length, $classname)
-    {
-        self::$data = [
-            'data' => $rows,
-            'recordsTotal' => (int)$total,
-            'recordsFiltered' => (int)$total
-        ];
-        self::paginate(['start' => $start, 'length' => $length]);
-        $vars = RouteRead::_classVars($classname);
-        RoutePrefixShim::_armV1(
-            self::_scope(),
-            'list',
-            $classname,
-            (array)$vars['databaseFields'],
-            (string)$vars['databaseTable']
-        );
-        self::_scope()->emitAs($classname);
-        self::printer(self::$data, HTTPResponseCodes::HTTP_SUCCESS);
-    }
-    /**
-     * Lists the webhook endpoints the caller owns, or all for a '*' holder.
-     *
-     * @return void
+     * @route-split-forwarder
      */
     public static function webhookList()
     {
-        list($start, $length) = Endpoints::page(
-            self::queryParam('start'),
-            self::queryParam('length')
-        );
-        list($rows, $total) = Endpoints::rows($start, $length);
-        self::_webhookPrintList($rows, $total, $start, $length, 'webhookendpoint');
+        RouteWebhooks::webhookList(self::_scope());
     }
     /**
-     * Creates a webhook endpoint. The signing secret is in this answer and
-     * nowhere else, ever: only its hash and its ciphertext are stored.
-     *
-     * Idempotency-Key is not read here, on purpose. The replay store keeps
-     * the body of the first answer for 24 hours, and that body holds the
-     * plaintext secret. A client that must not create twice lists the
-     * endpoints first.
+     * Forwards to RouteWebhooks::webhookCreate().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookCreate()
     {
-        $vars = RouteRequest::_requestObject();
-        try {
-            list($endpoint, $secret) = Endpoints::create(get_object_vars($vars));
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        $row = Endpoints::present($endpoint) + ['secret' => $secret];
-        // v1 only: 201 and where the new object lives, as for a generic
-        // create (ADR 0050 section 9). Unversioned answers 200.
-        if (Problem::$strict) {
-            RoutePrefixShim::_v1Location('webhook', $row['id']);
-        }
-        self::_webhookPrintOne(
-            $row,
-            Problem::$strict
-                ? HTTPResponseCodes::HTTP_CREATED
-                : HTTPResponseCodes::HTTP_SUCCESS
-        );
+        RouteWebhooks::webhookCreate(self::_scope());
     }
     /**
-     * Reads one webhook endpoint.
+     * Forwards to RouteWebhooks::webhookGet().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookGet($id)
     {
-        try {
-            $endpoint = Endpoints::findOrFail($id);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::_webhookPrintOne(
-            Endpoints::present($endpoint),
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        RouteWebhooks::webhookGet(self::_scope(), $id);
     }
     /**
-     * Edits a webhook endpoint. PUT and PATCH are this one route.
+     * Forwards to RouteWebhooks::webhookUpdate().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookUpdate($id)
     {
-        $vars = RouteRequest::_requestObject();
-        try {
-            $endpoint = Endpoints::update($id, get_object_vars($vars));
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::_webhookPrintOne(
-            Endpoints::present($endpoint),
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        RouteWebhooks::webhookUpdate(self::_scope(), $id);
     }
     /**
-     * Deletes a webhook endpoint with its deliveries and attempts.
+     * Forwards to RouteWebhooks::webhookDelete().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookDelete($id)
     {
-        try {
-            Endpoints::delete($id);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::printer(
-            ['id' => (int)$id, 'msg' => _('success')],
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        RouteWebhooks::webhookDelete(self::_scope(), $id);
     }
     /**
-     * Rotates the signing secret. The new secret is in this answer and
-     * nowhere else, ever. The old one keeps working for 24 hours.
+     * Forwards to RouteWebhooks::webhookRotate().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookRotate($id)
     {
-        try {
-            list($endpoint, $secret) = Endpoints::rotate($id);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::_webhookPrintOne(
-            Endpoints::present($endpoint) + ['secret' => $secret],
-            HTTPResponseCodes::HTTP_SUCCESS
-        );
+        RouteWebhooks::webhookRotate(self::_scope(), $id);
     }
     /**
-     * Queues one test delivery for one endpoint. The sender sends it on its
-     * next pass, so the answer is 202 and the delivery is pending.
+     * Forwards to RouteWebhooks::webhookTest().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookTest($id)
     {
-        try {
-            $deliveryID = Endpoints::testSend($id);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::printer(
-            ['id' => $deliveryID, 'state' => 'pending'],
-            HTTPResponseCodes::HTTP_ACCEPTED
-        );
+        RouteWebhooks::webhookTest(self::_scope(), $id);
     }
     /**
-     * One page of an endpoint's deliveries, newest first.
+     * Forwards to RouteWebhooks::webhookDeliveries().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The endpoint.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookDeliveries($id)
     {
-        list($start, $length) = Endpoints::page(
-            self::queryParam('start'),
-            self::queryParam('length')
-        );
-        try {
-            list($rows, $total) = Endpoints::deliveries($id, $start, $length);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        // v1 only: attempts[].time leaves as zoned RFC 3339, like every other
-        // v1 date-time. The unversioned wire keeps the stored string (ADR 0050).
-        if (Problem::$strict) {
-            $rows = self::_v1DeliveryTimes($rows);
-        }
-        self::_webhookPrintList($rows, $total, $start, $length, 'webhookdelivery');
+        RouteWebhooks::webhookDeliveries(self::_scope(), $id);
     }
     /**
-     * Rewrites attempts[].time of delivery rows to v1 spelling.
-     *
-     * webhookAttempts.watTime is a DATETIME, so V1Shape::dateTimeOut() reads
-     * it with the same zone context every other v1 date-time uses. A value it
-     * cannot place (the boundary window) answers null, as elsewhere on v1.
-     * nextAttempt is not done here: _v1Shape() already shapes it, because it
-     * is a databaseFields key of WebhookDelivery (wdlNextAttempt).
-     *
-     * @param array $rows The rows Endpoints::deliveries() built.
-     *
-     * @return array
-     */
-    private static function _v1DeliveryTimes(array $rows)
-    {
-        $ctx = RoutePrefixShim::_v1Context();
-        foreach ($rows as &$row) {
-            // Endpoints::deliveries() always sets 'attempts' to an array.
-            foreach ($row['attempts'] as $i => $attempt) {
-                $row['attempts'][$i]['time'] = V1Shape::dateTimeOut(
-                    $attempt['time'],
-                    V1Shape::DATETIME,
-                    $ctx
-                );
-            }
-        }
-        unset($row);
-        return $rows;
-    }
-    /**
-     * Puts a dead or delivered delivery back to pending. The sender sends it
-     * on its next pass, so the answer is 202.
+     * Forwards to RouteWebhooks::webhookRedeliver().
+     * Route keeps this public entry point (ADR 0066).
      *
      * @param int $id The delivery.
-     *
      * @return void
+     *
+     * @route-split-forwarder
      */
     public static function webhookRedeliver($id)
     {
-        try {
-            Endpoints::redeliver($id);
-        } catch (WebhookProblem $e) {
-            self::_sendWebhookProblem($e);
-            return;
-        }
-        self::printer(
-            ['id' => (int)$id, 'state' => 'pending'],
-            HTTPResponseCodes::HTTP_ACCEPTED
-        );
+        RouteWebhooks::webhookRedeliver(self::_scope(), $id);
     }
     /**
      * Forwards to RouteSystem::openapi().

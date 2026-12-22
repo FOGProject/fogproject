@@ -454,12 +454,15 @@ final class RouteResponse extends FOGBase
      * Generates a default means to print data to screen.
      *
      * @param ReadScope $scope The scope of the read.
-     * @param mixed    $data The data to print.
-     * @param bool|int $code Send custom error code.
+     * @param mixed       $data      The data to print.
+     * @param bool|int    $code      Send custom error code.
+     * @param string|null $emitClass The class of a payload that names none and
+     *                               that no read of this scope built. Null: the
+     *                               class the scope's own read recorded.
      *
      * @return void
      */
-    public static function printer(ReadScope $scope, $data, $code = false)
+    public static function printer(ReadScope $scope, $data, $code = false, $emitClass = null)
     {
         // Masking happens HERE and must not move into indiv()/getData(). The
         // web tier reads through getData() and depends on it staying unmasked:
@@ -467,7 +470,7 @@ final class RouteResponse extends FOGBase
         // the posted value to decide whether to write, so an absent 'value'
         // would leave $val empty, defeat the short-circuit and fall through to
         // writing. See fogconfigurationpage.page.php.
-        $data = RouteFieldPolicy::stripSensitivePayload($scope, $data);
+        $data = RouteFieldPolicy::stripSensitivePayload($scope, $data, $emitClass);
         // ?fields=, after the strip so it can only remove, never add back.
         $data = RoutePrefixShim::_trimFields($scope, $data, $code);
         self::emitLinkHeader($data);

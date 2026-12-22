@@ -285,10 +285,13 @@ final class RouteFieldPolicy extends FOGBase
      *
      * @param ReadScope $scope The scope of the read.
      * @param mixed $data The payload about to be encoded.
+     * @param string|null $emitClass The class of a payload with no '_lang'
+     *                               stamp. Null: the class the scope's own
+     *                               read recorded.
      *
      * @return mixed
      */
-    public static function stripSensitivePayload(ReadScope $scope, $data)
+    public static function stripSensitivePayload(ReadScope $scope, $data, $emitClass = null)
     {
         if (!is_array($data)) {
             return $data;
@@ -309,7 +312,7 @@ final class RouteFieldPolicy extends FOGBase
         // that ever selects more, this needs a per-entity pass, not a cast.
         $classname = isset($data['_lang']) && is_scalar($data['_lang'])
             ? strtolower((string)$data['_lang'])
-            : $scope->emitClass();
+            : ($emitClass ?? $scope->emitClass());
         if ('' === $classname) {
             return $data;
         }

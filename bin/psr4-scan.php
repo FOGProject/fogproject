@@ -251,6 +251,7 @@ const TABLE = [
     'RouteEntityDelete' => 'Router',
     'RouteEntityWrite' => 'Router',
     'RouteTasking' => 'Router',
+    'RouteWebhooks' => 'Router',
     'RouteJoining' => 'Router',
     'RouteSystem' => 'Router',
     'RouteImages' => 'Router',
