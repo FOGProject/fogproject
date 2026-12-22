@@ -201,4 +201,39 @@ $t->check(
     null === $after
 );
 
+// The guard reads the latest committed rows inside a transaction. A first
+// read fixes the transaction's snapshot (REPEATABLE READ). Another
+// connection then removes the other administrator's role row and commits.
+// A guard that read the old snapshot would still count that administrator
+// and let the last one go.
+$reset();
+$snapError = '';
+try {
+    FogTestHarness::getStatic('FOGBase', 'DB')->transaction(
+        function () use ($holder) {
+            FogTestHarness::getStatic('FOGBase', 'DB')
+                ->query('SELECT `uId` FROM `users` WHERE `uId` = 20')
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            $holder->exec('DELETE FROM `roleUserAssoc` WHERE `ruaID` = 2');
+            Route::asValue(
+                function () {
+                    Route::deletemass('roleuserassociation', ['id' => [1]]);
+                }
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    $snapError = $e->getMessage();
+}
+$t->check(
+    "deletemass() in a transaction after another connection removed the other administrator: refused, got '"
+    . substr($snapError, 0, 160) . "'",
+    false !== strpos($snapError, 'This would leave no account able to administer FOG')
+);
+$t->check(
+    'the last administrator\'s row is still there',
+    1 === (int)$pdo->query('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaID` = 1')->fetchColumn()
+);
+
 $t->finish();

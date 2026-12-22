@@ -59,6 +59,14 @@ class AdminGuardReadFixture
     public $idRead = '';
     /** @var int[] */
     public $admins = [1, 2];
+    /**
+     * Which read of `users` fails, with ->error set and no rows, the way
+     * fetch_all can answer a refused statement: 'uID' (the bare read),
+     * 'uAuthSource', 'uAPIOnly', or '' for none.
+     *
+     * @var string
+     */
+    public $failUsers = '';
 }
 $fx = new AdminGuardReadFixture();
 $db->responder = function ($sql, $params) use ($fx, $db) {
@@ -82,7 +90,23 @@ $db->responder = function ($sql, $params) use ($fx, $db) {
         // owner of a row, or every row of an owner) is that one row.
         return [['ruaID' => 1, 'ruaUserID' => 1, 'ruaRoleID' => 1]];
     }
-    if ('SELECT `uID` FROM `users`' === $flat) {
+    if (0 === strpos($flat, 'SELECT `uID`') && false !== strpos($flat, 'FROM `users`')) {
+        $column = 'uID';
+        foreach (['uAuthSource', 'uAPIOnly'] as $extra) {
+            if (false !== strpos($flat, '`' . $extra . '`')) {
+                $column = $extra;
+            }
+        }
+        if ($column === $fx->failUsers) {
+            $db->error = 'Table users is not readable';
+            return [];
+        }
+        if ('uAuthSource' === $column) {
+            return [['uID' => 1, 'uAuthSource' => ''], ['uID' => 2, 'uAuthSource' => '']];
+        }
+        if ('uAPIOnly' === $column) {
+            return [['uID' => 1, 'uAPIOnly' => '0'], ['uID' => 2, 'uAPIOnly' => '0']];
+        }
         return [['uID' => 1], ['uID' => 2]];
     }
     if (false !== strpos($flat, 'FROM `roleUserAssoc`')) {
@@ -157,6 +181,31 @@ $fx->fail = 'SELECT `ruaID`';
 $got = $guard();
 $t->check("the read of the owner's rows fails: the delete is refused, got '$got'", '' !== $got);
 $fx->fail = '';
+
+// The reads of `users` that the user delete's guard makes: the user ids,
+// the sign-in sources, the API-only flags. Each fails with ->error set and
+// no rows. Before the fix, an empty read of either column counted every
+// administrator as local and interactive, and the delete went on.
+$userGuard = static function () {
+    try {
+        Authorization::assertAdminRemainsAfterDelete('user', [2]);
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return '';
+};
+$fx->failUsers = '';
+$got = $userGuard();
+$t->check("healthy read: deleting one of two administrators is allowed, got '$got'", '' === $got);
+foreach (['uID', 'uAuthSource', 'uAPIOnly'] as $column) {
+    $fx->failUsers = $column;
+    $got = $userGuard();
+    $t->check(
+        "the users read of $column fails: the delete is refused for that reason, got '$got'",
+        false !== strpos($got, 'could not read users')
+    );
+}
+$fx->failUsers = '';
 
 // deletemass()'s own id read, before the guard. Before the fix a failed read
 // gave the guard no ids, the guard returned at once, and the DELETE ran on

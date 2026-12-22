@@ -737,6 +737,17 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Whether this connection has an open transaction.
+     *
+     * Older PDO versions track beginTransaction() but cannot see a
+     * transaction opened by a START TRANSACTION statement.
+     */
+    public function hasActiveTransaction(): bool
+    {
+        return self::$_txDepth > 0 || $this->link()->inTransaction();
+    }
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
