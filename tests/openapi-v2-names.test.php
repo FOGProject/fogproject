@@ -154,7 +154,8 @@ foreach (V2Routes::FILTER_KINDS as $kind) {
 $wrong = [];
 foreach ($schemas as $name => $schema) {
     foreach ($schema['properties'] ?? [] as $field => $property) {
-        $ref = substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
+        // PHP 7.4: substr() of an empty string is false.
+        $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum'])
             && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
