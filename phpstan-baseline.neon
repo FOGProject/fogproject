@@ -2060,7 +2060,7 @@ parameters:
 		-
 			message: '#^Instanceof between null and FOG\\Items\\StorageNode will always evaluate to false\.$#'
 			identifier: instanceof.alwaysFalse
-			count: 2
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-
@@ -2126,7 +2126,7 @@ parameters:
 		-
 			message: '#^Result of \|\| is always true\.$#'
 			identifier: booleanOr.alwaysTrue
-			count: 1
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-

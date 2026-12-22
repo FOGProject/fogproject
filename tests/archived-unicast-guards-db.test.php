@@ -14,10 +14,14 @@
  *  - HostManagement::archiveGenerationFor(): a value that is not
  *    archive:<non-negative integer>, or that is sent for another kind of
  *    task, is refused, and deployPost() passes it the task kind;
- *  - Host::resolveStorageTarget(): a node a listener chose that does not hold
- *    the archive, is disabled or has maxClients below 1 is refused, as is
- *    another image's generation;
- *  - TaskQueue::checkIn(): a task whose source is Preparing is not checked in.
+ *  - Host::resolveStorageTarget(): a node a listener chose is pinned when it
+ *    holds the generation; otherwise the node of the image's group that holds
+ *    it is pinned (#3332). A generation whose node is disabled, has
+ *    maxClients below 1 or does not exist is refused. A Current deploy keeps
+ *    the listener's node;
+ *  - TaskQueue::checkIn(): a task whose source is Preparing is not checked in;
+ *  - BootMenuBase::getTasking(): the pinned node replaces a node a boot
+ *    listener sets, and a pinned node that is disabled or not Ready is refused.
  */
 
 use FOG\Exception\DeployRefused;
@@ -64,8 +68,9 @@ register_shutdown_function(static function () use ($base) {
     }
 });
 
-// Image 10 has generation 0 on node 1, 1 on node 3 (disabled) and 2 on node 4
-// (no client slots). Image 11 has generation 5 on node 1. Node 2 holds none.
+// Image 10 has generation 0 on node 1, 1 on node 3 (disabled), 2 on node 4
+// (no client slots) and 5 on node 2. Image 11 has generation 5 on node 1. A
+// generation is on one node only (the iaImageGeneration key).
 $db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
 nodeReportRigNode($db, 1, 1, true);
 nodeReportRigNode($db, 2, 1, false);
@@ -83,7 +88,7 @@ $db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (1, 'Deploy', 'ar
 $db->exec(
     "INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState) VALUES"
     . " (12, 10, 0, 1, 'archived'), (14, 10, 1, 3, 'archived'), (15, 10, 2, 4, 'archived'),"
-    . " (13, 11, 5, 1, 'archived')"
+    . " (13, 11, 5, 1, 'archived'), (16, 10, 5, 2, 'archived')"
 );
 $write = $db->prepare(
     "INSERT INTO imageDeploySources (idsID,idsArchiveID,idsOwnerType,idsOwnerID,idsRoot,idsSettings,idsState)"
@@ -268,7 +273,7 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
         $args['StorageNode'] = new StorageNode($listener->node);
     }
 );
-$resolve = static function (int $node, Image $image, int $generation) use ($probe, $listener): string {
+$resolve = static function (int $node, Image $image, ?int $generation) use ($probe, $listener): string {
     $listener->node = $node;
     $type = (object)['isCapture' => false];
     try {
@@ -280,14 +285,26 @@ $resolve = static function (int $node, Image $image, int $generation) use ($prob
 };
 $checks->check('node: a listener node that holds the archive, is enabled and has slots is accepted',
     'node 1' === $resolve(1, $image10, 0));
-$checks->check('node: a listener node that does not hold the generation is refused',
-    'refused' === $resolve(2, $image10, 0));
+// #3332: the host's own node serves the generation when it holds it.
+$checks->check("node: the host's location node is pinned when it holds the generation",
+    'node 2' === $resolve(2, $image10, 5));
+// Otherwise the least-loaded node of the image's group that holds it is
+// pinned, and the listener's node is ignored.
+$checks->check('node: a listener node that does not hold the generation is replaced by the node that does',
+    'node 1' === $resolve(2, $image10, 0));
+$checks->check("node: a listener node with another image's generation is replaced by the node that holds this one",
+    'node 2' === $resolve(1, $image10, 5));
+// A generation is on one node. When that node cannot serve, no node can, and
+// the task is refused as before.
 $checks->check('node: a disabled node that holds the generation is refused',
     'refused' === $resolve(3, $image10, 1));
 $checks->check('node: a node with maxClients below 1 that holds the generation is refused',
     'refused' === $resolve(4, $image10, 2));
-$checks->check("node: another image's generation is refused", 'refused' === $resolve(1, $image10, 5));
+$checks->check('node: a generation that no node holds is refused',
+    'refused' === $resolve(2, $image10, 9));
 $checks->check("node: the same generation of the right image is accepted", 'node 1' === $resolve(1, new Image(11), 5));
+$checks->check('node: a Current deploy still takes the node the listener chose',
+    'node 2' === $resolve(2, $image10, null));
 
 // TaskQueue::checkIn: a Preparing source is not checked in.
 class ArchiveCheckinTask extends Task
@@ -365,4 +382,128 @@ $checks->check("checkIn: a Preparing source is refused with its reason and the t
 $ready('ready');
 list($out, $task) = $checkIn();
 $checks->check("checkIn: a Ready source is checked in (got: $out)", $task->checkedIn);
+
+// BootMenuBase::getTasking: the node pinned on the task wins over a node a
+// BOOT_TASK_NEW_SETTINGS listener sets (#3332), and the pinned node must
+// still pass ArchiveUnicast::forTask().
+class ArchiveBootTask extends ArchiveCheckinTask
+{
+    public function isValid()
+    {
+        return true;
+    }
+    public function isSnapinTasking($nums = false)
+    {
+        return false;
+    }
+    public function getTaskType()
+    {
+        return new \FOG\Items\TaskType(1);
+    }
+    public function getImage()
+    {
+        return new Image(10);
+    }
+}
+class ArchiveBootHost extends Host
+{
+    /** @var ArchiveBootTask the host's task */
+    public $bootTask;
+    public function get($key = '')
+    {
+        if ('task' === $key) {
+            return $this->bootTask;
+        }
+        if ('mac' === $key) {
+            return new class {
+                public function isImageIgnored()
+                {
+                    return false;
+                }
+            };
+        }
+        return parent::get($key);
+    }
+}
+class ArchiveBootMenu extends \FOG\Boot\BootMenuBase
+{
+    /** @var string|null the refusal shown */
+    public $refused = null;
+    /** @var array|null the kernel arguments of the tasking */
+    public $tasking = null;
+    public function __construct()
+    {
+        $this->_kernel = '';
+        $this->_storage = '';
+    }
+    public function printDefault()
+    {
+        $this->refused = 'printDefault';
+    }
+    protected function _printImageIgnored()
+    {
+        $this->refused = 'image ignored';
+    }
+    protected function _printDeployRefused($reason)
+    {
+        $this->refused = (string)$reason;
+    }
+    protected function _printTasking($kernelArgsArray)
+    {
+        $this->tasking = $kernelArgsArray;
+    }
+    protected function _printMemtestTasking()
+    {
+    }
+}
+$bootListener = new \stdClass();
+$bootListener->node = 0;
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'BOOT_TASK_NEW_SETTINGS',
+    static function (array $args) use ($bootListener) {
+        $args['StorageNode'] = new StorageNode($bootListener->node);
+    }
+);
+$db->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.2' WHERE ngmID = 2");
+$boot = static function (int $listenerNode) use ($bootListener): ArchiveBootMenu {
+    $bootListener->node = $listenerNode;
+    $host = new ArchiveBootHost();
+    $host->bootTask = new ArchiveBootTask();
+    FogTestHarness::setStatic('FOGBase', 'Host', $host);
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+    $menu = new ArchiveBootMenu();
+    ob_start();
+    try {
+        $menu->getTasking();
+    } catch (\Throwable $error) {
+        $menu->refused = 'THROWN ' . $error->getMessage();
+    }
+    ob_end_clean();
+    return $menu;
+};
+$storageArg = static function (ArchiveBootMenu $menu): string {
+    $flat = \FOG\Boot\BootMenuBase::flattenKernelArgs((array)$menu->tasking);
+    return preg_match('#storage=(\S*)#', $flat, $m) ? $m[1] : '';
+};
+$ready('ready');
+$menu = $boot(2);
+$checks->check("boot: a listener's node is replaced by the pinned node, which serves the task (got: "
+    . var_export($menu->refused, true) . ')',
+    null === $menu->refused && 0 === strpos($storageArg($menu), '10.0.0.1:'));
+$menu = $boot(0);
+$checks->check('boot: with no listener node the pinned node serves the task (got: '
+    . var_export($menu->refused, true) . ')',
+    null === $menu->refused && 0 === strpos($storageArg($menu), '10.0.0.1:'));
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 1");
+$menu = $boot(2);
+$checks->check('boot: a disabled pinned node is refused, not swapped for the listener node (got: '
+    . var_export($menu->refused, true) . ')',
+    null !== $menu->refused && null === $menu->tasking);
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 1");
+$ready('done');
+$menu = $boot(2);
+$checks->check('boot: a pinned source that is not Ready is refused, not swapped for the listener node (got: '
+    . var_export($menu->refused, true) . ')',
+    null !== $menu->refused && null === $menu->tasking);
+$ready('ready');
 $checks->finish();

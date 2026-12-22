@@ -488,6 +488,14 @@ abstract class BootMenuBase extends FOGBase
                         'TaskType' => &$TaskType
                     ]
                 );
+                // An archived task keeps the node pinned when it was made
+                // (#3332): a node a listener set again here is replaced, not
+                // refused. The node is read again, so a change the listener
+                // made to the object cannot reach the hand-off check below.
+                if ($archived) {
+                    $StorageNode = new StorageNode($Task->get('storagenodeID'));
+                    $StorageGroup = $StorageNode->getStorageGroup();
+                }
                 // The node chosen here is the node the client images from:
                 // it goes into `storage=` below, and FOS never asks again.
                 // So a unicast deploy whose node is over capacity moves now,

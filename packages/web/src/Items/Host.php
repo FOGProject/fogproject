@@ -1660,6 +1660,20 @@ class Host extends FOGController
                 'TaskType' => &$TaskType
             ]
         );
+        $sourceNodes = null === $archiveGeneration ? null
+            : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $archiveGeneration);
+        // An archived generation (#3332): the host's own node, the one a
+        // listener such as the Location plugin chose, serves it when that
+        // node holds the generation. Otherwise the listener's node and group
+        // are dropped, and the pick below takes the least-loaded node of the
+        // image's group that holds it.
+        if (null !== $sourceNodes
+            && (!($StorageNode instanceof StorageNode)
+            || !$StorageNode->isValid()
+            || !self::_holdsArchive($StorageNode, $sourceNodes))
+        ) {
+            $StorageNode = $StorageGroup = null;
+        }
         if ($StorageNode instanceof StorageNode
             && $StorageNode->isValid()
         ) {
@@ -1708,8 +1722,6 @@ class Host extends FOGController
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
         }
-        $sourceNodes = null === $archiveGeneration ? null
-            : (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $archiveGeneration);
         // The creation layer of the deploy policy (#2429): a clear reason when
         // the task is made. One filtered pick does it for a node this method
         // chooses: under Require Verified getOptimalStorageNode() takes a
@@ -1742,9 +1754,7 @@ class Host extends FOGController
             // A node a listener chose has not been through the pick above.
             DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
-        if (null !== $sourceNodes && (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)
-            || 1 !== (int)$StorageNode->get('isEnabled') || (int)$StorageNode->get('maxClients') < 1)
-        ) {
+        if (null !== $sourceNodes && !self::_holdsArchive($StorageNode, $sourceNodes)) {
             throw new DeployRefused(_('The selected storage node does not have the archived generation'));
         }
         if (!$StorageNode->isValid()) {
@@ -1756,6 +1766,21 @@ class Host extends FOGController
             throw new \Exception($msg);
         }
         return ['group' => $StorageGroup, 'node' => $StorageNode];
+    }
+    /**
+     * Whether a node can serve an archived generation: it holds the
+     * generation, is enabled and has a client slot (#3332).
+     *
+     * @param StorageNode $StorageNode The node.
+     * @param int[]       $sourceNodes The nodes that hold the generation.
+     *
+     * @return bool
+     */
+    private static function _holdsArchive($StorageNode, array $sourceNodes): bool
+    {
+        return in_array((int)$StorageNode->get('id'), $sourceNodes, true)
+            && 1 === (int)$StorageNode->get('isEnabled')
+            && (int)$StorageNode->get('maxClients') >= 1;
     }
     /**
      * Creates tasking for the host based on the type
