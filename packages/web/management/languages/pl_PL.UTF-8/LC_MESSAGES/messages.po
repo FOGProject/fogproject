@@ -522,8 +522,50 @@ msgstr[1] "%d wybrane komputery"
 msgstr[2] "%d wybranych komputerów"
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgid "%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too."
+msgid_plural "%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: it belongs to another account now."
+msgid_plural "%d sign-in IDs were left out: they belong to other accounts now."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their accounts are gone, or are not the same ones now."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
 msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
@@ -739,10 +781,6 @@ msgid "%s is not one of: %s"
 msgstr "%1$s (stan na %2$s)"
 
 #, php-format
-msgid "%s is not text, so like does not apply."
-msgstr ""
-
-#, php-format
 msgid "%s is not writable by the web server. Run \"bin/fog-plugin-uploads.sh enable\" as root."
 msgstr "Serwer WWW nie może zapisywać do %s. Uruchom jako root polecenie „bin/fog-plugin-uploads.sh enable”."
 
@@ -803,12 +841,24 @@ msgid "%s still has items in it. Move them or delete them first."
 msgstr ""
 
 #, php-format
-msgid "%s takes a date, or a date and time with a zone, as the answer shows it."
+msgid "%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
+msgid "%s takes a day as YYYY-MM-DD."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "%s takes a whole number."
 msgstr "musi być liczbą całkowitą od 0 do 100"
+
+#, fuzzy, php-format
+msgid "%s takes one of these values: %s."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy, php-format
+msgid "%s takes these filter operators: %s."
+msgstr "Zaktualizowano filtr."
 
 #, fuzzy, php-format
 msgid "%s takes true or false."
@@ -4846,6 +4896,9 @@ msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
 msgstr ""
 
+msgid "Could not contact the FOG server to retry the deployment."
+msgstr ""
+
 msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
@@ -6560,6 +6613,9 @@ msgstr "Kod zakończenia"
 
 msgid "Exit code"
 msgstr "Kod zakończenia"
+
+msgid "Exit iPXE"
+msgstr ""
 
 msgid "Expand - walk the chain (any directory)"
 msgstr "Rozwiń — przeszukaj łańcuch (dowolny katalog)"
@@ -12610,6 +12666,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
+msgstr ""
+
 msgid "Nothing was saved. Fix the rows marked."
 msgstr ""
 
@@ -15091,6 +15150,10 @@ msgstr "Ponów"
 #, fuzzy
 msgid "Retry Failed"
 msgstr "Nie udało się zniszczyć"
+
+#, fuzzy
+msgid "Retry deployment"
+msgstr "Wdrażanie drukarki"
 
 msgid "Retry incomplete hosts"
 msgstr ""
@@ -18980,10 +19043,6 @@ msgstr ""
 msgid "The filter on %s needs a date as Y-m-d."
 msgstr "Filtr wymaga tabeli i nazwy"
 
-#, fuzzy, php-format
-msgid "The filter operators are: %s."
-msgstr "Zaktualizowano filtr."
-
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "Stan filtra, nieinterpretowany. To własna serializacja DataTables SearchBuilder, której serwer nie analizuje."
 
@@ -20953,7 +21012,10 @@ msgstr "Przesłany plik przekracza upload_max_filesize"
 msgid "The uploaded file was only partially uploaded"
 msgstr "Przesłano tylko część pliku"
 
-msgid "The user is restored and turned off, with no API token. Their directory still checks their password. Turn on Enabled on the General tab."
+msgid "The user is restored and turned off, with no API token. They sign in through their OIDC provider or LDAP server, as before. Turn on Enabled on the General tab."
+msgstr ""
+
+msgid "The user is restored and turned off, with no API token. Turn on Enabled on the General tab."
 msgstr ""
 
 msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."
@@ -23222,6 +23284,10 @@ msgstr "Czas oczekiwania zmieniono na"
 
 msgid "Waiting"
 msgstr ""
+
+#, fuzzy
+msgid "Waiting for WIM image verification"
+msgstr "Sprawdzanie rozmiaru obrazu dla"
 
 msgid "Waiting for a hash check"
 msgstr ""

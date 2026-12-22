@@ -162,7 +162,7 @@ foreach (['fog.fwinventory Firmware Inventory', 'fog.fwupdate Firmware Update'] 
 // A valid login with the permission creates the task.
 $out = fwRender(fwPost('update'));
 $check(
-    [[30, 'iPXE Firmware Update', 'menuuser']] === fwTasks($out),
+    [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
     'update: one type 30 task, named for the item, owned by the account',
     $out
 );
@@ -174,7 +174,7 @@ $check(
 );
 $out = fwRender(fwPost('inventory'));
 $check(
-    [[29, 'iPXE Firmware Inventory', 'menuuser']] === fwTasks($out),
+    [[29, 'iPXE Firmware Inventory', 'storedname']] === fwTasks($out),
     'inventory: one type 29 task, named for the item, owned by the account',
     $out
 );
@@ -234,13 +234,13 @@ $check(
 );
 $out = fwRender(fwPost('update', ['denyTypes' => [29]]));
 $check(
-    [[30, 'iPXE Firmware Update', 'menuuser']] === fwTasks($out),
+    [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
     'the permission is per type: tasktype.29 alone does not block type 30',
     $out
 );
 $out = fwRender(fwPost('inventory', ['denyTypes' => [30]]));
 $check(
-    [[29, 'iPXE Firmware Inventory', 'menuuser']] === fwTasks($out),
+    [[29, 'iPXE Firmware Inventory', 'storedname']] === fwTasks($out),
     'the permission is per type: tasktype.30 alone does not block type 29',
     $out
 );
@@ -268,7 +268,7 @@ $out = fwRender(
     fwPost('update', ['menuLimits' => $limit, 'remoteaddr' => '10.9.8.40'])
 );
 $check(
-    [[30, 'iPXE Firmware Update', 'menuuser']] === fwTasks($out),
+    [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
     'the same entry is allowed inside its network (control)',
     $out
 );
@@ -277,7 +277,7 @@ $out = fwRender(
     fwPost('update', ['menuLimits' => [['menuID' => 16] + $limit[0]], 'remoteaddr' => '10.9.9.40'])
 );
 $check(
-    [[30, 'iPXE Firmware Update', 'menuuser']] === fwTasks($out),
+    [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
     'a network limit on the inventory entry does not refuse update',
     $out
 );
@@ -356,7 +356,7 @@ $out = fwRender(
     )
 );
 $check(
-    [[30, 'iPXE Firmware Update', 'menuuser']] === fwTasks($out),
+    [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),
     'a password on the update entry: the right password makes the task',
     $out
 );

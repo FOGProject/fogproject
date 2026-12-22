@@ -581,7 +581,33 @@ class StorageGroup extends StubModel
     {
         self::$picked[] = 'optimal:' . (null === $imageID ? 'none' : $imageID)
             . '@group' . (int)$this->get('id');
+        if (null !== $imageID && null !== self::$optimalRefusal) {
+            throw new \FOG\Exception\DeployRefused(self::$optimalRefusal);
+        }
         return new StorageNode(1);
+    }
+    /**
+     * The refusal getOptimalStorageNode() throws for a deploy, as Require
+     * Verified does when no node of the group is verified (#3323); null
+     * picks node 1.
+     *
+     * @var string|null
+     */
+    public static $optimalRefusal = null;
+    /**
+     * The deploy node ids of every group.
+     *
+     * @var int[]
+     */
+    public static $deployNodes = [1];
+    /**
+     * The nodes a deploy may read from.
+     *
+     * @return int[]
+     */
+    public function deployNodeIDs()
+    {
+        return self::$deployNodes;
     }
     /**
      * The node a capture writes to.
@@ -708,6 +734,8 @@ class VerifyDb extends \VerifiedSetDb
      * @var bool
      */
     public static $offerThrows = false;
+    /** @var int[] Nodes for which the open verification query finds work. */
+    public static $openVerifyNodes = [];
     /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
@@ -744,7 +772,8 @@ class VerifyDb extends \VerifiedSetDb
             if (self::$offerThrows) {
                 throw new \PDOException('verification read failed');
             }
-            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', self::$verified), true)
+            $nodes = isset($binds[':pending']) ? self::$openVerifyNodes : self::$verified;
+            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', $nodes), true)
                 ? [['ivID' => 1]]
                 : [];
             return $this;
@@ -2079,15 +2108,16 @@ class StubLogin
         return self::$valid;
     }
     /**
-     * The account id.
+     * The account id, and the stored name of the account. The scenarios post
+     * the name `menuuser`, so a test can tell the two apart.
      *
      * @param string $key the field
      *
-     * @return int
+     * @return int|string
      */
     public function get($key = '')
     {
-        return 1;
+        return 'name' === $key ? 'storedname' : 1;
     }
     /**
      * The permissions the account lacks (#2645). Empty by default.

@@ -506,8 +506,44 @@ msgstr[0] "Approvare MAC selezionati"
 msgstr[1] "Approvare MAC selezionati"
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgid "%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too."
+msgid_plural "%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: it belongs to another account now."
+msgid_plural "%d sign-in IDs were left out: they belong to other accounts now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their accounts are gone, or are not the same ones now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -717,10 +753,6 @@ msgid "%s is not one of: %s"
 msgstr "Questo host esiste già"
 
 #, php-format
-msgid "%s is not text, so like does not apply."
-msgstr ""
-
-#, php-format
 msgid "%s is not writable by the web server. Run \"bin/fog-plugin-uploads.sh enable\" as root."
 msgstr ""
 
@@ -781,12 +813,24 @@ msgid "%s still has items in it. Move them or delete them first."
 msgstr ""
 
 #, php-format
-msgid "%s takes a date, or a date and time with a zone, as the answer shows it."
+msgid "%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
+msgid "%s takes a day as YYYY-MM-DD."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "%s takes a whole number."
 msgstr "Nuova chiave deve essere una stringa"
+
+#, fuzzy, php-format
+msgid "%s takes one of these values: %s."
+msgstr "fallito il salvataggio"
+
+#, fuzzy, php-format
+msgid "%s takes these filter operators: %s."
+msgstr "Nessun file è stato caricato"
 
 #, fuzzy, php-format
 msgid "%s takes true or false."
@@ -5044,6 +5088,9 @@ msgstr "Impossibile creare Snapin lavoro"
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
 msgstr ""
 
+msgid "Could not contact the FOG server to retry the deployment."
+msgstr ""
+
 msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
@@ -6906,6 +6953,9 @@ msgstr "Export Snapins"
 #, fuzzy
 msgid "Exit code"
 msgstr "Codice di ritorno"
+
+msgid "Exit iPXE"
+msgstr ""
 
 msgid "Expand - walk the chain (any directory)"
 msgstr ""
@@ -13405,6 +13455,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
+msgstr ""
+
 msgid "Nothing was saved. Fix the rows marked."
 msgstr ""
 
@@ -16049,6 +16102,10 @@ msgstr ""
 #, fuzzy
 msgid "Retry Failed"
 msgstr "Deistruzione fallita"
+
+#, fuzzy
+msgid "Retry deployment"
+msgstr "Printer Management"
 
 msgid "Retry incomplete hosts"
 msgstr ""
@@ -20176,10 +20233,6 @@ msgstr ""
 msgid "The filter on %s needs a date as Y-m-d."
 msgstr "Nessun file è stato caricato"
 
-#, fuzzy, php-format
-msgid "The filter operators are: %s."
-msgstr "Nessun file è stato caricato"
-
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr ""
 
@@ -22150,7 +22203,10 @@ msgstr "Il file caricato supera upload_max_filesize"
 msgid "The uploaded file was only partially uploaded"
 msgstr "Il file caricato è stato solo parzialmente caricato"
 
-msgid "The user is restored and turned off, with no API token. Their directory still checks their password. Turn on Enabled on the General tab."
+msgid "The user is restored and turned off, with no API token. They sign in through their OIDC provider or LDAP server, as before. Turn on Enabled on the General tab."
+msgstr ""
+
+msgid "The user is restored and turned off, with no API token. Turn on Enabled on the General tab."
 msgstr ""
 
 msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."
@@ -24500,6 +24556,10 @@ msgstr "Il tempo di attesa è cambiato"
 
 msgid "Waiting"
 msgstr ""
+
+#, fuzzy
+msgid "Waiting for WIM image verification"
+msgstr "Prova della dimensione dell'immagine per"
 
 msgid "Waiting for a hash check"
 msgstr ""

@@ -474,8 +474,38 @@ msgid_plural "%d selected hosts"
 msgstr[0] "選択したホスト: %d 台"
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and identity links are not restored."
+msgid "%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too."
+msgid_plural "%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: it belongs to another account now."
+msgid_plural "%d sign-in IDs were left out: they belong to other accounts now."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in ID was left out: its account is gone, or is not the same one now."
+msgid_plural "%d sign-in IDs were left out: their accounts are gone, or are not the same ones now."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server."
+msgid_plural "%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server."
+msgstr[0] ""
+
+#, php-format
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
 msgstr[0] ""
 
 #, php-format
@@ -679,10 +709,6 @@ msgid "%s is not one of: %s"
 msgstr "%1$s（%2$s 時点）"
 
 #, php-format
-msgid "%s is not text, so like does not apply."
-msgstr ""
-
-#, php-format
 msgid "%s is not writable by the web server. Run \"bin/fog-plugin-uploads.sh enable\" as root."
 msgstr "%s に Web サーバーから書き込めません。root 権限で「bin/fog-plugin-uploads.sh enable」を実行してください。"
 
@@ -743,12 +769,24 @@ msgid "%s still has items in it. Move them or delete them first."
 msgstr ""
 
 #, php-format
-msgid "%s takes a date, or a date and time with a zone, as the answer shows it."
+msgid "%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
+msgid "%s takes a day as YYYY-MM-DD."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "%s takes a whole number."
 msgstr "0～100 の整数で指定してください"
+
+#, fuzzy, php-format
+msgid "%s takes one of these values: %s."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy, php-format
+msgid "%s takes these filter operators: %s."
+msgstr "フィルターを更新しました。"
 
 #, fuzzy, php-format
 msgid "%s takes true or false."
@@ -4819,6 +4857,9 @@ msgstr "キャッチオールサイトを作成できませんでした"
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
 msgstr ""
 
+msgid "Could not contact the FOG server to retry the deployment."
+msgstr ""
+
 msgid "Could not copy. Select and copy the value manually."
 msgstr ""
 
@@ -6537,6 +6578,9 @@ msgstr "終了コード"
 
 msgid "Exit code"
 msgstr "終了コード"
+
+msgid "Exit iPXE"
+msgstr ""
 
 msgid "Expand - walk the chain (any directory)"
 msgstr "展開（すべてのディレクトリで階層をたどる）"
@@ -12638,6 +12682,9 @@ msgstr ""
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
 
+msgid "Nothing was restored, because another change to the same items ran at the same time. Try again."
+msgstr ""
+
 msgid "Nothing was saved. Fix the rows marked."
 msgstr ""
 
@@ -15142,6 +15189,10 @@ msgstr "再試行"
 #, fuzzy
 msgid "Retry Failed"
 msgstr "設定に失敗しました"
+
+#, fuzzy
+msgid "Retry deployment"
+msgstr "プリンターの展開"
 
 msgid "Retry incomplete hosts"
 msgstr ""
@@ -19051,10 +19102,6 @@ msgstr ""
 msgid "The filter on %s needs a date as Y-m-d."
 msgstr "フィルターにはグリッドと名前が必要です"
 
-#, fuzzy, php-format
-msgid "The filter operators are: %s."
-msgstr "フィルターを更新しました。"
-
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "フィルターの状態を表す不透明なデータです。DataTables SearchBuilder 独自のシリアライズ形式であり、サーバーでは内容を解釈しません。"
 
@@ -21022,7 +21069,10 @@ msgstr "アップロードしたファイルが upload_max_filesize を超えて
 msgid "The uploaded file was only partially uploaded"
 msgstr "アップロードしたファイルは一部しかアップロードされませんでした"
 
-msgid "The user is restored and turned off, with no API token. Their directory still checks their password. Turn on Enabled on the General tab."
+msgid "The user is restored and turned off, with no API token. They sign in through their OIDC provider or LDAP server, as before. Turn on Enabled on the General tab."
+msgstr ""
+
+msgid "The user is restored and turned off, with no API token. Turn on Enabled on the General tab."
 msgstr ""
 
 msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."
@@ -23299,6 +23349,10 @@ msgstr "待機時間を次の値に変更しました:"
 
 msgid "Waiting"
 msgstr ""
+
+#, fuzzy
+msgid "Waiting for WIM image verification"
+msgstr "次のイメージのサイズを取得しています:"
 
 msgid "Waiting for a hash check"
 msgstr ""

@@ -25,6 +25,8 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.ph
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGManagerController.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Managers/ImageVerificationManager.php';
 // service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
@@ -152,6 +154,8 @@ FOGBase::$settings = array_merge(
             : 'off',
         // The validity period (schema 524): off, as a fresh install has it.
         'IMAGEVERIFYVALIDDAYS' => '0',
+        'IMAGEVERIFYGLOBALENABLED' => '1',
+        'IMAGEVERIFYSLEEPTIME' => '3600',
         'FOG_IPXE_BG_FILE' => 'bg.png',
         'FOG_IPXE_HOST_CPAIRS' => "cpair --foreground 1 1 ||\n"
             . "cpair --foreground 0 3 ||\ncpair --foreground 4 4 ||",
@@ -390,6 +394,10 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+// 'groupRefusal' makes the group's deploy pick refuse, as Require Verified
+// does with no verified node (#3323); 'groupDeployNodes' are its nodes.
+\FOG\StorageGroup::$optimalRefusal = $scenario['groupRefusal'] ?? null;
+\FOG\StorageGroup::$deployNodes = (array)($scenario['groupDeployNodes'] ?? [1]);
 // The node ids with a verified copy: the one data source of the real deploy
 // policy (#2429). The mode is the IMAGEVERIFYDEPLOYPOLICY setting above.
 // Reflection: the real FOGBase::$DB is protected, which is all PHPStan knows.
@@ -402,6 +410,7 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 // 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
 // fail (#3029 U2).
 \FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
+\FOG\VerifyDb::$openVerifyNodes = (array)($scenario['openVerifyNodes'] ?? []);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
@@ -977,10 +986,12 @@ if ($falseTasking) {
     // declared in the harness, so only a call site INSIDE the harness
     // resolves to the stub -- from here the name reaches the real model.
     $falseImage = (new \FOG\StubTask(['image' => $falseTasking]))->getImage();
-    // The menu user's login. Set here, after the constructor, because a
+    // The account that signed in. Set here, after the constructor, because a
     // 'username' in the request would send the constructor to verifyCreds().
     if (isset($scenario['falseTaskingUser'])) {
-        $_GET['username'] = $scenario['falseTaskingUser'];
+        $signedIn = new \ReflectionProperty($menu, '_signedInName');
+        $signedIn->setAccessible(true);
+        $signedIn->setValue($menu, $scenario['falseTaskingUser']);
     }
     // A session join of an unregistered host passes the session instead
     // (multijoin()). The session streams the scenario's image.

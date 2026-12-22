@@ -43,11 +43,6 @@ final class V2Handler extends FOGBase
         'get' => ['fields'],
     ];
     /**
-     * The filter operators, `filter[lastPing][gte]=...`. A plain
-     * `filter[name]=x` is an equal test.
-     */
-    const OPERATORS = ['gt', 'gte', 'lt', 'lte', 'ne', 'like'];
-    /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.
      */
@@ -342,6 +337,7 @@ final class V2Handler extends FOGBase
     {
         $given = RouteRequest::_requestObject();
         $before = self::_load($class, $id);
+        $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
@@ -351,7 +347,7 @@ final class V2Handler extends FOGBase
         if ($replace && '' === RouteEntityWrite::_ifMatch()) {
             $now = RouteRead::_newEntity($class, $id);
             $again = (object)array_diff_key(
-                (array)V2Entity::body($class, $given, $now, true),
+                (array)V2Entity::body($class, $given, $now, true, $read),
                 (array)$body
             );
             if ((array)$again) {
@@ -640,23 +636,68 @@ final class V2Handler extends FOGBase
                 throw self::_unknown('filter', (string)$name, $valid);
             }
             $field = $fields[$name];
-            if (is_string($test)) {
-                // As a list: a plain string with a % in it is a LIKE there.
-                $out[$field['key']] = [self::_operand($name, $field, '', $test)];
-                continue;
-            }
-            foreach ((array)$test as $operator => $value) {
-                if (!in_array($operator, self::OPERATORS, true) || !is_string($value)) {
+            $operators = V2Routes::FILTER_KINDS[V2Entity::filterKind($field)];
+            foreach (is_string($test) ? ['' => $test] : (array)$test as $operator => $value) {
+                if (('' !== $operator && !in_array($operator, $operators, true)) || !is_string($value)) {
                     throw self::_refuse(
                         'filter',
-                        sprintf(_('The filter operators are: %s.'), implode(', ', self::OPERATORS))
+                        sprintf(_('%s takes these filter operators: %s.'), $name, implode(', ', $operators))
                     );
                 }
-                $out[$field['key']][$operator] = self::_operand($name, $field, $operator, $value);
+                if ($field['flag'] || null !== $field['names']) {
+                    $out[$field['key']] = self::_storedTest($name, $field, 'ne' === $operator, $value);
+                } elseif ('' === $operator) {
+                    // As a list: a plain string with a % in it is a LIKE there.
+                    $out[$field['key']] = [self::_operand($name, $field, '', $value)];
+                } else {
+                    $out[$field['key']][$operator] = self::_operand($name, $field, $operator, $value);
+                }
             }
         }
 
         return $out;
+    }
+    /**
+     * The test of a V2Entity::FLAGS or NAMED field, over every stored text
+     * that means the value.
+     *
+     * @param string $name  The v2 name.
+     * @param array  $field The entry of V2Entity::fields().
+     * @param bool   $not   Whether the test is `ne`.
+     * @param string $value The value.
+     *
+     * @return array The operator map RouteQuery::_operatorWhere() reads.
+     */
+    private static function _storedTest($name, array $field, $not, $value)
+    {
+        if ($field['flag']) {
+            // On is any text that is not off.
+            return [('false' === self::_boolean($name, $value)) !== $not ? 'in' : 'notIn' => V2Entity::FLAG_OFF];
+        }
+        if (!isset($field['names'][$value])) {
+            throw self::_refuse(
+                'filter',
+                sprintf(_('%s takes one of these values: %s.'), $name, implode(', ', array_keys($field['names'])))
+            );
+        }
+
+        return [$not ? 'notIn' : 'in' => $field['names'][$value]];
+    }
+    /**
+     * The value of a boolean filter, checked.
+     *
+     * @param string $name  The v2 name.
+     * @param string $value The value.
+     *
+     * @return string `true` or `false`.
+     */
+    private static function _boolean($name, $value)
+    {
+        if (!in_array($value, ['true', 'false'], true)) {
+            throw self::_refuse('filter', sprintf(_('%s takes true or false.'), $name));
+        }
+
+        return $value;
     }
     /**
      * One filter value, checked against its column and converted.
@@ -672,19 +713,11 @@ final class V2Handler extends FOGBase
     {
         $kind = V1Shape::kind($field['definition']);
         if ('like' === $operator) {
-            if (V1Shape::OTHER !== $kind && V1Shape::UNKNOWN !== $kind) {
-                throw self::_refuse('filter', sprintf(_('%s is not text, so like does not apply.'), $name));
-            }
-
             // `*` is the only wildcard. The query turns it into %.
             return addcslashes($value, '\\%_');
         }
         if (V1Shape::BOOL === $kind) {
-            if (!in_array($value, ['true', 'false'], true)) {
-                throw self::_refuse('filter', sprintf(_('%s takes true or false.'), $name));
-            }
-
-            return 'true' === $value ? '1' : '0';
+            return 'true' === self::_boolean($name, $value) ? '1' : '0';
         }
         if (V1Shape::INT === $kind && 1 !== preg_match('/^-?[0-9]{1,19}$/D', $value)) {
             throw self::_refuse('filter', sprintf(_('%s takes a whole number.'), $name));
@@ -693,7 +726,9 @@ final class V2Handler extends FOGBase
         if (null === $stored) {
             throw self::_refuse(
                 'filter',
-                sprintf(_('%s takes a date, or a date and time with a zone, as the answer shows it.'), $name)
+                V1Shape::DATE === $kind
+                    ? sprintf(_('%s takes a day as YYYY-MM-DD.'), $name)
+                    : sprintf(_('%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z.'), $name)
             );
         }
 

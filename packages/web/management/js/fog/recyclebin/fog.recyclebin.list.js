@@ -29,8 +29,9 @@
       notes = (data.skipped || []).concat(data.defaultOff || []);
     }
     if (notes.length) {
-      // One note per line: the toast body keeps line breaks (pre-line).
-      $.notify(data.notesTitle || '', notes.join('\n'), 'warning');
+      // One note per paragraph: the toast body keeps line breaks (pre-line).
+      // It stays until it is closed: the notes can be too long for the countdown.
+      $.notify(data.notesTitle || '', notes.join('\n\n'), 'warning', true);
     }
     reload();
   }

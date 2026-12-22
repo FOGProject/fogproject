@@ -224,6 +224,15 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_notices = [];
     /**
+     * The name of the FOG account that signed in on this request, '' when
+     * nobody did. The posted username does not say it: a directory plugin can
+     * sign a person in to an account that has another name. The name of a task
+     * creator is also an address for mail and a link to the account.
+     *
+     * @var string
+     */
+    private $_signedInName = '';
+    /**
      * The menu items that have a password (#2254), read once per request.
      * Null until _protectedIDs() reads it.
      *
@@ -1812,7 +1821,11 @@ class IpxeBootMenu extends BootMenuBase
             return null;
         }
         $mediaID = (int)$media->get('id');
-        return function () use ($mediaID): void {
+        return function (bool $verificationPending = false) use ($mediaID): void {
+            if ($verificationPending) {
+                $this->_printWimVerificationWait();
+                return;
+            }
             // The files the FOG WinPE script needs (#3029 U2): the script
             // (U4), the winpeshl.ini that starts it, and fog.ini
             // (service/winpe/config.php). From the pinned https origin, as
@@ -1833,6 +1846,36 @@ class IpxeBootMenu extends BootMenuBase
             $lines[] = 'exit';
             $this->_parseMe(['winpetask' => $lines]);
         };
+    }
+    /**
+     * Wait for the selected copy to verify. Retry runs the live task lookup
+     * again, including storage selection and all WinPE boot checks.
+     *
+     * @return void
+     */
+    private function _printWimVerificationWait(): void
+    {
+        $lines = [
+            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+            'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
+            'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
+            // An unattended deploy has nobody to choose: after the timeout
+            // the default retries, so the boot checks again on its own.
+            // 15 seconds, as the deploy refusal screen waits.
+            'choose --default wimverifyretry --timeout 15000 wimverifychoice'
+            . ' || goto wimverifyexit',
+            'goto ${wimverifychoice}',
+            ':wimverifyretry',
+        ];
+        $retry = $this->_chainParams([], true, true);
+        $retry[count($retry) - 1] .= ' || goto wimverifyerror';
+        $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
+            ':wimverifyerror',
+            'echo ' . self::_setSafe(_('Could not contact the FOG server to retry the deployment.')),
+            'sleep 15',
+            ':wimverifyexit',
+            'exit',
+        ])]);
     }
     /**
      * Prints the current tasking for the host
@@ -2161,7 +2204,7 @@ class IpxeBootMenu extends BootMenuBase
             $isdebug,
             -1,
             false,
-            (string)IpxeForm::param('username', ''),
+            $this->_signedInName,
             '',
             true,
             true,
@@ -2893,9 +2936,9 @@ class IpxeBootMenu extends BootMenuBase
      * @param mixed       $mc       If the task is a multicast or not
      * @param mixed       $Image    The image to use for this false tasking
      * @param string|null $username Who the task is for. Null takes the
-     *                              username the menu posted. A deploy by
-     *                              boot PIN posts none, and passes the
-     *                              account that requested the PIN.
+     *                              account that signed in at the menu. A boot
+     *                              PIN has no sign-in, and passes the account
+     *                              that requested the PIN.
      * @param bool        $askDisk  false for an unattended Boot PIN: the
      *                              deploy never asks for the target disk
      *                              (#2640)
@@ -3083,7 +3126,7 @@ class IpxeBootMenu extends BootMenuBase
             $StorageNode,
             $mac,
             null === $username
-                ? (string)IpxeForm::param('username', '')
+                ? $this->_signedInName
                 : (string)$username,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
@@ -3307,9 +3350,9 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @param int    $msid     the session to join
      * @param string $username who the tasking is for. Null takes the
-     *                         username the menu posted. A join by boot PIN
-     *                         posts none, and passes the account that
-     *                         requested the PIN.
+     *                         account that signed in at the menu. A join by
+     *                         boot PIN has no sign-in, and passes the account
+     *                         that requested the PIN.
      * @param int|null $userID The account that signed in at the menu, whose
      *                         site scope the session's image has to be in
      *                         (#2641). A join by boot PIN passes the account
@@ -3359,7 +3402,7 @@ class IpxeBootMenu extends BootMenuBase
                 -1,
                 false,
                 null === $username
-                    ? (string)IpxeForm::param('username', '')
+                    ? $this->_signedInName
                     : (string)$username,
                 '',
                 $MultiSess,
@@ -3367,7 +3410,7 @@ class IpxeBootMenu extends BootMenuBase
             );
             $this->_chainBoot(false, true);
         } else {
-            $this->falseTasking($MultiSess);
+            $this->falseTasking($MultiSess, false, $username);
         }
     }
     /**
@@ -3725,7 +3768,7 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 -1,
                 false,
-                (string)IpxeForm::param('username', '')
+                $this->_signedInName
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -3775,6 +3818,7 @@ class IpxeBootMenu extends BootMenuBase
             IpxeForm::param('password', '')
         );
         if ($tmpUser->isValid()) {
+            $this->_signedInName = (string)$tmpUser->get('name');
             self::$HookManager
                 ->processEvent('ALTERNATE_LOGIN_BOOT_MENU_PARAMS');
             if ($advLogin && self::hasRequestParam('advLog') && self::requestParam('advLog')) {
@@ -3955,7 +3999,7 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)IpxeForm::param('username', ''),
+                $this->_signedInName,
                 '',
                 false,
                 false,
