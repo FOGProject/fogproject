@@ -434,7 +434,11 @@ foreach ($type in 'down', 'up') {
         'report error; cmd.exe' @('-Type', $type, '-NoContent')
 }
 CheckRun 'local boot, task canceled before the check-in: the loop ends, warning, restart' `
-    'post service/Pre_Stage1.php taskid=9; report warning; wpeutil reboot' @('-Boot', 'local', '-CheckIn', 'none')
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; report warning; wpeutil reboot' `
+    @('-Boot', 'local', '-CheckIn', 'none,none')
+CheckRun 'local boot, one no-task answer between others: keeps waiting' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
+    @('-Boot', 'local', '-CheckIn', 'none,wait,none,go')
 CheckRun 'local boot, a refusal with no header: keeps waiting' `
     'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
     @('-Boot', 'local', '-CheckIn', 'wait,go')
