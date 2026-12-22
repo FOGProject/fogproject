@@ -1101,10 +1101,14 @@ class Site extends FOGController
             $params['id' . $i] = (int)$id;
         }
         try {
+            // Inside an open transaction a plain read answers from the
+            // transaction's snapshot, which can miss a flag committed since
+            // (#3377). A locking read answers from the latest committed row.
             $res = self::$DB->query(
                 'SELECT `siteID` FROM `sites` WHERE `siteID` IN (:'
                 . implode(', :', array_keys($params))
-                . ') AND `siteCatchAll` IS NOT NULL',
+                . ') AND `siteCatchAll` IS NOT NULL'
+                . (self::$DB->hasActiveTransaction() ? ' FOR UPDATE' : ''),
                 [],
                 $params
             );
@@ -1146,7 +1150,8 @@ class Site extends FOGController
      * @param string $type       the audit type; site.manage for a refusal of
      *                           a site the caller does not belong to
      *
-     * @return object|false the AuditLog row, or false if it did not store
+     * @return object|false the AuditLog row, or false if it did not store or
+     *                      a refusal is written after the open transaction ends
      */
     public static function auditSiteGate(
         $id,
@@ -1204,7 +1209,7 @@ class Site extends FOGController
     /**
      * Destroy this particular object.
      *
-     * @param string $key the key to destroy for match
+     * @param string $key ignored: a site is always deleted by id (#3377)
      *
      * @return bool
      */

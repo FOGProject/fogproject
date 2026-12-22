@@ -18625,14 +18625,25 @@ class Route extends FOGBase
                         $operator,
                         $orderby
                     );
-                    $locked = self::$DB->query(
+                    $lockRead = self::$DB->query(
                         $selection['sql'] . ' FOR UPDATE',
                         [],
                         $selection['params']
-                    )->fetch(\PDO::FETCH_COLUMN, 'fetch_all')->get();
-                    $catchAllDeleted = Site::assertCatchAllDeletable(
-                        is_array($locked) ? $locked : []
                     );
+                    $locked = false === $lockRead->error
+                        ? $lockRead->fetch(\PDO::FETCH_COLUMN, 'fetch_all')->get()
+                        : null;
+                    // Fails closed: a locking read that failed (a lock wait
+                    // timeout, MariaDB error 1020) refuses the delete. An
+                    // empty answer would judge no site and allow it.
+                    if (false !== $lockRead->error || !is_array($locked)) {
+                        throw new \PDOException(
+                            self::stripQueryDebug(
+                                (string)($lockRead->error ?: 'locking read failed')
+                            )
+                        );
+                    }
+                    $catchAllDeleted = Site::assertCatchAllDeletable($locked);
                 }
                 self::$_deleteDepth++;
 
@@ -18690,8 +18701,24 @@ class Route extends FOGBase
             // PDODB::transaction() joins a transaction that is already open,
             // so a nested site delete (a plugin cascade) does not open a
             // second top-level one.
+            // transaction() makes every query in it throw. The cascade, the
+            // DELETEMASS_API listeners and _deleteRows() keep the error
+            // handling they had outside it (a refused DELETE is a 409 with
+            // its explained text), so the closure puts the caller's value
+            // back and restores transaction()'s own on the way out.
+            $priorThrow = PDODB::$throwOnQueryError;
             $deleted = 'site' === $classname
-                ? self::$DB->transaction($deleteWork)
+                ? self::$DB->transaction(
+                    static function () use ($deleteWork, $priorThrow) {
+                        $inTx = PDODB::$throwOnQueryError;
+                        PDODB::$throwOnQueryError = $priorThrow;
+                        try {
+                            return $deleteWork();
+                        } finally {
+                            PDODB::$throwOnQueryError = $inTx;
+                        }
+                    }
+                )
                 : $deleteWork();
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.

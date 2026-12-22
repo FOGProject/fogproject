@@ -149,6 +149,33 @@ if ('1' === getenv('SNAP_CHILD')) {
         echo "\n\n" . $result;
         exit;
     }
+    if ('outertx' === $action) {
+        // A restricted caller whose delete runs inside a transaction that
+        // already read `sites` (a caller's transaction(), or a plugin
+        // cascade that re-enters deletemass()). The snapshot is fixed by
+        // that read. The flag then commits on another connection, and the
+        // delete must still see it.
+        FogTestHarness::boot('site-delete-catchall-permanent-race');
+        apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
+        FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['site.view', 'site.delete']]);
+        FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+        $siteID = (int)getenv('RACE_SITE');
+        $db = FogTestHarness::getStatic('FOGBase', 'DB');
+        $result = 'no result';
+        try {
+            $db->transaction(static function () use ($db, $siteID, &$result) {
+                $db->query('SELECT `siteID`, `siteCatchAll` FROM `sites`')->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+                $other = wsafePdo((string)getenv('SNAP_REAL_DB'));
+                raceMakeCatchAll($other, $siteID);
+                \FOG\Router\Route::deletemass('site', ['id' => $siteID]);
+                $result = 'deleted';
+            });
+        } catch (\Throwable $e) {
+            $result = 'refused: ' . $e->getMessage();
+        }
+        echo "\n\n" . $result;
+        exit;
+    }
     apiRouteChild();
     exit;
 }
@@ -229,5 +256,24 @@ $r = wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', '', ['RACE
 $after = $sites();
 $t->check('destroy(name): the call finishes (' . trim($r['body']) . ')', 'destroyed' === trim($r['body']));
 $t->check('destroy(name): site 2 is gone and site 1 is untouched (' . json_encode($after) . ')', [1 => 1] === $after);
+
+// A delete inside an outer transaction whose snapshot predates the flag.
+$seed();
+$r = wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', '', ['RACE_ACTION' => 'outertx', 'RACE_SITE' => '2']);
+$after = $sites();
+$t->check('outer transaction: the delete is refused (' . trim($r['body']) . ')', 403 === $r['status'] && false !== strpos($r['body'], 'unrestricted user can delete the catch-all'));
+$t->check('outer transaction: site 2 is not deleted and is the catch-all (' . json_encode($after) . ')', [1 => 0, 2 => 1] === $after);
+
+// A delete the database refuses (a foreign key on `sites`) keeps the status
+// and the explained text it had before the delete ran in a transaction.
+$seed();
+$pdo->exec('CREATE TABLE IF NOT EXISTS `raceSiteRef` (`rsrID` INT NOT NULL PRIMARY KEY, `rsrSiteID` INT NOT NULL, FOREIGN KEY (`rsrSiteID`) REFERENCES `sites` (`siteID`)) ENGINE=InnoDB');
+$pdo->exec('DELETE FROM `raceSiteRef`');
+$pdo->exec('INSERT INTO `raceSiteRef` (`rsrID`, `rsrSiteID`) VALUES (1, 2)');
+$r = wsafeRequest(__FILE__, $db, 'DELETE', '/fog/site/2', '');
+$t->check('constraint refusal: still 409 (' . $show($r) . ')', 409 === $r['status']);
+$t->check('constraint refusal: not the generic database error (' . $show($r) . ')', false === strpos($r['body'], 'server.database'));
+$t->check('constraint refusal: site 2 is still there (' . json_encode($sites()) . ')', [1 => 1, 2 => 0] === $sites());
+$pdo->exec('DROP TABLE `raceSiteRef`');
 
 $t->finish();
