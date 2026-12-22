@@ -235,6 +235,57 @@ foreach ([['theirs', $tasker, 404, 0], ['ours', $tasker, 201, 921], ['theirs', [
     $t->check("a join of '{$case[0]}': " . json_encode($got) . ' ' . $r['body'], [$case[2], $case[3]] === $got);
 }
 
+// ---- the classes that name no host in a column.
+$pdo->exec('DELETE FROM `tasks` WHERE `taskHostID` = 911');
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (902, 'other site')");
+$pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) VALUES (922, 'mixed', 960), (923, 'empty', 960)");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`) VALUES '
+    . "(9034, 'g', 1, 8, 1), (9035, 'h', 2, 8, 1)");
+$pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (922, 9034), (922, 9035)');
+$pdo->exec('INSERT INTO `history` (`hID`, `hText`, `hUser`, `hTime`, `hSubjectType`, `hSubjectID`) VALUES '
+    . "(9501, 'a', 'u', '2026-01-01 00:00:01', 'host', 1), (9502, 'b', 'u', '2026-01-01 00:00:02', 'host', 2),"
+    . " (9503, 'c', 'u', '2026-01-01 00:00:03', 'site', 901), (9504, 'd', 'u', '2026-01-01 00:00:04', 'site', 902),"
+    . " (9505, 'e', 'u', '2026-01-01 00:00:05', 'task', 9034), (9506, 'f', 'u', '2026-01-01 00:00:06', 'task', 9035),"
+    . " (9507, 'g', 'u', '2026-01-01 00:00:07', 'image', 1), (9508, 'h', 'u', '2026-01-01 00:00:08', '', NULL)");
+$reader = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',site.view,site.edit,site.delete,site.create,report.view,report.delete,task.delete,tasktype.8'];
+foreach (
+    [
+        '/sites' => [[901], [902], 900],
+        '/multicast-sessions' => [[921, 922], [920, 923], 919],
+        '/history-entries' => [[9501, 9503, 9505], [9502, 9504, 9506, 9507, 9508], 9500]
+    ] as $path => $rows
+) {
+    list($shown, $hidden, $after) = $rows;
+    $filter = $path . '?filter[id][gt]=' . $after . '&filter[id][lt]=9600&sort=id&limit=1';
+    $seen = [];
+    $totals = [];
+    for ($next = $filter; null !== $next && count($seen) < 20;) {
+        $page = $call('GET', $next, null, $reader)['json'];
+        $seen = array_merge($seen, array_column((array)($page['data'] ?? []), 'id'));
+        $totals[] = $page['page']['total'] ?? null;
+        $cursor = $page['page']['nextCursor'] ?? null;
+        $next = null === $cursor ? null : $filter . '&cursor=' . urlencode($cursor);
+    }
+    $got = array_values(array_intersect($seen, array_merge($shown, $hidden)));
+    $t->check("$path of a site caller, page by page: " . json_encode($seen), $shown === $got);
+    $t->check("$path counts what it shows: " . json_encode($totals), [count($seen)] === array_values(array_unique($totals)));
+    $every = array_column((array)$call('GET', $path . '?filter[id][gt]=' . $after . '&limit=1000')['json']['data'], 'id');
+    $t->check("$path of an administrator holds every row", [] === array_diff(array_merge($shown, $hidden), $every));
+    foreach ($shown as $id) {
+        $t->check("$path/$id is readable", 200 === $call('GET', "$path/$id", null, $reader)['status']);
+    }
+    foreach ($hidden as $id) {
+        $tag = $call('GET', "$path/$id")['headers']['etag'] ?? '';
+        $r = $call('GET', "$path/$id", null, $reader + ['HTTP_IF_NONE_MATCH' => $tag]);
+        $t->check("$path/$id is 404, with its tag too: " . $r['status'], '' !== $tag && 404 === $r['status'] && !isset($r['headers']['etag']));
+    }
+}
+$missing = $call('GET', '/sites/99999', null, $reader)['body'];
+$t->check('a hidden site reads as a missing one', $missing === $call('GET', '/sites/902', null, $reader)['body']);
+$t->check('a hidden site takes no change', 404 === $call('PATCH', '/sites/902', ['name' => 'x'], $reader)['status']);
+$t->check('a hidden site is not deleted', 404 === $call('DELETE', '/sites/902', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `sites` WHERE `siteID` = 902'));
+$t->check('a mixed session is read-only', 404 === $call('DELETE', '/multicast-sessions/922', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `multicastSessions` WHERE `msID` = 922'));
+
 // ---- the key of the entity tags.
 $call('GET', '/hosts/1');
 $key = static function () use ($one) {

@@ -293,6 +293,9 @@ final class V2Entity extends FOGBase
         } catch (RouteProblem $e) {
             return false;
         }
+        if (!V2Scope::visible($class, $id)) {
+            return false;
+        }
         if ('multicastsession' !== $class) {
             return true;
         }
