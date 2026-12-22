@@ -525,12 +525,12 @@ class RemoteServerManagement extends FOGPage
             if ($id !== ($preview['server'] ?? null)
                 || (int)self::$FOGUser->get('id') !== ($preview['user'] ?? null)
                 || time() >= ($preview['expires'] ?? 0)
-                || ($_POST['preview'] ?? null) !== ($preview['ref'] ?? null)
+                || self::requestParam('preview') !==($preview['ref'] ?? null)
                 || self::_settingsPairing($row) !== ($preview['pairing'] ?? null)
             ) {
                 throw new \RuntimeException(_('Compare settings again before applying.'), 409);
             }
-            $keys = $_POST['keys'] ?? null;
+            $keys = self::requestParam('keys');
             if (!is_array($keys) || $keys === [] || count($keys) > count(SharedSettings::KEYS)) {
                 throw new \RuntimeException(_('Select one or more compared settings.'), 400);
             }
