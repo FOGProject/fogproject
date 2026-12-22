@@ -1,0 +1,538 @@
+<?php
+/**
+ * Which objects Recently Deleted keeps, and how their rows relate.
+ *
+ * PHP version 7.4+
+ *
+ * @category RecyclePolicy
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
+use FOG\Base\FOGBase;
+use FOG\Router\Route;
+use FOG\Router\RouteRead;
+
+/**
+ * The type registry and the row policy of the generic engine (#3158).
+ *
+ * A type is a REST class. The registry derives the types from the classes
+ * themselves: every class in Route::$validClasses, plugins included, whose
+ * permission node has a delete action, less the exclusions, the child
+ * classes (their rows go with a parent) and the runtime classes (work that
+ * is never restored). A class a plugin adds joins the registry when the
+ * plugin is installed, and leaves it when the plugin is removed.
+ *
+ * Phase 3 turns the types on unit by unit. ACTIVATED is that gate. At the
+ * end of Phase 3 every registered type is on and the gate goes away.
+ *
+ * @category RecyclePolicy
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class RecyclePolicy extends FOGBase
+{
+    /**
+     * The types with a policy of their own (Phase 2). The generic engine
+     * does not capture them.
+     *
+     * @var string[]
+     */
+    const LEGACY = ['host', 'printer', 'pxemenuoptions'];
+
+    /**
+     * The types the generic engine captures. Each unit of Phase 3 adds its
+     * types here.
+     *
+     * @var string[]
+     */
+    const ACTIVATED = [
+        'bundle', 'software', 'module', 'hardwaremodel',
+        'hardwaremanufacturer', 'syncpath', 'architecture', 'os',
+        'imagetype', 'imagepartitiontype', 'keysequence'
+    ];
+
+    /**
+     * Deletable classes that are never kept, and why (#3158 plan, D1).
+     *
+     * @var array class => reason
+     */
+    const EXCLUDED = [
+        'setting' => 'A setting row is configuration that FOG Configuration owns; a deleted key is re-created by the schema or the page.',
+        'tasktype' => 'Task types are seeded by the schema and keyed by number in code; a restored row could not be trusted to match the code.',
+        'taskstate' => 'Task states are seeded by the schema and keyed by number in code; a restored row could not be trusted to match the code.',
+        'oui' => 'The vendor prefix list is imported in bulk from the IEEE file, and a re-import restores it.',
+        'notifyevent' => 'Notification events are runtime hook bookkeeping, not an object a person created.'
+    ];
+
+    /**
+     * Classes whose rows belong to a parent object. They are kept inside
+     * the parent's snapshot, never as an entry of their own.
+     *
+     * @var string[]
+     */
+    const CHILD = [
+        'agentwake', 'bundleassociation', 'bundleitem',
+        'groupassociation', 'groupbundleassociation',
+        'groupsoftwareassociation', 'hardwaremanufactureralias',
+        'hardwaremodelbundleassociation', 'hardwaremodelrule',
+        'hostautologout', 'hostdirectory', 'hostfactstate', 'hostnetwork',
+        'hostprinter', 'hostsoftware', 'hostspooler', 'hostusersession',
+        'imageassociation', 'inventory', 'ipxe', 'macaddressassociation',
+        'moduleassociation', 'powermanagement', 'printerassociation',
+        'rolepermission', 'roleuserassociation', 'roleusergroupassociation',
+        'snapinassociation', 'snapingroupassociation', 'softwareassociation',
+        'softwarestatus', 'syncpathassociation', 'usergroupmember'
+    ];
+
+    /**
+     * Classes of work and records. Never restored: a snapshot counts the
+     * rows it leaves out, in `omitted`.
+     *
+     * @var string[]
+     */
+    const RUNTIME = [
+        'task', 'scheduledtask', 'snapinjob', 'snapintask', 'nodefailure',
+        'filedeletequeue', 'multicastsession', 'multicastsessionassociation',
+        'plugin', 'hookevent', 'history', 'tasklog', 'usertracking'
+    ];
+
+    /**
+     * Tables that hold a credential. A snapshot never keeps their rows. It
+     * counts them in `omitted`.
+     *
+     * @var string[]
+     */
+    const CREDENTIAL_TABLES = ['apiTokens', 'oauthClients'];
+
+    /**
+     * Credential columns, stripped from any row a snapshot keeps. Restore
+     * leaves them at the column default.
+     *
+     * @var array table => columns
+     */
+    const CREDENTIAL_COLUMNS = [
+        'users' => ['uPass', 'uAPIToken'],
+        'hosts' => [
+            'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
+            'hostSecToken', 'hostSecTokenPrev'
+        ]
+    ];
+
+    /**
+     * Polymorphic owners in core (D9): the column, the column that names
+     * the target, and the class for each name.
+     *
+     * @var array table => [column, selector column, value => class]
+     */
+    const OWNERS = [
+        'bundleItems' => [
+            'biItemID',
+            'biType',
+            [
+                BundleItem::TYPE_SOFTWARE => 'software',
+                BundleItem::TYPE_SNAPIN => 'snapin',
+                BundleItem::TYPE_PRINTER => 'printer'
+            ]
+        ]
+    ];
+
+    /**
+     * Columns a delete changed beside a SET NULL key, so a restore that
+     * points the row back puts them back too (D10). A pinned host goes back
+     * to automatic when its model goes.
+     *
+     * @var array table => [column => companion columns]
+     */
+    const COMPANIONS = [
+        'hosts' => ['hostHardwareModelID' => ['hostHardwareModelManual']]
+    ];
+
+    /** The size of a mediumtext column. A larger snapshot is refused. */
+    const MAX_SNAPSHOT_BYTES = 16777215;
+
+    /** @var array|null the registry of this request */
+    private static $_registry = null;
+
+    /** @var array|null every routed class by table, for this request */
+    private static $_tables = null;
+
+    /** @var array|null the manifest's key lists, by table */
+    private static $_keys = null;
+
+    /**
+     * The display name of each type the bin can hold.
+     *
+     * @return array type => label
+     */
+    public static function labels()
+    {
+        return [
+            'architecture' => _('Architecture'),
+            'bundle' => _('Bundle'),
+            'hardwaremanufacturer' => _('Hardware Manufacturer'),
+            'hardwaremodel' => _('Hardware Model'),
+            'host' => _('Host'),
+            'imagepartitiontype' => _('Image Partition Type'),
+            'imagetype' => _('Image Type'),
+            'keysequence' => _('Key Sequence'),
+            'module' => _('Client Module'),
+            'os' => _('Operating System'),
+            'printer' => _('Printer'),
+            'pxemenuoptions' => _('iPXE Menu Item'),
+            'software' => _('Software'),
+            'syncpath' => _('Sync Path')
+        ];
+    }
+
+    /**
+     * The registered types: every routed class with a delete action, less
+     * the exclusions, child and runtime classes. Read once per request.
+     *
+     * @return array type => [node, table, key, name, plugin]
+     */
+    public static function registry()
+    {
+        if (null !== self::$_registry) {
+            return self::$_registry;
+        }
+        $nodes = Authorization::registry();
+        $registry = [];
+        foreach (self::routedClasses() as $class) {
+            if (isset(self::EXCLUDED[$class])
+                || in_array($class, self::CHILD, true)
+                || in_array($class, self::RUNTIME, true)
+            ) {
+                continue;
+            }
+            $entry = self::_classEntry($class);
+            if (null === $entry
+                || !in_array('delete', (array)($nodes[$entry['node']] ?? []), true)
+            ) {
+                continue;
+            }
+            $registry[$class] = $entry;
+        }
+        return self::$_registry = $registry;
+    }
+
+    /**
+     * The routed classes, core and plugin. The plugin hook runs on a copy:
+     * the router fires it on Route::$validClasses only for an API request.
+     *
+     * @return string[]
+     */
+    public static function routedClasses()
+    {
+        $classes = Route::$validClasses;
+        self::$HookManager->processEvent(
+            'API_VALID_CLASSES',
+            ['validClasses' => &$classes]
+        );
+        return array_values(array_unique(array_map('strtolower', (array)$classes)));
+    }
+
+    /**
+     * The types the bin holds now: the registered types that are on.
+     *
+     * @return array type => [node, label, ...registry entry]
+     */
+    public static function activeTypes()
+    {
+        $labels = self::labels();
+        $types = [];
+        foreach (self::registry() as $type => $entry) {
+            if (in_array($type, self::LEGACY, true)
+                || in_array($type, self::ACTIVATED, true)
+            ) {
+                $types[$type] = $entry + ['label' => $labels[$type] ?? $type];
+            }
+        }
+        return $types;
+    }
+
+    /**
+     * Whether the generic engine handles this type.
+     *
+     * @param string $type the doType, compared exactly
+     *
+     * @return bool
+     */
+    public static function isGeneric($type)
+    {
+        return in_array($type, self::ACTIVATED, true)
+            && isset(self::registry()[$type]);
+    }
+
+    /**
+     * The permission a restore of this type needs (D3).
+     *
+     * @param string $type the type
+     * @param string $node its permission node
+     *
+     * @return string
+     */
+    public static function restorePermission($type, $node)
+    {
+        return in_array($type, self::restoreNeedsAll(), true) ? '*' : $node . '.create';
+    }
+
+    /**
+     * The types whose restore needs '*' rather than <node>.create (D3,
+     * Tom 2026-12-21). Unit 5 adds user, role, usergroup and site when it
+     * turns them on. Empty in unit 2: none of them is on yet.
+     *
+     * @return string[]
+     */
+    public static function restoreNeedsAll()
+    {
+        return [];
+    }
+
+    /**
+     * The routed class, node and key of a table, or null when no routed
+     * class reads it.
+     *
+     * @param string $table the table
+     *
+     * @return array|null [class, node, key, name]
+     */
+    public static function tableEntry($table)
+    {
+        if (null === self::$_tables) {
+            self::$_tables = [];
+            foreach (self::routedClasses() as $class) {
+                $entry = self::_classEntry($class);
+                if (null !== $entry && !isset(self::$_tables[$entry['table']])) {
+                    self::$_tables[$entry['table']] = $entry;
+                }
+            }
+        }
+        return self::$_tables[$table] ?? null;
+    }
+
+    /**
+     * Whether a core table holds this name. A plugin table does not.
+     *
+     * @param string $table the table
+     *
+     * @return bool
+     */
+    public static function isCoreTable($table)
+    {
+        return isset(self::_keys()[$table]);
+    }
+
+    /**
+     * The primary key and unique keys of a core table, primary first, read
+     * from commons/schema-expected.php. A plugin table has none here.
+     *
+     * @param string $table the table
+     *
+     * @return array list of column lists
+     */
+    public static function uniqueKeys($table)
+    {
+        $keys = self::_keys()[$table] ?? ['primary' => [], 'unique' => []];
+        return array_values(array_filter(array_merge([$keys['primary']], $keys['unique'])));
+    }
+
+    /**
+     * The primary key columns of a core table, [] when unknown.
+     *
+     * @param string $table the table
+     *
+     * @return string[]
+     */
+    public static function primaryKey($table)
+    {
+        return self::_keys()[$table]['primary'] ?? [];
+    }
+
+    /**
+     * The tables a runtime class reads.
+     *
+     * @return string[]
+     */
+    public static function runtimeTables()
+    {
+        $tables = [];
+        foreach (self::RUNTIME as $class) {
+            $entry = self::_classEntry($class);
+            if (null !== $entry) {
+                $tables[] = $entry['table'];
+            }
+        }
+        return $tables;
+    }
+
+    /**
+     * The site ids saved with an object of a site-scoped node, from the
+     * membership rows in its snapshot.
+     *
+     * @param string $node     the permission node
+     * @param array  $snapshot the decoded snapshot
+     *
+     * @return int[]
+     */
+    public static function membershipSites($node, array $snapshot)
+    {
+        $membership = SiteScope::membership($node);
+        if (null === $membership) {
+            return [];
+        }
+        list($table, $siteColumn) = $membership;
+        return array_map(
+            'intval',
+            array_column((array)($snapshot['tables'][$table] ?? []), $siteColumn)
+        );
+    }
+
+    /**
+     * The plugin that supplies a class, '' for a core class.
+     *
+     * @param string $class the class
+     *
+     * @return string
+     */
+    private static function _pluginOf($class)
+    {
+        $fqcn = (string)(\Initiator::pluginShortMap()[strtolower((string)$class)] ?? '');
+        if (!preg_match('/^FOG\\\\Plugins\\\\([^\\\\]+)\\\\/', $fqcn, $match)) {
+            return '';
+        }
+        return strtolower($match[1]);
+    }
+
+    /**
+     * Whether the node's per-object scope speaks about this class's ids.
+     *
+     * Several classes share a node: os, imagetype and architecture are
+     * governed by `image`, keysequence and pxemenuoptions by `ipxe`. An
+     * OBJECT_SCOPE_CHECK listener or a plugin list boundary on that node
+     * judges the node's own class by id. Asking it about an os id would
+     * judge an unrelated image with the same number. Such a class has no
+     * per-object scope: the <node>.<action> permission is the whole rule.
+     *
+     * @param array $entry a registry() or tableEntry() entry
+     *
+     * @return bool
+     */
+    public static function scopedById(array $entry)
+    {
+        $class = (string)($entry['class'] ?? '');
+        $node = (string)($entry['node'] ?? '');
+        // An entry that does not name its class keeps the node's scope.
+        return '' === $class || $class === $node || !in_array($node, self::routedClasses(), true);
+    }
+
+    /**
+     * Whether the caller may see a live object of this entry.
+     *
+     * @param array $entry a registry() or tableEntry() entry
+     * @param int   $id    the object id
+     *
+     * @return bool
+     */
+    public static function inScope(array $entry, $id)
+    {
+        return !self::scopedById($entry)
+            || Authorization::objectInScope((string)$entry['node'], (int)$id);
+    }
+
+    /**
+     * Whether the caller may see an archived object of this entry, judged
+     * from its snapshot only.
+     *
+     * @param array $entry a registry() entry
+     * @param int   $id    the archived object id
+     * @param array $sites the site ids saved with the object
+     *
+     * @return bool
+     */
+    public static function archivedInScope(array $entry, $id, array $sites)
+    {
+        return !self::scopedById($entry)
+            || Authorization::archivedObjectInScope((string)$entry['node'], (int)$id, $sites);
+    }
+
+    /**
+     * The node, table, key and name of a routed class.
+     *
+     * @param string $class the class
+     *
+     * @return array|null
+     */
+    private static function _classEntry($class)
+    {
+        try {
+            $vars = RouteRead::_classVars($class);
+        } catch (\Throwable $e) {
+            if (in_array($class, self::ACTIVATED, true)) {
+                // Dropping an activated type from the registry would let
+                // its delete go ahead with no copy. Refuse instead.
+                throw $e;
+            }
+            return null;
+        }
+        $table = (string)($vars['databaseTable'] ?? '');
+        $key = (string)($vars['databaseFields']['id'] ?? '');
+        if ('' === $table || '' === $key) {
+            return null;
+        }
+        $permission = (string)Authorization::resolveApiPermission('delete', $class);
+        return [
+            'class' => (string)$class,
+            'node' => (string)strstr($permission, '.', true),
+            'table' => $table,
+            'key' => $key,
+            'name' => (string)($vars['databaseFields']['name'] ?? $key),
+            'plugin' => self::_pluginOf($class)
+        ];
+    }
+
+    /**
+     * Every core table's primary and unique keys, from the manifest file.
+     * Read from the file, not SchemaReconciler::manifest(), which reads the
+     * server version: a plain read inside a write transaction.
+     *
+     * @return array table => [primary => columns, unique => list of columns]
+     */
+    private static function _keys()
+    {
+        if (null !== self::$_keys) {
+            return self::$_keys;
+        }
+        $file = dirname(__DIR__, 2) . '/commons/schema-expected.php';
+        $manifest = is_file($file) ? include $file : [];
+        $keys = [];
+        foreach ((array)($manifest['tables'] ?? []) as $table => $definition) {
+            $entry = ['primary' => [], 'unique' => []];
+            // A column may carry a prefix length: `name`(191).
+            preg_match_all(
+                '/(PRIMARY KEY|UNIQUE KEY `[^`]+`) \(((?:`[^`]+`(?:\(\d+\))?,?)+)\)/',
+                (string)($definition['create'] ?? ''),
+                $found,
+                PREG_SET_ORDER
+            );
+            foreach ($found as $match) {
+                preg_match_all('/`([^`]+)`/', $match[2], $columns);
+                if ('PRIMARY KEY' === $match[1]) {
+                    $entry['primary'] = $columns[1];
+                } else {
+                    $entry['unique'][] = $columns[1];
+                }
+            }
+            $keys[$table] = $entry;
+        }
+        return self::$_keys = $keys;
+    }
+}
