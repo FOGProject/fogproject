@@ -3185,7 +3185,8 @@ abstract class FOGPage extends FOGBase
                 $objects = [];
                 foreach (array_unique(array_map('intval', (array)$remitems)) as $id) {
                     $object = 'image' === strtolower($this->childClass) ? new Image($id) : new Snapin($id);
-                    if ($object->isValid()) {
+                    // Not isValid(): an image with no OS set is deleted too.
+                    if ($object->wasFound()) {
                         $objects[] = $object;
                     }
                 }
@@ -3207,7 +3208,10 @@ abstract class FOGPage extends FOGBase
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
             FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4903,7 +4907,10 @@ abstract class FOGPage extends FOGBase
                     . \Initiator::e($this->obj->get('name'))
                 );
             }
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
             FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $hook = "{$ucnode}_DELETE_SUCCESS";
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(

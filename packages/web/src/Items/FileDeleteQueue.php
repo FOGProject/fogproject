@@ -186,9 +186,17 @@ class FileDeleteQueue extends FOGController
         foreach ($objects as $object) {
             $image = $object instanceof Image;
             // An object can be stored with a slash in front.
-            $path = (new self())->normalizeQueuePath(
-                ltrim(trim((string)$object->get($image ? 'path' : 'file')), '/')
-            );
+            $path = ltrim(trim((string)$object->get($image ? 'path' : 'file')), '/');
+            if ('' === $path) {
+                continue;
+            }
+            try {
+                $path = (new self())->normalizeQueuePath($path);
+            } catch (\Exception $e) {
+                throw new \Exception(
+                    \Initiator::e($object->get('name')) . ': ' . $e->getMessage()
+                );
+            }
             foreach ($object->get('storagegroups') as $groupID) {
                 $rows[$groupID . '/' . $path] = (new self())
                     ->set('path', $path)
