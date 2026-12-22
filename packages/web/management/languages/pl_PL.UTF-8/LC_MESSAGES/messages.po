@@ -16965,6 +16965,9 @@ msgstr "Dane jednego elementu w ramach danej możliwości. Dla pakietu jest to p
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr "Preferencje wywołującego użytkownika."
 
@@ -18122,6 +18125,10 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
+
+#, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -21286,6 +21293,9 @@ msgid "You can change only the sites you belong to"
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

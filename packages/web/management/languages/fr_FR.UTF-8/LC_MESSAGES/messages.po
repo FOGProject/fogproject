@@ -17043,6 +17043,9 @@ msgstr "Les octets associés à un élément d'une capacité. Pour snapin, il s'
 msgid "The cached manifest is missing on the FOG server"
 msgstr "qu’occupe cette image sur le serveur."
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr "Préférences de l'utilisateur appelant."
 
@@ -18209,6 +18212,10 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
+
+#, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Impossible de joindre le fournisseur d'identité"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -21376,6 +21383,9 @@ msgid "You can change only the sites you belong to"
 msgstr "Cette machine n'est pas l'hôte auquel appartient son adresse MAC."
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

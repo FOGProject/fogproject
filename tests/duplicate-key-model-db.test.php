@@ -280,6 +280,8 @@ $secret = 'Zq7Xk9-' . bin2hex(random_bytes(4));
 $pdo->exec("INSERT INTO `users` (`uName`, `uPass`, `uType`) VALUES ('dk-actor', 'x', 0)");
 $actor = new \FOG\Items\User((int)$pdo->lastInsertId());
 FogTestHarness::setStatic('FOGBase', 'FOGUser', $actor);
+// Full access: the role and user group rows below are refused without it.
+FogTestHarness::setStatic('Authorization', '_permCache', [(int)$actor->get('id') => ['*']]);
 $t->check('the acting user is signed in', $actor->isValid());
 // How many history lines hold a value. The first, successful create of a
 // user or a FOS secret writes its name (here the value) into history by

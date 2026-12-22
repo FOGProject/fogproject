@@ -18445,6 +18445,9 @@ msgstr ""
 msgid "The cached manifest is missing on the FOG server"
 msgstr "There are no snapins on this server."
 
+msgid "The caller must hold every permission that the role grants. For a user group, that is every role of the group. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
 msgid "The calling user's preferences."
 msgstr ""
 
@@ -19609,6 +19612,10 @@ msgstr "has failed to save"
 
 msgid "The payload bytes."
 msgstr ""
+
+#, fuzzy
+msgid "The permissions of the role could not be read."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -22909,6 +22916,9 @@ msgid "You can change only the sites you belong to"
 msgstr ""
 
 msgid "You can only set a token for a user whose permissions and sites are within your own."
+msgstr ""
+
+msgid "You cannot assign a role that grants a permission you do not hold."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

@@ -958,6 +958,12 @@ class Authorization extends FOGBase
      */
     private static $_permCache = [];
     /**
+     * True while a directory sign-in stores roles; see asSignIn().
+     *
+     * @var bool
+     */
+    private static $_signIn = false;
+    /**
      * Per-node [table, idColumn] cache for the plugin object-scope check.
      * node => [table, idCol], or node => null when the node has no model.
      *
@@ -4747,6 +4753,131 @@ class Authorization extends FOGBase
                 )
             );
         }
+    }
+    /**
+     * Runs work that a sign-in does, not the signed-in user.
+     *
+     * A sign-in through a directory (LDAP, OIDC) stores the roles that the
+     * directory grants. Another account can still hold the browser session at
+     * that moment, and its permissions say nothing about that grant. The role
+     * assignment check is off for the call only.
+     *
+     * @param callable $work the work to run
+     *
+     * @return mixed what the work returns
+     */
+    public static function asSignIn(callable $work)
+    {
+        $before = self::$_signIn;
+        self::$_signIn = true;
+        try {
+            return $work();
+        } finally {
+            self::$_signIn = $before;
+        }
+    }
+    /**
+     * Refuses to assign a role that grants more than the caller holds.
+     *
+     * assertCanGrant() guards the permissions of a role. Without this check,
+     * a caller who can only edit users or user groups gave themselves the
+     * administrator role. The caller's own list is the one the request runs
+     * with, so an API token cannot assign more than its scopes.
+     *
+     * With no signed-in user (the installer, a daemon) there is nobody to
+     * compare with, and the check does not apply. asSignIn() turns it off.
+     *
+     * @param array $roleIDs the roles that a user is about to gain
+     *
+     * @throws \Exception code 403 when a role grants more than the caller
+     *                    holds, 500 when the grants cannot be read
+     * @return void
+     */
+    public static function assertCanAssignRoles(array $roleIDs)
+    {
+        $roleIDs = array_values(array_unique(self::positiveIntIds($roleIDs)));
+        if (!count($roleIDs)
+            || self::$_signIn
+            || !self::$FOGUser
+            || !self::$FOGUser->isValid()
+        ) {
+            return;
+        }
+        $held = self::getPermissions();
+        if (in_array('*', $held, true)) {
+            return;
+        }
+        // Read directly, not through Route::getIds(): that read can be
+        // narrowed by a scope, and a hidden row would pass the check.
+        $grants = self::_grantRows(
+            'SELECT `rpRoleID` AS `id`, `rpName` AS `value` FROM `rolePermissions` WHERE `rpRoleID` IN (%s)',
+            $roleIDs
+        );
+        foreach ($grants as $grant) {
+            $perm = trim((string)$grant['value']);
+            // A reserved name grants nothing (ownerPermissions()).
+            if ('' === $perm
+                || self::_isReservedName($perm)
+                || self::covers($held, $perm)
+            ) {
+                continue;
+            }
+            self::_auditRefusal(
+                'guard.assign',
+                'the role grants a permission the caller does not hold: ' . $perm,
+                'role',
+                [(int)$grant['id']]
+            );
+            self::_throwForbidden(
+                _('You cannot assign a role that grants a permission you do not hold.'),
+                $perm
+            );
+        }
+    }
+    /**
+     * The same check for user groups: a new member gains the group's roles.
+     *
+     * @param array $groupIDs the user groups that a user is about to join
+     *
+     * @throws \Exception code 403 when a role of a group grants more than the
+     *                    caller holds
+     * @return void
+     */
+    public static function assertCanJoinUserGroups(array $groupIDs)
+    {
+        $groupIDs = array_values(array_unique(self::positiveIntIds($groupIDs)));
+        if (!count($groupIDs)) {
+            return;
+        }
+        $rows = self::_grantRows(
+            'SELECT `rugGroupID` AS `id`, `rugRoleID` AS `value` FROM `roleUserGroupAssoc` WHERE `rugGroupID` IN (%s)',
+            $groupIDs
+        );
+        self::assertCanAssignRoles(array_column($rows, 'value'));
+    }
+    /**
+     * Rows for the assignment check. A read that fails throws, because an
+     * empty answer would let the assignment through.
+     *
+     * @param string $sql the statement, with %s where the id list goes
+     * @param array  $ids positive integers
+     *
+     * @throws \Exception when the read fails
+     * @return array rows of id and value
+     */
+    private static function _grantRows($sql, array $ids)
+    {
+        $res = self::$DB->query(sprintf($sql, implode(',', array_map('intval', $ids))));
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : null;
+        if (!is_array($rows)) {
+            throw new \Exception(
+                _('The permissions of the role could not be read.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return $rows;
     }
     /**
      * Reset the per-request caches (used after role/permission writes so

@@ -4463,7 +4463,20 @@ class Route extends FOGBase
          * which a route and its permission are decided together.
          */
         foreach (self::pluginRoutes() as $route) {
-            self::_registerRoute($r, $route['method'], $route['path'], $route['handler'], $route['name']);
+            $handler = $route['handler'];
+            if ('public' === $route['auth']) {
+                // A public route answers for itself and not for the account
+                // in the browser session. The OIDC callback stores roles
+                // while another account can still be signed in.
+                $handler = static function (...$args) use ($route) {
+                    return Authorization::asSignIn(
+                        static function () use ($route, $args) {
+                            return call_user_func_array($route['handler'], $args);
+                        }
+                    );
+                };
+            }
+            self::_registerRoute($r, $route['method'], $route['path'], $handler, $route['name']);
             if ('public' === $route['auth']) {
                 // Declared public: no permission, because there is no
                 // authenticated user to hold one.
@@ -19410,6 +19423,20 @@ class Route extends FOGBase
                     $classname,
                     $groupBundleBefore
                 );
+            }
+        }
+        // A role assignment is refused here, before the transaction: the
+        // rollback would discard the audit row of the refusal.
+        if (in_array(
+            $classname,
+            ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
+            true
+        )) {
+            foreach ($classes->data as $row) {
+                $copy = self::getClass($classname, $row->id);
+                self::_requireFound($copy);
+                self::_applyEditFields($copy, $classname, $classVars, $vars);
+                $copy->assertAssignable();
             }
         }
         // One transaction for every object (scorecard row 66): a clash, or
