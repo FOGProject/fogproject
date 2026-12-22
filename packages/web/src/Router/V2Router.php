@@ -64,13 +64,14 @@ final class V2Router extends FOGBase
             $route['route']
         );
         Authorization::requireApiObjectScope($route['class'], $id);
-        $scope = ReadScope::forRoute($route['route'], $route['class']);
+        // A list of a service class is read as every other list is.
+        $scope = ReadScope::forRoute('list' === $route['op'] ? 'list' : $route['route'], $route['class']);
         try {
             if ('POST' === $route['method']) {
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
-                    RouteRequest::_rawRequestBody(),
+                    RouteEntityWrite::_idempotencyBody(),
                     self::base() . $path
                 );
             }
@@ -110,9 +111,10 @@ final class V2Router extends FOGBase
         }
         $class = reset($allowed)['class'];
         if ('' !== $class) {
-            $view = Authorization::resolveApiPermission('list', $class);
+            $list = V2Routes::SERVICES[$class]['routes']['list'] ?? 'list';
+            $view = Authorization::resolveApiPermission($list, $class);
             if (!Authorization::can($view)) {
-                Authorization::requireApiPermission($view, $class, 0, 'list');
+                Authorization::requireApiPermission($view, $class, 0, $list);
             }
         }
         $verbs = array_keys($allowed);

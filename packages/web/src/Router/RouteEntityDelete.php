@@ -237,13 +237,17 @@ final class RouteEntityDelete extends FOGBase
     /**
      * Deletes an element.
      *
-     * @param string $class The class to work with.
-     * @param int    $id    The id of class to remove.
+     * @param string $class   The class to work with.
+     * @param int    $id      The id of class to remove.
+     * @param bool   $isAsked Whether the request asks for this row. False for
+     *                        a row that goes with the write of another object
+     *                        (V2Members): If-Match then names that object, and
+     *                        its own write checked it.
      *
      * @return object|null whatever deletemass() gave back; it is this
      *                     method's own return statement, not a side effect
      */
-    public static function delete($class, $id)
+    public static function delete($class, $id, $isAsked = true)
     {
         $lock = null;
         try {
@@ -253,7 +257,7 @@ final class RouteEntityDelete extends FOGBase
             $whereItems = ['id' => $id];
             // If-Match: hold the object lock from before the existence test
             // until the delete is done (see ETag). The finally below frees it.
-            $ifMatch = RouteEntityWrite::_ifMatch();
+            $ifMatch = $isAsked ? RouteEntityWrite::_ifMatch() : '';
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
