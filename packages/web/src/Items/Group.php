@@ -287,7 +287,7 @@ class Group extends FOGController
     /**
      * Refuses the write when the group holds a member outside the scope.
      *
-     * The code is 403, which RouteResponse::_sendCaught() sends as the HTTP status.
+     * The code is 403, which RouteProblem::caught() sends as the HTTP status.
      * The pages show the message in their normal error JSON.
      *
      * @param string $message why the write is refused

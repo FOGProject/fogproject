@@ -56,6 +56,21 @@ function fogScopeGet(string $name, ?ReadScope $scope = null)
 }
 
 /**
+ * Sends a caught exception the way a Route facade does.
+ *
+ * @param \Throwable $e The exception.
+ *
+ * @return void
+ */
+function fogSendCaught(\Throwable $e): void
+{
+    \FOG\Router\RouteResponse::sendProblem(
+        fogRequestScope(),
+        \FOG\Router\RouteProblem::caught($e)
+    );
+}
+
+/**
  * Calls a service the way a Route facade does: a problem it throws is sent.
  *
  * @param callable $service Calls the service.

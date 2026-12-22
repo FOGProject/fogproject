@@ -1845,7 +1845,7 @@ class Authorization extends FOGBase
      * An allowed check writes nothing: the route gate already recorded the
      * request.
      *
-     * Throws with code 403, which RouteResponse::_sendCaught() sends as is and the
+     * Throws with code 403, which RouteProblem::caught() sends as is and the
      * page handlers report as the error, the same as assertTaskType().
      *
      * @param string $perm    the permission ('host.delete')
@@ -2909,7 +2909,7 @@ class Authorization extends FOGBase
      * It is a scope miss only when the current request is refused the
      * permission AND the token's scope list is the reason (see
      * _deniedByScopeList()). The scope rides on the exception
-     * assertPermission() and assertTaskType() throw, so RouteResponse::_sendCaught()
+     * assertPermission() and assertTaskType() throw, so RouteProblem::caught()
      * reads it from the exception it caught and never from earlier state.
      *
      * @param string   $perm   the permission refused
@@ -4640,7 +4640,7 @@ class Authorization extends FOGBase
     /**
      * Refuse a task type the user may not start.
      *
-     * Throws with code 403, which RouteResponse::_sendCaught() sends as is and
+     * Throws with code 403, which RouteProblem::caught() sends as is and
      * the page handlers report as the error. The refusal is audited; an
      * allowed type is not, because the object's own task permission has
      * already recorded the request.

@@ -814,7 +814,7 @@ final class RouteEntityDelete extends FOGBase
         //
         // 409, not the default 406: the request was well formed and the
         // caller may legitimately retry it once whatever is referring to
-        // the record is gone. _sendCaught() honors a 4xx/5xx code on
+        // the record is gone. RouteProblem::caught() honors a 4xx/5xx code on
         // the exception and falls back to 406 otherwise.
         //
         // The status keys off isRefusal(), NOT off whether explain()
@@ -831,7 +831,7 @@ final class RouteEntityDelete extends FOGBase
             );
             // ADR 0049 rule 5: anything that is not a refusal is the
             // database failing, not the client's request. Its driver text
-            // never reaches the body. _sendCaught() logs a PDOException with
+            // never reaches the body. RouteProblem::caught() logs a PDOException with
             // the request id and answers the generic sentence.
             if (!ConstraintViolation::isRefusal($error)) {
                 throw new \PDOException(self::stripQueryDebug($error));
@@ -1068,8 +1068,9 @@ final class RouteEntityDelete extends FOGBase
      *
      * @param bool   $archiveTopLevel false only for internal rollback cleanup.
      *
-     * @return object|null the query result, or null when _sendCaught() has
-     *                     already answered the request
+     * @throws RouteProblem when the delete is refused or fails.
+     *
+     * @return object|null the query result
      */
     public static function deletemass(
         $class,

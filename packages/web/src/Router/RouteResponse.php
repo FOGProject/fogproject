@@ -109,40 +109,12 @@ final class RouteResponse extends FOGBase
         self::sendResponse($problem->getCode(), $problem->body());
     }
     /**
-     * Sends the 400 for request keys the class does not offer.
-     *
-     * One sender for filter, sort and fields. The caller passes the message
-     * as a whole translated phrase with two %s (class, keys) and the code.
-     *
-     * @param string $format  The translated message, from a literal _().
-     * @param string $code    The problem code.
-     * @param string $class   The class being queried.
-     * @param array  $unknown The refused keys.
-     * @param array  $valid   The keys the request may use.
-     *
-     * @return void
-     */
-    public static function _sendUnknownKeys($format, $code, $class, $unknown, $valid)
-    {
-        self::_emit(RouteProblem::unknownKeys($format, $code, $class, $unknown, $valid));
-    }
-    /**
-     * Sends a 400 validation.invalid with a message.
-     *
-     * @param string $message The translated message.
-     *
-     * @return void
-     */
-    public static function _sendInvalid($message)
-    {
-        self::_emit(RouteProblem::invalid($message));
-    }
-    /**
      * Refuses the request with an error body that names a code, and ends it.
      *
      * The one builder of a hand-made refusal in the write-safety classes
-     * (ETag, Idempotency, RateLimit) and RouteEntityWrite::_requirePrecondition(). Each
-     * extra header is sent only while headers can still be sent, so a refusal
+     * that answer before a service runs (Idempotency, RateLimit, OAuthToken,
+     * RouteAuth). A service throws RouteProblem::coded() instead. Each extra
+     * header is sent only while headers can still be sent, so a refusal
      * that comes late never turns into a warning.
      *
      * @param int      $status  The status.
@@ -264,46 +236,6 @@ final class RouteResponse extends FOGBase
             $msg,
             $contentType
         );
-    }
-    /**
-     * Ends the response for an exception caught in a route handler.
-     *
-     * RouteProblem::caught() decides the status and the body.
-     *
-     * @param \Throwable $e The caught exception.
-     *
-     * @return void
-     */
-    public static function _sendCaught(\Throwable $e)
-    {
-        self::_emit(RouteProblem::caught($e));
-    }
-    /**
-     * _sendCaught() for a route with no :class segment that names one object.
-     *
-     * RouteProblem::caughtFor() decides the status and the body.
-     *
-     * @param \Throwable $e     The caught exception.
-     * @param string     $class The class of the object the route names.
-     *
-     * @return void
-     */
-    public static function _sendCaughtFor(\Throwable $e, $class)
-    {
-        self::_emit(RouteProblem::caughtFor($e, $class));
-    }
-    /**
-     * Ends the response for a \RuntimeException from an agent admin route.
-     *
-     * RouteProblem::runtime() decides the status and the body.
-     *
-     * @param \RuntimeException $e The caught exception.
-     *
-     * @return void
-     */
-    public static function _sendRuntime(\RuntimeException $e)
-    {
-        self::_emit(RouteProblem::runtime($e));
     }
     /**
      * The body of the 404 for a class that has no Import/Export page.

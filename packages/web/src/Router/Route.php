@@ -4306,8 +4306,7 @@ class Route extends FOGBase
      * @param string $operator   The operator for the SQL. AND is default.
      * @param string $orderby    The order the filter is applied in.
      * @param bool   $archiveTopLevel false only for internal rollback cleanup.
-     * @return object|null the query result, or null when _sendCaught() has
-     *                     already answered the request
+     * @return object|null the query result
      *
      * @route-split-forwarder
      */

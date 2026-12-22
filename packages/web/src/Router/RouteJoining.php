@@ -59,7 +59,7 @@ final class RouteJoining extends FOGBase
      * - an int of 0 or less is kept and matches nothing.
      * Any other element or scalar (_isWholeId() and the float above are the
      * whole numbers) answers 400, with nothing read or written. The
-     * exception reaches joining()'s _sendCaught(), as the other join
+     * exception reaches joining()'s caller, as the other join
      * refusals do.
      *
      * @param object $vars The decoded request body.

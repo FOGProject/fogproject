@@ -56,7 +56,7 @@ if (false !== getenv('EFT_UI_CHILD')) {
  * stays 0, as in a real request.
  *
  * At that depth Route::sendResponse() ends the request itself, inside
- * Site::destroy() -> Route::deletemass() -> _sendCaught() -> breakHead()
+ * Site::destroy() -> Route::deletemass() -> RouteProblem::caught() -> breakHead()
  * (echo, exit). FOGPage::delete()'s own catch never runs for a router
  * refusal, so what the browser reads is the router's problem document, and
  * the status is the router's. This child captures exactly that: stdout is the
