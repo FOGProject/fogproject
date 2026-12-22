@@ -93,6 +93,20 @@ foreach (['/hosts/', '/hosts/012', '/hosts/0', '/hosts/1/', '/hosts/1%20', "/hos
     $t->check('not a path: ' . json_encode($path), [null, 0, []] === V2Routes::match('GET', $path));
 }
 
+list($none, , $allowed) = V2Routes::match('DELETE', '/hosts');
+$t->check('a known path names its methods', null === $none && ['GET', 'POST'] === array_keys($allowed) && 'create' === $allowed['POST']['op']);
+// Every route finds itself, so none hides another.
+foreach (V2Routes::all() as $route) {
+    list($found, $id) = V2Routes::match($route['method'], str_replace('{id}', '7', $route['path']));
+    $t->check("$route[method] $route[path] matches itself", $found === $route);
+}
+// A class a hook adds after the first match is in the table.
+$t->check('a path no class has', null === V2Routes::match('GET', '/ext/latecomers')[0]);
+Route::$validClasses[] = 'latecomer';
+$t->check('a late class has its path', 'latecomer' === (V2Routes::match('GET', '/ext/latecomers')[0]['class'] ?? ''));
+array_pop(Route::$validClasses);
+$t->check('and loses it', null === V2Routes::match('GET', '/ext/latecomers')[0]);
+
 // ---- the names.
 $lines = [];
 foreach ($routed as $class) {

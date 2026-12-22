@@ -14,6 +14,7 @@
 namespace FOG\Router;
 
 use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
 
 /**
  * Every operation of v2, in one table (ADR 0050).
@@ -30,7 +31,7 @@ use FOG\Auth\Authorization;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-final class V2Routes
+final class V2Routes extends FOGBase
 {
     /**
      * The core classes by resource group: group => class => path segment.
@@ -191,12 +192,72 @@ final class V2Routes
         ],
     ];
     /**
+     * An id in a path: a whole number above 0, written one way.
+     */
+    const ID_PATTERN = '[1-9][0-9]{0,18}';
+    /**
+     * What the table was built from. A change builds it again (see _fresh()).
+     *
+     * @var array|null
+     */
+    private static $_source = null;
+    /**
+     * The table of all(), or null until it is built.
+     *
+     * @var array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>|null
+     */
+    private static $_all = null;
+    /**
+     * The table of groups(), or null until it is built.
+     *
+     * @var array|null
+     */
+    private static $_groups = null;
+    /**
+     * The compiled table, or null until the first match.
+     *
+     * @var \FastRoute\Dispatcher|null
+     */
+    private static $_dispatcher = null;
+    /**
      * Every operation: a list of method, path, v1 route name, class,
-     * operation and group.
+     * operation and group. Built once for a request.
      *
      * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>
      */
     public static function all()
+    {
+        self::_fresh();
+
+        return self::$_all ?? (self::$_all = self::_build());
+    }
+    /**
+     * Drops the tables when what they were built from changed.
+     *
+     * A plugin adds its classes and its policies through hooks, and a caller
+     * can ask for a path before those hooks are loaded. A table kept from then
+     * would miss the plugin for the rest of the request.
+     *
+     * @return void
+     */
+    private static function _fresh()
+    {
+        $source = [
+            Route::$validClasses,
+            Route::$readOnlyClasses,
+            self::$HookManager->listenerCount('API_CLASS_POLICY')
+        ];
+        if ($source !== self::$_source) {
+            self::$_source = $source;
+            self::$_all = self::$_groups = self::$_dispatcher = null;
+        }
+    }
+    /**
+     * Builds the table of all().
+     *
+     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>
+     */
+    private static function _build()
     {
         $routes = [self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta')];
         $create = Route::createEditClasses();
@@ -236,6 +297,17 @@ final class V2Routes
      * @return array
      */
     public static function groups()
+    {
+        self::_fresh();
+
+        return self::$_groups ?? (self::$_groups = self::_buildGroups());
+    }
+    /**
+     * Builds the table of groups().
+     *
+     * @return array
+     */
+    private static function _buildGroups()
     {
         $valid = (array)Route::$validClasses;
         $groups = [];
@@ -288,17 +360,33 @@ final class V2Routes
      */
     public static function match($method, $path)
     {
-        $method = 'HEAD' === $method ? 'GET' : $method;
+        self::_fresh();
+        if (null === self::$_dispatcher) {
+            self::$_dispatcher = Route::newDispatcher(
+                static function (\FastRoute\RouteCollector $r) {
+                    foreach (self::all() as $route) {
+                        $r->addRoute(
+                            $route['method'],
+                            str_replace('{id}', '{id:' . self::ID_PATTERN . '}', $route['path']),
+                            $route
+                        );
+                    }
+                }
+            );
+        }
+        // The pattern of FastRoute ends at `$`, which allows a last newline.
+        if ("\n" === substr($path, -1)) {
+            return [null, 0, []];
+        }
+        $found = self::$_dispatcher->dispatch('HEAD' === $method ? 'GET' : $method, $path);
+        if (\FastRoute\Dispatcher::FOUND === $found[0]) {
+            return [$found[1], (int)($found[2]['id'] ?? 0), []];
+        }
         $allowed = [];
-        foreach (self::all() as $route) {
-            $pattern = '#^' . str_replace('\{id\}', '([1-9][0-9]{0,18})', preg_quote($route['path'], '#')) . '$#D';
-            if (1 !== preg_match($pattern, $path, $found)) {
-                continue;
+        if (\FastRoute\Dispatcher::METHOD_NOT_ALLOWED === $found[0]) {
+            foreach ($found[1] as $verb) {
+                $allowed[$verb] = self::$_dispatcher->dispatch($verb, $path)[1];
             }
-            if ($route['method'] === $method) {
-                return [$route, (int)($found[1] ?? 0), []];
-            }
-            $allowed[$route['method']] = $route;
         }
 
         return [null, 0, $allowed];
