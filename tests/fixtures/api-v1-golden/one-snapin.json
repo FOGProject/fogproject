@@ -1,5 +1,5 @@
 {
     "status": 200,
     "type": "application/json",
-    "body": "{\"id\":1,\"name\":\"one\",\"description\":\"description-1\",\"file\":1,\"args\":\"args-1\",\"createdTime\":\"2026-10-05 22:00:00\",\"createdBy\":\"createdBy-1\",\"reboot\":\"reboot-1\",\"shutdown\":\"0\",\"runWith\":\"runWith-1\",\"runWithArgs\":\"runWithArgs-1\",\"protected\":\"protected-1\",\"isEnabled\":\"1\",\"toReplicate\":\"toReplicate-1\",\"hide\":\"1\",\"beforeSoftware\":\"beforeSoftware-1\",\"os\":\"os-1\",\"timeout\":0,\"returnCodes\":\"\",\"packtype\":\"0\",\"hash\":\"hash-1\",\"size\":\"size-1\",\"anon3\":\"anon3-1\",\"rerunLimit\":\"rerunLimit-1\",\"storagegroupname\":\"\"}"
+    "body": "{\"id\":1,\"name\":\"one\",\"description\":\"description-1\",\"file\":1,\"args\":\"args-1\",\"createdTime\":\"2026-10-05 22:00:00\",\"createdBy\":\"createdBy-1\",\"reboot\":\"reboot-1\",\"shutdown\":\"0\",\"runWith\":\"runWith-1\",\"runWithArgs\":\"runWithArgs-1\",\"protected\":\"protected-1\",\"isEnabled\":\"1\",\"toReplicate\":\"toReplicate-1\",\"hide\":\"1\",\"beforeSoftware\":\"beforeSoftware-1\",\"os\":\"os-1\",\"timeout\":0,\"returnCodes\":\"\",\"packtype\":\"0\",\"hash\":\"hash-1\",\"size\":\"size-1\",\"anon3\":\"anon3-1\",\"rerunLimit\":\"rerunLimit-1\",\"fileMtime\":\"fileMtime-1\",\"fileSource\":\"fileSource-1\",\"storagegroupname\":\"\"}"
 }

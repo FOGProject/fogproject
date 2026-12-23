@@ -131,18 +131,27 @@ $t->check(
 
 // ---------------------------------------------------------------------------
 // 3. The thing the flag actually does, so a reader of this test can see what
-//    an unchecked box was costing: deleteFile() queues the payload for the
-//    FileDeleter daemon, and destroy() does not.
+//    an unchecked box was costing: only with the flag does the delete run
+//    inside RouteEntityDelete::withFileDelete(), and only then does the
+//    delete queue the payload for the FileDeleter daemon (held by Recently
+//    Deleted, #3158).
 // ---------------------------------------------------------------------------
-foreach (['src/Items/Image.php', 'src/Items/Snapin.php'] as $rel) {
-    $src = $flat($read($rel));
-    $t->check(
-        sprintf('%s::deleteFile() queues a FileDeleteQueue row', basename($rel, '.php')),
-        (bool)preg_match(
-            '/function deleteFile\(\).{0,800}?FileDeleteQueue::queueRows\(/',
-            $src
-        )
-    );
-}
+$t->check(
+    'the flag is the only way into withFileDelete() on both page paths',
+    2 === substr_count($page, 'withFileDelete(')
+        && 1 === preg_match('/\$andFile\s*\?\s*RouteEntityDelete::withFileDelete\(\$destroy\)/', $page)
+        && 1 === preg_match('/if \(\$andfiles\) \{\s*RouteEntityDelete::withFileDelete\(\$delete\);/', $page)
+);
+$t->check(
+    'withFileDelete() is what lets the delete queue the files',
+    (bool)preg_match(
+        '/\$holdFiles\s*=\s*\$archive\s*&&\s*self::\$_queueFiles/',
+        $flat($read('src/Router/RouteEntityDelete.php'))
+    )
+    && (bool)preg_match(
+        '/function holdFiles\(.{0,1500}?FileDeleteQueue::queueHeld\(/',
+        $flat($read('src/Items/RecycleBin.php'))
+    )
+);
 
 $t->finish();

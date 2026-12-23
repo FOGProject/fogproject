@@ -198,6 +198,16 @@ $t->check(
     && 'node-ftp-pass' === $rows[0]['ngmPass'] && 'nodeone' === $rows[0]['ngmMemberName']
 );
 
+// An installer upgrade reports the filesystem UUID through the same newNode request.
+list($h, $b) = regMac('newNode', ['filesystemUUID' => 'ABCD-0123'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.1');
+$t->check('the existing installer registration records its default UUID', 200 === $code && true === $out['changed']
+    && 'abcd-0123' === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpDefault = 1')->fetchColumn());
+list($h, $b) = regMac('newNode', ['filesystemUUID' => 'ABCD-5678'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.1');
+$t->check('re-registration does not replace a recorded UUID', 200 === $code && false === $out['changed']
+    && 'abcd-0123' === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpDefault = 1')->fetchColumn());
+
 // Tampering of the body: the master flag, key, pin and a group that is not there.
 $tamper = [
     'ip' => '10.0.5.2', 'name' => 'nodetwo', 'user' => 'u', 'pass' => 'p', 'storagegroupID' => '99',

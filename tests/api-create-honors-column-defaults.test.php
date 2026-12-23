@@ -64,6 +64,7 @@ $image->save();
 $cols = insertColumns($db);
 $t->check('imageEnabled never set: left out, so DEFAULT 1 applies', false === strpos($cols, '`imageEnabled`'));
 $t->check('imageReplicate never set: left out, so DEFAULT 1 applies', false === strpos($cols, '`imageReplicate`'));
+$t->check('imaging engine is left out when omitted, so the schema default applies', false === strpos($cols, '`imageEngine`'));
 $t->check('imageSize has no DEFAULT: still written', false !== strpos($cols, '`imageSize`'));
 $t->check('imageCreateBy is still filled in', false !== strpos($cols, '`imageCreateBy`'));
 
@@ -74,12 +75,48 @@ $image->save();
 $t->check('imageEnabled set to 0: written', false !== strpos(insertColumns($db), '`imageEnabled`'));
 
 // The API path: a user created without "api" keeps the old 0.
-$apply = new \ReflectionMethod(Route::class, '_applyCreateFields');
+$apply = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyCreateFields');
 $apply->setAccessible(true);
-$classVars = new \ReflectionMethod(Route::class, '_classVars');
+$classVars = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
 $classVars->setAccessible(true);
 $user = new User();
 $apply->invoke(null, $user, 'user', $classVars->invoke(null, 'User'), (object)['name' => 'x']);
 $t->check('API user without api: set to 0, not DEFAULT 1', '0' === (string)$user->get('api'));
+
+$imageVars = $classVars->invoke(null, 'Image');
+$edit = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyEditFields');
+$edit->setAccessible(true);
+foreach ([$apply, $edit] as $entry) {
+    foreach (['', null, 0, ['wim'], 'WIM', 'unknown'] as $invalid) {
+        $refused = false;
+        try {
+            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['engine' => $invalid]);
+        } catch (\InvalidArgumentException $e) {
+            $refused = $e->getCode() === 400;
+        }
+        $t->check($entry->getName() . ' rejects invalid engine ' . json_encode($invalid), $refused);
+    }
+}
+foreach ([$apply, $edit] as $entry) {
+    foreach (['', null, 0, ['fast'], 'FAST', 'lzms'] as $invalid) {
+        $refused = false;
+        try {
+            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['wimCompress' => $invalid]);
+        } catch (\InvalidArgumentException $e) {
+            $refused = $e->getCode() === 400;
+        }
+        $t->check($entry->getName() . ' rejects invalid wimCompress ' . json_encode($invalid), $refused);
+    }
+}
+$image = new Image();
+$apply->invoke(null, $image, 'image', $imageVars, (object)['engine' => 'wim']);
+$t->check('API creation accepts the WIM engine', 'wim' === $image->get('engine'));
+$refused = false;
+try {
+    (new Image())->set('engine', '')->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = $e->getCode() === 400;
+}
+$t->check('image form persistence rejects an invalid explicit engine', $refused);
 
 $t->finish();

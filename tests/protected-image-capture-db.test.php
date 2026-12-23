@@ -234,7 +234,7 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
 }
 
 // --- the route: only the protected refusal of a group is a 400 ------------------
-$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+$source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/RouteTasking.php');
 $source = (string)substr($source, (int)strpos($source, 'public static function task('));
 $source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
 $generic = (int)strpos($source, '} catch (\Exception $e) {');

@@ -273,6 +273,29 @@ class UploadToken extends FOGBase
     /**
      * The URL and the pin to send, or null when a condition fails.
      *
+     * A pure read: it mints nothing, prepares no folder and writes nothing.
+     * The boot guard of a WinPE capture (#3029) asks it at boot, so the boot
+     * refuses on the same tests forTask() makes.
+     *
+     * @param object      $Task        the task
+     * @param object      $TaskType    the task type
+     * @param object|null $StorageNode the node
+     * @param array       $io          seams: isLocal, livePin
+     *
+     * @return array|null url and pin
+     */
+    public static function offer(
+        $Task,
+        $TaskType,
+        $StorageNode,
+        array $io = []
+    ): ?array {
+        return self::_offer($Task, $TaskType, $StorageNode, $io + self::defaultIo());
+    }
+
+    /**
+     * The checks forTask() makes before the staging step, or null.
+     *
      * @param object      $Task        the task
      * @param object      $TaskType    the task type
      * @param object|null $StorageNode the node

@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\PkiSecret;
 
 /**
@@ -721,6 +722,9 @@ class BootPin extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        // A PIN deploy has no registered host, so the boot refuses it for a
+        // WIM image. Refuse the PIN now, by the same rule (#3029 U5).
+        ImagingEngine::assertTaskAllowed($image, TaskType::DEPLOY, false, false);
         $issued = self::issue(
             self::SCOPE_IMAGE,
             (int)$imageID,

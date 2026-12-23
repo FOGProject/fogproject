@@ -19,6 +19,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\Task;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 
 /**
  * Multicast task generator/finder
@@ -243,20 +244,10 @@ class MulticastTask extends FOGService
                     count(MulticastSession::familyTaskIDs((int)$Task->parentID))
                 );
             }
-            // This guard stays, and it is narrower than it was. getItem()
-            // below ends the half of #907 that killed the daemon: a deleted
-            // image now answers null instead of reaching indiv()'s
-            // sendResponse(404) and breakHead()'s exit.
-            //
-            // It does not end the other half. getItem() establishes
-            // *existence*, while indiv() gates on isValid(), so an image that
-            // is present but does not validate -- osID of 0, a blank name or
-            // path -- still reaches indiv() and still fails. It raises rather
-            // than exiting now, so the daemon survives, but the exception
-            // unwinds the whole collection pass and takes every other queued
-            // session with it. Testing validity here keeps the failure scoped
-            // to the one session it belongs to. Refs #907, ADR 0011.
-            if (!(new Image($Task->image))->isValid()) {
+            // An invalid or incompatible image prevents only its own
+            // session from starting. Refs #907, #3029 and ADR 0011.
+            $imageModel = new Image($Task->image);
+            if (!$imageModel->isValid()) {
                 self::outall(
                     sprintf(
                         ' | ' . _('Image %s for session %s is missing or invalid; skipping'),
@@ -266,10 +257,11 @@ class MulticastTask extends FOGService
                 );
                 continue;
             }
-            $Image = Route::getItem(
-                'image',
-                $Task->image
-            );
+            $reason = ImagingEngine::refusal($imageModel, true);
+            if ('' !== $reason) {
+                self::outall(' | ' . $reason);
+                continue;
+            }
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             if (!file_exists($fullPath)) {
                 self::outall(
@@ -304,7 +296,7 @@ class MulticastTask extends FOGService
                 $sessionInterface,
                 $count,
                 $Task->isDD,
-                $Image->osID,
+                $imageModel->get('osID'),
                 ($Task->clients == -2 ? 1 : 0),
                 $taskIDs,
                 $myStorageNodeID,
@@ -1584,6 +1576,9 @@ class MulticastTask extends FOGService
      */
     public function startTask()
     {
+        if ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {
+            return false;
+        }
         if (file_exists($this->getUDPCastLogFile())) {
             unlink($this->getUDPCastLogFile());
         }

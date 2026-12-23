@@ -20,6 +20,7 @@
 require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('import-reads-exported-csv');
+FogTestHarness::fakeDb();
 
 /**
  * Reaches the two protected statics with their real signatures, so the
@@ -48,6 +49,17 @@ abstract class ImportCsvProbe extends \FOG\Base\FOGPage
     {
         $unknown = [];
         return self::parseCsvHeader($row, $tokens, false, $map, $unknown);
+    }
+
+    /**
+     * @param string $class
+     * @param array  $dbkeys
+     *
+     * @return array
+     */
+    public static function tokens($class, array $dbkeys)
+    {
+        return self::importHeaderTokens($class, $dbkeys);
     }
 }
 
@@ -93,6 +105,25 @@ $t->check(
     isset($map['primac']) && $map['primac'] === 0
 );
 $t->check('exported CSV: first cell carries no BOM', $first[0] === 'primac');
+
+/*
+ * 1b. The columns a host export really writes, against the names the importer
+ *     really reads. One unknown name makes the file import by position, and
+ *     every value lands in the wrong field (#3205, the Other Tag columns).
+ */
+$page = (new \ReflectionClass(\FOG\Pages\HostManagement::class))->newInstanceWithoutConstructor();
+$childClass = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'childClass');
+$childClass->setAccessible(true);
+$childClass->setValue($page, 'Host');
+$build = new \ReflectionMethod(\FOG\Base\FOGPage::class, '_buildExportColumns');
+$build->setAccessible(true);
+$exported = array_column($build->invoke($page)[2], 'dt');
+$map = [];
+$t->check('the host export writes both Other Tags', 2 === count(array_intersect(['otherTag1', 'otherTag2'], $exported)));
+$t->check(
+    'every column a host export writes is a header name the importer reads',
+    ImportCsvProbe::header($exported, ImportCsvProbe::tokens('Host', $keys), $map) && count($exported) === count($map)
+);
 
 /*
  * 2. A file with no BOM is not shortened: the first three bytes stay.
@@ -144,6 +175,88 @@ $t->check(
     'toast body keeps line breaks (white-space: pre-line)',
     (bool)preg_match("/bodyEl\\.style\\.whiteSpace = 'pre-line'/", $js)
 );
+
+/*
+ * 6. An image file with no engine value imports (the imaging engine, #3029).
+ *    A file from before the engine column has no such header, a headerless
+ *    one has a short row, and an export can hold a blank cell. Each used to
+ *    set the engine to '' and fail the row in Image::save(). Needs a real
+ *    database to save a row; skips without FOG_TEST_DSN.
+ */
+if (getenv('FOG_TEST_DSN')) {
+    require_once __DIR__ . '/lib/api-write-safety-db.php';
+    $db = wsafeSetup();
+    $pdo = wsafePdo($db);
+    error_reporting(E_ERROR | E_PARSE);
+    FogTestHarness::fakeDb();
+    apiRouteBindRealDb($db);
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    $admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $pdo->exec("INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (1, 'Linux')");
+    $pdo->exec(
+        "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`)"
+        . " VALUES (1, 'Single Disk', 'n')"
+    );
+    $importImage = static function ($header, $row, $name, $column = 'imageEngine') use ($pdo) {
+        $page = \FOG\Router\Route::importExportPage('image', 'import');
+        $page->importText(($header !== '' ? $header . "\n" : '') . $row . "\n", false);
+        $q = $pdo->prepare("SELECT `$column` FROM `images` WHERE `imageName` = ?");
+        $q->execute([$name]);
+        $r = $q->fetchColumn();
+
+        return false === $r ? null : $r;
+    };
+    $r = $importImage('name,path,osID,imageTypeID', 'impeng1,/images/impeng1,1,1', 'impeng1');
+    $t->check('a pre-engine image export (no engine column) imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    $r = $importImage('name,path,osID,imageTypeID,engine', 'impeng2,/images/impeng2,1,1,', 'impeng2');
+    $t->check('a blank engine cell imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    $r = $importImage('name,path,osID,imageTypeID,engine', 'impeng3,/images/impeng3,1,1,wim', 'impeng3');
+    $t->check('an engine cell of wim is kept, got ' . json_encode($r), 'wim' === $r);
+    // A headerless file from before the engine column: every field in order
+    // up to archiveKeep, then the associations cell, and no engine cell.
+    $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
+    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress']));
+    $old = array_fill_keys($imageKeys, '');
+    $old['name'] = 'impeng4';
+    $old['path'] = '/images/impeng4';
+    $old['imageTypeID'] = '1';
+    $old['osID'] = '1';
+    $oldRow = fopen('php://memory', 'w+b');
+    fputcsv($oldRow, array_merge(array_values($old), ['']));
+    rewind($oldRow);
+    $r = $importImage('', rtrim((string)stream_get_contents($oldRow)), 'impeng4');
+    $t->check('a headerless pre-engine image row imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    // A host row under the header a host export writes, Other Tags included.
+    $cells = ['primac' => '00:11:22:33:44:66', 'name' => 'exphost', 'kernelArgs' => 'kept', 'otherTag1' => 'A-1'];
+    $line = [];
+    foreach ($exported as $key) {
+        $line[] = $cells[$key] ?? '';
+    }
+    \FOG\Router\Route::importExportPage('host', 'import')
+        ->importText(implode(',', $exported) . "\n" . implode(',', $line) . "\n", false);
+    $got = $pdo->query("SELECT `hostKernelArgs` FROM `hosts` WHERE `hostName` = 'exphost'")->fetchColumn();
+    $t->check('a host row under the exported header imports into its own fields, got ' . json_encode($got), 'kept' === $got);
+    // The WIM compression level (#3384): the same three cases.
+    foreach (['' => 'max', 'fast' => 'fast', 'lzms' => null] as $cell => $want) {
+        $name = 'impwim' . $cell;
+        $r = $importImage(
+            'name,path,osID,imageTypeID,engine,wimCompress',
+            "$name,/images/$name,1,1,wim,$cell",
+            $name,
+            'imageWimCompress'
+        );
+        $t->check(
+            "a wimCompress cell of '$cell' imports as " . json_encode($want) . ', got ' . json_encode($r),
+            $want === $r
+        );
+    }
+} else {
+    echo "SKIP image engine import rows: FOG_TEST_DSN not set\n";
+}
 
 FogTestHarness::cleanup();
 $t->finish();
